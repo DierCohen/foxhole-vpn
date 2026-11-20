@@ -705,7 +705,6 @@ function renderSplit() {
     const sp = S.split;
     const apps = sp.apps !== null; // iOS: only sites
     const what = apps ? t`sites and apps` : t`sites`;
-    $("#split-card-s").textContent = t`Choose ${what} that skip the VPN`;
     $("#split-what").textContent = t`Choose which ${what} use the VPN and which go direct.`;
     $("#split-add-label").textContent = apps ? t`Add a site or app` : t`Add a site`;
     $("#split-list-label").textContent = apps ? t`Sites and apps` : t`Sites`;

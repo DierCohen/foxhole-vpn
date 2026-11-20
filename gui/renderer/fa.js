@@ -126,7 +126,6 @@ globalThis.FA = {
   "Direct this month: {}, none of it the VPN's data.": "مستقیم در این ماه: {}، که هیچ‌کدام از حجم VPN نیست.",
   "sites and apps": "سایت‌ها و برنامه‌ها",
   "sites": "سایت‌ها",
-  "Choose {} that skip the VPN": "{}یی را انتخاب کنید که از VPN نروند",
   "Choose which {} use the VPN and which go direct.": "انتخاب کنید کدام {} از VPN بروند و کدام مستقیم.",
   "Add a site or app": "افزودن سایت یا برنامه",
   "Add a site": "افزودن سایت",

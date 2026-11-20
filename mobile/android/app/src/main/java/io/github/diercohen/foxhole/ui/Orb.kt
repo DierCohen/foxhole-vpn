@@ -1,0 +1,204 @@
+package io.github.diercohen.foxhole.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.sin
+
+// The power button (style.css .orb-wrap): a glass orb in the phase's colors, its halo breathing, ripples going out
+// while connected, a dial of 72 ticks that sweeps like a radar while busy (and slowly while the internet's gone), the
+// comet circling it while busy, and a shock ring at each tap. Android's look: no blurred glows, no inner swirl.
+
+private val POWER = listOf(PathParser().parsePathString("M12 3v8.5").toPath(), PathParser().parsePathString("M6.3 6.8a8 8 0 1 0 11.4 0").toPath())
+
+/** The orb's measures: a phone's, or a TV's and a short window's (style.css @media max-height 730px). */
+data class OrbSize(val d: Dp, val power: Dp, val labelBottom: Dp, val label: Float)
+
+@Composable
+fun Orb(
+  phase: Phase,
+  lost: Boolean,
+  label: String,
+  enabled: Boolean,
+  size: OrbSize,
+  focus: FocusRequester,
+  onClick: () -> Unit,
+) {
+  val p = LocalPalette.current
+  val clock = LocalClock.current
+  val off = phase == Phase.OFF
+  val busy = phase == Phase.BUSY
+  val shocks = remember { mutableStateListOf<Float>() }
+  Box(Modifier.size(size.d), contentAlignment = Alignment.Center) {
+    // around it: the halo, the ripples, the dial, the comet, the shocks
+    Canvas(Modifier.fillMaxSize()) {
+      val t = clock.value
+      val c = center
+      val d = this.size.width
+      // the halo: breathing, brighter as it works
+      val haloPeriod = if (busy) 1.4f else if (lost) 3.2f else 5f
+      val breathe = cycle(t, haloPeriod / 2, alternate = true) { EaseInOut.transform(it) }
+      val hr = 1.84f * d * 0.7071f * (0.9f + 0.17f * breathe)
+      val haloAlpha = when {
+        lost && !busy -> 0.45f
+        off -> 0.26f
+        busy -> 0.75f
+        phase == Phase.GLOBAL -> 0.85f
+        else -> 0.55f
+      }
+      drawCircle(Brush.radialGradient(0f to mix(p.a1, 0.75f), 0.36f to mix(p.a2, 0.35f), 0.64f to Color.Transparent, center = c, radius = hr), hr * 0.64f, c, alpha = haloAlpha)
+      // the ripples: connected, and online
+      if ((phase == Phase.ON || phase == Phase.GLOBAL) && !lost) {
+        for (k in 0 until 3) {
+          val f = cycle(t, 4.5f, delay = 1.5f * k)
+          if (t < 1.5f * k) continue
+          val e = Out.transform(f)
+          val s = 1f + 1.05f * e
+          val a = 0.6f * (1f - e)
+          val r = d / 2 * s
+          val glow = 11.dp.toPx() * s
+          drawCircle(Brush.radialGradient(0f to Color.Transparent, ((r - glow) / (r + glow)).coerceAtLeast(0f) to Color.Transparent, r / (r + glow) to p.a1.copy(alpha = 0.32f), 1f to Color.Transparent, center = c, radius = r + glow), r + glow, c, alpha = a)
+          drawCircle(mix(p.a1, 0.85f), r - 0.75.dp.toPx() * s, c, alpha = a, style = Stroke(1.5.dp.toPx() * s))
+        }
+      }
+      // the dial: 72 ticks, every 6th longer; while busy it turns, a light sweeping it, and while lost the light sweeps slowly
+      val k = (d + 88.dp.toPx()) / 300f
+      val sweep = if (busy) 1.1f else if (lost) 2.6f else 0f
+      rotate(if (busy) -t / 120f * 360f else 0f, c) {
+        for (i in 0 until 72) {
+          val a = i / 72f * 2 * PI.toFloat()
+          val major = i % 6 == 0
+          val r1 = (if (major) 128f else 132f) * k
+          val r2 = 140f * k
+          var alpha = if (major) 0.2f else 0.12f
+          var color = p.ink
+          if (sweep > 0f) {
+            val f = (t / sweep - i / 72f).let { it - floor(it) }
+            val q = (f / 0.35f).coerceAtMost(1f)
+            alpha = 1f + (0.14f - 1f) * q
+            color = lerp(p.a1, p.ink, q)
+          }
+          val dir = Offset(sin(a), -cos(a))
+          drawLine(color, c + dir * r1, c + dir * r2, (if (major) 2.4f else 1.6f) * k, StrokeCap.Round, alpha = alpha)
+        }
+      }
+      // the comet: a bright tail circling, while busy
+      if (busy) {
+        val r = d / 2 + 13.dp.toPx()
+        val w = 2.75.dp.toPx()
+        rotate(t / 0.95f * 360f - 90f, c) {
+          drawCircle(
+            Brush.sweepGradient(0f to Color.Transparent, 0.52f to Color.Transparent, 0.8f to mix(p.a2, 0.75f), 0.985f to p.a1, 1f to Color.Transparent, center = c),
+            r - w / 2, c, style = Stroke(w),
+          )
+        }
+      }
+      // a tap's shock ring
+      for (start in shocks) {
+        val f = ((t - start) / 0.9f).coerceIn(0f, 1f)
+        val e = Out.transform(f)
+        val r = d / 2 * (0.96f + 0.64f * e)
+        val a = 0.9f * (1f - e)
+        val glow = 30.dp.toPx()
+        drawCircle(Brush.radialGradient(0f to Color.Transparent, ((r - glow) / (r + glow)) to Color.Transparent, r / (r + glow) to p.a1.copy(alpha = 0.5f), 1f to Color.Transparent, center = c, radius = r + glow), r + glow, c, alpha = a)
+        drawCircle(p.a1, r - 1.dp.toPx(), c, alpha = a, style = Stroke(2.dp.toPx()))
+      }
+    }
+    // the shocks that are over go
+    androidx.compose.runtime.LaunchedEffect(shocks.size) {
+      if (shocks.isNotEmpty()) {
+        kotlinx.coroutines.delay(1000)
+        shocks.removeAll { clock.value - it > 0.9f }
+      }
+    }
+    // the orb itself
+    val unentitled = p.unentitled
+    Box(
+      Modifier.fillMaxSize()
+        .then(
+          if (off) Modifier.boxShadow(CircleShape, 30.dp, 70.dp, (-26).dp, if (unentitled) Color(0x8CC0182F) else Color(0x8C8B5CFF))
+          else Modifier.boxShadow(CircleShape, 34.dp, 80.dp, (-20).dp, mix(p.a1, 0.8f)).boxShadow(CircleShape, 0.dp, 110.dp, (-14).dp, mix(p.a2, 0.6f)),
+        )
+        .focusRequester(focus)
+        .tap(999.dp, enabled = enabled, pressed = 0.95f, label = label) {
+          shocks += clock.value
+          onClick()
+        }
+        .drawBehind {
+          val d = this.size.width
+          if (off) {
+            drawCircle(linear(150f, if (unentitled) Color(0xFF3A1219) else Color(0xFF2A2140), if (unentitled) Color(0xFF12060A) else Color(0xFF0F0C19)))
+            drawCircle(radialFar(0.5f, 1.25f, d, Stop(if (unentitled) Color(0x73C0182F) else Color(0x738B5CFF)), Stop(Color.Transparent, 0.62f)))
+            drawCircle(radialFar(0.32f, 0.24f, d, Stop(Color.White.copy(alpha = if (unentitled) 0.2f else 0.24f)), Stop(Color.White.copy(alpha = 0.04f), 0.28f), Stop(Color.Transparent, 0.52f)))
+          } else {
+            drawCircle(linear(150f, lerp(Color(0xFF140D22), p.a1, 0.88f), lerp(Color(0xFF07060C), p.a2, 0.72f)))
+            drawCircle(radialFar(0.5f, 1.25f, d, Stop(mix(p.a2, 0.8f)), Stop(Color.Transparent, 0.62f)))
+            drawCircle(radialFar(0.32f, 0.24f, d, Stop(Color.White.copy(alpha = 0.42f)), Stop(Color.White.copy(alpha = 0.08f), 0.26f), Stop(Color.Transparent, 0.5f)))
+          }
+        }
+        .insetShadow(CircleShape, 0.dp, 0.dp, 1.dp, Color.White.copy(alpha = if (off) 0.12f else 0.16f))
+        .insetShadow(CircleShape, (-26).dp, 46.dp, (-14).dp, Color.Black.copy(alpha = if (off) 0.6f else 0.55f))
+        .insetShadow(CircleShape, 16.dp, 30.dp, (-12).dp, Color.White.copy(alpha = if (off) 0.12f else 0.22f)),
+      contentAlignment = Alignment.Center,
+    ) {
+      // the power sign: throbbing while busy
+      Canvas(
+        Modifier.size(size.power).graphicsLayer {
+          if (busy) {
+            val f = cycle(clock.value, 0.55f, alternate = true) { EaseInOut.transform(it) }
+            scaleX = 1f - 0.1f * f
+            scaleY = scaleX
+            alpha = 1f - 0.3f * f
+          }
+        },
+      ) {
+        val s = this.size.width / 24f
+        scale(s, s, Offset.Zero) {
+          for (path in POWER) drawPath(path, Color.White.copy(alpha = if (off) 0.78f else 1f), style = Stroke(2.1f, cap = StrokeCap.Round))
+        }
+      }
+      val rtl = LocalType.current.rtl
+      BasicText(
+        if (rtl) label else label.uppercase(),
+        Modifier.align(Alignment.BottomCenter).padding(bottom = size.labelBottom),
+        style = baseText().css(size.label, 700, Color.White.copy(alpha = 0.75f), spacing = if (rtl) 0f else 0.26f),
+        maxLines = 1,
+      )
+    }
+  }
+}
+
+/** radial-gradient(circle at x y, …): its circle reaching the box's farthest corner, as CSS's (a square box `d` wide). */
+private fun radialFar(cx: Float, cy: Float, d: Float, vararg stops: Stop): Brush {
+  val fx = maxOf(cx, 1f - cx)
+  val fy = maxOf(cy, 1f - cy)
+  return radial(cx, cy, *stops, radiusPx = d * kotlin.math.sqrt(fx * fx + fy * fy))
+}

@@ -1,6 +1,6 @@
 # Android's native UI: the plan
 
-**Status (2026-11-20):** phase 0 done, on the `native-ui` branch. The open decisions are at the end.
+**Status (2026-11-20):** phase 0 done; phase 1 (Home) under way, on the `native-ui` branch. The open decisions are at the end.
 
 Today the Android app (phones and Android TV) shows the desktop app's window (`gui/renderer`) in a WebView, inside
 React Native (`mobile/App.tsx`). This plan replaces both with native Kotlin screens (Jetpack Compose) that look and

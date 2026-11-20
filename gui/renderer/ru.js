@@ -125,7 +125,6 @@ globalThis.RU = {
   "Direct this month: {}, none of it the VPN's data.": "Напрямую в этом месяце: {}, трафик VPN на это не расходуется.",
   "sites and apps": "сайты и приложения",
   "sites": "сайты",
-  "Choose {} that skip the VPN": "Выберите {} в обход VPN",
   "Choose which {} use the VPN and which go direct.": "Выберите, какие {} идут через VPN, а какие напрямую.",
   "Add a site or app": "Добавить сайт или приложение",
   "Add a site": "Добавить сайт",

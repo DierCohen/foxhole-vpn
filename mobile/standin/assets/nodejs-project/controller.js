@@ -65,7 +65,7 @@ function base() {
     ip: "203.0.113.42",
     ipChecking: false,
     proxy: null,
-    splitSummary: "Everything through the VPN",
+    splitSummary: null, // state(): from the split, as src/split.ts says it
     helper: null,
     wantGlobal: true,
     settings: { share: false, port: 1080, username: "fox", password: "hunter22", relay: null, lang: "en" },
@@ -158,6 +158,17 @@ function lay(s, over) {
   return s;
 }
 
+/** src/split.ts splitSummary: "3 sites direct", "Iranian sites direct, 1 site direct", or null when nothing is split. */
+function splitSummary(sp) {
+  const off = sp.rules.filter((r) => r.via !== sp.default);
+  const apps = off.filter((r) => r.app).length;
+  const count = (n, what) => (n ? `${n} ${what}${n === 1 ? "" : "s"}` : "");
+  const sites = [count(off.length - apps, "site"), count(apps, "app")].filter(Boolean).join(", ");
+  if (sp.smart) return [sp.probe ? "smart, saving data" : "Iranian sites direct", sites && `${sites} direct`].filter(Boolean).join(", ");
+  if (sp.default === "vpn") return sites ? `${sites} direct` : null;
+  return sites ? `only ${sites} via VPN` : "all direct";
+}
+
 export class Controller extends EventEmitter {
   #s = base();
   #names = ["off"];
@@ -209,7 +220,9 @@ export class Controller extends EventEmitter {
   }
 
   state() {
-    return structuredClone(this.#s);
+    const s = structuredClone(this.#s);
+    s.splitSummary = splitSummary(s.split);
+    return s;
   }
 
   async start() {

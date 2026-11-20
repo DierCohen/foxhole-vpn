@@ -6,7 +6,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -50,25 +53,38 @@ import kotlin.math.sin
 // The window's look on Android (gui/renderer/style.css, its .android rules: solid panels, no blur): its colors, its
 // type, and CSS's gradients and box shadows as Compose draws them.
 
-/** style.css's :root colors; the account without Firefox's VPN turned on has them all in dark red (body[data-unentitled]). */
-@Immutable
-data class Palette(
-  val bg: Color = Color(0xFF07060C),
-  val ink: Color = Color(0xFFF6F3FB),
-  val fox: Color = Color(0xFFFF7A1A),
-  val fox2: Color = Color(0xFFFF3D6E),
-  val mint: Color = Color(0xFF2EF2B0),
-  val sky: Color = Color(0xFF45B6FF),
-  val violet: Color = Color(0xFF8B5CFF),
-  val amber: Color = Color(0xFFFFC247),
-  val rose: Color = Color(0xFFFF5A76),
-  /** The phase's two colors (body[data-phase]), gliding from one phase's to the next. */
-  val a1: Color = Color(0xFF8B5CFF),
-  val a2: Color = Color(0xFF45B6FF),
-  /** Text on the lit mode switch. */
-  val onInk: Color = Color.White,
+/**
+ * style.css's :root colors; the account without Firefox's VPN turned on has them all in dark red (body[data-unentitled]).
+ * The phase's two colors glide from one phase's to the next: they're read where they're drawn, so only what draws them
+ * is drawn again as they do, not the screens.
+ */
+@Stable
+class Palette(
   val unentitled: Boolean = false,
+  a1: androidx.compose.runtime.State<Color> = mutableStateOf(Color(0xFF8B5CFF)),
+  a2: androidx.compose.runtime.State<Color> = mutableStateOf(Color(0xFF45B6FF)),
+  onInk: androidx.compose.runtime.State<Color> = mutableStateOf(Color.White),
 ) {
+  private val g1 = a1
+  private val g2 = a2
+  private val on = onInk
+  val bg = if (unentitled) Color(0xFF0C0507) else Color(0xFF07060C)
+  val ink = Color(0xFFF6F3FB)
+  val fox = if (unentitled) Color(0xFFC0182F) else Color(0xFFFF7A1A)
+  val fox2 = if (unentitled) Color(0xFF8E1024) else Color(0xFFFF3D6E)
+  val mint = if (unentitled) Color(0xFFE0384F) else Color(0xFF2EF2B0)
+  val sky = if (unentitled) Color(0xFFA3142A) else Color(0xFF45B6FF)
+  val violet = if (unentitled) Color(0xFF8E1024) else Color(0xFF8B5CFF)
+  val amber = if (unentitled) Color(0xFFD9364A) else Color(0xFFFFC247)
+  val rose = if (unentitled) Color(0xFFE0384F) else Color(0xFFFF5A76)
+
+  /** The phase's two colors (body[data-phase]), gliding from one phase's to the next. */
+  val a1: Color get() = g1.value
+  val a2: Color get() = g2.value
+
+  /** Text on the lit mode switch. */
+  val onInk: Color get() = on.value
+
   val ink2 get() = ink.copy(alpha = 0.7f)
   val ink3 get() = ink.copy(alpha = 0.46f)
   val ink4 get() = ink.copy(alpha = 0.22f)
@@ -135,14 +151,10 @@ fun phasePalette(s: State?): Palette {
     else -> Triple(Color(0xFF8B5CFF), Color(0xFF45B6FF), Color.White)
   }
   val glide = tween<Color>(1400, easing = Out)
-  val g1 by animateColorAsState(a1, glide, label = "a1")
-  val g2 by animateColorAsState(a2, glide, label = "a2")
-  val base = if (!unentitled) Palette()
-  else Palette(
-    bg = Color(0xFF0C0507), fox = Color(0xFFC0182F), fox2 = Color(0xFF8E1024), mint = Color(0xFFE0384F), sky = Color(0xFFA3142A),
-    violet = Color(0xFF8E1024), amber = Color(0xFFD9364A), rose = Color(0xFFE0384F), unentitled = true,
-  )
-  return base.copy(a1 = g1, a2 = g2, onInk = on)
+  val g1 = animateColorAsState(a1, glide, label = "a1")
+  val g2 = animateColorAsState(a2, glide, label = "a2")
+  val ink = rememberUpdatedState(on)
+  return remember(unentitled) { Palette(unentitled, g1, g2, ink) }
 }
 
 /** The window's text as it's set: 14px, 1.45 high, the line's room shared above and below as CSS does. */

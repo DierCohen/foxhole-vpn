@@ -1,30 +1,151 @@
 package io.github.diercohen.foxhole.ui
 
-import androidx.compose.foundation.Image
+import android.app.UiModeManager
+import android.content.Context
+import android.content.res.Configuration
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import io.github.diercohen.foxhole.R
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+// The screens' frame: the backdrop, the home screen, a sheet over it (one at a time, as the window's), and Back.
+
+/** The screen's measures and kind, for style.css's layouts. */
+@Stable
+data class Screen(val w: Dp, val h: Dp, val tv: Boolean) {
+  /**
+   * A phone's layout (style.css's @media (max-width: 760px), (max-height: 600px) and (pointer: coarse)): one column
+   * that scrolls, sheets from the bottom. Else a TV's (and a window 761 to 999 px wide): sheets from the side.
+   */
+  val phone: Boolean get() = w <= 760.dp || (h <= 600.dp && !tv)
+
+  /** A short screen's measures (style.css's @media (max-height: 730px)). */
+  val short: Boolean get() = h <= 730.dp
+}
+
+val LocalScreen = staticCompositionLocalOf { Screen(412.dp, 915.dp, false) }
+
+/** The sheets (index.html's .sheet, and the Locations, a phone's sheet). */
+enum class SheetId { LOCATIONS, SPLIT, SHIELD, SETTINGS, DATA, LOGS }
+
+/** Where the screens are: the sheet open over the home screen, and what it was opened at. */
+@Stable
+class Nav {
+  /** The sheet open; null: the home screen. */
+  var sheet by mutableStateOf<SheetId?>(null)
+    private set
+
+  /** The Logs' line to show, highlighted: a toast's, tapped. */
+  var line by mutableStateOf<String?>(null)
+    private set
+
+  /** Counts the openings: a sheet's opening work is done again at each. */
+  var opened by mutableIntStateOf(0)
+    private set
+
+  /** Opens a sheet (app.js showSheet), and tells the core of the ones it gets ready for. */
+  fun open(id: SheetId, line: String? = null) {
+    this.line = line
+    sheet = id
+    opened++
+    if (id == SheetId.SETTINGS) Client.fire("openSettings")
+    if (id == SheetId.SPLIT) Client.fire("openSplit")
+  }
+
+  fun close() {
+    sheet = null
+  }
+
+  /** The title bar's Update button (app.js "update"). */
+  fun update(up: Update?) {
+    if (up == null) return Client.open("releases")
+    if (up.phase != null) return
+    // the notes and the update's dialog come in phase 8 (NATIVE-UI.md): till then, what their buttons do
+    if (!up.auto || (!up.ready && up.error == null)) return if (up.auto) Client.fire("update") else Client.open("releases")
+    if (up.ready) return Client.fire("restartToUpdate")
+    Client.fire("update") // failed before: tries again
+  }
+}
 
 /** The native screens: the state, in the language and colors it has. */
 @Composable
@@ -32,61 +153,273 @@ fun App() {
   val state by Client.state.collectAsState()
   val words by Client.language.collectAsState()
   val palette = phasePalette(state)
+  val clock = rememberClock()
+  val nav = remember { Nav() }
+  val context = LocalContext.current
+  val activity = LocalActivity.current
+  // a TV (as React Native's Platform.isTV): its remote's focus shows, it signs in from another device
+  val tv = remember { (context.getSystemService(Context.UI_MODE_SERVICE) as UiModeManager).currentModeType == Configuration.UI_MODE_TYPE_TELEVISION }
   Themed(words, palette) {
-    Box(Modifier.fillMaxSize().background(palette.bg)) {
-      Check(state)
+    BoxWithConstraints(Modifier.fillMaxSize().background(palette.bg)) {
+      val screen = Screen(maxWidth, maxHeight, tv)
+      CompositionLocalProvider(LocalClock provides clock, LocalScreen provides screen, LocalTv provides tv) {
+        Backdrop(state?.phase ?: Phase.OFF)
+        val s = state
+        if (s != null) {
+          Home(s, nav)
+          Sheets(s, nav)
+        }
+      }
+    }
+  }
+  // Back: the sheet goes, else the app goes to the back (the VPN stays on), as the window's
+  BackHandler {
+    if (nav.sheet != null) nav.close() else activity?.moveTaskToBack(true)
+  }
+}
+
+// ── Sheets ─────────────────────────────────────────────────────────────────────────────────────
+
+/** The glass's lit edge (style.css .glass::before): 1 px, white at the top start, the phase's color at the bottom end. */
+fun Modifier.litEdge(p: Palette, shape: Shape): Modifier = drawWithCache {
+  val path = Path().apply { addOutline(shape.createOutline(size, layoutDirection, this@drawWithCache)) }
+  val brush = linear(145f, Stop(Color.White.copy(alpha = 0.24f)), Stop(Color.Transparent, 0.28f), Stop(Color.Transparent, 0.66f), Stop(mix(p.a1, 0.5f)))
+  val w = 1.dp.toPx()
+  onDrawWithContent {
+    drawContent()
+    clipPath(path) { drawPath(path, brush, style = Stroke(2 * w)) }
+  }
+}
+
+/**
+ * The sheet open, over a scrim (style.css .sheet, .scrim): from the bottom on a phone, from the end's side on a TV; a tap
+ * on the scrim closes it. A TV's remote stays in it while it's open.
+ */
+@Composable
+private fun Sheets(s: State, nav: Nav) {
+  val screen = LocalScreen.current
+  val p = LocalPalette.current
+  val open = nav.sheet
+  // the one closing stays drawn till it's gone
+  var last by remember { mutableStateOf<SheetId?>(null) }
+  SideEffect { if (open != null) last = open }
+  val showing = open ?: last
+  val slide by animateFloatAsState(if (open != null) 1f else 0f, tween(650, easing = Out), label = "sheet")
+  val fade by animateFloatAsState(if (open != null) 1f else 0f, tween(450), label = "sheet fade")
+  val scrim by animateFloatAsState(if (open != null) 1f else 0f, tween(500, easing = Out), label = "scrim")
+  if (showing == null || (open == null && slide == 0f && scrim == 0f)) return
+  Box(
+    Modifier.fillMaxSize().graphicsLayer { alpha = scrim }
+      .background(radial(0.7f, 0.5f, Stop(Color(0x5907060C)), Stop(Color(0x9907060C))))
+      .then(if (open != null) Modifier.pointerInput(Unit) { detectTapGestures { nav.close() } } else Modifier),
+  )
+  val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+  val wide = showing == SheetId.LOGS
+  val group = remember { FocusRequester() }
+  val trap = Modifier.focusRequester(group).focusProperties { onExit = { if (nav.sheet != null) cancelFocusChange() } }.focusGroup()
+  val bg = linear(160f, Color(0xFF221B32), Color(0xFF100D1A))
+  if (screen.phone) {
+    val top = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
+    val shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+      Column(
+        Modifier.fillMaxWidth().height(screen.h - top - 12.dp)
+          .graphicsLayer {
+            translationY = (1f - slide) * (size.height + 40.dp.toPx())
+            alpha = fade
+          }
+          .then(trap)
+          .boxShadow(shape, 0.dp, 90.dp, (-30).dp, Color.Black.copy(alpha = 0.9f), x = (-30).dp)
+          .background(bg, shape)
+          .insetShadow(shape, 1.dp, 0.dp, 0.dp, Color.White.copy(alpha = 0.07f))
+          .insetShadow(shape, 0.dp, 0.dp, 1.dp, Color.White.copy(alpha = 0.06f))
+          .litEdge(p, shape)
+          .pointerInput(Unit) { detectTapGestures { } } // a tap inside isn't the scrim's
+          .windowInsetsPadding(WindowInsets.navigationBars),
+      ) { Sheet(showing, s, nav) }
+    }
+  } else {
+    val shape = RoundedCornerShape(28.dp)
+    Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(14.dp), contentAlignment = Alignment.CenterEnd) {
+      Column(
+        Modifier.fillMaxHeight().width(minOf(if (wide) 760.dp else 520.dp, screen.w - 28.dp))
+          .graphicsLayer {
+            translationX = (1f - slide) * (size.width + 40.dp.toPx()) * (if (rtl) -1f else 1f)
+            val k = 0.98f + 0.02f * slide
+            scaleX = k
+            scaleY = k
+            alpha = fade
+          }
+          .then(trap)
+          .boxShadow(shape, 0.dp, 90.dp, (-30).dp, Color.Black.copy(alpha = 0.9f), x = if (rtl) 30.dp else (-30).dp)
+          .background(bg, shape)
+          .insetShadow(shape, 1.dp, 0.dp, 0.dp, Color.White.copy(alpha = 0.07f))
+          .insetShadow(shape, 0.dp, 0.dp, 1.dp, Color.White.copy(alpha = 0.06f))
+          .litEdge(p, shape)
+          .pointerInput(Unit) { detectTapGestures { } },
+      ) { Sheet(showing, s, nav) }
+    }
+  }
+  // a TV: the remote goes into the sheet as it opens
+  LaunchedEffect(nav.opened, open != null) {
+    if (screen.tv && open != null) {
+      delay(50)
+      runCatching { group.requestFocus() }
     }
   }
 }
 
-private val ICONS = listOf(
-  R.drawable.ic_apps, R.drawable.ic_bug, R.drawable.ic_calculator, R.drawable.ic_calc, R.drawable.ic_camera, R.drawable.ic_chart,
-  R.drawable.ic_check, R.drawable.ic_chevron, R.drawable.ic_close, R.drawable.ic_coin, R.drawable.ic_copy, R.drawable.ic_dice,
-  R.drawable.ic_eggplant, R.drawable.ic_external, R.drawable.ic_eye_off, R.drawable.ic_eye, R.drawable.ic_github, R.drawable.ic_globe,
-  R.drawable.ic_hook, R.drawable.ic_lock, R.drawable.ic_logout, R.drawable.ic_monitor, R.drawable.ic_notify, R.drawable.ic_phone,
-  R.drawable.ic_play, R.drawable.ic_plug, R.drawable.ic_plus, R.drawable.ic_power, R.drawable.ic_refresh, R.drawable.ic_relay,
-  R.drawable.ic_search, R.drawable.ic_share, R.drawable.ic_shield, R.drawable.ic_sliders, R.drawable.ic_spark, R.drawable.ic_split,
-  R.drawable.ic_telegram, R.drawable.ic_terminal, R.drawable.ic_trash, R.drawable.ic_tv, R.drawable.ic_up, R.drawable.ic_user,
-  R.drawable.ic_wifi_off, R.drawable.ic_wifi,
-)
-
-/** Phase 0's check (NATIVE-UI.md): the client, the words, the type, the icons and flags. Home takes its place. */
-@OptIn(ExperimentalLayoutApi::class)
+/** A sheet's content, by which it is. */
 @Composable
-private fun Check(s: State?) {
+private fun ColumnScope.Sheet(id: SheetId, s: State, nav: Nav) {
   val w = LocalWords.current
-  val p = LocalPalette.current
-  val text = baseText()
-  Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-      Image(painterResource(R.drawable.fox), null, Modifier.size(64.dp))
-      Column {
-        BasicText("Foxhole ${s?.version ?: "…"}", style = text.css(20f, 700))
-        BasicText(
-          if (s == null) "…" else "${s.auth.stage} · ${s.phase} · ${s.country(s.active ?: s.selected)?.name ?: "—"}",
-          style = text.css(13f, 500, p.ink2),
-        )
-      }
-    }
-    BasicText(listOf(w.t("Proxy"), w.t("Whole system"), w.t("Connecting…"), w.t("Unlimited"), w.t("{} left", "4.2 GB")).joinToString(" · "), style = text)
-    BasicText(listOf(w.tr("Nov 1"), w.tr("Couldn't update: the server didn't answer"), s?.usage?.reset).joinToString(" · "), style = text.css(13f, 400, p.ink2))
-    Rich(w.t("Version {} is out. <span class=\"link\" id=\"get-update\">Download it</span>", "10.0.0"), onTap = { Client.fire("power") })
-    s?.message?.let { Rich(it.text, style = text.css(13f, 600, p.rose)) }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-      for ((label, act) in listOf(w.t("Connect") to { Client.fire("power") }, "English" to { Client.fire("setLang", "en") }, "فارسی" to { Client.fire("setLang", "fa") }, "Русский" to { Client.fire("setLang", "ru") })) {
-        BasicText(
-          label,
-          Modifier.background(linear(135f, p.a1, p.a2), RoundedCornerShape(999.dp)).clickable(onClick = act).padding(horizontal = 14.dp, vertical = 8.dp),
-          style = text.css(13f, 700, p.onInk),
-        )
-      }
-    }
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-      for (i in ICONS) Image(painterResource(i), null, Modifier.size(24.dp), colorFilter = ColorFilter.tint(p.ink2))
-    }
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-      for ((_, f) in FLAGS) Image(painterResource(f), null, Modifier.size(30.dp))
-    }
-    for (c in s?.countries.orEmpty().take(8)) BasicText("${c.code} · ${c.name}", style = text.css(13f, 500, p.ink2))
+  when (id) {
+    SheetId.LOGS -> Logs(nav)
+    // the rest come in phases 3 to 7 (NATIVE-UI.md)
+    SheetId.LOCATIONS -> SheetHead(R.drawable.ic_globe, w.t("Locations"), w.t("{} countries", s.countries.count { it.code != RELAY }), nav)
+    SheetId.SPLIT -> SheetHead(R.drawable.ic_split, w.t("Split tunneling"), w.t("Choose which sites and apps use the VPN and which go direct."), nav)
+    SheetId.SHIELD -> SheetHead(R.drawable.ic_shield, w.t("Shield"), w.t("Blocks ads, trackers, malware and more before they load."), nav)
+    SheetId.SETTINGS -> SheetHead(R.drawable.ic_sliders, w.t("Settings"), w.t("The proxy, sharing it, and your account."), nav)
+    SheetId.DATA -> SheetHead(R.drawable.ic_chart, w.t("Data"), w.t("This month's VPN data, and the sites that spend it."), nav)
   }
+}
+
+/** A sheet's header (style.css .sheet > header): its badge, title and line, what else it has, and its close button. */
+@Composable
+fun SheetHead(icon: Int, title: String, sub: String, nav: Nav, extra: @Composable () -> Unit = {}) {
+  val p = LocalPalette.current
+  val w = LocalWords.current
+  val phone = LocalScreen.current.phone
+  val badge = RoundedCornerShape(if (phone) 14.dp else 15.dp)
+  Row(
+    Modifier.fillMaxWidth()
+      .drawBehind { drawLine(p.line, Offset(0f, size.height - 0.5.dp.toPx()), Offset(size.width, size.height - 0.5.dp.toPx()), 1.dp.toPx()) }
+      .padding(start = if (phone) 16.dp else 22.dp, end = if (phone) 16.dp else 22.dp, top = if (phone) 18.dp else 22.dp, bottom = if (phone) 14.dp else 18.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(if (phone) 12.dp else 14.dp),
+  ) {
+    Box(
+      Modifier.size(if (phone) 40.dp else 44.dp).boxShadow(badge, 12.dp, 30.dp, (-12).dp, p.a1).background(linear(135f, p.a1, p.a2), badge)
+        .insetShadow(badge, 1.dp, 0.dp, 0.dp, Color.White.copy(alpha = 0.35f)),
+      contentAlignment = Alignment.Center,
+    ) { Ico(icon, size = 21.dp, tint = Color.White) }
+    Column(Modifier.weight(1f)) {
+      Line(title, baseText().css(19f, 760, lineHeight = 1.25f, spacing = if (LocalType.current.rtl) 0f else -0.015f))
+      Line(sub, baseText().css(if (phone) 12f else 12.5f, 400, p.ink3), Modifier.padding(top = 2.dp))
+    }
+    extra()
+    IconBtn(R.drawable.ic_close, w.t("Close")) { nav.close() }
+  }
+}
+
+// ── The Logs ───────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * The Logs (index.html #sheet-logs; app.js drawLogs): all the core has logged, new lines as they come, the view staying
+ * at the end unless scrolled up, or held at a toast's line, highlighted.
+ */
+@Composable
+private fun ColumnScope.Logs(nav: Nav) {
+  val p = LocalPalette.current
+  val w = LocalWords.current
+  val phone = LocalScreen.current.phone
+  val lines by Client.log.collectAsState()
+  val list = rememberLazyListState()
+  var hit by remember { mutableLongStateOf(-1L) }
+  var follow by remember { mutableStateOf(true) }
+  var copied by remember { mutableStateOf(false) }
+  LaunchedEffect(copied) {
+    if (copied) {
+      delay(1400)
+      copied = false
+    }
+  }
+  val n = lines.size
+  SheetHead(R.drawable.ic_terminal, w.t("Logs"), w.t("{} line{} · proxy failures and tun2socks output, live", n, if (n == 1) "" else "s"), nav) {
+    // the window's "Copied" has its check icon before it ({}): the button draws its own
+    Btn(if (copied) w.t("{}Copied", "") else w.t("Copy all"), icon = R.drawable.ic_copy, done = copied) {
+      Client.scope.launchCatching { if (Client.act("copyLogs") == true) copied = true }
+    }
+  }
+  // opened: all of it, at its end, or at the toast's line (its last time), held there
+  LaunchedEffect(nav.opened) {
+    hit = -1L
+    Client.loadLog()
+    val all = Client.log.value
+    val at = nav.line?.let { line -> all.indexOfLast { it.text == line } } ?: -1
+    if (at >= 0) {
+      hit = all[at].n
+      follow = false
+      list.scrollToItem(at)
+      val item = list.layoutInfo.visibleItemsInfo.find { it.index == at }
+      if (item != null) list.scrollBy(-(list.layoutInfo.viewportSize.height - item.size) / 2f)
+    } else {
+      follow = true
+      if (all.isNotEmpty()) list.scrollToItem(all.lastIndex)
+    }
+  }
+  // scrolled by hand: it follows the new lines again once at the end
+  LaunchedEffect(list) {
+    snapshotFlow { list.isScrollInProgress to list.canScrollForward }.collect { (moving, more) -> if (moving) follow = !more }
+  }
+  LaunchedEffect(lines.lastOrNull()?.n) {
+    if (follow && lines.isNotEmpty()) list.scrollToItem(lines.lastIndex)
+  }
+  val mono = TextStyle(fontFamily = Mono, color = p.ink2).css(12f, 400, p.ink2, lineHeight = 1.7f)
+  val pad = if (phone) PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 18.dp) else PaddingValues(start = 22.dp, end = 22.dp, top = 14.dp, bottom = 22.dp)
+  if (lines.isEmpty()) {
+    val (head, rest) = w.t("<div class=\"empty\"><b>Nothing logged yet</b>Proxy failures (e.g. ports the VPN refuses) and tun2socks output in whole-system mode appear here.</div>")
+      .let { Regex("<b>(.*?)</b>(.*?)</div>", RegexOption.DOT_MATCHES_ALL).find(it) }
+      ?.destructured?.let { (a, b) -> a to b } ?: ("" to "")
+    Column(Modifier.fillMaxWidth().padding(pad).padding(top = 40.dp).padding(horizontal = 16.dp, vertical = 30.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+      Line(head, baseText().css(12f, 700, p.ink2, lineHeight = 1.7f), Modifier.padding(bottom = 4.dp), maxLines = 3, align = TextAlign.Center)
+      Line(rest, baseText().css(12f, 400, p.ink3, lineHeight = 1.7f), maxLines = 6, align = TextAlign.Center)
+    }
+    return
+  }
+  // the log's words are the core's English: left to right, in Persian too
+  CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+    LazyColumn(Modifier.weight(1f).fillMaxWidth().clipToBounds(), state = list, contentPadding = pad) {
+      items(lines, key = { it.n }) { l ->
+        val isHit = l.n == hit
+        val text = buildAnnotatedString {
+          withStyle(SpanStyle(color = p.ink4)) { append(l.text.take(8)) }
+          appendInlineContent("gap", " ")
+          append(l.text.drop(10))
+        }
+        BasicText(
+          text,
+          Modifier.fillMaxWidth().animateItem(fadeInSpec = tween(400), placementSpec = null, fadeOutSpec = null).then(
+            // style.css .logs .ln.hit: out 8 px each side, a rose band, a bar at its start
+            if (isHit) Modifier.bleed(8.dp).padding(vertical = 2.dp).clip(RoundedCornerShape(8.dp)).background(mix(p.rose, 0.18f))
+              .drawBehind { drawRect(p.rose, size = androidx.compose.ui.geometry.Size(2.dp.toPx(), size.height)) }
+              .padding(horizontal = 8.dp, vertical = 2.dp)
+            else Modifier,
+          ),
+          style = if (isHit) mono.merge(TextStyle(color = p.ink)) else mono,
+          inlineContent = GAP,
+        )
+      }
+    }
+  }
+}
+
+/** The room after a log line's time (style.css .logs .ln time: margin-right 10px, in 12px type). */
+private val GAP = mapOf("gap" to InlineTextContent(Placeholder((10f / 12f).em, 1.em, PlaceholderVerticalAlign.TextCenter)) {})
+
+/** Launches `block`, an action's failure logged rather than thrown (the core says it in the state where it matters). */
+fun CoroutineScope.launchCatching(block: suspend () -> Unit) = launch {
+  try {
+    block()
+  } catch (e: ActError) {
+    android.util.Log.w("foxhole", e.message ?: "")
+  }
+}
+
+/** Reaches `x` past the room it's given on both sides (CSS's negative margin), its content where it was. */
+fun Modifier.bleed(x: Dp): Modifier = layout { m, c ->
+  val px = x.roundToPx()
+  val wide = if (c.hasBoundedWidth) c.copy(minWidth = c.minWidth + 2 * px, maxWidth = c.maxWidth + 2 * px) else c
+  val placed = m.measure(wide)
+  layout(placed.width - 2 * px, placed.height) { placed.place(-px, 0) }
 }

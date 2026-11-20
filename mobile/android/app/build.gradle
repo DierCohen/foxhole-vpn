@@ -5,6 +5,8 @@ apply plugin: "com.facebook.react"
 
 react {
     autolinkLibrariesWithApp()
+    // the stand-in's test build (-Pstandin, below) has the window's script in it, as a release does: no Metro to run
+    if (project.hasProperty("standin")) debuggableVariants = []
 }
 
 // Foxhole's version (../../package.json): a.b.c, versionCode a*10000+b*100+c

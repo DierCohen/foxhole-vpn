@@ -2,6 +2,7 @@ package io.github.diercohen.foxhole.ui
 
 import android.content.Context
 import android.util.Log
+import androidx.compose.ui.graphics.asImageBitmap
 import io.github.diercohen.foxhole.Core
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
@@ -20,6 +21,9 @@ import org.json.JSONObject
 /** An action the core refused or that failed: its message, as the core says it (English: tr() translates it). */
 class ActError(message: String) : Exception(message)
 
+/** A line of the log, numbered in the order it came: what it's known by as older lines go. */
+data class LogLine(val n: Long, val text: String)
+
 /**
  * The native screens' way to the core (Core.kt), as www/phone.js was the window's: the latest state, in the language
  * Settings has, the log, and the actions, each answered by its reply. One for the process: the core outlives the
@@ -32,7 +36,8 @@ object Client {
   private val raw = MutableStateFlow<State?>(null) // as the core said it, in English
   private val shown = MutableStateFlow<State?>(null)
   private val words = MutableStateFlow(Words.EN)
-  private val lines = MutableStateFlow<List<String>>(emptyList())
+  private val lines = MutableStateFlow<List<LogLine>>(emptyList())
+  private val lineCount = AtomicLong()
   private val signIn = MutableStateFlow(false)
 
   /** The state, its words in the screens' language (Words.localize); null till the core first says it. */
@@ -42,10 +47,16 @@ object Client {
   val language: StateFlow<Words> = words.asStateFlow()
 
   /** The log, its last 1000 lines. */
-  val log: StateFlow<List<String>> = lines.asStateFlow()
+  val log: StateFlow<List<LogLine>> = lines.asStateFlow()
 
   /** Mozilla's sign-in page is wanted: the core asks for it, and puts it away once it's signed in with. */
   val signingIn: StateFlow<Boolean> = signIn.asStateFlow()
+
+  private val pictures = MutableStateFlow<Map<String, androidx.compose.ui.graphics.ImageBitmap>>(emptyMap())
+  private var picturesAsked = -1
+
+  /** The accounts' pictures by email, lowercase (Mozilla's profile pictures, asked for apart from the state: avatars). */
+  val avatars: StateFlow<Map<String, androidx.compose.ui.graphics.ImageBitmap>> = pictures.asStateFlow()
 
   /** For what's done after a tap and needn't be waited for. */
   val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -82,11 +93,15 @@ object Client {
         val lang = s.settings.lang ?: "en"
         if (lang != words.value.lang) words.value = Words.load(app, lang).also { Words.save(app, lang) }
         shown.value = words.value.localize(s)
+        if (s.avatars != picturesAsked) {
+          picturesAsked = s.avatars
+          scope.launch { loadAvatars() }
+        }
       } catch (e: Exception) {
         Log.w(TAG, "the state: ${e.message}", e)
       }
       "log" -> {
-        val added = m.optJSONArray("lines").strings()
+        val added = m.optJSONArray("lines").strings().map { LogLine(lineCount.getAndIncrement(), it) }
         lines.value = (lines.value + added).takeLast(LOG_LINES)
       }
       "reply" -> {
@@ -134,8 +149,29 @@ object Client {
   /** The Logs opened: all the core has, from its start. */
   suspend fun loadLog() {
     val all = act("logs") as? JSONArray ?: return
-    lines.value = all.strings().takeLast(LOG_LINES)
+    lines.value = all.strings().takeLast(LOG_LINES).map { LogLine(lineCount.getAndIncrement(), it) }
   }
+
+  /** The accounts' pictures, as data: URLs (PNG, JPEG, GIF or WebP), each read into an image. */
+  private suspend fun loadAvatars() {
+    val m = try {
+      act("avatars") as? JSONObject
+    } catch (e: ActError) {
+      null
+    } ?: return
+    val ok = Regex("""^data:image/(png|jpeg|gif|webp);base64,([A-Za-z0-9+/=]+)$""")
+    val read = HashMap<String, androidx.compose.ui.graphics.ImageBitmap>()
+    for (email in m.keys()) {
+      val b64 = ok.find(m.optString(email))?.groupValues?.get(2) ?: continue
+      val bytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
+      val bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: continue
+      read[email.lowercase()] = bmp.asImageBitmap()
+    }
+    pictures.value = read
+  }
+
+  /** A link outside the app (Links). */
+  fun open(which: String) = Links.open(app, which)
 
   private fun json(v: Any?): Any = when (v) {
     null -> JSONObject.NULL

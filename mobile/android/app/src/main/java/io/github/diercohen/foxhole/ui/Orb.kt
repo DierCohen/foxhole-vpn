@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
@@ -189,7 +188,7 @@ fun Orb(
         }
       }
       val rtl = LocalType.current.rtl
-      BasicText(
+      CssText(
         if (rtl) label else label.uppercase(),
         Modifier.align(Alignment.BottomCenter).padding(bottom = size.labelBottom),
         style = baseText().css(size.label, 700, Color.White.copy(alpha = 0.75f), spacing = if (rtl) 0f else 0.26f),

@@ -138,6 +138,18 @@ object Client {
   /** A line of the app's own to the core: the sign-in page's, whether the app's on screen. */
   fun send(line: JSONObject) = Core.send(line.toString())
 
+  /** Mozilla's page closed before it was done (its ✕, Back): the core asks Mozilla once more. */
+  fun closeSignIn() {
+    signIn.value = false
+    send(JSONObject().put("t", "signInClosed"))
+  }
+
+  /** Mozilla's page's last step: the sign-in's confirmed, and the page goes. */
+  fun signInDone() {
+    signIn.value = false
+    send(JSONObject().put("t", "signInDone"))
+  }
+
   /** The newest state, asked for (as app.js does after an account's notice): localized, and shown. */
   suspend fun refresh() {
     val v = act("state") as? JSONObject ?: return

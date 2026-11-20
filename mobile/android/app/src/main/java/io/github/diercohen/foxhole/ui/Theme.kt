@@ -1,5 +1,14 @@
 package io.github.diercohen.foxhole.ui
 
+import kotlin.math.ceil
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.layout.layout
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
@@ -167,6 +176,65 @@ fun TextStyle.css(size: Float, weight: Int = 400, color: Color = Color.Unspecifi
       platformStyle = PlatformTextStyle(includeFontPadding = false),
     ),
   )
+
+/**
+ * Text as CSS lays it out: each line its style's line height, and the box no taller. Compose pads a line shorter than
+ * its font to the font's height, so no glyph is cut (most of Persian's: Vazirmatn's is 1.56 em, the window's lines
+ * mostly 1.45; a big code's, at 1); CSS lets the glyphs stand out of the line instead.
+ */
+@Composable
+fun CssText(
+  text: AnnotatedString,
+  modifier: Modifier = Modifier,
+  style: TextStyle = TextStyle.Default,
+  onTextLayout: ((TextLayoutResult) -> Unit)? = null,
+  overflow: TextOverflow = TextOverflow.Clip,
+  softWrap: Boolean = true,
+  maxLines: Int = Int.MAX_VALUE,
+  minLines: Int = 1,
+  inlineContent: Map<String, InlineTextContent> = mapOf(),
+) {
+  val lines = remember { IntArray(1) }
+  BasicText(
+    text, modifier.cssLines(style, lines), style, { lines[0] = it.lineCount; onTextLayout?.invoke(it) },
+    overflow, softWrap, maxLines, minLines, inlineContent,
+  )
+}
+
+@Composable
+fun CssText(
+  text: String,
+  modifier: Modifier = Modifier,
+  style: TextStyle = TextStyle.Default,
+  onTextLayout: ((TextLayoutResult) -> Unit)? = null,
+  overflow: TextOverflow = TextOverflow.Clip,
+  softWrap: Boolean = true,
+  maxLines: Int = Int.MAX_VALUE,
+  minLines: Int = 1,
+) = CssText(remember(text) { AnnotatedString(text) }, modifier, style, onTextLayout, overflow, softWrap, maxLines, minLines)
+
+/**
+ * A text's box as CSS has it (CssText): `lines` lines, as its layout last had (its onTextLayout), each the style's
+ * line height; the padding Compose added above and below cut off, the glyphs where CSS draws them.
+ */
+fun Modifier.cssLines(style: TextStyle, lines: IntArray): Modifier = layout { m, c ->
+  val p = m.measure(c.copy(minHeight = 0, maxHeight = Constraints.Infinity))
+  val lh = style.lineHeight
+  val fs = style.fontSize
+  val line = when {
+    lh.isSp -> lh.toPx()
+    lh.isEm && fs.isSp -> fs.toPx() * lh.value
+    else -> 0f
+  }
+  // each line ceil(line) high, as Compose's line height sets it; what's over that is its padding, the top's the bigger half
+  val css = lines[0] * ceil(line).toInt()
+  val extra = p.height - css
+  if (lines[0] == 0 || line <= 0f || extra <= 0) layout(p.width, p.height.coerceIn(c.minHeight, c.maxHeight)) { p.place(0, 0) }
+  else {
+    val h = css.coerceIn(c.minHeight, c.maxHeight)
+    layout(p.width, h) { p.place(0, (h - css) / 2 - (extra + 1) / 2) }
+  }
+}
 
 /** The base text: the language's font, the window's ink. */
 @Composable

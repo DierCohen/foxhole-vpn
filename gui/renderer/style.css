@@ -393,7 +393,7 @@ body.idle .zzz i { animation-play-state: paused; }
 /* ── Cards ────────────────────────────────────────────────────────────────────────────────── */
 
 .cards { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: auto; padding-top: 16px; }
-.card { position: relative; display: flex; align-items: center; gap: 13px; min-width: 0; padding: 12px 14px; border: 0; border-radius: var(--r-md); text-align: left;
+.card { position: relative; display: flex; align-items: center; gap: 13px; min-width: 0; padding: 12px 14px; border: 0; border-radius: var(--r-md); text-align: start;
   background: linear-gradient(160deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.02)); box-shadow: inset 0 0 0 1px var(--line);
   transition: transform 0.45s var(--spring), box-shadow 0.35s, background 0.35s; }
 .card:hover { transform: translateY(-2px); box-shadow: inset 0 0 0 1px var(--line-2), 0 18px 40px -22px color-mix(in oklab, var(--a1) 60%, transparent); }
@@ -1153,7 +1153,7 @@ body.android::before, body.android::after { background: rgba(7, 6, 12, 0.96); }
 .tv-how { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
 .tv-how .steps { padding: 0; margin: 0; }
 .tv-code { font: 800 40px/1 var(--mono); letter-spacing: 0.14em; color: #fff; padding-inline-start: 38px; text-shadow: 0 0 24px rgba(255, 122, 26, 0.6); }
-.tv-net { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; font-size: 12.5px; line-height: 1.45; color: var(--ink-2); text-align: left;
+.tv-net { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; font-size: 12.5px; line-height: 1.45; color: var(--ink-2); text-align: start;
   background: rgba(255, 255, 255, 0.04); box-shadow: inset 0 0 0 1px var(--line); }
 .tv-net b { color: var(--ink); }
 .tv-net > .i { flex: none; width: 18px; height: 18px; color: var(--fox); }

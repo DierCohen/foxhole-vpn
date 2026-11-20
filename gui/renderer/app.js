@@ -1345,7 +1345,7 @@ function tvPanel() {
     : TV ? t`<div class="tv-net">${on[0]}<span>This TV is on <b>${on[1]}</b> · ${on[2]}${on[3]}. The phone or computer must be on it too.</span></div>`
       : t`<div class="tv-net">${on[0]}<span>This ${DEVICE} is on <b>${on[1]}</b> · ${on[2]}${on[3]}. The other device must be on it too.</span></div>`;
   const qr = w.qr
-    ? `<svg class="tv-qr" viewBox="0 0 ${w.qr.size} ${w.qr.size}" role="img" aria-label="The QR code to sign in with"><rect width="100%" height="100%" fill="#fff"/><path d="${w.qr.path}"/></svg>`
+    ? `<svg class="tv-qr" viewBox="0 0 ${w.qr.size} ${w.qr.size}" role="img" aria-label="${esc(t`The QR code to sign in with`)}"><rect width="100%" height="100%" fill="#fff"/><path d="${w.qr.path}"/></svg>`
     : "";
   const where = TV ? t`<li><span>On your phone or computer, open <b>Foxhole</b>, then <b>Settings</b> → <b>Sign in a TV or phone</b>.</span></li>`
     : PHONE ? t`<li><span>On your computer, or a phone or TV that's signed in, open <b>Foxhole</b>, then <b>Settings</b> → <b>Sign in a TV or phone</b>.</span></li>`
@@ -1417,7 +1417,7 @@ function relayPanel() {
     ? t`<div class="tv-net">${icon("wifi")}<span>This ${DEVICE} is on <b>${esc(tr(S.net) ?? t`a network`)}</b> · ${esc(w.host)}${showName()}. The computer or phone must be on it too.</span></div>`
     : t`<div class="tv-net warn">${icon("wifi")}<span>This ${DEVICE} isn't on a network: connect it to the Wi-Fi first.</span></div>`;
   const qr = w.qr
-    ? `<svg class="tv-qr" viewBox="0 0 ${w.qr.size} ${w.qr.size}" role="img" aria-label="The QR code to send the relay with"><rect width="100%" height="100%" fill="#fff"/><path d="${w.qr.path}"/></svg>`
+    ? `<svg class="tv-qr" viewBox="0 0 ${w.qr.size} ${w.qr.size}" role="img" aria-label="${esc(t`The QR code to send the relay with`)}"><rect width="100%" height="100%" fill="#fff"/><path d="${w.qr.path}"/></svg>`
     : "";
   return intro + t`<div class="tvpair">${qr}<div class="tv-how">
     <ol class="steps">

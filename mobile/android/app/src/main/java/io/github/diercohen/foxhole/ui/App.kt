@@ -39,7 +39,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.runtime.Composable
@@ -51,6 +50,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -116,12 +116,38 @@ val LocalScreen = staticCompositionLocalOf { Screen(412.dp, 915.dp, false) }
 /** The sheets (index.html's .sheet, and the Locations, a phone's sheet). */
 enum class SheetId { LOCATIONS, SPLIT, SHIELD, SETTINGS, DATA, LOGS }
 
-/** Where the screens are: the sheet open over the home screen, and what it was opened at. */
+/** The full-screen layers over the home screen that aren't a sheet nor a dialog. */
+enum class Layer {
+  /** The sign-in screen (index.html #onboard), over the sheets and the dialogs below it. */
+  OVERLAY,
+
+  /** Mozilla's sign-in page (SignIn.kt), over everything. */
+  PAGE,
+}
+
+/**
+ * Where the screens are: the sheet open over the home screen, the dialogs over it, the sign-in screen and Mozilla's
+ * page; and for a TV's remote, what opened each, to go back to as it goes.
+ */
 @Stable
 class Nav {
   /** The sheet open; null: the home screen. */
   var sheet by mutableStateOf<SheetId?>(null)
     private set
+
+  /** The dialogs open, the last opened on top (Back closes it first). */
+  val dialogs = mutableStateListOf<DialogId>()
+
+  /** The sign-in screen is up (the state says: signed out, or the token's being got). */
+  var overlay by mutableStateOf(false)
+    private set
+
+  /** Mozilla's sign-in page is open. */
+  var page by mutableStateOf(false)
+    private set
+
+  /** A step back in Mozilla's page, if it has one to go back to. */
+  var pageBack: () -> Boolean = { false }
 
   /** The Logs' line to show, highlighted: a toast's, tapped. */
   var line by mutableStateOf<String?>(null)
@@ -131,13 +157,38 @@ class Nav {
   var opened by mutableIntStateOf(0)
     private set
 
-  /** The control that opened the sheet: a TV's remote goes back to it as the sheet closes. */
-  var opener: FocusRequester? = null
-    private set
+  /**
+   * What's on top, which a TV's remote stays in: Mozilla's page, a dialog (the sign-in's own over the sign-in screen,
+   * others under it), the sign-in screen, a sheet; null, the home screen.
+   */
+  val top: Any?
+    get() = when {
+      page -> Layer.PAGE
+      dialogs.any { it.high } -> dialogs.last { it.high }
+      overlay -> Layer.OVERLAY
+      dialogs.isNotEmpty() -> dialogs.last()
+      else -> sheet
+    }
+
+  // each layer's opener: the layer on top as it opened, and the control pressed in it; as it closes, the remote goes back
+  private val openers = HashMap<Any, Pair<Any?, FocusRequester?>>()
+  private var back: Pair<Any?, FocusRequester?>? = null
+
+  private fun opening(layer: Any) {
+    if (layer !in openers) openers[layer] = top to Pressed.last
+  }
+
+  private fun closing(layer: Any) {
+    back = openers.remove(layer) ?: return
+  }
+
+  /** The control to go back to, if the layer that just closed was opened from `layer` (null: the home screen). */
+  fun backTo(layer: Any?): FocusRequester? = back?.takeIf { it.first == layer }?.second.also { back = null }
 
   /** Opens a sheet (app.js showSheet), and tells the core of the ones it gets ready for. */
   fun open(id: SheetId, line: String? = null) {
-    if (sheet == null) opener = Pressed.last
+    sheet?.let { if (it != id) openers[id] = openers.remove(it) ?: (null to null) }
+    opening(id)
     this.line = line
     sheet = id
     opened++
@@ -146,7 +197,46 @@ class Nav {
   }
 
   fun close() {
+    sheet?.let(::closing)
     sheet = null
+  }
+
+  /** Opens a dialog, on top of the others. */
+  fun show(d: DialogId) {
+    opening(d)
+    dialogs.remove(d)
+    dialogs += d
+  }
+
+  /** Closes a dialog. */
+  fun hide(d: DialogId) {
+    if (dialogs.remove(d)) closing(d)
+  }
+
+  /** The sign-in screen's up or gone, as the state says. */
+  fun overlay(on: Boolean) {
+    if (on == overlay) return
+    if (on) opening(Layer.OVERLAY) else closing(Layer.OVERLAY)
+    overlay = on
+  }
+
+  /** Mozilla's page opened or closed. */
+  fun page(on: Boolean) {
+    if (on == page) return
+    if (on) opening(Layer.PAGE) else closing(Layer.PAGE)
+    page = on
+  }
+
+  /** Back (as the window's foxholeBack and Escape): the page, the top dialog, the sheet; false if nothing was open. */
+  fun back(): Boolean {
+    when (val t = top) {
+      Layer.PAGE -> if (!pageBack()) Client.closeSignIn()
+      is DialogId -> t.dismiss(this)
+      Layer.OVERLAY -> return dialogs.lastOrNull()?.let { it.dismiss(this); true } ?: (sheet?.let { close(); true } ?: false)
+      is SheetId -> close()
+      else -> return false
+    }
+    return true
   }
 
   /** The title bar's Update button (app.js "update"). */
@@ -181,7 +271,12 @@ fun App() {
         if (s != null) {
           Home(s, nav)
           Sheets(s, nav)
+          Dialogs(s, nav, high = false)
+          Onboard(s, nav)
+          Dialogs(s, nav, high = true)
+          WaitFor(s, nav, tv)
         }
+        SignInPage(nav)
         // three-button navigation (Android 9's too): its buttons on the status bar's glass, not over the page; a
         // gesture bar has none, and stays clear
         Box(Modifier.fillMaxSize()) {
@@ -193,9 +288,29 @@ fun App() {
       }
     }
   }
-  // Back: the sheet goes, else the app goes to the back (the VPN stays on), as the window's
+  // Back: what's on top goes (Mozilla's page steps back first), else the app goes to the back (the VPN stays on), as
+  // the window's
   BackHandler {
-    if (nav.sheet != null) nav.close() else activity?.moveTaskToBack(true)
+    if (!nav.back()) activity?.moveTaskToBack(true)
+  }
+}
+
+/**
+ * What this device waits for from another on its network (app.js syncTv): a sign-in while its QR code is on screen
+ * (its dialog, a TV's sign-in screen), a relay while the relay's dialog is open; nothing otherwise.
+ */
+@Composable
+private fun WaitFor(s: State, nav: Nav, tv: Boolean) {
+  val want = when {
+    DialogId.RELAY_WAIT in nav.dialogs -> "relay"
+    DialogId.TV_WAIT in nav.dialogs || (tv && nav.overlay && s.auth.stage in setOf("choose", "expired")) -> "signin"
+    else -> null
+  }
+  val asked = remember { arrayOfNulls<String>(1) } // as last asked: null, nothing
+  LaunchedEffect(want) {
+    if (want == asked[0]) return@LaunchedEffect
+    asked[0] = want
+    Client.fire("tvWait", want != null, want ?: "signin")
   }
 }
 
@@ -236,8 +351,7 @@ private fun Sheets(s: State, nav: Nav) {
   )
   val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
   val wide = showing == SheetId.LOGS
-  val group = remember { FocusRequester() }
-  val trap = Modifier.focusRequester(group).focusProperties { onExit = { if (nav.sheet != null) cancelFocusChange() } }.focusGroup()
+  val trap = Modifier.layer(nav, showing)
   val bg = linear(160f, Color(0xFF221B32), Color(0xFF100D1A))
   if (screen.phone) {
     val top = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
@@ -279,13 +393,6 @@ private fun Sheets(s: State, nav: Nav) {
           .litEdge(p, shape)
           .pointerInput(Unit) { detectTapGestures { } },
       ) { Sheet(showing, s, nav) }
-    }
-  }
-  // a TV: the remote goes into the sheet as it opens
-  LaunchedEffect(nav.opened, open != null) {
-    if (screen.tv && open != null) {
-      delay(50)
-      runCatching { group.requestFocus() }
     }
   }
 }
@@ -408,7 +515,7 @@ private fun ColumnScope.Logs(nav: Nav) {
           appendInlineContent("gap", " ")
           append(l.text.drop(10))
         }
-        BasicText(
+        CssText(
           text,
           Modifier.fillMaxWidth().animateItem(fadeInSpec = tween(400), placementSpec = null, fadeOutSpec = null).then(
             // style.css .logs .ln.hit: out 8 px each side, a rose band, a bar at its start

@@ -24,7 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -35,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.draw.drawWithContent
@@ -134,6 +135,13 @@ fun Modifier.tap(
   m
 }
 
+/**
+ * A column that scrolls, the remote's focus going to what's in it, not to it: Compose's scrollable takes the focus
+ * itself where there's no touch (a TV), and then the remote's arrows scroll it and OK does nothing.
+ */
+fun Modifier.scrolls(state: androidx.compose.foundation.ScrollState): Modifier =
+  focusProperties { canFocus = false }.verticalScroll(state)
+
 /** The control last pressed: where a TV's remote goes back to as the sheet it opened closes. */
 object Pressed {
   var last: FocusRequester? = null
@@ -159,7 +167,7 @@ fun Flag(code: String?, size: Dp = 36.dp, active: Boolean = false, modifier: Mod
   ) {
     when {
       code == RELAY -> Ico(R.drawable.ic_relay, size = size * 0.5f, tint = Color.White)
-      res == null -> BasicText(code.orEmpty(), style = baseText().css(12f * size.value / 36f, 800, p.ink2, spacing = 0.04f))
+      res == null -> CssText(code.orEmpty(), style = baseText().css(12f * size.value / 36f, 800, p.ink2, spacing = 0.04f))
       else -> {
         Image(painterResource(res), null, Modifier.fillMaxSize().graphicsLayer { scaleX = 1.04f; scaleY = 1.04f })
         // light from the top left, shade underneath, a bright rim
@@ -235,7 +243,7 @@ fun Tier(text: String, kind: TierKind, modifier: Modifier = Modifier) {
   }
   val shape = RoundedCornerShape(999.dp)
   val small = kind == TierKind.NEW
-  BasicText(
+  CssText(
     if (LocalType.current.rtl) text else text.uppercase(),
     modifier.background(bg, shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, edge).padding(horizontal = if (small) 7.dp else 8.dp, vertical = if (small) 3.dp else 4.dp),
     style = baseText().css(if (small) 9f else 10f, 800, ink, lineHeight = 1.2f, spacing = if (LocalType.current.rtl) 0f else 0.1f),
@@ -246,7 +254,7 @@ fun Tier(text: String, kind: TierKind, modifier: Modifier = Modifier) {
 @Composable
 fun Key(text: String, modifier: Modifier = Modifier, color: Color = LocalPalette.current.ink3, size: Float = 10.5f, lineHeight: Float = 1.45f, spacing: Float = 0.13f) {
   val rtl = LocalType.current.rtl
-  BasicText(
+  CssText(
     if (rtl) text else text.uppercase(), modifier,
     style = baseText().css(size, 650, color, lineHeight = lineHeight, spacing = if (rtl) 0f else spacing), maxLines = 1, overflow = TextOverflow.Ellipsis,
   )
@@ -304,7 +312,7 @@ fun Seg(
           verticalAlignment = Alignment.CenterVertically,
         ) {
           if (icon != null) Ico(icon, size = 17.dp, tint = ink)
-          BasicText(label, style = baseText().css(size, 650, ink, lineHeight = 1.2f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+          CssText(label, style = baseText().css(size, 650, ink, lineHeight = 1.2f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
       }
     },
@@ -398,7 +406,7 @@ fun Chevron(tint: Color = LocalPalette.current.ink3) {
 /** A line of text in the window's base style. */
 @Composable
 fun Line(text: String, style: TextStyle, modifier: Modifier = Modifier, maxLines: Int = 1, align: TextAlign? = null) {
-  BasicText(text, modifier, style = if (align != null) style.merge(TextStyle(textAlign = align)) else style, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+  CssText(text, modifier, style = if (align != null) style.merge(TextStyle(textAlign = align)) else style, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
 }
 
 /** Ink for what's inside: icons drawn in it unless told otherwise. */
@@ -442,6 +450,6 @@ fun Btn(
     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
   ) {
     if (done) Ico(R.drawable.ic_check, tint = ink) else if (icon != null) Ico(icon, tint = ink)
-    BasicText(text, style = baseText().css(13.5f, 650, ink, lineHeight = 1.2f), maxLines = 1)
+    CssText(text, style = baseText().css(13.5f, 650, ink, lineHeight = 1.2f), maxLines = 1)
   }
 }

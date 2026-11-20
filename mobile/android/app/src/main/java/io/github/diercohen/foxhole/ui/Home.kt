@@ -31,7 +31,6 @@ import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.verticalScroll
@@ -103,7 +102,7 @@ fun FlagText(text: String, style: TextStyle, modifier: Modifier = Modifier, maxL
       }
     }
   }
-  BasicText(annotated, modifier, style = style.merge(TextStyle(textAlign = align)), maxLines = maxLines, overflow = TextOverflow.Ellipsis, inlineContent = inline)
+  CssText(annotated, modifier, style = style.merge(TextStyle(textAlign = align)), maxLines = maxLines, overflow = TextOverflow.Ellipsis, inlineContent = inline)
 }
 
 /** The window's glass panel (style.css .glass, Android's: no blur), its edge lit white at the top and in the phase's color below. */
@@ -145,7 +144,7 @@ fun Home(s: State, nav: Nav) {
   if (screen.phone) {
     // a phone's: one column that scrolls, the title bar on top of it, glass once the page is under it
     Box(Modifier.fillMaxSize().then(remote)) {
-      Column(Modifier.fillMaxSize().verticalScroll(scroll).windowInsetsPadding(WindowInsets.safeDrawing)) {
+      Column(Modifier.fillMaxSize().scrolls(scroll).windowInsetsPadding(WindowInsets.safeDrawing)) {
         Spacer(Modifier.height(60.dp))
         Box(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 14.dp)) { Hero(s, nav, orbFocus) }
       }
@@ -162,21 +161,21 @@ fun Home(s: State, nav: Nav) {
     // a TV's: the title bar, and under it a column that scrolls
     Column(Modifier.fillMaxSize().then(remote).windowInsetsPadding(WindowInsets.safeDrawing)) {
       TitleBar(s, nav)
-      Column(Modifier.weight(1f).verticalScroll(scroll).padding(start = 24.dp, end = 24.dp, bottom = 24.dp)) { Hero(s, nav, orbFocus) }
+      Column(Modifier.weight(1f).scrolls(scroll).padding(start = 24.dp, end = 24.dp, bottom = 24.dp)) { Hero(s, nav, orbFocus) }
     }
   }
-  // the orb can't be pressed while busy, and loses the remote's focus: it gets it back once it can
   val orbOn = s.phase != Phase.BUSY && s.signedIn
-  val sheetOpen = nav.sheet != null
+  // something over the home screen: a sheet, a dialog, the sign-in screen, Mozilla's page
+  val covered = nav.top != null
   // a TV's remote: on the orb at first (Compose would start on the title bar's first chip), once the window has it
-  // (before, a request is lost) and the screen is laid out; back on what opened a sheet as it closes; and on the orb
-  // again once it can be pressed, if it's nowhere (it lost it while busy)
+  // (before, a request is lost) and the screen is laid out; back on what opened what was over it as that goes; and on
+  // the orb if it's nowhere
   val windowFocused = LocalWindowInfo.current.isWindowFocused
   var first by remember { mutableStateOf(true) }
-  LaunchedEffect(screen.tv, orbOn, sheetOpen, windowFocused) {
-    if (!screen.tv || !orbOn || sheetOpen || !windowFocused || (!first && focused)) return@LaunchedEffect
+  LaunchedEffect(screen.tv, orbOn, covered, windowFocused, focused) {
+    if (!screen.tv || !orbOn || covered || !windowFocused || (!first && focused)) return@LaunchedEffect
     withFrameNanos {}
-    val back = if (first) null else nav.opener
+    val back = if (first) null else nav.backTo(null)
     if (back == null || !runCatching { back.requestFocus() }.getOrDefault(false)) runCatching { orbFocus.requestFocus() }
     first = false
   }
@@ -244,7 +243,7 @@ private fun Brand(phone: Boolean, word: Boolean) {
       },
     )
     if (word) {
-      BasicText(
+      CssText(
         "Foxhole",
         style = TextStyle(brush = linear(90f, Stop(Color.White), Stop(Color(0xFFFFD2B0), 0.55f), Stop(Color(0xFFFF9F6B))))
           .css(if (phone) 18f else 19f, 750, spacing = -0.02f, lineHeight = 1.2f),
@@ -277,7 +276,7 @@ private fun DataChip(s: State, phone: Boolean, words: Boolean, nav: Nav) {
     if (words) {
       Column {
         if (!phone) Key(if (r != null) w.t("Relay") else w.t("Data"), color = p.ink3, size = 10f, lineHeight = 1.15f, spacing = 0.14f)
-        BasicText(
+        CssText(
           if (r != null) w.t("{} sent", nf.format(r.relayed)) else if (u == null) "—" else if (u.unlimited) w.t("Unlimited") else w.t("{} left", u.left),
           style = baseText().css(13f, 650, lineHeight = 1.15f).merge(TextStyle(fontFeatureSettings = "tnum")),
           maxLines = 1,
@@ -300,7 +299,7 @@ fun Avatar(email: String?, size: Dp = 28.dp, radius: Dp = 10.dp) {
     contentAlignment = Alignment.Center,
   ) {
     if (picture != null) Image(picture, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
-    else BasicText((email?.firstOrNull() ?: '?').uppercase(), style = baseText().css(13f * size.value / 28f, 800, Color.White, lineHeight = 1f))
+    else CssText((email?.firstOrNull() ?: '?').uppercase(), style = baseText().css(13f * size.value / 28f, 800, Color.White, lineHeight = 1f))
   }
 }
 
@@ -357,7 +356,7 @@ private fun UpdatePill(up: Update, phone: Boolean, nav: Nav) {
     horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
   ) {
     Ico(R.drawable.ic_up, tint = Color.White)
-    if (!phone) BasicText(text, style = baseText().css(12.5f, 700, Color.White, lineHeight = 1.2f).merge(TextStyle(fontFeatureSettings = "tnum")), maxLines = 1)
+    if (!phone) CssText(text, style = baseText().css(12.5f, 700, Color.White, lineHeight = 1.2f).merge(TextStyle(fontFeatureSettings = "tnum")), maxLines = 1)
   }
 }
 
@@ -454,7 +453,7 @@ private fun Status(title: String, sub: String, screen: Screen) {
     }
   }
   Column(Modifier.width(IntrinsicSize.Max).widthIn(max = screen.w - 52.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-    BasicText(
+    CssText(
       shownTitle,
       Modifier.fillMaxWidth().graphicsLayer {
         alpha = swap.value
@@ -643,6 +642,6 @@ private fun Toast(s: State, nav: Nav, modifier: Modifier) {
     Box(
       Modifier.size(8.dp).boxShadow(CircleShape, 0.dp, 12.dp, 0.dp, tone).boxShadow(CircleShape, 0.dp, 0.dp, 3.dp, tone.copy(alpha = 0.22f)).background(tone, CircleShape),
     )
-    BasicText(msg.text, style = baseText().css(13f, 550), maxLines = 2, overflow = TextOverflow.Ellipsis, onTextLayout = { cut = it.hasVisualOverflow })
+    CssText(msg.text, style = baseText().css(13f, 550), maxLines = 2, overflow = TextOverflow.Ellipsis, onTextLayout = { cut = it.hasVisualOverflow })
   }
 }

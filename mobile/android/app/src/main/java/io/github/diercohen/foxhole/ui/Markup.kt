@@ -32,6 +32,10 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 
@@ -54,7 +58,7 @@ private enum class Bg(val pad: Float, val radius: Float, val fill: Float, val ed
   CODE(6f, 6f, 0.07f, false),
 }
 
-private val TAG = Regex("""<(/?)([a-zA-Z][a-zA-Z0-9]*)((?:\s+[a-zA-Z_:][-a-zA-Z0-9_:.]*(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'>]+))?)*)\s*(/?)>""")
+private val TAG = Regex("""<(/?)([a-zA-Z][a-zA-Z0-9-]*)((?:\s+[a-zA-Z_:][-a-zA-Z0-9_:.]*(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'>]+))?)*)\s*(/?)>""")
 private val ATTR = Regex("""([a-zA-Z_:][-a-zA-Z0-9_:.]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?""")
 private val ENTITY = Regex("""&(#x?[0-9a-fA-F]+|[a-zA-Z]+);""")
 private val NAMED = mapOf("amp" to "&", "lt" to "<", "gt" to ">", "quot" to "\"", "apos" to "'", "nbsp" to " ", "rarr" to "→", "larr" to "←", "middot" to "·", "hellip" to "…", "mdash" to "—", "ndash" to "–")
@@ -78,10 +82,18 @@ private const val PAD = "pad:"
 
 /**
  * The words' markup as styled text: <b> and <strong> bold, <em> and <i> italic, <code> and <kbd> monospace in a box,
- * <br> a new line, and a <button>, <a> or <span class="link"> a pill that `onTap` hears. A pill doesn't break across
- * lines, as the window's (white-space: nowrap).
+ * <br> a new line, and a <button>, <a> or <span class="link"> a pill that `onTap` hears (null: no link in the text).
+ * A pill doesn't break across lines, as the window's (white-space: nowrap). `taps`, if given, gets each pill's, and the
+ * text marks where each one is ("tap" annotations: its place there).
  */
-fun markup(html: String, mono: androidx.compose.ui.text.font.FontFamily, pill: SpanStyle, onTap: ((Tap) -> Unit)?): AnnotatedString = buildAnnotatedString {
+fun markup(
+  html: String,
+  mono: androidx.compose.ui.text.font.FontFamily,
+  pill: SpanStyle,
+  onTap: ((Tap) -> Unit)?,
+  bold: SpanStyle = SpanStyle(fontWeight = FontWeight(650)),
+  taps: MutableList<Tap>? = null,
+): AnnotatedString = buildAnnotatedString {
   data class Open(val tag: String, val tap: Tap?, val bg: Bg?, val styleAt: Int, val start: Int)
   val open = ArrayList<Open>()
   var at = 0
@@ -106,9 +118,10 @@ fun markup(html: String, mono: androidx.compose.ui.text.font.FontFamily, pill: S
           appendInlineContent(PAD + o.bg.name, " ")
           addStringAnnotation("bg", o.bg.name, o.start, length)
         }
-        if (o.tap != null && onTap != null) {
+        if (o.tap != null) {
           val tap = o.tap
-          addLink(LinkAnnotation.Clickable(tap.tag, TextLinkStyles(pill), { onTap(tap) }), o.start, length)
+          taps?.let { addStringAnnotation("tap", it.size.toString(), o.start, length); it += tap }
+          if (onTap != null) addLink(LinkAnnotation.Clickable(tap.tag, TextLinkStyles(pill), { onTap(tap) }), o.start, length)
         }
         if (o.styleAt >= 0) pop(o.styleAt)
       }
@@ -120,7 +133,7 @@ fun markup(html: String, mono: androidx.compose.ui.text.font.FontFamily, pill: S
     val cls = attrs["class"].orEmpty().split(' ')
     when (tag) {
       "br" -> append('\n')
-      "b", "strong" -> open += Open(tag, null, null, pushStyle(SpanStyle(fontWeight = FontWeight(650))), length)
+      "b", "strong" -> open += Open(tag, null, null, pushStyle(bold), length)
       "em", "i" -> open += Open(tag, null, null, pushStyle(SpanStyle(fontStyle = FontStyle.Italic)), length)
       "small" -> open += Open(tag, null, null, pushStyle(SpanStyle(fontSize = 0.85.em)), length)
       "code", "kbd" -> {
@@ -151,7 +164,8 @@ fun markup(html: String, mono: androidx.compose.ui.text.font.FontFamily, pill: S
 
 /**
  * Words with markup, drawn: `html` as `markup` reads it, in `style`, its pills' taps to `onTap`. Plain words are drawn
- * as they are, the same.
+ * as they are, the same. On a TV, each pill is a control of its own the remote goes to, over it (Compose's links
+ * don't take the remote's focus), ringed as the window's :focus and pressed with OK.
  */
 @Composable
 fun Rich(
@@ -159,12 +173,17 @@ fun Rich(
   modifier: Modifier = Modifier,
   style: TextStyle = baseText(),
   maxLines: Int = Int.MAX_VALUE,
+  bold: Color = Color.Unspecified,
   onTap: (Tap) -> Unit = {},
 ) {
   val p = LocalPalette.current
+  val tv = LocalTv.current
   val tap by rememberUpdatedState(onTap)
   val pill = SpanStyle(fontWeight = FontWeight(650), color = p.ink2)
-  val text = remember(html, p.ink2) { markup(html, Mono, pill) { tap(it) } }
+  val taps = remember(html, p.ink2, bold, tv) { ArrayList<Tap>() }
+  val text = remember(html, p.ink2, bold, tv) {
+    markup(html, Mono, pill, if (tv) null else ({ t: Tap -> tap(t) }), SpanStyle(fontWeight = FontWeight(650), color = bold), taps)
+  }
   var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
   val size = if (style.fontSize == TextUnit.Unspecified) 14.sp else style.fontSize
   val d = LocalDensity.current
@@ -173,36 +192,130 @@ fun Rich(
       PAD + bg.name to InlineTextContent(Placeholder((bg.pad / size.value).em, 0.1.em, PlaceholderVerticalAlign.TextCenter)) { Box(Modifier) }
     }
   }
-  BasicText(
-    text,
-    modifier.drawBehind {
-      val l = layout ?: return@drawBehind
-      for (r in text.getStringAnnotations("bg", 0, text.length)) {
-        val bg = Bg.valueOf(r.item)
-        val h = with(d) { size.toPx() } * 1.2f + with(d) { 2.sp.toPx() }
-        val first = l.getLineForOffset(r.start)
-        val last = l.getLineForOffset((r.end - 1).coerceAtLeast(r.start))
-        for (line in first..last) {
-          val s = maxOf(r.start, l.getLineStart(line))
-          val e = minOf(r.end, l.getLineEnd(line))
-          if (e <= s) continue
-          val box = l.getPathForRange(s, e).getBounds()
-          val mid = (l.getLineTop(line) + l.getLineBottom(line)) / 2f
-          val corner = with(d) { bg.radius.sp.toPx() }.coerceAtMost(h / 2f)
-          val topLeft = Offset(box.left, mid - h / 2f)
-          val area = Size(box.width, h)
-          drawRoundRect(Color.White.copy(alpha = bg.fill), topLeft, area, CornerRadius(corner))
-          if (bg.edge) {
-            val w = with(d) { 1.sp.toPx() }
-            drawRoundRect(p.line, Offset(topLeft.x + w / 2, topLeft.y + w / 2), Size(area.width - w, area.height - w), CornerRadius(corner - w / 2), style = Stroke(w))
+  // a run's background: its line's middle, the pill's height (the text's, and a little)
+  fun pillHeight() = with(d) { size.toPx() } * 1.2f + with(d) { 2.sp.toPx() }
+  val lines = remember { IntArray(1) }
+  Box(modifier.cssLines(style, lines)) {
+    BasicText(
+      text,
+      Modifier.drawBehind {
+        val l = layout ?: return@drawBehind
+        for (r in text.getStringAnnotations("bg", 0, text.length)) {
+          val bg = Bg.valueOf(r.item)
+          val h = pillHeight()
+          val first = l.getLineForOffset(r.start)
+          val last = l.getLineForOffset((r.end - 1).coerceAtLeast(r.start))
+          for (line in first..last) {
+            val s = maxOf(r.start, l.getLineStart(line))
+            val e = minOf(r.end, l.getLineEnd(line))
+            if (e <= s) continue
+            val box = l.getPathForRange(s, e).getBounds()
+            val mid = (l.getLineTop(line) + l.getLineBottom(line)) / 2f
+            val corner = with(d) { bg.radius.sp.toPx() }.coerceAtMost(h / 2f)
+            val topLeft = Offset(box.left, mid - h / 2f)
+            val area = Size(box.width, h)
+            drawRoundRect(Color.White.copy(alpha = bg.fill), topLeft, area, CornerRadius(corner))
+            if (bg.edge) {
+              val w = with(d) { 1.sp.toPx() }
+              drawRoundRect(p.line, Offset(topLeft.x + w / 2, topLeft.y + w / 2), Size(area.width - w, area.height - w), CornerRadius(corner - w / 2), style = Stroke(w))
+            }
           }
         }
+      },
+      style = style,
+      maxLines = maxLines,
+      overflow = if (maxLines == Int.MAX_VALUE) TextOverflow.Clip else TextOverflow.Ellipsis,
+      inlineContent = inline,
+      onTextLayout = { layout = it; lines[0] = it.lineCount },
+    )
+    val l = layout
+    if (tv && l != null) {
+      for (r in text.getStringAnnotations("tap", 0, text.length)) {
+        val t = taps.getOrNull(r.item.toInt()) ?: continue
+        if (r.start >= l.layoutInput.text.length) continue
+        val line = l.getLineForOffset(r.start)
+        val end = minOf(r.end, l.getLineEnd(line))
+        if (end <= r.start) continue
+        val box = l.getPathForRange(r.start, end).getBounds()
+        val h = pillHeight()
+        val mid = (l.getLineTop(line) + l.getLineBottom(line)) / 2f
+        Box(
+          Modifier
+            .layout { m, _ ->
+              val placed = m.measure(Constraints.fixed(box.width.roundToInt().coerceAtLeast(1), h.roundToInt()))
+              layout(0, 0) { placed.place(box.left.roundToInt(), (mid - h / 2f).roundToInt()) }
+            }
+            .tap(999.dp, pressed = 0.97f, label = text.substring(r.start, r.end).trim()) { tap(t) },
+        )
       }
-    },
-    style = style,
-    maxLines = maxLines,
-    overflow = if (maxLines == Int.MAX_VALUE) TextOverflow.Clip else TextOverflow.Ellipsis,
-    inlineContent = inline,
-    onTextLayout = { layout = it },
-  )
+    }
+  }
+}
+
+/** Text put into HTML as text: its &, <, >, " and ' escaped (app.js esc). */
+fun esc(s: String?): String =
+  s.orEmpty().replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;")
+
+/** A piece of HTML read into a tree: an element, or text (as written, entities and all). */
+sealed interface Node {
+  /** As HTML again. */
+  fun html(): String
+}
+
+@Immutable
+data class Txt(val raw: String) : Node {
+  override fun html() = raw
+}
+
+@Immutable
+data class El(val tag: String, val attrs: Map<String, String>, val kids: List<Node>) : Node {
+  fun has(cls: String) = cls in attrs["class"].orEmpty().split(' ')
+  operator fun get(name: String) = attrs[name]
+
+  /** What's in it, as HTML: what Rich draws. */
+  val inner: String get() = kids.joinToString("") { it.html() }
+
+  /** The elements in it, its text aside. */
+  val elements: List<El> get() = kids.filterIsInstance<El>()
+
+  override fun html() = "<$tag" + attrs.entries.joinToString("") { (k, v) -> " $k=\"${esc(v)}\"" } + ">" + inner + "</$tag>"
+}
+
+private val VOID = setOf("br", "img", "input", "hr", "use", "path", "circle", "rect")
+
+/**
+ * HTML read into its tree, forgivingly, as a browser does: an end tag closes what's open inside it too, and a stray one
+ * is passed over. Text between the blocks that's only spaces is left out.
+ */
+fun parseHtml(html: String): List<Node> {
+  class Open(val tag: String, val attrs: Map<String, String>) {
+    val kids = ArrayList<Node>()
+  }
+  val stack = arrayListOf(Open("", emptyMap()))
+  fun text(t: String) {
+    if (t.isNotEmpty()) stack.last().kids += Txt(t)
+  }
+  fun close() {
+    val o = stack.removeAt(stack.lastIndex)
+    stack.last().kids += El(o.tag, o.attrs, o.kids)
+  }
+  var at = 0
+  for (m in TAG.findAll(html)) {
+    text(html.substring(at, m.range.first))
+    at = m.range.last + 1
+    val tag = m.groupValues[2].lowercase()
+    if (m.groupValues[1] == "/") {
+      val i = stack.indexOfLast { it.tag == tag }
+      if (i > 0) while (stack.size > i) close()
+      continue
+    }
+    val attrs = ATTR.findAll(m.groupValues[3]).associate { a ->
+      a.groupValues[1].lowercase() to unescape(a.groupValues[2].ifEmpty { a.groupValues[3].ifEmpty { a.groupValues[4] } })
+    }
+    if (tag in VOID || m.groupValues[4] == "/") stack.last().kids += El(tag, attrs, emptyList())
+    else stack += Open(tag, attrs)
+  }
+  text(html.substring(at))
+  while (stack.size > 1) close()
+  return stack[0].kids.filter { it !is Txt || it.raw.isNotBlank() }
 }

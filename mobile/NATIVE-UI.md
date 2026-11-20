@@ -1,6 +1,6 @@
 # Android's native UI: the plan
 
-**Status (2026-11-20):** phases 0 and 1 done, on the `native-ui` branch, and the Logs of phase 7 (the toast opens them). The open decisions are at the end.
+**Status (2026-11-20):** phases 0, 1 and 2 done, on the `native-ui` branch, and the Logs of phase 7 (the toast opens them). The open decisions are at the end.
 
 Today the Android app (phones and Android TV) shows the desktop app's window (`gui/renderer`) in a WebView, inside
 React Native (`mobile/App.tsx`). This plan replaces both with native Kotlin screens (Jetpack Compose) that look and
@@ -149,7 +149,8 @@ The emulators run with `-gpu host`: with software rendering, they crash as soon 
 
 Android TV 12 (WebView 91) isn't among them. Google's image of it for Intel computers is x86 only, without ARM
 translation, and Foxhole has no x86 build of Node. It runs on an arm64 computer, such as a Mac with Apple Silicon. On
-the Linux computer, Mozilla's page on an old WebView is checked on Android 9, whose 66 is older.
+the Linux computer, Mozilla's page on an old WebView is checked on Android 9 (its image's WebView is 69, as is
+Chrome's on it; a phone never updated has 66).
 
 How testing changes:
 - `uiautomator dump` sees the native screens, where it saw nothing inside the WebView. Checks go by text, content
@@ -188,7 +189,10 @@ How testing changes:
 
 - **Two windows:** from the switch on, every change to what Android shows has to be made in Kotlin too.
 - **Mozilla's page on old WebViews** (66 on stock Android 9; 91 on Android TV 12, which the Linux computer can't
-  emulate): unknown until phase 2. Signing in from another device is the way around it.
+  emulate). Found in phase 2: on WebView 69 the page is blank (its scripts use `?.` and `globalThis`, Chrome 80). Below
+  80 the page isn't opened: the screen says which app to update, with *Open in Google Play* and *Sign in from another
+  device*. From 80 to 123 (124 is the oldest seen to work), the same screen comes up once the page's own scripts fail
+  to run (a SyntaxError, a ReferenceError, or a missing function, from accounts.firefox.com). TV 12's 91 is untried.
 - **Text fields on a TV:** the window keeps them read-only until OK, so the keyboard doesn't trap the remote. This gets
   tried early, on the Locations search (phase 3).
 - **Speed on old phones:** judged on release builds only. Endless animations stop while the app isn't on screen.

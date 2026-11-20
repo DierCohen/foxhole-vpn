@@ -229,8 +229,11 @@ fun Chip(label: String, start: Dp, end: Dp, onClick: () -> Unit, content: @Compo
   )
 }
 
-/** A badge (style.css .tier): free, on, the relay's, off, or the Shield card's New. */
-enum class TierKind { FREE, RELAY, OFF, NEW }
+/**
+ * A badge (style.css .tier): free, on, the relay's, off, the Shield card's New; and a location's paid (struck through)
+ * and no servers (plain words), neither on a ground.
+ */
+enum class TierKind { FREE, RELAY, OFF, NEW, PAID, NONE }
 
 @Composable
 fun Tier(text: String, kind: TierKind, modifier: Modifier = Modifier) {
@@ -240,13 +243,25 @@ fun Tier(text: String, kind: TierKind, modifier: Modifier = Modifier) {
     TierKind.RELAY -> Triple(RelayColors.text, Color(0x1FB76BFF), Color(0x4DB76BFF))
     TierKind.OFF -> Triple(p.ink3, Color.White.copy(alpha = 0.05f), p.line2)
     TierKind.NEW -> Triple(Color(0xFFFFB27A), Color(0xFF2A1810), Color(0x52FF7A1A))
+    TierKind.PAID, TierKind.NONE -> Triple(p.ink3, Color.Transparent, Color.Transparent)
   }
   val shape = RoundedCornerShape(999.dp)
+  val rtl = LocalType.current.rtl
+  if (kind == TierKind.PAID || kind == TierKind.NONE) {
+    val paid = kind == TierKind.PAID
+    CssText(
+      if (rtl || !paid) text else text.uppercase(),
+      modifier.padding(horizontal = if (paid) 2.dp else 8.dp, vertical = 4.dp),
+      style = baseText().css(if (paid) 10f else 11.5f, if (paid) 800 else 600, ink, spacing = if (rtl) 0f else if (paid) 0.1f else 0.04f)
+        .copy(textDecoration = if (paid) androidx.compose.ui.text.style.TextDecoration.LineThrough else null),
+    )
+    return
+  }
   val small = kind == TierKind.NEW
   CssText(
     if (LocalType.current.rtl) text else text.uppercase(),
     modifier.background(bg, shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, edge).padding(horizontal = if (small) 7.dp else 8.dp, vertical = if (small) 3.dp else 4.dp),
-    style = baseText().css(if (small) 9f else 10f, 800, ink, lineHeight = 1.2f, spacing = if (LocalType.current.rtl) 0f else 0.1f),
+    style = baseText().css(if (small) 9f else 10f, 800, ink, spacing = if (LocalType.current.rtl) 0f else 0.1f),
   )
 }
 
@@ -425,6 +440,7 @@ fun Btn(
   primary: Boolean = false,
   done: Boolean = false,
   enabled: Boolean = true,
+  relay: Boolean = false,
   onClick: () -> Unit,
 ) {
   val p = LocalPalette.current
@@ -440,7 +456,7 @@ fun Btn(
       .then(
         when {
           done -> Modifier.boxShadow(shape, 10.dp, 28.dp, (-12).dp, p.mint).background(linear(135f, p.mint, p.sky), shape)
-          primary -> Modifier.boxShadow(shape, 12.dp, 30.dp, (-12).dp, p.fox2).background(linear(135f, p.fox, p.fox2), shape)
+          primary -> Modifier.boxShadow(shape, 12.dp, 30.dp, (-12).dp, p.fox2).background(if (relay) linear(135f, RelayColors.a, RelayColors.b) else linear(135f, p.fox, p.fox2), shape)
             .insetShadow(shape, 1.dp, 0.dp, 0.dp, Color.White.copy(alpha = 0.35f))
           else -> Modifier.background(Color.White.copy(alpha = 0.06f), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line2)
         },

@@ -1,5 +1,9 @@
 package io.github.diercohen.foxhole.ui
 
+import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.composed
 import kotlin.math.ceil
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.TextLayoutResult
@@ -39,6 +43,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextMotion
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
@@ -236,9 +241,13 @@ fun Modifier.cssLines(style: TextStyle, lines: IntArray): Modifier = layout { m,
   }
 }
 
-/** The base text: the language's font, the window's ink. */
+/**
+ * The base text: the language's font, the window's ink. Its glyphs aren't hinted (TextMotion.Animated), as Chrome's
+ * aren't: hinted, they're narrower at small sizes (about 1% at 12px), and lines would break elsewhere than the window's.
+ */
 @Composable
-fun baseText(): TextStyle = TextStyle(fontFamily = LocalType.current.family, color = LocalPalette.current.ink).css(14f)
+fun baseText(): TextStyle =
+  TextStyle(fontFamily = LocalType.current.family, color = LocalPalette.current.ink, textMotion = TextMotion.Animated).css(14f)
 
 /** The language, its font and its way (right to left in Persian), and the window's text sizes, for what's inside. */
 @Composable
@@ -330,9 +339,22 @@ fun radial(cx: Float, cy: Float, vararg stops: Stop, rx: Float? = null, ry: Floa
 
 // ── CSS's box shadows ───────────────────────────────────────────────────────────────────────────────────────
 
-/** box-shadow: x y blur spread color, outside the shape. */
-fun Modifier.boxShadow(shape: Shape, y: Dp, blur: Dp, spread: Dp, color: Color, x: Dp = 0.dp): Modifier =
-  dropShadow(shape, Shadow(radius = blur, color = color, spread = spread, offset = DpOffset(x, y)))
+/**
+ * box-shadow: x y blur spread color. Only outside the shape, as CSS draws it: Compose's dropShadow draws under the shape
+ * too, and through a see-through background it would show (a lit row, a focused field), where the window's doesn't.
+ */
+fun Modifier.boxShadow(shape: Shape, y: Dp, blur: Dp, spread: Dp, color: Color, x: Dp = 0.dp): Modifier = composed {
+  val graphics = androidx.compose.ui.platform.LocalGraphicsContext.current
+  val painter = remember(shape, y, blur, spread, color, x) {
+    graphics.shadowContext.createDropShadowPainter(shape, Shadow(radius = blur, color = color, spread = spread, offset = DpOffset(x, y)))
+  }
+  drawWithCache {
+    val inside = androidx.compose.ui.graphics.Path().apply { addOutline(shape.createOutline(size, layoutDirection, this@drawWithCache)) }
+    onDrawBehind {
+      clipPath(inside, androidx.compose.ui.graphics.ClipOp.Difference) { with(painter) { draw(size) } }
+    }
+  }
+}
 
 /** box-shadow: inset x y blur spread color. */
 fun Modifier.insetShadow(shape: Shape, y: Dp, blur: Dp, spread: Dp, color: Color, x: Dp = 0.dp): Modifier =

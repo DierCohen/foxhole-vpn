@@ -153,6 +153,9 @@ class Nav {
   var line by mutableStateOf<String?>(null)
     private set
 
+  /** What's typed in the Locations' search: it stays as the sheet closes, as the window's field does. */
+  var search by mutableStateOf("")
+
   /** Counts the openings: a sheet's opening work is done again at each. */
   var opened by mutableIntStateOf(0)
     private set
@@ -275,6 +278,7 @@ fun App() {
           Onboard(s, nav)
           Dialogs(s, nav, high = true)
           WaitFor(s, nav, tv)
+          SayBlocked(s, nav)
         }
         SignInPage(nav)
         // three-button navigation (Android 9's too): its buttons on the status bar's glass, not over the page; a
@@ -292,6 +296,21 @@ fun App() {
   // the window's
   BackHandler {
     if (!nav.back()) activity?.moveTaskToBack(true)
+  }
+}
+
+/**
+ * Mozilla's VPN service found blocked again (app.js sayBlocked): its dialog, unless a relay's set up; it goes if one is
+ * set up meanwhile (from the sign-in screen, over it).
+ */
+@Composable
+private fun SayBlocked(s: State, nav: Nav) {
+  val seen = remember { intArrayOf(0) } // the core's count, as far as it was said
+  val relay = s.settings.relay != null
+  LaunchedEffect(s.blocked, relay) {
+    if (s.blocked > seen[0] && !relay) nav.show(DialogId.BLOCKED)
+    if (relay) nav.hide(DialogId.BLOCKED)
+    seen[0] = s.blocked
   }
 }
 
@@ -377,7 +396,7 @@ private fun Sheets(s: State, nav: Nav) {
     val shape = RoundedCornerShape(28.dp)
     Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(14.dp), contentAlignment = Alignment.CenterEnd) {
       Column(
-        Modifier.fillMaxHeight().width(minOf(if (wide) 760.dp else 520.dp, screen.w - 28.dp))
+        Modifier.fillMaxHeight().width(minOf(if (wide) 760.dp else if (showing == SheetId.LOCATIONS) 420.dp else 520.dp, screen.w - 28.dp))
           .graphicsLayer {
             translationX = (1f - slide) * (size.width + 40.dp.toPx()) * (if (rtl) -1f else 1f)
             val k = 0.98f + 0.02f * slide
@@ -403,8 +422,8 @@ private fun ColumnScope.Sheet(id: SheetId, s: State, nav: Nav) {
   val w = LocalWords.current
   when (id) {
     SheetId.LOGS -> Logs(nav)
-    // the rest come in phases 3 to 7 (NATIVE-UI.md)
-    SheetId.LOCATIONS -> SheetHead(R.drawable.ic_globe, w.t("Locations"), w.t("{} countries", s.countries.count { it.code != RELAY }), nav)
+    // the rest come in phases 4 to 7 (NATIVE-UI.md)
+    SheetId.LOCATIONS -> Locations(s, nav)
     SheetId.SPLIT -> SheetHead(R.drawable.ic_split, w.t("Split tunneling"), w.t("Choose which sites and apps use the VPN and which go direct."), nav)
     SheetId.SHIELD -> SheetHead(R.drawable.ic_shield, w.t("Shield"), w.t("Blocks ads, trackers, malware and more before they load."), nav)
     SheetId.SETTINGS -> SheetHead(R.drawable.ic_sliders, w.t("Settings"), w.t("The proxy, sharing it, and your account."), nav)

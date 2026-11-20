@@ -194,16 +194,20 @@ private fun Buttons(e: El, modifier: Modifier, onTap: (Tap) -> Unit) {
   }
 }
 
-/** Numbered steps (.steps): a badge in the fox's colors with each one's number, and its words; `margin` above and below. */
+/**
+ * Numbered steps (.steps): a badge in the fox's colors with each one's number (`relay`: the relay's violet and pink),
+ * and its words; `margin` above and below.
+ */
 @Composable
-fun Steps(items: List<String>, modifier: Modifier = Modifier, margin: Dp = 4.dp, onTap: (Tap) -> Unit = {}) {
+fun Steps(items: List<String>, modifier: Modifier = Modifier, margin: Dp = 4.dp, relay: Boolean = false, onTap: (Tap) -> Unit = {}) {
   val p = LocalPalette.current
   Column(modifier.fillMaxWidth().padding(vertical = margin), verticalArrangement = Arrangement.spacedBy(10.dp)) {
     items.forEachIndexed { i, html ->
       Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         val shape = RoundedCornerShape(9.dp)
         Box(
-          Modifier.size(26.dp).boxShadow(shape, 6.dp, 16.dp, (-6).dp, p.fox2).background(linear(135f, p.fox, p.fox2), shape),
+          Modifier.size(26.dp).boxShadow(shape, 6.dp, 16.dp, (-6).dp, if (relay) RelayColors.a else p.fox2)
+            .background(if (relay) linear(135f, RelayColors.a, RelayColors.b) else linear(135f, p.fox, p.fox2), shape),
           contentAlignment = Alignment.Center,
         ) { CssText("${i + 1}", style = baseText().css(12f, 800, Color.White, lineHeight = 1f)) }
         Rich(html, Modifier.weight(1f), style = baseText().css(13.5f, color = p.ink2, lineHeight = 1.55f), bold = p.ink, onTap = onTap)

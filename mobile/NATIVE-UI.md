@@ -1,6 +1,6 @@
 # Android's native UI: the plan
 
-**Status (2026-11-20):** phases 0, 1 and 2 done, on the `native-ui` branch, and the Logs of phase 7 (the toast opens them). The open decisions are at the end.
+**Status (2026-11-21):** phases 0 to 3 done, on the `native-ui` branch, and the Logs of phase 7 (the toast opens them). The open decisions are at the end.
 
 Today the Android app (phones and Android TV) shows the desktop app's window (`gui/renderer`) in a WebView, inside
 React Native (`mobile/App.tsx`). This plan replaces both with native Kotlin screens (Jetpack Compose) that look and
@@ -193,8 +193,11 @@ How testing changes:
   80 the page isn't opened: the screen says which app to update, with *Open in Google Play* and *Sign in from another
   device*. From 80 to 123 (124 is the oldest seen to work), the same screen comes up once the page's own scripts fail
   to run (a SyntaxError, a ReferenceError, or a missing function, from accounts.firefox.com). TV 12's 91 is untried.
-- **Text fields on a TV:** the window keeps them read-only until OK, so the keyboard doesn't trap the remote. This gets
-  tried early, on the Locations search (phase 3).
+- **Text fields on a TV:** the window keeps them read-only until OK, so the keyboard doesn't trap the remote. Tried on
+  the Locations search (phase 3): read-only isn't enough natively. A focused Compose field holds the keyboard's
+  connection, and the TV's keyboard takes the remote's arrows through it even while hidden. So until OK the search is a
+  plain control drawn like the field; OK puts the real field in its place with the keyboard up, and once the keyboard
+  goes, it's the plain control again, focused. The later phases' fields (Settings, Split tunneling) do the same.
 - **Speed on old phones:** judged on release builds only. Endless animations stop while the app isn't on screen.
 - **Google's Maven** (Compose, CameraX) isn't reachable from every network, so the first Gradle sync may need the VPN.
 - **The release key** is only in CI's secrets, and a local build is signed with the debug key. So the update end to end

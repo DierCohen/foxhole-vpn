@@ -27,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -72,21 +73,31 @@ enum class DialogId(val high: Boolean) {
 
   /** Why Foxhole would see the Wi-Fi's name, before Android asks (app.js askWifi). */
   WIFI(true),
+
+  /** Mozilla's VPN service blocked here, or not offered: a relay gets around it (app.js sayBlocked). */
+  BLOCKED(false),
+
+  /** The Locations' Relay, not set up yet: what it is, and getting one (index.html #relay-modal). */
+  RELAY_INTRO(false),
   ;
 
   /** Back: closed, as its Cancel. */
   fun dismiss(nav: Nav) = nav.hide(this)
 }
 
-/** The dialogs open, each in its frame, those under the sign-in screen first (`high`: those over it). */
+/**
+ * The dialogs open, each in its frame, those under the sign-in screen first (`high`: those over it); the last opened
+ * on top (one closing, under them).
+ */
 @Composable
 fun Dialogs(s: State, nav: Nav, high: Boolean) {
-  for (d in DialogId.entries) {
-    if (d.high != high) continue
+  for (d in DialogId.entries.sortedBy { nav.dialogs.indexOf(it) }) if (d.high == high) key(d) {
     when (d) {
       DialogId.TV_WAIT -> Frame(d, nav, width = 760.dp) { TvWait(s, nav) }
       DialogId.RELAY_WAIT -> Frame(d, nav, width = 760.dp, look = FrameLook.RELAY) { RelayWait(s, nav) }
       DialogId.WIFI -> Frame(d, nav) { Wifi(nav) }
+      DialogId.BLOCKED -> Frame(d, nav) { Blocked(s, nav) }
+      DialogId.RELAY_INTRO -> Frame(d, nav) { RelayIntro(nav) }
     }
   }
 }
@@ -271,7 +282,7 @@ fun TvPair(e: El, s: State, relay: Boolean, look: BlockLook, onTap: (Tap) -> Uni
       for (n in k.kids) {
         if (n !is El) continue
         when {
-          n.tag == "ol" -> Steps(n.elements.map { li -> li.elements.firstOrNull { it.tag == "span" }?.inner ?: li.inner }, margin = 0.dp, onTap = onTap)
+          n.tag == "ol" -> Steps(n.elements.map { li -> li.elements.firstOrNull { it.tag == "span" }?.inner ?: li.inner }, margin = 0.dp, relay = relay, onTap = onTap)
           n.has("tv-code") -> TvCode(plain(n.inner), narrow, relay)
           n.has("tv-net") -> TvNet(n, relay, onTap)
           n.tag == "p" -> Rich(n.inner, pMargin(look, n), style = blockText(look, n).copy(textAlign = if (narrow) TextAlign.Center else TextAlign.Start), onTap = onTap)
@@ -461,4 +472,100 @@ fun LockOrb(res: Int, relay: Boolean = false, colors: List<Color>? = null) {
       .insetShadow(shape, 1.dp, 0.dp, 0.dp, Color.White.copy(alpha = 0.45f)),
     contentAlignment = Alignment.Center,
   ) { Ico(res, size = 28.dp, tint = Color.White) }
+}
+
+// ── The relay's way through Mozilla's block (app.js sayBlocked, the phone's texts in setPlatform) ───────────
+
+/** A phone's or TV's relay is made on a computer, then brought here (app.js relayWait): its button's words. */
+@Composable
+private fun getRelay(): String = if (LocalTv.current) LocalWords.current.t("Get it from your phone or computer") else LocalWords.current.t("Get it from your computer")
+
+/**
+ * Mozilla's VPN service blocked here (#blocked-modal), or not offered in the country: why, and how a relay gets
+ * around it, made on a computer and brought here; in the relay's purple.
+ */
+@Composable
+private fun ColumnScope.Blocked(s: State, nav: Nav) {
+  val w = LocalWords.current
+  val tv = LocalTv.current
+  val text = blockText(BlockLook.DIALOG, null).copy(textAlign = TextAlign.Center)
+  LockOrb(R.drawable.ic_shield, relay = true)
+  Title(if (s.blockedRegion) w.t("Firefox VPN isn't offered in your country") else w.t("Mozilla's VPN service is blocked here"), BlockLook.DIALOG)
+  CssText(
+    when {
+      s.blockedRegion -> w.t("Mozilla turns away the VPN's sign-ins from your country's addresses.")
+      s.blockedHost == "vpn.mozilla.org" -> w.t("It seems your government or internet provider blocks Firefox's VPN service (vpn.mozilla.org) in your country.")
+      else -> w.t("It seems your government or internet provider blocks Mozilla's server for the VPN ({}) in your country.", s.blockedHost)
+    },
+    style = text,
+  )
+  CssText(w.t("A relay gets around it: a free script on your own Google account that asks Mozilla for Foxhole, from Google. It's made on a computer, then brought here:"), style = text)
+  val steps = w.t("<li><span>On a computer with Foxhole (Windows, Mac or Linux): <b>Settings</b> → <b>VPN relay</b> → <b>Set up step by step</b>. It takes a few minutes, and Foxhole shows each click.</span></li>") +
+    if (tv) w.t("<li><span>Pick <b>Get it from your phone or computer</b>: this TV shows a QR code and a 6-character code. On the computer, or a phone that has the relay, open <b>Settings</b> → <b>VPN relay</b> → <b>Send to a TV or phone</b>, then scan the QR code or type the code.</span></li>")
+    else w.t("<li><span>Tap <b>Get it from your computer</b>: this phone shows a 6-character code. On the computer, open <b>Settings</b> → <b>VPN relay</b> → <b>Send to a TV or phone</b>, and type it.</span></li>")
+  Steps(parseHtml(steps).filterIsInstance<El>().map { li -> li.elements.firstOrNull { it.tag == "span" }?.inner ?: li.inner }, relay = true)
+  RelayActions(
+    { Btn(w.t("Not now"), it) { nav.hide(DialogId.BLOCKED) } },
+    {
+      Btn(getRelay(), it, icon = R.drawable.ic_relay, primary = true, relay = true) {
+        nav.hide(DialogId.BLOCKED)
+        nav.show(DialogId.RELAY_WAIT)
+      }
+    },
+  )
+}
+
+/** The Locations' Relay, not set up (#relay-modal): what it is, and getting one made on a computer. */
+@Composable
+private fun ColumnScope.RelayIntro(nav: Nav) {
+  val w = LocalWords.current
+  val text = blockText(BlockLook.DIALOG, null).copy(textAlign = TextAlign.Center)
+  LockOrb(R.drawable.ic_relay, relay = true)
+  Title(w.t("Relay: your own way through"), BlockLook.DIALOG)
+  CssText(w.t("A free script on your own Google account fetches the web for you. Your internet provider sees only a visit to Google, so Relay gets through where Firefox VPN is blocked (e.g. Iran), and lets Foxhole reach Firefox VPN there too."), style = text)
+  CssText(w.t("It carries web pages only, and sites can still see your IP. Make it on a computer, where Foxhole shows each click, then send it to this phone."), style = text)
+  RelayActions(
+    { Btn(w.t("Not now"), it) { nav.hide(DialogId.RELAY_INTRO) } },
+    {
+      Btn(getRelay(), it, icon = R.drawable.ic_spark, primary = true, relay = true) {
+        nav.hide(DialogId.RELAY_INTRO)
+        nav.show(DialogId.RELAY_WAIT)
+      }
+    },
+  )
+}
+
+/**
+ * The relay dialogs' two buttons (style.css :is(#blocked-modal, #relay-modal) .actions): side by side, each as wide as
+ * its words and the room left shared; where they don't fit, one over the other, the relay's on top (wrap-reverse).
+ */
+@Composable
+private fun RelayActions(later: @Composable (Modifier) -> Unit, relay: @Composable (Modifier) -> Unit) {
+  androidx.compose.ui.layout.Layout(
+    content = {
+      later(Modifier)
+      relay(Modifier)
+    },
+    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+  ) { m, c ->
+    val gap = 10.dp.roundToPx()
+    val wa = m[0].maxIntrinsicWidth(c.maxHeight)
+    val wb = m[1].maxIntrinsicWidth(c.maxHeight)
+    if (wa + wb + gap <= c.maxWidth) {
+      val extra = (c.maxWidth - wa - wb - gap) / 2
+      val a = m[0].measure(androidx.compose.ui.unit.Constraints.fixedWidth(wa + extra))
+      val b = m[1].measure(androidx.compose.ui.unit.Constraints.fixedWidth(c.maxWidth - gap - a.width))
+      layout(c.maxWidth, maxOf(a.height, b.height)) {
+        a.placeRelative(0, 0)
+        b.placeRelative(a.width + gap, 0)
+      }
+    } else {
+      val a = m[0].measure(androidx.compose.ui.unit.Constraints.fixedWidth(c.maxWidth))
+      val b = m[1].measure(androidx.compose.ui.unit.Constraints.fixedWidth(c.maxWidth))
+      layout(c.maxWidth, a.height + gap + b.height) {
+        b.placeRelative(0, 0)
+        a.placeRelative(0, b.height + gap)
+      }
+    }
+  }
 }

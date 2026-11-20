@@ -34,6 +34,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
@@ -71,6 +73,9 @@ val LocalInk = staticCompositionLocalOf { Color.White }
 /** A TV, driven by a remote: its focus is shown (style.css body.tv :focus). */
 val LocalTv = staticCompositionLocalOf { false }
 
+/** Composed only to be measured (the title bar's fit), never shown: nothing in it can be pressed or take the remote's focus. */
+val LocalMeasuring = staticCompositionLocalOf { false }
+
 /** One of index.html's icons (res/drawable/ic_*), its stroke in `tint`. */
 @Composable
 fun Ico(res: Int, modifier: Modifier = Modifier, size: Dp = 18.dp, tint: Color = LocalInk.current) {
@@ -100,7 +105,9 @@ fun Modifier.tap(
   role: Role = Role.Button,
   onClick: () -> Unit,
 ) = composed {
+  if (LocalMeasuring.current) return@composed Modifier
   val source = remember { MutableInteractionSource() }
+  val me = remember { FocusRequester() }
   val down by source.collectIsPressedAsState()
   val focused by source.collectIsFocusedAsState()
   val tv = LocalTv.current
@@ -118,9 +125,18 @@ fun Modifier.tap(
       }
       if (focused && tv) focusRing(radius)
     }
-    .clickable(source, null, enabled, role = role, onClick = onClick)
+    .focusRequester(me)
+    .clickable(source, null, enabled, role = role) {
+      Pressed.last = me
+      onClick()
+    }
   if (label != null) m = m.semantics { contentDescription = label }
   m
+}
+
+/** The control last pressed: where a TV's remote goes back to as the sheet it opened closes. */
+object Pressed {
+  var last: FocusRequester? = null
 }
 
 /** A location's flag, round (style.css .flag): a glass bead, ringed in the phase's color when it's the one connected. */

@@ -148,9 +148,12 @@ fun Orb(
           else Modifier.boxShadow(CircleShape, 34.dp, 80.dp, (-20).dp, mix(p.a1, 0.8f)).boxShadow(CircleShape, 0.dp, 110.dp, (-14).dp, mix(p.a2, 0.6f)),
         )
         .focusRequester(focus)
-        .tap(999.dp, enabled = enabled, pressed = 0.95f, label = label) {
-          shocks += clock.value
-          onClick()
+        // pressed only when it can be (not while busy), but focusable all along: a TV's remote stays on it
+        .tap(999.dp, pressed = if (enabled) 0.95f else 1f, label = label) {
+          if (enabled) {
+            shocks += clock.value
+            onClick()
+          }
         }
         .drawBehind {
           val d = this.size.width

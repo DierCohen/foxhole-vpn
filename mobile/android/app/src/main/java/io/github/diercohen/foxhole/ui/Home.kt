@@ -6,6 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,6 +42,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,7 +50,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -59,6 +60,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
@@ -137,10 +139,9 @@ fun Home(s: State, nav: Nav) {
   val screen = LocalScreen.current
   val scroll = rememberScrollState()
   val orbFocus = remember { FocusRequester() }
-  val group = remember { FocusRequester() }
   var focused by remember { mutableStateOf(false) }
-  // a TV's remote: on the orb from the start, back where it was in the home screen as a sheet closes
-  val remote = Modifier.focusRequester(group).onFocusChanged { focused = it.hasFocus }.focusRestorer(orbFocus)
+  // whether a TV's remote is in the home screen (not in a sheet, nor nowhere)
+  val remote = Modifier.onFocusChanged { focused = it.hasFocus }.focusGroup()
   if (screen.phone) {
     // a phone's: one column that scrolls, the title bar on top of it, glass once the page is under it
     Box(Modifier.fillMaxSize().then(remote)) {
@@ -167,13 +168,19 @@ fun Home(s: State, nav: Nav) {
   // the orb can't be pressed while busy, and loses the remote's focus: it gets it back once it can
   val orbOn = s.phase != Phase.BUSY && s.signedIn
   val sheetOpen = nav.sheet != null
-  LaunchedEffect(screen.tv, orbOn, sheetOpen) {
-    if (screen.tv && orbOn && !sheetOpen && !focused) runCatching { group.requestFocus() }
+  // a TV's remote: on the orb at first (Compose would start on the title bar's first chip), once the window has it
+  // (before, a request is lost) and the screen is laid out; back on what opened a sheet as it closes; and on the orb
+  // again once it can be pressed, if it's nowhere (it lost it while busy)
+  val windowFocused = LocalWindowInfo.current.isWindowFocused
+  var first by remember { mutableStateOf(true) }
+  LaunchedEffect(screen.tv, orbOn, sheetOpen, windowFocused) {
+    if (!screen.tv || !orbOn || sheetOpen || !windowFocused || (!first && focused)) return@LaunchedEffect
+    withFrameNanos {}
+    val back = if (first) null else nav.opener
+    if (back == null || !runCatching { back.requestFocus() }.getOrDefault(false)) runCatching { orbFocus.requestFocus() }
+    first = false
   }
 }
-
-/** The status bar's glass, and the title bar's (style.css body.android::before, ::after). */
-private val BAR = Color(0xF507060C)
 
 // ── The title bar ────────────────────────────────────────────────────────────────────────────
 
@@ -190,7 +197,9 @@ private fun TitleBar(s: State, nav: Nav) {
     val loose = c.copy(minWidth = 0, maxWidth = Constraints.Infinity)
     var level = 0
     while (level < 3) {
-      val need = subcompose("measure$level") { BarItems(s, nav, level, measuring = true) }.sumOf { it.measure(loose).width }
+      val need = subcompose("measure$level") {
+        androidx.compose.runtime.CompositionLocalProvider(LocalMeasuring provides true) { BarItems(s, nav, level, measuring = true) }
+      }.sumOf { it.measure(loose).width }
       if (need <= c.maxWidth) break
       level++
     }

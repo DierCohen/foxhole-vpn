@@ -26,7 +26,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.tappableElement
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
+import androidx.compose.foundation.layout.windowInsetsEndWidth
+import androidx.compose.foundation.layout.windowInsetsStartWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -90,6 +95,9 @@ import kotlinx.coroutines.launch
 
 // The screens' frame: the backdrop, the home screen, a sheet over it (one at a time, as the window's), and Back.
 
+/** The status bar's glass, the title bar's and the navigation buttons' (style.css body.android::before, ::after). */
+val BAR = Color(0xF507060C)
+
 /** The screen's measures and kind, for style.css's layouts. */
 @Stable
 data class Screen(val w: Dp, val h: Dp, val tv: Boolean) {
@@ -123,8 +131,13 @@ class Nav {
   var opened by mutableIntStateOf(0)
     private set
 
+  /** The control that opened the sheet: a TV's remote goes back to it as the sheet closes. */
+  var opener: FocusRequester? = null
+    private set
+
   /** Opens a sheet (app.js showSheet), and tells the core of the ones it gets ready for. */
   fun open(id: SheetId, line: String? = null) {
+    if (sheet == null) opener = Pressed.last
     this.line = line
     sheet = id
     opened++
@@ -168,6 +181,14 @@ fun App() {
         if (s != null) {
           Home(s, nav)
           Sheets(s, nav)
+        }
+        // three-button navigation (Android 9's too): its buttons on the status bar's glass, not over the page; a
+        // gesture bar has none, and stays clear
+        Box(Modifier.fillMaxSize()) {
+          val bars = WindowInsets.tappableElement
+          Spacer(Modifier.align(Alignment.BottomCenter).fillMaxWidth().windowInsetsBottomHeight(bars).background(BAR))
+          Spacer(Modifier.align(Alignment.CenterStart).fillMaxHeight().windowInsetsStartWidth(bars).background(BAR))
+          Spacer(Modifier.align(Alignment.CenterEnd).fillMaxHeight().windowInsetsEndWidth(bars).background(BAR))
         }
       }
     }

@@ -136,7 +136,13 @@ const STATES = {
   unentitled: { entitled: false, unentitledAsk: 1 },
   update: { update: { version: "10.0.0", auto: true, kind: "apk", phase: null, progress: null, via: null, ready: true, error: null, file: null, notes: null } },
   downloading: { update: { version: "10.0.0", auto: true, kind: "apk", phase: "downloading", progress: 42, via: "direct", ready: false, error: null, file: null, notes: null } },
-  message: { message: { tone: "error", text: "Couldn't connect: the server didn't answer", line: "connect DE: timed out", id: 7 } },
+  // an error too long for the toast's two lines: a tap on it opens the Logs at its line (#switch logs it, as the core does)
+  message: {
+    message: {
+      tone: "error", id: 7, line: true,
+      text: "Couldn't connect to Germany: the VPN server refused the connection on port 51820 twice in a row, so Foxhole will try another of its servers next time",
+    },
+  },
   notice: { notice: { title: "Signed in on another device", text: "This account is now also in use on a TV.", kind: "info", id: 3 } },
   blocked: { blocked: 2, blockedHost: "vpn.mozilla.org" },
   tv: { tv: true, wantGlobal: true },
@@ -156,6 +162,14 @@ function lay(s, over) {
     s[k] = v && typeof v === "object" && !Array.isArray(v) && was && typeof was === "object" && !Array.isArray(was) && ["settings", "split", "shield"].includes(k) ? { ...was, ...v } : v;
   }
   return s;
+}
+
+/** The log, as src/log.ts keeps it: "HH:MM:SS  text", its last 1000 lines. */
+const logLines = [];
+function stamp(msg) {
+  logLines.push(`${new Date().toTimeString().slice(0, 8)}  ${msg}`);
+  if (logLines.length > 1000) logLines.splice(0, logLines.length - 1000);
+  return logLines[logLines.length - 1];
 }
 
 /** src/split.ts splitSummary: "3 sites direct", "Iranian sites direct, 1 site direct", or null when nothing is split. */
@@ -209,9 +223,18 @@ export class Controller extends EventEmitter {
     }
     this.#s = s;
     this.#names = names;
-    this.emit("log", `stand-in: ${line}`);
+    this.#log(`stand-in: ${line}`);
+    // a warning's or error's line is its own text, logged (gui/controller.js)
+    if (s.message?.line === true) s.message.line = this.#log(s.message.text);
     this.emit("change");
     return `now: ${names.join(" ")}${json >= 0 ? " +json" : ""}`;
+  }
+
+  /** Logs a line, timestamped, and says it as the core does; its line, as logged. */
+  #log(msg) {
+    const line = stamp(msg);
+    this.emit("log", line);
+    return line;
   }
 
   #set(over) {
@@ -226,7 +249,7 @@ export class Controller extends EventEmitter {
   }
 
   async start() {
-    this.emit("log", "stand-in: started, its states on port 7787");
+    this.#log("stand-in: started, its states on port 7787");
     this.emit("change");
   }
 
@@ -289,7 +312,7 @@ export class Controller extends EventEmitter {
     this.#set({ news: null });
   }
   async logs() {
-    return ["stand-in: started", `stand-in: the state is ${this.#names.join(" ")}`];
+    return logLines.slice();
   }
   async avatars() {
     return {};
@@ -306,7 +329,9 @@ export class Controller extends EventEmitter {
   async checkEntitled() {}
   async reloadList() {}
   async copy() {}
-  async copyLogs() {}
+  async copyLogs() {
+    return logLines.length > 0; // the core's: copied, or nothing to copy yet
+  }
 }
 
 // what the window asks for that isn't above: answered with nothing, as a core that did it would
@@ -317,6 +342,6 @@ for (const name of [
   "dismissTrust", "connectAnyway",
 ])
   Controller.prototype[name] ??= async function () {
-    this.emit("log", `stand-in: ${name}`);
+    this.emit("log", stamp(`stand-in: ${name}`));
     return null;
   };

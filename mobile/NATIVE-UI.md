@@ -1,6 +1,6 @@
 # Android's native UI: the plan
 
-**Status (2026-11-20):** phase 0 done; phase 1 (Home) under way, on the `native-ui` branch. The open decisions are at the end.
+**Status (2026-11-20):** phases 0 and 1 done, on the `native-ui` branch, and the Logs of phase 7 (the toast opens them). The open decisions are at the end.
 
 Today the Android app (phones and Android TV) shows the desktop app's window (`gui/renderer`) in a WebView, inside
 React Native (`mobile/App.tsx`). This plan replaces both with native Kotlin screens (Jetpack Compose) that look and
@@ -127,7 +127,7 @@ same emulator.
 |---|---|---|
 | 0 | Compose in Gradle; the Kotlin client; the translations, with one test of `tr`; colors, fonts, icons, flags; the stand-in core; the VPN consent and Location answers (in `FoxholeActivity` today) for the new activity too | phone |
 | 1 | Home: header (update pill, data ring, account), background, orb with its dial and embers, status, mode switch, the five cards, toast (a tap opens the Logs at its line) | all three |
-| 2 | Sign-in screens and Mozilla's sign-in page; the TV's QR code and code | phone; Android 9 (WebView 66); TV |
+| 2 | Sign-in screens and Mozilla's sign-in page; the TV's QR code and code | phone; Android 9 (WebView 69); TV |
 | 3 | Locations (search, list, relay row); the Relay and Blocked dialogs | phone, TV |
 | 4 | Split tunneling, the app picker, the site check | phone, TV |
 | 5 | Shield: YouTube ads, block lists, custom rules | phone, TV |
@@ -138,7 +138,8 @@ same emulator.
 
 The test devices, on the Linux computer (Intel):
 - phone: `foxhole-phone` (Android 15, WebView 124)
-- Android 9: `foxhole-p` (stock WebView 66)
+- Android 9: `foxhole-p` (the Google APIs image, whose WebView is Chrome 69; an Android 9 phone never updated has 66).
+  The window doesn't run on it ("Update Chrome": it needs 111)
 - TV: `foxhole-tv` (Android TV 16, WebView 143)
 - all three: each of them
 - Waydroid (Android 13, WebView 111), for quick looks while a screen is built. Its adb is at `192.168.240.112:5555`

@@ -1,0 +1,259 @@
+package io.github.diercohen.foxhole.ui
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.LinearGradientShader
+import androidx.compose.ui.graphics.RadialGradientShader
+import androidx.compose.ui.graphics.Shader
+import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.shadow.Shadow
+import androidx.compose.ui.draw.dropShadow
+import androidx.compose.ui.draw.innerShadow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
+import io.github.diercohen.foxhole.R
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.sin
+
+// The window's look on Android (gui/renderer/style.css, its .android rules: solid panels, no blur): its colors, its
+// type, and CSS's gradients and box shadows as Compose draws them.
+
+/** style.css's :root colors; the account without Firefox's VPN turned on has them all in dark red (body[data-unentitled]). */
+@Immutable
+data class Palette(
+  val bg: Color = Color(0xFF07060C),
+  val ink: Color = Color(0xFFF6F3FB),
+  val fox: Color = Color(0xFFFF7A1A),
+  val fox2: Color = Color(0xFFFF3D6E),
+  val mint: Color = Color(0xFF2EF2B0),
+  val sky: Color = Color(0xFF45B6FF),
+  val violet: Color = Color(0xFF8B5CFF),
+  val amber: Color = Color(0xFFFFC247),
+  val rose: Color = Color(0xFFFF5A76),
+  /** The phase's two colors (body[data-phase]), gliding from one phase's to the next. */
+  val a1: Color = Color(0xFF8B5CFF),
+  val a2: Color = Color(0xFF45B6FF),
+  /** Text on the lit mode switch. */
+  val onInk: Color = Color.White,
+  val unentitled: Boolean = false,
+) {
+  val ink2 get() = ink.copy(alpha = 0.7f)
+  val ink3 get() = ink.copy(alpha = 0.46f)
+  val ink4 get() = ink.copy(alpha = 0.22f)
+  val line get() = Color.White.copy(alpha = 0.075f)
+  val line2 get() = Color.White.copy(alpha = 0.14f)
+}
+
+val LocalPalette = staticCompositionLocalOf { Palette() }
+
+/** The type: the language's fonts, sizes in the window's px (its WebView ignored the system's font size: textZoom 100). */
+@Immutable data class Type(val family: FontFamily, val rtl: Boolean)
+
+val LocalType = staticCompositionLocalOf { Type(FontFamily.Default, false) }
+
+/** The relay's purples, the window's .relay-zone and its buttons. */
+object RelayColors {
+  val a = Color(0xFFB76BFF)
+  val b = Color(0xFFFF6BD6)
+  val light = Color(0xFFE6B3FF)
+  val ink = Color(0xFFD9A0FF)
+  val text = Color(0xFFE6C2FF)
+}
+
+val MintText = Color(0xFF79FFCF)
+
+/** CSS's cubic-bezier(0.16, 1, 0.3, 1), the window's --out, and its --spring. */
+val Out = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
+val Spring = CubicBezierEasing(0.2f, 0.9f, 0.25f, 1.2f)
+
+/** color-mix(in oklab, a p, b): with transparent, a at that alpha. */
+fun mix(a: Color, p: Float, b: Color = Color.Transparent): Color =
+  if (b.alpha == 0f) a.copy(alpha = a.alpha * p) else lerp(b, a, p)
+
+private val variable = intArrayOf(400, 450, 500, 550, 600, 650, 700, 750, 800, 850, 900)
+
+/** Persian in Vazirmatn (its letters only, as the window's: the rest in the system's font), Russian in Golos Text. */
+private val vazirmatn = FontFamily(variable.map { w -> Font(R.font.vazirmatn, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w))) })
+private val golos = FontFamily(variable.map { w -> Font(R.font.golos_text, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w))) })
+
+/** A language's own font (the language switch's names are each in theirs). */
+fun familyFor(lang: String) = when (lang) {
+  "fa" -> vazirmatn
+  "ru" -> golos
+  else -> FontFamily.Default
+}
+
+val Mono = FontFamily.Monospace
+
+/** The phase's colors (style.css body[data-phase], data-relay, data-lost, data-unentitled), each gliding over 1.4 s. */
+@Composable
+fun phasePalette(s: State?): Palette {
+  val ph = s?.phase ?: Phase.OFF
+  val lost = s?.lost != null && ph != Phase.BUSY
+  val unentitled = s?.entitled == false
+  val relay = s?.relayOn == true
+  val (a1, a2, on) = when {
+    unentitled -> Triple(Color(0xFFC0182F), Color(0xFF7A0F1F), Color.White)
+    lost -> Triple(Color(0xFFFFC247), Color(0xFFFF9F1A), Color(0xFF1D1200))
+    ph == Phase.BUSY -> Triple(Color(0xFFFFC247), Color(0xFFFF7A1A), Color(0xFF1D1200))
+    ph == Phase.ON && relay -> Triple(Color(0xFFB76BFF), Color(0xFFFF6BD6), Color(0xFF1A0326))
+    ph == Phase.GLOBAL && relay -> Triple(Color(0xFFD35CFF), Color(0xFF7C5CFF), Color.White)
+    ph == Phase.ON -> Triple(Color(0xFF2EF2B0), Color(0xFF45B6FF), Color(0xFF03150F))
+    ph == Phase.GLOBAL -> Triple(Color(0xFFFF8A2A), Color(0xFFFF3D6E), Color.White)
+    else -> Triple(Color(0xFF8B5CFF), Color(0xFF45B6FF), Color.White)
+  }
+  val glide = tween<Color>(1400, easing = Out)
+  val g1 by animateColorAsState(a1, glide, label = "a1")
+  val g2 by animateColorAsState(a2, glide, label = "a2")
+  val base = if (!unentitled) Palette()
+  else Palette(
+    bg = Color(0xFF0C0507), fox = Color(0xFFC0182F), fox2 = Color(0xFF8E1024), mint = Color(0xFFE0384F), sky = Color(0xFFA3142A),
+    violet = Color(0xFF8E1024), amber = Color(0xFFD9364A), rose = Color(0xFFE0384F), unentitled = true,
+  )
+  return base.copy(a1 = g1, a2 = g2, onInk = on)
+}
+
+/** The window's text as it's set: 14px, 1.45 high, the line's room shared above and below as CSS does. */
+fun TextStyle.css(size: Float, weight: Int = 400, color: Color = Color.Unspecified, lineHeight: Float = 1.45f, spacing: Float = 0f): TextStyle =
+  merge(
+    TextStyle(
+      fontSize = size.sp, fontWeight = FontWeight(weight), color = color, lineHeight = lineHeight.em,
+      letterSpacing = spacing.em,
+      lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
+      platformStyle = PlatformTextStyle(includeFontPadding = false),
+    ),
+  )
+
+/** The base text: the language's font, the window's ink. */
+@Composable
+fun baseText(): TextStyle = TextStyle(fontFamily = LocalType.current.family, color = LocalPalette.current.ink).css(14f)
+
+/** The language, its font and its way (right to left in Persian), and the window's text sizes, for what's inside. */
+@Composable
+fun Themed(words: Words, palette: Palette, content: @Composable () -> Unit) {
+  val d = LocalDensity.current
+  CompositionLocalProvider(
+    LocalPalette provides palette,
+    LocalType provides Type(familyFor(words.lang), words.rtl),
+    LocalWords provides words,
+    LocalLayoutDirection provides if (words.rtl) LayoutDirection.Rtl else LayoutDirection.Ltr,
+    LocalDensity provides Density(d.density, 1f),
+    content = content,
+  )
+}
+
+val LocalWords = staticCompositionLocalOf { Words.EN }
+
+// ── CSS's gradients ─────────────────────────────────────────────────────────────────────────────────────────
+
+/** A color stop: where (0 to 1; null: spread between its neighbors, as CSS does), and its color. */
+data class Stop(val color: Color, val at: Float? = null)
+
+private fun placed(stops: List<Stop>): Pair<List<Color>, List<Float>> {
+  val at = stops.map { it.at }.toMutableList()
+  if (at.first() == null) at[0] = 0f
+  if (at.last() == null) at[at.lastIndex] = 1f
+  var i = 0
+  while (i < at.size) {
+    if (at[i] != null) {
+      i++
+      continue
+    }
+    val from = i - 1
+    var to = i
+    while (at[to] == null) to++
+    for (k in i until to) at[k] = at[from]!! + (at[to]!! - at[from]!!) * (k - from) / (to - from)
+    i = to
+  }
+  // CSS: a stop before the one ahead of it is moved up to it
+  for (k in 1 until at.size) if (at[k]!! < at[k - 1]!!) at[k] = at[k - 1]
+  return stops.map { it.color } to at.map { it!! }
+}
+
+/** linear-gradient(<angle>deg, …): 0 up, 90 to the right (the inline end's way: `rtl` mirrors it, as --end does). */
+fun linear(angle: Float, vararg stops: Stop): Brush = object : ShaderBrush() {
+  override fun createShader(size: Size): Shader {
+    val a = angle * PI.toFloat() / 180f
+    val dx = sin(a)
+    val dy = -cos(a)
+    val half = (abs(size.width * dx) + abs(size.height * dy)) / 2f // the gradient line's half length, as CSS has it
+    val c = Offset(size.width / 2f, size.height / 2f)
+    val (colors, at) = placed(stops.toList())
+    return LinearGradientShader(c - Offset(dx * half, dy * half), c + Offset(dx * half, dy * half), colors, at)
+  }
+
+  override fun equals(other: Any?) = other is ShaderBrush && other.toString() == toString()
+  override fun hashCode() = toString().hashCode()
+  override fun toString() = "linear($angle, ${stops.toList()})"
+}
+
+fun linear(angle: Float, a: Color, b: Color) = linear(angle, Stop(a), Stop(b))
+
+/**
+ * radial-gradient(circle at x y, …) or an ellipse's (`rx`, `ry`: its radii, as fractions of the box; by default the
+ * circle reaching the farthest corner, as CSS's). The center as fractions of the box.
+ */
+fun radial(cx: Float, cy: Float, vararg stops: Stop, rx: Float? = null, ry: Float? = null, radiusPx: Float? = null): Brush = object : ShaderBrush() {
+  override fun createShader(size: Size): Shader {
+    val c = Offset(size.width * cx, size.height * cy)
+    val far = max(
+      max(hypot(c.x, c.y), hypot(size.width - c.x, c.y)),
+      max(hypot(c.x, size.height - c.y), hypot(size.width - c.x, size.height - c.y)),
+    )
+    val (colors, at) = placed(stops.toList())
+    if (rx != null && ry != null) {
+      // an ellipse: a circle of its width, squeezed to its height
+      val r = rx * size.width
+      val m = android.graphics.Matrix().apply { setScale(1f, ry * size.height / r, c.x, c.y) }
+      return android.graphics.RadialGradient(c.x, c.y, r, colors.map { it.toArgb() }.toIntArray(), at.toFloatArray(), android.graphics.Shader.TileMode.CLAMP).apply { setLocalMatrix(m) }
+    }
+    return RadialGradientShader(c, radiusPx ?: far, colors, at)
+  }
+
+  override fun equals(other: Any?) = other is ShaderBrush && other.toString() == toString()
+  override fun hashCode() = toString().hashCode()
+  override fun toString() = "radial($cx, $cy, ${stops.toList()}, $rx, $ry, $radiusPx)"
+}
+
+
+// ── CSS's box shadows ───────────────────────────────────────────────────────────────────────────────────────
+
+/** box-shadow: x y blur spread color, outside the shape. */
+fun Modifier.boxShadow(shape: Shape, y: Dp, blur: Dp, spread: Dp, color: Color, x: Dp = 0.dp): Modifier =
+  dropShadow(shape, Shadow(radius = blur, color = color, spread = spread, offset = DpOffset(x, y)))
+
+/** box-shadow: inset x y blur spread color. */
+fun Modifier.insetShadow(shape: Shape, y: Dp, blur: Dp, spread: Dp, color: Color, x: Dp = 0.dp): Modifier =
+  innerShadow(shape, Shadow(radius = blur, color = color, spread = spread, offset = DpOffset(x, y)))

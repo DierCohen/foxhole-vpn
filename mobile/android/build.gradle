@@ -15,6 +15,9 @@ buildscript {
         classpath("com.android.tools.build:gradle")
         classpath("com.facebook.react:react-native-gradle-plugin")
         classpath("org.jetbrains.kotlin:kotlin-gradle-plugin")
+        // Compose's compiler, as the Kotlin Gradle plugin the build resolves (2.2.10, by React Native's plugin): the
+        // native screens (app/src/main/java/…/ui)
+        classpath("org.jetbrains.kotlin:compose-compiler-gradle-plugin:2.2.10")
     }
 }
 

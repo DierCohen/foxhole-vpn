@@ -63,6 +63,12 @@ function tagged(code) {
   return keys;
 }
 
+/** The native screens' t("…") (mobile/…/ui/*.kt, Words.t) as fa.js keys: a Kotlin string's escapes read, a raw string's too. */
+function kotlinWords(code) {
+  const unescape = (s) => s.replace(/\\(.)/g, (_, c) => ({ n: "\n", t: "\t" })[c] ?? c);
+  return [...code.matchAll(/(?:^|[^\w$])t\(\s*(?:"""([\s\S]*?)"""|"((?:[^"\\\n]|\\.)*)")/g)].map((m) => norm(m[1] ?? unescape(m[2])));
+}
+
 /** index.html's words: elements marked data-t whole (as app.js translatePage), then the texts, then the attributes read out. */
 function pageWords(html) {
   let body = html.slice(html.indexOf("<body")).replace(/<script[\s\S]*?<\/script>/g, "").replace(/<svg[\s\S]*?<\/svg>/g, "");
@@ -83,6 +89,10 @@ const sources = {
   "../mobile/node/main.mjs": tagged(read("../mobile/node/main.mjs")),
   "renderer/index.html": pageWords(read("renderer/index.html")),
 };
+// the phone's native screens (mobile/NATIVE-UI.md), each file's
+const kotlin = "../mobile/android/app/src/main/java/io/github/diercohen/foxhole/";
+const kotlinFiles = readdirSync(new URL(kotlin, import.meta.url), { recursive: true }).filter((f) => f.endsWith(".kt")).map((f) => kotlin + f);
+for (const f of kotlinFiles) if (f.includes("/ui/")) sources[f] = kotlinWords(read(f));
 const missing = (table) => new Set(Object.values(sources).flat().filter((k) => !(k in table) && !SAME.has(k)));
 if (process.argv.includes("--missing")) {
   for (const k of missing(process.argv.includes("ru") ? RU : FA)) console.log(JSON.stringify(k));
@@ -111,11 +121,10 @@ for (const [table, letters] of [[FA, /[؀-ۿ]|^[^A-Za-z]*$/], [RU, /[а-яё]|^[
 
 // no text that's gone: each piece of a key between its {} is in the code (the core's words too: controller.js, updater.js, src/, and
 // the phone's Kotlin), a list's ", " beside a {} aside
-const kotlin = "../mobile/android/app/src/main/java/io/github/diercohen/foxhole/";
 const code = ["renderer/app.js", "renderer/index.html", "controller.js", "updater.js", "tray.js", "main.js", "../mobile/node/main.mjs"]
   .concat(readdirSync(new URL("../src/", import.meta.url)).filter((f) => f.endsWith(".ts")).map((f) => `../src/${f}`))
-  .concat(readdirSync(new URL(kotlin, import.meta.url)).map((f) => kotlin + f))
   .map((f) => norm(read(f)))
+  .concat(kotlinFiles.map((f) => norm(read(f).replace(/\\(["\\$'])/g, "$1")))) // a Kotlin string's \" as the text has it
   .join("\n");
 const coded = decode(code);
 for (const en of Object.keys(FA))

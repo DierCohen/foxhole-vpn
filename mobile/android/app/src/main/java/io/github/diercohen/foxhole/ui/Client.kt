@@ -1,0 +1,146 @@
+package io.github.diercohen.foxhole.ui
+
+import android.content.Context
+import android.util.Log
+import io.github.diercohen.foxhole.Core
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
+
+/** An action the core refused or that failed: its message, as the core says it (English: tr() translates it). */
+class ActError(message: String) : Exception(message)
+
+/**
+ * The native screens' way to the core (Core.kt), as www/phone.js was the window's: the latest state, in the language
+ * Settings has, the log, and the actions, each answered by its reply. One for the process: the core outlives the
+ * screens while connected, and so does what it last said.
+ */
+object Client {
+  private const val TAG = "foxhole"
+  private const val LOG_LINES = 1000
+
+  private val raw = MutableStateFlow<State?>(null) // as the core said it, in English
+  private val shown = MutableStateFlow<State?>(null)
+  private val words = MutableStateFlow(Words.EN)
+  private val lines = MutableStateFlow<List<String>>(emptyList())
+  private val signIn = MutableStateFlow(false)
+
+  /** The state, its words in the screens' language (Words.localize); null till the core first says it. */
+  val state: StateFlow<State?> = shown.asStateFlow()
+
+  /** The screens' language and its words: Settings' (the state's), else as it was last time. */
+  val language: StateFlow<Words> = words.asStateFlow()
+
+  /** The log, its last 1000 lines. */
+  val log: StateFlow<List<String>> = lines.asStateFlow()
+
+  /** Mozilla's sign-in page is wanted: the core asks for it, and puts it away once it's signed in with. */
+  val signingIn: StateFlow<Boolean> = signIn.asStateFlow()
+
+  /** For what's done after a tap and needn't be waited for. */
+  val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+  private val waiting = ConcurrentHashMap<Long, CompletableDeferred<Any?>>()
+  // its own ids, far from the window's (phone.js counts from 1): both hear every reply while both are in the app
+  private val seq = AtomicLong(1_000_000)
+  private var started = false
+  private lateinit var app: Context
+
+  /** Starts the core (once), and listens to it. */
+  fun start(context: Context) {
+    synchronized(this) {
+      if (!started) {
+        started = true
+        app = context.applicationContext
+        words.value = Words.load(app, Words.saved(app))
+        Core.listeners += ::received
+      }
+    }
+    Core.start(context)
+  }
+
+  private fun received(line: String) {
+    val m = try {
+      JSONObject(line)
+    } catch (e: JSONException) {
+      return
+    }
+    when (m.optString("t")) {
+      "state" -> try {
+        val s = State.parse(m.getJSONObject("s"))
+        raw.value = s
+        val lang = s.settings.lang ?: "en"
+        if (lang != words.value.lang) words.value = Words.load(app, lang).also { Words.save(app, lang) }
+        shown.value = words.value.localize(s)
+      } catch (e: Exception) {
+        Log.w(TAG, "the state: ${e.message}", e)
+      }
+      "log" -> {
+        val added = m.optJSONArray("lines").strings()
+        lines.value = (lines.value + added).takeLast(LOG_LINES)
+      }
+      "reply" -> {
+        val w = waiting.remove(m.optLong("id")) ?: return
+        if (m.has("error")) w.completeExceptionally(ActError(m.optString("error")))
+        else w.complete(m.opt("v").takeUnless { it == JSONObject.NULL })
+      }
+      "signIn" -> signIn.value = m.optBoolean("open", true)
+    }
+  }
+
+  /** Asks the core for an action (one of node/main.mjs ACTIONS) and waits for its answer: a JSON value, or null. */
+  suspend fun act(name: String, vararg args: Any?): Any? {
+    val id = seq.incrementAndGet()
+    val answer = CompletableDeferred<Any?>()
+    waiting[id] = answer
+    val list = JSONArray()
+    for (a in args) list.put(json(a))
+    Core.send(JSONObject().put("t", "act").put("id", id).put("name", name).put("args", list).toString())
+    return answer.await()
+  }
+
+  /** An action whose answer isn't waited for; a failure is logged (the core says it in the state too, where it matters). */
+  fun fire(name: String, vararg args: Any?) {
+    scope.launch {
+      try {
+        act(name, *args)
+      } catch (e: ActError) {
+        Log.w(TAG, "$name: ${e.message}")
+      }
+    }
+  }
+
+  /** A line of the app's own to the core: the sign-in page's, whether the app's on screen. */
+  fun send(line: JSONObject) = Core.send(line.toString())
+
+  /** The newest state, asked for (as app.js does after an account's notice): localized, and shown. */
+  suspend fun refresh() {
+    val v = act("state") as? JSONObject ?: return
+    val s = State.parse(v)
+    raw.value = s
+    shown.value = words.value.localize(s)
+  }
+
+  /** The Logs opened: all the core has, from its start. */
+  suspend fun loadLog() {
+    val all = act("logs") as? JSONArray ?: return
+    lines.value = all.strings().takeLast(LOG_LINES)
+  }
+
+  private fun json(v: Any?): Any = when (v) {
+    null -> JSONObject.NULL
+    is Map<*, *> -> JSONObject().apply { for ((k, x) in v) put(k.toString(), json(x)) }
+    is List<*> -> JSONArray().apply { for (x in v) put(json(x)) }
+    else -> v
+  }
+}

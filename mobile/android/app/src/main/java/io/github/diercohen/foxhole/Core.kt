@@ -15,7 +15,8 @@ import kotlin.concurrent.thread
 /**
  * Foxhole's core: Node, running node/main.mjs (the desktop app's Controller), once per process. It starts with the
  * window and outlives it while connected (FoxholeService keeps the process). A socket pair carries lines of JSON:
- * what the core asks of the phone is answered by Phone, the rest goes to the window (FoxholeModule).
+ * what the core asks of the phone is answered by Phone, the rest goes to the screens' listeners (the native screens'
+ * ui.Client, and the window's FoxholeModule while it's there).
  */
 object Core {
   private const val TAG = "foxhole"
@@ -31,8 +32,8 @@ object Core {
   private var mine: ParcelFileDescriptor? = null // this side of the socket pair
   private var out: FileOutputStream? = null
 
-  /** The window's, while there's one. */
-  @Volatile var listener: ((String) -> Unit)? = null
+  /** What hears the lines that aren't Phone's. */
+  val listeners = java.util.concurrent.CopyOnWriteArraySet<(String) -> Unit>()
 
   @Synchronized
   fun start(context: Context) {
@@ -72,7 +73,7 @@ object Core {
       return
     }
     if (msg.optString("t") == "ask") Phone.ask(ctx, msg.getInt("id"), msg.getString("cmd"), msg.optJSONObject("args") ?: JSONObject())
-    else listener?.invoke(line)
+    else for (l in listeners) l(line)
   }
 
   /** The core's files, out of the app's assets into its own folder: again once the app is installed anew or updated. */

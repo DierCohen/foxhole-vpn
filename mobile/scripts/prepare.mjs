@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const mobile = join(dirname(fileURLToPath(import.meta.url)), "..");
 const root = join(mobile, "..");
@@ -71,6 +71,15 @@ writeFileSync(join(project, "package.json"), JSON.stringify({ name: "foxhole-cor
 for (const f of ["controller.js", "updater.js"]) cpSync(join(root, "gui", f), join(project, f));
 for (const f of ["fa.js", "ru.js"]) cpSync(join(root, "gui/renderer", f), join(project, f)); // the notification's words
 cpSync(join(mobile, "node/main.mjs"), join(project, "main.mjs"));
+
+// The native screens' words (ui/Words.kt): fa.js's and ru.js's, by their English, and their locations' names
+if (!ios) {
+  for (const f of ["fa.js", "ru.js"]) await import(pathToFileURL(join(root, "gui/renderer", f)).href);
+  const words = join(assets, "words");
+  mkdirSync(words, { recursive: true });
+  for (const [lang, table, countries] of [["fa", globalThis.FA, globalThis.FA_COUNTRIES], ["ru", globalThis.RU, globalThis.RU_COUNTRIES]])
+    writeFileSync(join(words, `${lang}.json`), JSON.stringify({ words: table, countries }));
+}
 cpSync(join(root, "dist"), join(project, "dist"), { recursive: true, filter: (src) => !src.endsWith(".png") }); // the screenshots are the window's
 
 // The window: the desktop's page, with the bridge to the app (www/phone.js) before its script, and the relay setup's

@@ -1,6 +1,6 @@
 # Android's native UI: the plan
 
-**Status (2026-11-20):** planned, not started. The open decisions are at the end.
+**Status (2026-11-20):** phase 0 done, on the `native-ui` branch. The open decisions are at the end.
 
 Today the Android app (phones and Android TV) shows the desktop app's window (`gui/renderer`) in a WebView, inside
 React Native (`mobile/App.tsx`). This plan replaces both with native Kotlin screens (Jetpack Compose) that look and
@@ -112,13 +112,16 @@ Not built, since Android doesn't show them:
 ## Phases
 
 The work happens on a branch, `native-ui`. Until the last phase, the Compose UI is a second activity in the same app,
-beside today's window, started with `adb shell am start`. Releases from main don't change.
+beside today's window, started with `adb shell am start -n io.github.diercohen.foxhole/.ui.NativeActivity`. Releases
+from main don't change.
 
 A stand-in core puts both in the same state, so each screen can be checked against today's window side by side on the
 same emulator.
-- It's a `controller.js` that sends fixed states, switched over a local port, and never shipped.
+- It's a `controller.js` that sends fixed states, switched over a local port, and never shipped: `standin/`, in a
+  debug build made with `./gradlew assembleDebug -Pstandin`. `node standin/switch.mjs connected low fa` switches it
+  (each word a state, laid over the ones before), and its `controller.js` lists them.
 - The states include signed out, connecting, connected, whole system, relay, no internet, low data and update ready.
-- On the TV emulator, which has no root, it's built into a test APK.
+- On the TV emulator and Waydroid, which have no root, it's built into a test APK.
 
 | # | What | Checked on |
 |---|---|---|
@@ -133,11 +136,19 @@ same emulator.
 | 8 | The other dialogs (update and its notes, offline, Firefox VPN not turned on, low data, notices, relay test, sign out); the remote on every screen | all three; the update end to end |
 | 9 | The switch-over release (below) | all three, then a real Android 9 phone |
 
-The emulators:
-- phone: `foxhole-test` (Android 15)
+The test devices, on the Linux computer (Intel):
+- phone: `foxhole-phone` (Android 15, WebView 124)
 - Android 9: `foxhole-p` (stock WebView 66)
-- TV: `foxhole-tv` (Android TV 12, WebView 91)
+- TV: `foxhole-tv` (Android TV 16, WebView 143)
 - all three: each of them
+- Waydroid (Android 13, WebView 111), for quick looks while a screen is built. Its adb is at `192.168.240.112:5555`
+  while its window is open. It isn't one of the three, since its speed says nothing about phones.
+
+The emulators run with `-gpu host`: with software rendering, they crash as soon as the screen draws.
+
+Android TV 12 (WebView 91) isn't among them. Google's image of it for Intel computers is x86 only, without ARM
+translation, and Foxhole has no x86 build of Node. It runs on an arm64 computer, such as a Mac with Apple Silicon. On
+the Linux computer, Mozilla's page on an old WebView is checked on Android 9, whose 66 is older.
 
 How testing changes:
 - `uiautomator dump` sees the native screens, where it saw nothing inside the WebView. Checks go by text, content
@@ -175,12 +186,15 @@ How testing changes:
 ## Risks
 
 - **Two windows:** from the switch on, every change to what Android shows has to be made in Kotlin too.
-- **Mozilla's page on old WebViews** (66 on stock Android 9, 91 on the TV emulator): unknown until phase 2. Signing in
-  from another device is the way around it.
+- **Mozilla's page on old WebViews** (66 on stock Android 9; 91 on Android TV 12, which the Linux computer can't
+  emulate): unknown until phase 2. Signing in from another device is the way around it.
 - **Text fields on a TV:** the window keeps them read-only until OK, so the keyboard doesn't trap the remote. This gets
   tried early, on the Locations search (phase 3).
 - **Speed on old phones:** judged on release builds only. Endless animations stop while the app isn't on screen.
 - **Google's Maven** (Compose, CameraX) isn't reachable from every network, so the first Gradle sync may need the VPN.
+- **The release key** is only in CI's secrets, and a local build is signed with the debug key. So the update end to end
+  (phase 8) needs an older build signed with the release key: the release's update won't install over a debug-signed
+  one. On the real Android 9 phone (phase 9), a local build installs only once the released app is removed.
 
 ## Open decisions (defaults until decided)
 

@@ -14,7 +14,7 @@ class FoxholeModule(context: ReactApplicationContext) : NativeFoxholeSpec(contex
   override fun getName() = NAME
 
   override fun start() {
-    Core.listener = listener
+    Core.listeners += listener
     Core.start(reactApplicationContext)
   }
 
@@ -29,7 +29,7 @@ class FoxholeModule(context: ReactApplicationContext) : NativeFoxholeSpec(contex
   }
 
   override fun invalidate() {
-    if (Core.listener === listener) Core.listener = null
+    Core.listeners -= listener
     super.invalidate()
   }
 

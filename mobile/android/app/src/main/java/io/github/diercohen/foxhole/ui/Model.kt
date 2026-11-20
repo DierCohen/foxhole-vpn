@@ -1,0 +1,351 @@
+package io.github.diercohen.foxhole.ui
+
+import androidx.compose.runtime.Immutable
+import org.json.JSONArray
+import org.json.JSONObject
+
+// The core's state (gui/controller.js state(), with node/main.mjs view()'s paused, wantGlobal and disguise), read into
+// immutable classes: Compose compares them by value, so a screen is drawn again only when what it shows changed (as
+// app.js's section() does). Only what the screens show is read.
+
+/** A string, or null where it's missing or null. */
+internal fun JSONObject.str(key: String): String? = if (isNull(key)) null else opt(key)?.toString()
+
+internal fun JSONObject.obj(key: String): JSONObject? = optJSONObject(key)
+
+internal fun <T> JSONArray?.map(each: (JSONObject) -> T): List<T> =
+  if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it)?.let(each) }
+
+internal fun JSONArray?.strings(): List<String> = if (this == null) emptyList() else (0 until length()).map { optString(it) }
+
+@Immutable data class Note(val tone: String, val text: String) {
+  companion object {
+    fun of(o: JSONObject?) = o?.let { Note(it.optString("tone"), it.optString("text")) }
+  }
+}
+
+@Immutable data class Message(val id: Int, val tone: String, val text: String, val line: String?)
+
+@Immutable
+data class Usage(
+  val unlimited: Boolean,
+  val left: String = "",
+  val max: String = "",
+  val reset: String? = null,
+  val fraction: Float = 0f,
+  val runsOut: String? = null,
+) {
+  companion object {
+    fun of(o: JSONObject?) = o?.let {
+      if (it.optBoolean("unlimited")) Usage(true)
+      else Usage(false, it.optString("left"), it.optString("max"), it.str("reset"), it.optDouble("fraction", 0.0).toFloat(), it.str("runsOut"))
+    }
+  }
+}
+
+@Immutable data class Country(val code: String, val name: String, val en: String, val locked: Boolean, val available: Boolean)
+
+@Immutable
+data class Auth(
+  val stage: String, // checking, choose, expired, offline, signin, console, blocked, ready
+  val error: String? = null,
+  val email: String? = null,
+  val id: String? = null,
+  val blocked: String? = null, // offline: the host found blocked
+  val net: String? = null, // offline: "offline" or "cut"
+)
+
+@Immutable
+data class Account(
+  val id: String,
+  val current: Boolean,
+  val firefox: Boolean,
+  val send: Boolean,
+  val email: String?,
+  val usage: Usage?,
+  val error: String?,
+)
+
+@Immutable data class Offline(val code: String?, val why: String?, val tries: Int, val checking: Boolean)
+
+@Immutable data class Notice(val id: Int, val kind: String?, val title: String, val text: String)
+
+@Immutable data class Low(val email: String?, val left: String)
+
+/** A QR code as the core draws it (qr.ts): `size` modules square, `path` the dark ones as SVG path data. */
+@Immutable data class Qr(val size: Int, val path: String) {
+  companion object {
+    fun of(o: JSONObject?) = o?.let { Qr(it.optInt("size"), it.optString("path")) }
+  }
+}
+
+@Immutable
+data class TvWait(
+  val code: String,
+  val host: String?,
+  val qr: Qr?,
+  val want: String?, // "signin" or "relay"
+  val fw: List<String>,
+  val error: String?,
+)
+
+@Immutable data class Proxy(val addr: String, val shared: Boolean)
+
+@Immutable data class Relay(val deploymentId: String, val set: Boolean)
+
+@Immutable
+data class Settings(
+  val share: Boolean,
+  val port: Int,
+  val username: String,
+  val password: String,
+  val relay: Relay?,
+  val lang: String?,
+)
+
+@Immutable data class ShareTg(val link: String, val qr: Qr?)
+
+@Immutable data class Rule(val match: String, val via: String, val hits: Int, val app: String?)
+
+@Immutable data class App(val id: String, val name: String)
+
+@Immutable
+data class Split(
+  val default: String, // "vpn" or "direct"
+  val defaultHits: Int,
+  val smart: Boolean,
+  val probe: Boolean,
+  val smartHits: Int,
+  val rules: List<Rule>,
+  val recent: List<String>,
+  val apps: List<App>?, // null: none here (iOS's)
+  val appsLoading: Boolean,
+  val canTypeApp: Boolean,
+  val icons: Int,
+)
+
+@Immutable data class BlockList(val id: String, val on: Boolean, val state: String?, val count: Int)
+
+@Immutable data class BlockRule(val match: String, val via: String)
+
+@Immutable data class Shield(val lists: List<BlockList>, val rules: List<BlockRule>, val youtube: Boolean)
+
+@Immutable data class RelayStats(val relayed: Long, val fronted: Long)
+
+@Immutable data class RelayStep(val text: String, val tone: String?)
+
+@Immutable
+data class RelayTest(
+  val id: Int,
+  val via: String?,
+  val from: String?,
+  val steps: List<RelayStep>,
+  val tone: String?, // done: ok, warn, error
+  val title: String,
+  val text: String,
+  val closed: Boolean,
+  val unsaved: Boolean,
+  val old: Boolean,
+)
+
+/** A run of the update's notes, as GitHub set it (update.ts Span). */
+@Immutable data class Span(val text: String, val code: Boolean, val b: Boolean, val i: Boolean, val s: Boolean, val href: String?)
+
+/** A heading, paragraph, list item or code block of the notes (update.ts Block). */
+@Immutable data class Block(val kind: String, val depth: Int, val mark: String, val spans: List<Span>)
+
+@Immutable data class Notes(val version: String, val blocks: List<Block>)
+
+@Immutable
+data class Update(
+  val version: String,
+  val auto: Boolean,
+  val phase: String?, // downloading, installing
+  val progress: Int?,
+  val via: String?, // direct, vpn, relay
+  val ready: Boolean,
+  val error: String?,
+  val file: String?,
+  val notes: List<Notes>?,
+)
+
+@Immutable data class Paused(val code: String?, val global: Boolean, val net: String?)
+
+@Immutable
+data class State(
+  val version: String,
+  val news: String?,
+  val netRules: Map<String, String>,
+  val update: Update?,
+  val auth: Auth,
+  val email: String?,
+  val countries: List<Country>,
+  val listError: String?,
+  val selected: String?,
+  val active: String?,
+  val global: String?,
+  val globalOn: Boolean,
+  val busy: Boolean,
+  val connecting: String?,
+  val offline: Offline?,
+  val lost: String?,
+  val message: Message?,
+  val usage: Usage?,
+  val accounts: List<Account>,
+  val avatars: Int,
+  val firefoxEmail: String?, // Firefox's account, where Firefox is signed in (computers only)
+  val low: Low?,
+  val notice: Notice?,
+  val entitled: Boolean?,
+  val unentitledAsk: Int,
+  val switched: Int,
+  val tv: Boolean, // an Android TV: signs in from another device, Whole system only
+  val tvWait: TvWait?,
+  val net: String?,
+  val netChecking: Boolean,
+  val ip: String?,
+  val ipChecking: Boolean,
+  val proxy: Proxy?,
+  val splitSummary: String?,
+  val wantGlobal: Boolean,
+  val settings: Settings,
+  val lanIp: String?,
+  val shareTg: ShareTg?,
+  val fwHint: List<String>?,
+  val settingsNote: Note?,
+  val split: Split,
+  val splitNote: Note?,
+  val shield: Shield,
+  val shieldNote: Note?,
+  val relayOn: Boolean,
+  val relayStats: RelayStats?,
+  val caOk: Boolean?,
+  val trustAsk: String?, // "relay" or "youtube"
+  val restoring: Boolean,
+  val blocked: Int,
+  val blockedRegion: Boolean,
+  val blockedHost: String?,
+  val relayGot: Int,
+  val relayTest: RelayTest?,
+  val relayOld: Boolean,
+  val paused: Paused?, // from the notification's Pause, or a network's rule
+  val disguise: String?, // Look like a calculator's code, while disguised
+) {
+  /** The window's phase (app.js phase()): its colors and the orb's look. */
+  val phase: Phase get() = when {
+    restoring || busy -> Phase.BUSY
+    globalOn -> Phase.GLOBAL
+    active != null -> Phase.ON
+    else -> Phase.OFF
+  }
+
+  val signedIn: Boolean get() = auth.stage == "ready"
+
+  fun country(code: String?): Country? = code?.let { c -> countries.find { it.code == c } }
+
+  companion object {
+    fun parse(o: JSONObject): State {
+      val sp = o.obj("split") ?: JSONObject()
+      val sh = o.obj("shield") ?: JSONObject()
+      val st = o.obj("settings") ?: JSONObject()
+      val auth = o.obj("auth") ?: JSONObject().put("stage", "checking")
+      return State(
+        version = o.optString("version"),
+        news = o.str("news"),
+        netRules = o.obj("netRules")?.let { r -> r.keys().asSequence().associateWith { r.optString(it) } } ?: emptyMap(),
+        update = o.obj("update")?.let { u ->
+          Update(
+            u.optString("version"), u.optBoolean("auto"), u.str("phase"), if (u.isNull("progress")) null else u.optInt("progress"),
+            u.str("via"), u.optBoolean("ready"), u.str("error"), u.str("file"),
+            u.optJSONArray("notes")?.map { n ->
+              Notes(n.optString("version"), n.optJSONArray("blocks").map { b ->
+                Block(b.optString("kind"), b.optInt("depth"), b.optString("mark"), b.optJSONArray("spans").map { s ->
+                  Span(s.optString("text"), s.optBoolean("code"), s.optBoolean("b"), s.optBoolean("i"), s.optBoolean("s"), s.str("href"))
+                })
+              })
+            },
+          )
+        },
+        auth = Auth(auth.optString("stage", "checking"), auth.str("error"), auth.str("email"), auth.str("id"), auth.str("blocked"), auth.str("net")),
+        email = o.str("email"),
+        countries = o.optJSONArray("countries").map { c ->
+          Country(c.optString("code"), c.optString("name"), c.optString("name"), c.optBoolean("locked"), c.optBoolean("available"))
+        },
+        listError = o.str("listError"),
+        selected = o.str("selected"),
+        active = o.str("active"),
+        global = o.str("global"),
+        globalOn = o.optBoolean("globalOn"),
+        busy = o.optBoolean("busy"),
+        connecting = o.str("connecting"),
+        offline = o.obj("offline")?.let { Offline(it.str("code"), it.str("why"), it.optInt("tries"), it.optBoolean("checking")) },
+        lost = o.str("lost"),
+        message = o.obj("message")?.let { Message(it.optInt("id"), it.optString("tone"), it.optString("text"), it.str("line")) },
+        usage = Usage.of(o.obj("usage")),
+        accounts = o.optJSONArray("accounts").map { a ->
+          Account(a.optString("id"), a.optBoolean("current"), a.optBoolean("firefox"), a.optBoolean("send"), a.str("email"), Usage.of(a.obj("usage")), a.str("error"))
+        },
+        avatars = o.optInt("avatars"),
+        firefoxEmail = o.str("firefoxEmail"),
+        low = o.obj("low")?.let { Low(it.str("email"), it.optString("left")) },
+        notice = o.obj("notice")?.let { Notice(it.optInt("id"), it.str("kind"), it.optString("title"), it.optString("text")) },
+        entitled = if (o.isNull("entitled")) null else o.optBoolean("entitled"),
+        unentitledAsk = o.optInt("unentitledAsk"),
+        switched = o.optInt("switched"),
+        tv = o.optBoolean("tv"),
+        tvWait = o.obj("tvWait")?.let { w ->
+          TvWait(w.optString("code"), w.str("host"), Qr.of(w.obj("qr")), w.str("want"), w.optJSONArray("fw").strings(), w.str("error"))
+        },
+        net = o.str("net"),
+        netChecking = o.optBoolean("netChecking"),
+        ip = o.str("ip"),
+        ipChecking = o.optBoolean("ipChecking"),
+        proxy = o.obj("proxy")?.let { Proxy(it.optString("addr"), it.optBoolean("shared")) },
+        splitSummary = o.str("splitSummary"),
+        wantGlobal = o.optBoolean("wantGlobal"),
+        settings = Settings(
+          st.optBoolean("share"), st.optInt("port", 1080), st.optString("username"), st.optString("password"),
+          st.obj("relay")?.let { Relay(it.optString("deploymentId"), it.optBoolean("set")) }, st.str("lang"),
+        ),
+        lanIp = o.str("lanIp"),
+        shareTg = o.obj("shareTg")?.let { ShareTg(it.optString("link"), Qr.of(it.obj("qr"))) },
+        fwHint = o.optJSONArray("fwHint")?.strings(),
+        settingsNote = Note.of(o.obj("settingsNote")),
+        split = Split(
+          sp.optString("default", "vpn"), sp.optInt("defaultHits"), sp.optBoolean("smart"), sp.optBoolean("probe"), sp.optInt("smartHits"),
+          sp.optJSONArray("rules").map { r -> Rule(r.optString("match"), r.optString("via"), r.optInt("hits"), r.str("app")) },
+          sp.optJSONArray("recent").strings(),
+          if (sp.isNull("apps")) null else sp.optJSONArray("apps").map { a -> App(a.optString("id"), a.optString("name")) },
+          sp.optBoolean("appsLoading"), sp.optBoolean("canTypeApp"), sp.optInt("icons"),
+        ),
+        splitNote = Note.of(o.obj("splitNote")),
+        shield = Shield(
+          sh.optJSONArray("lists").map { l -> BlockList(l.optString("id"), l.optBoolean("on"), l.str("state"), l.optInt("count")) },
+          sh.optJSONArray("rules").map { r -> BlockRule(r.optString("match"), r.optString("via")) },
+          sh.optBoolean("youtube"),
+        ),
+        shieldNote = Note.of(o.obj("shieldNote")),
+        relayOn = o.optBoolean("relayOn"),
+        relayStats = o.obj("relayStats")?.let { RelayStats(it.optLong("relayed"), it.optLong("fronted")) },
+        caOk = if (o.isNull("caOk")) null else o.optBoolean("caOk"),
+        trustAsk = o.opt("trustAsk").let { if (it is String) it else if (it == true) "relay" else null },
+        restoring = o.optBoolean("restoring"),
+        blocked = o.optInt("blocked"),
+        blockedRegion = o.optBoolean("blockedRegion"),
+        blockedHost = o.str("blockedHost"),
+        relayGot = o.optInt("relayGot"),
+        relayTest = o.obj("relayTest")?.let { r ->
+          RelayTest(
+            r.optInt("id"), r.str("via"), r.str("from"), r.optJSONArray("steps").map { RelayStep(it.optString("text"), it.str("tone")) },
+            r.str("tone"), r.optString("title"), r.optString("text"), r.optBoolean("closed"), r.optBoolean("unsaved"), r.optBoolean("old"),
+          )
+        },
+        relayOld = o.optBoolean("relayOld"),
+        paused = o.obj("paused")?.let { Paused(it.str("code"), it.optBoolean("global"), it.str("net")) },
+        disguise = o.str("disguise"),
+      )
+    }
+  }
+}
+
+enum class Phase { OFF, BUSY, ON, GLOBAL }

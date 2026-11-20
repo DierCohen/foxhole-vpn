@@ -52,7 +52,7 @@ class FoxholeActivity : ReactActivity() {
   companion object {
     const val VPN_CONSENT = 0x5650
     const val LOCATION = 0x4c4f
-    /** The app on screen, if it is: what asks Android for the VPN, and opens Settings. */
-    @Volatile var shown: FoxholeActivity? = null
+    /** The app on screen, if it is (this window, or the native screens' ui.NativeActivity): what asks Android for the VPN, and opens Settings. */
+    @Volatile var shown: android.app.Activity? = null
   }
 }

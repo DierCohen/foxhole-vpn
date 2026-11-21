@@ -88,6 +88,9 @@ class SendDraft {
 
   /** What's found waiting; null: looking still. */
   var found by mutableStateOf<List<Waiting>?>(null)
+
+  /** The searches in a row that found nothing (app.js tvEmpty): from the third, a network that keeps devices apart is said. */
+  var empty by mutableIntStateOf(0)
   var scanning by mutableStateOf(false)
 
   /** What a TV waiting for one alone got, the relay: the dialog's in the relay's purple. */
@@ -262,6 +265,7 @@ fun ColumnScope.TvSend(s: State, nav: Nav) {
       } ?: emptyList()
       d.found = list
       if (list.isNotEmpty()) break
+      d.empty++
       delay(4000)
     }
   }
@@ -287,7 +291,10 @@ fun ColumnScope.TvSend(s: State, nav: Nav) {
     val names = f.orEmpty().joinToString(", ") { x -> if (x.want == "relay" && !relay) w.t("<b>{}</b>, for a VPN relay", esc(x.name)) else "<b>${esc(x.name)}</b>" }
     val html = when {
       f == null -> w.t("{}<span>Looking for TVs and phones on this network…</span>", "")
-      f.isEmpty() -> w.t("{}<span>Nothing's waiting here yet. Is the TV or phone showing its code, on the same network as this {}?</span>", "", dev)
+      f.isEmpty() && d.empty < 3 -> w.t("{}<span>Nothing's waiting here yet. Is the TV or phone showing its code, on the same network as this {}?</span>", "", dev)
+      // ~20 s of nothing: an office's, café's or hotel's Wi-Fi often keeps its devices from reaching each other
+      f.isEmpty() && relay -> w.t("{}<span>Still nothing. Some Wi-Fi networks (offices, cafés, hotels) keep devices from reaching each other: put both on another network for a minute, such as a phone's hotspot. Or type the relay in by hand: its Deployment ID and Auth key, from Settings → VPN relay here, go in the same place there.</span>", "")
+      f.isEmpty() -> w.t("{}<span>Still nothing. Some Wi-Fi networks (offices, cafés, hotels) keep devices from reaching each other: put both on another network for a minute, such as a phone's hotspot.</span>", "")
       relay -> w.t("{}<span>Waiting for your VPN relay: {}</span>", "", names)
       else -> w.t("{}<span>Waiting to sign in: {}</span>", "", names)
     }

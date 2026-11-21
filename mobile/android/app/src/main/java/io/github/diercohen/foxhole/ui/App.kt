@@ -196,6 +196,7 @@ class Nav {
     send.note = null
     send.sending = false
     send.found = null
+    send.empty = 0
     send.scanning = false
     send.gotRelay = false
     send.opened++

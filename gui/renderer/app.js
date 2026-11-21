@@ -1411,6 +1411,7 @@ const TEST_QR = ["18ltr", "mv5t", "wspp", "ws4d", "wr4t", "mywx", "18prz", "5j4"
 let canScan = null; // a promise: there's a camera API and a QR reader that works (not on Windows and Linux, nor phones without Google Play)
 let camera = null; // the camera's stream, while scanning
 let tvLooking = 0; // the search for TVs waiting, again while none is found
+let tvEmpty = 0; // the searches in a row that found nothing: from the third, a network that keeps devices apart is said
 
 async function scanWorks() {
   if (!("BarcodeDetector" in window) || !navigator.mediaDevices?.getUserMedia) return false;
@@ -1435,11 +1436,17 @@ function tvNote(tone, text) {
 
 function drawFound(tvs) {
   const relay = sendMode === "relay";
+  tvEmpty = tvs.length ? 0 : tvEmpty + 1;
   // a TV or phone waiting for a relay alone gets just that, from "Sign in a TV or phone" too (controller.js tvSend)
   const names = tvs.map((tv) => (tv.want === "relay" && !relay ? t`<b>${esc(tv.name)}</b>, for a VPN relay` : `<b>${esc(tv.name)}</b>`)).join(", ");
   $("#tvsend-found").innerHTML = tvs.length
     ? relay ? t`${icon("relay")}<span>Waiting for your VPN relay: ${names}</span>` : t`${icon("tv")}<span>Waiting to sign in: ${names}</span>`
-    : t`${icon(relay ? "relay" : "tv")}<span>Nothing's waiting here yet. Is the TV or phone showing its code, on the same network as this ${DEVICE}?</span>`;
+    : tvEmpty < 3
+      ? t`${icon(relay ? "relay" : "tv")}<span>Nothing's waiting here yet. Is the TV or phone showing its code, on the same network as this ${DEVICE}?</span>`
+      // ~20 s of nothing: an office's, café's or hotel's Wi-Fi often keeps its devices from reaching each other
+      : relay
+        ? t`${icon("relay")}<span>Still nothing. Some Wi-Fi networks (offices, cafés, hotels) keep devices from reaching each other: put both on another network for a minute, such as a phone's hotspot. Or type the relay in by hand: its Deployment ID and Auth key, from Settings → VPN relay here, go in the same place there.</span>`
+        : t`${icon("tv")}<span>Still nothing. Some Wi-Fi networks (offices, cafés, hotels) keep devices from reaching each other: put both on another network for a minute, such as a phone's hotspot.</span>`;
   $("#tvsend-found").classList.toggle("warn", !tvs.length);
   clearTimeout(tvLooking);
   if (!tvs.length && $("#tvsend-modal").classList.contains("on")) tvLooking = setTimeout(findTvs, 4000);
@@ -1478,6 +1485,7 @@ function tvSendOpen(mode = "signin") {
   drawSendNet();
   $("#tvsend-found").innerHTML = t`${icon(relay ? "relay" : "tv")}<span>Looking for TVs and phones on this network…</span>`;
   $("#tvsend-found").classList.remove("warn");
+  tvEmpty = 0;
   $("#tvsend-code").value = "";
   tvNote("", relay || accts.length ? "" : t`Sign in to a Mozilla account on this device first: Foxhole sends the other one a sign-in of it.`);
   $("#tvsend-modal").classList.add("on");

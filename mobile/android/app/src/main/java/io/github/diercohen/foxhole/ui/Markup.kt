@@ -80,8 +80,11 @@ fun plain(html: String): String = unescape(html.replace(Regex("""<br\s*/?>"""), 
 
 private const val PAD = "pad:"
 
+/** A word joiner: a run's padding stays on the line with its words, as an inline box's does in the window. */
+private const val JOIN = "\u2060"
+
 /**
- * The words' markup as styled text: <b> and <strong> bold, <em> and <i> italic, <code> and <kbd> monospace in a box,
+ * The words' markup as styled text: <b> and <strong> bold, <em> and <i> italic, <s> struck through, <code> and <kbd> monospace in a box,
  * <br> a new line, and a <button>, <a> or <span class="link"> a pill that `onTap` hears (null: no link in the text).
  * A pill doesn't break across lines, as the window's (white-space: nowrap). `taps`, if given, gets each pill's, and the
  * text marks where each one is ("tap" annotations: its place there).
@@ -115,6 +118,7 @@ fun markup(
       while (open.size > i) {
         val o = open.removeAt(open.lastIndex)
         if (o.bg != null) {
+          append(JOIN)
           appendInlineContent(PAD + o.bg.name, " ")
           addStringAnnotation("bg", o.bg.name, o.start, length)
         }
@@ -135,21 +139,25 @@ fun markup(
       "br" -> append('\n')
       "b", "strong" -> open += Open(tag, null, null, pushStyle(bold), length)
       "em", "i" -> open += Open(tag, null, null, pushStyle(SpanStyle(fontStyle = FontStyle.Italic)), length)
+      "s", "del" -> open += Open(tag, null, null, pushStyle(SpanStyle(textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough)), length)
       "small" -> open += Open(tag, null, null, pushStyle(SpanStyle(fontSize = 0.85.em)), length)
       "code", "kbd" -> {
         val start = length
         appendInlineContent(PAD + Bg.CODE.name, " ")
+        append(JOIN)
         open += Open(tag, null, Bg.CODE, pushStyle(SpanStyle(fontFamily = mono, fontSize = 0.89.em)), start)
       }
       "button", "a" -> {
         val start = length
         appendInlineContent(PAD + Bg.PILL.name, " ")
+        append(JOIN)
         open += Open(tag, Tap(tag, attrs), Bg.PILL, pushStyle(pill), start)
       }
       "span" ->
         if ("link" in cls) {
           val start = length
           appendInlineContent(PAD + Bg.PILL.name, " ")
+          append(JOIN)
           open += Open(tag, Tap(tag, attrs), Bg.PILL, pushStyle(pill), start)
         } else open += Open(tag, null, null, -1, length)
       "p", "div", "li" -> {
@@ -245,7 +253,7 @@ fun Rich(
               val placed = m.measure(Constraints.fixed(box.width.roundToInt().coerceAtLeast(1), h.roundToInt()))
               layout(0, 0) { placed.place(box.left.roundToInt(), (mid - h / 2f).roundToInt()) }
             }
-            .tap(999.dp, pressed = 0.97f, label = text.substring(r.start, r.end).trim()) { tap(t) },
+            .tap(999.dp, pressed = 0.97f, label = text.substring(r.start, r.end).replace(JOIN, "").trim()) { tap(t) },
         )
       }
     }

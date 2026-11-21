@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -57,6 +58,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
@@ -128,11 +130,15 @@ fun Modifier.tap(
       if (focused && tv) focusRing(radius)
     }
     .focusRequester(me)
-    .clickable(source, null, enabled, role = role) {
+    // one turned off while the remote's on it (Try again, checking) keeps it, doing nothing: else the focus would fall
+    // to the next control, which OK, pressed again, would press
+    .clickable(source, null, enabled || focused, role = role) {
+      if (!enabled) return@clickable
       Pressed.last = me
       onClick()
     }
   if (label != null) m = m.semantics { contentDescription = label }
+  if (!enabled) m = m.semantics { disabled() }
   m
 }
 
@@ -472,10 +478,18 @@ fun Btn(
       )
       .padding(horizontal = padX),
     verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+    horizontalArrangement = Arrangement.Center,
   ) {
-    if (done) Ico(R.drawable.ic_check, tint = ink) else if (icon != null) Ico(icon, tint = ink)
-    if (text.isNotEmpty()) CssText(text, style = baseText().css(size, 650, ink, lineHeight = 1.2f), maxLines = 1)
+    // on one line (.btn's white-space: nowrap), the icon and words centered at their own width: words a little too
+    // wide run into the padding on both sides, not onto a hidden line
+    Row(
+      Modifier.wrapContentWidth(unbounded = true),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      if (done) Ico(R.drawable.ic_check, tint = ink) else if (icon != null) Ico(icon, tint = ink)
+      if (text.isNotEmpty()) CssText(text, style = baseText().css(size, 650, ink, lineHeight = 1.2f), maxLines = 1, softWrap = false)
+    }
   }
 }
 

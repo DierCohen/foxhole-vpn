@@ -1,6 +1,6 @@
 # Android's native UI: the plan
 
-**Status (2026-11-21):** phases 0 to 7 done, on the `native-ui` branch. The open decisions are at the end.
+**Status (2026-11-21):** phases 0 to 8 done, on the `native-ui` branch. The open decisions are at the end.
 
 Today the Android app (phones and Android TV) shows the desktop app's window (`gui/renderer`) in a WebView, inside
 React Native (`mobile/App.tsx`). This plan replaces both with native Kotlin screens (Jetpack Compose) that look and
@@ -230,9 +230,25 @@ How testing changes:
   with made-up sites whose counts climb.
 - **Speed on old phones:** judged on release builds only. Endless animations stop while the app isn't on screen.
 - **Google's Maven** (Compose, CameraX) isn't reachable from every network, so the first Gradle sync may need the VPN.
-- **The release key** is only in CI's secrets, and a local build is signed with the debug key. So the update end to end
-  (phase 8) needs an older build signed with the release key: the release's update won't install over a debug-signed
-  one. On the real Android 9 phone (phase 9), a local build installs only once the released app is removed.
+- **The release key** is only in CI's secrets, and a local build is signed with the debug key, so a release's update
+  won't install over a local build. On the real Android 9 phone (phase 9), a local build installs only once the
+  released app is removed.
+- **The update end to end** (phase 8) is tested with two debug builds instead, both signed with the checked-in debug
+  key: a newer one (the root package.json's version raised for its build) served by a test server laid out like
+  GitHub's releases (`/releases/latest` redirecting to the tag, `releases.atom`, `/releases/download/v…/…apk`), over
+  HTTPS. A debuggable build's core looks there when `files/releases` holds its address
+  (`adb shell run-as io.github.diercohen.foxhole sh -c 'echo https://10.0.2.2:8123/releases > files/releases'`), and
+  checks no certificate then (Core.kt). Done on the phone: 1.3.3 found 1.3.4 and its notes, downloaded and checked it,
+  and Android's installer replaced it. Signed out there's no Update button (nor in the window), so the core's `update`
+  and `restartToUpdate` were called through the window, the calls the native Update now and Install make; the native
+  dialogs themselves were checked on the stand-in. On Android the downloaded APK is ready or deleted, never left to
+  install by hand, so the window's "Install the update yourself" has no native counterpart.
+- **The dialogs** (phase 8) come from the core's state as the window's do (Alerts.kt AlertsFromState): a notice or news,
+  offline, Firefox VPN not turned on, low data (once per account and amount), a relay test. Each keeps its last content
+  while it closes. On a TV, a control the remote is on stays focused when it's disabled (Try again while checking),
+  and release notes that scroll take the remote's focus, Up and Down scrolling them before moving on. The Firefox VPN
+  dialog is taller than a TV's screen: it scrolls to its buttons, as the remote starts there, where the window's cuts
+  them off.
 
 ## Open decisions (defaults until decided)
 

@@ -95,9 +95,11 @@ fun FlagText(text: String, style: TextStyle, modifier: Modifier = Modifier, maxL
   val annotated: AnnotatedString = buildAnnotatedString {
     parts.forEachIndexed { i, part -> if (i % 2 == 1) appendInlineContent("flag:$part", " ") else append(part) }
   }
+  // the flag before its name, the room after it toward the name: on the right in Persian
+  val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
   val inline = parts.filterIndexed { i, _ -> i % 2 == 1 }.associate { code ->
     "flag:$code" to InlineTextContent(Placeholder(1.65.em, 1.2.em, PlaceholderVerticalAlign.TextCenter)) {
-      Box(Modifier.fillMaxSize(), contentAlignment = if (LocalLayoutDirection.current == LayoutDirection.Rtl) Alignment.CenterEnd else Alignment.CenterStart) {
+      Box(Modifier.fillMaxSize(), contentAlignment = if (rtl) androidx.compose.ui.AbsoluteAlignment.CenterRight else androidx.compose.ui.AbsoluteAlignment.CenterLeft) {
         FlagInline(code, with(LocalDensity.current) { (size * 1.2f).toDp() })
       }
     }

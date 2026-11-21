@@ -197,6 +197,12 @@ class Nav {
     show(DialogId.TVSEND)
   }
 
+  /** What the notice dialog says: a notice's, or the news's. */
+  var alert by mutableStateOf<Alert?>(null)
+
+  /** The low-data warning last shown, for an account and amount (app.js lowShown): once, until it changes. */
+  var lowShown = ""
+
   /** What's searched for in the app picker: what was typed in the sheet, as it opened. */
   var picker by mutableStateOf("")
 
@@ -290,10 +296,14 @@ class Nav {
   fun update(up: Update?) {
     if (up == null) return Client.open("releases")
     if (up.phase != null) return
-    // the notes and the update's dialog come in phase 8 (NATIVE-UI.md): till then, what their buttons do
-    if (!up.auto || (!up.ready && up.error == null)) return if (up.auto) Client.fire("update") else Client.open("releases")
-    if (up.ready) return Client.fire("restartToUpdate")
-    Client.fire("update") // failed before: tries again
+    if (!up.auto || (!up.ready && up.error == null)) return show(DialogId.NOTES) // what's new first; its button gets it
+    if (up.ready) return show(DialogId.UPDATE) // (a phone's last try at Android's installer failed: why, in it)
+    startUpdate() // failed before: tries again
+  }
+
+  /** Downloads the new version (app.js startUpdate); once it's ready, asks to install it. */
+  fun startUpdate() {
+    Client.scope.launchCatching { if (Client.act("update") == true) show(DialogId.UPDATE) }
   }
 }
 
@@ -324,6 +334,7 @@ fun App() {
           WaitFor(s, nav, tv)
           SayBlocked(s, nav)
           AskTrust(s, nav)
+          AlertsFromState(s, nav)
           Switched(s, nav)
           TvLink(nav)
         }

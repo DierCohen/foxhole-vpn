@@ -45,6 +45,13 @@ object Core {
     Os.setenv("HOME", File(ctx.filesDir, "home").apply { mkdirs() }.path, true)
     Os.setenv("TMPDIR", ctx.cacheDir.path, true)
     Os.setenv("FOXHOLE_APK", ctx.applicationInfo.sourceDir, true) // this app's own APK, for Share Foxhole to give a phone nearby (share.ts)
+    // a debug build's updater looks for releases where files/releases says (updater.js FOXHOLE_RELEASES), a test server
+    // with its own certificate, so no certificate's checked then: the update end to end with two debug builds (NATIVE-UI.md)
+    val releases = File(ctx.filesDir, "releases")
+    if (ctx.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0 && releases.exists()) {
+      Os.setenv("FOXHOLE_RELEASES", releases.readText().trim(), true)
+      Os.setenv("NODE_TLS_REJECT_UNAUTHORIZED", "0", true)
+    }
     val (here, there) = ParcelFileDescriptor.createSocketPair()
     mine = here
     out = FileOutputStream(here.fileDescriptor)

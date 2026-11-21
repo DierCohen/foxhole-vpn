@@ -148,6 +148,64 @@ const STATES = {
   unlimited: { usage: { unlimited: true } },
   unentitled: { entitled: false, unentitledAsk: 1 },
   update: { update: { version: "10.0.0", auto: true, kind: "apk", phase: null, progress: null, via: null, ready: true, error: null, file: null, notes: null } },
+  // a new version not downloaded yet: its notes first (two versions', as updater.js gives them, newest first)
+  notes: {
+    update: {
+      version: "10.1.0", auto: true, kind: "apk", phase: null, progress: null, via: null, ready: false, error: null, file: null,
+      notes: [
+        { version: "10.1.0", blocks: [
+          { kind: "h", depth: 0, mark: "", spans: [{ text: "What's new" }] },
+          { kind: "li", depth: 0, mark: "•", spans: [{ text: "Data", b: true }, { text: ": the sites that spend the VPN's data, and " }, { text: "Send direct", code: true }, { text: "." }] },
+          { kind: "li", depth: 1, mark: "◦", spans: [{ text: "Hidden sites stay hidden, " }, { text: "as asked", i: true }, { text: "." }] },
+          { kind: "p", depth: 0, spans: [{ text: "Fixes " }, { text: "#212", href: "https://github.com/Diercohen/foxhole-vpn/pull/212" }, { text: ". The old way is " }, { text: "gone", s: true }, { text: "." }] },
+          { kind: "pre", depth: 0, spans: [{ text: "adb install -r foxhole.apk" }] },
+        ] },
+        { version: "10.0.1", blocks: [{ kind: "li", depth: 0, mark: "1.", spans: [{ text: "Faster connects on Android TV." }] }] },
+        { version: "10.0.0", blocks: [
+          { kind: "li", depth: 0, mark: "•", spans: [{ text: "Split tunneling: Iranian sites direct, and saving data." }] },
+          { kind: "li", depth: 0, mark: "•", spans: [{ text: "Shield blocks YouTube's ads." }] },
+          { kind: "li", depth: 0, mark: "•", spans: [{ text: "Sign in a TV from your phone with its QR code." }] },
+          { kind: "li", depth: 0, mark: "•", spans: [{ text: "The VPN relay, for where Mozilla is blocked." }] },
+        ] },
+      ],
+    },
+  },
+  updatefail: { update: { version: "10.0.0", auto: true, kind: "apk", phase: null, progress: null, via: null, ready: true, error: "Android's installer was cancelled", file: "/apk/foxhole.apk", notes: null } },
+  news: { news: "Mozilla's servers in Germany are slow this week: Netherlands is faster for now." },
+  relaynotice: { notice: { title: "Got the VPN relay", text: "Your VPN relay came from Fox's laptop. It's on now.", kind: "relay", id: 4 } },
+  relaytest: {
+    relayTest: {
+      id: 90, via: "device", from: "Fox's laptop", unsaved: false, closed: false, old: false, tone: null, title: "", text: "",
+      steps: [
+        { text: "Google answers with your deployment ID and auth key", tone: "ok" },
+        { text: "Steady and fast enough: 4 of 4 tries, 620 ms on average", tone: null },
+        { text: "It reaches Mozilla for Firefox VPN", tone: null },
+        { text: "Its script is current", tone: null },
+      ],
+    },
+  },
+  relaytestold: {
+    relayTest: {
+      id: 91, via: "device", from: null, unsaved: false, closed: false, old: true, tone: "warn", title: "It works, with a problem", text: "Its script is old: update it on a computer, then send the relay here again.",
+      steps: [
+        { text: "Google answers with your deployment ID and auth key", tone: "ok" },
+        { text: "Steady and fast enough: 4 of 4 tries, 620 ms on average", tone: "ok" },
+        { text: "It reaches Mozilla for Firefox VPN", tone: "ok" },
+        { text: "Its script is current", tone: "warn" },
+      ],
+    },
+  },
+  relaytestbad: {
+    relayTest: {
+      id: 92, via: "import", from: null, unsaved: false, closed: false, old: false, tone: "error", title: "The relay doesn't work", text: "Google says there's no web app with that deployment ID: copy it again from Google.",
+      steps: [
+        { text: "Google answers with your deployment ID and auth key", tone: "error" },
+        { text: "Steady and fast enough", tone: null },
+        { text: "It reaches Mozilla for Firefox VPN", tone: null },
+        { text: "Its script is current", tone: null },
+      ],
+    },
+  },
   downloading: { update: { version: "10.0.0", auto: true, kind: "apk", phase: "downloading", progress: 42, via: "direct", ready: false, error: null, file: null, notes: null } },
   // an error too long for the toast's two lines: a tap on it opens the Logs at its line (#switch logs it, as the core does)
   message: {
@@ -307,9 +365,16 @@ export class Controller extends EventEmitter {
   }
   async retryOffline() {
     this.#set({ offline: { ...this.#s.offline, checking: true } });
+    await new Promise((r) => setTimeout(r, 900));
+    if (this.#s.offline) this.#set({ offline: { ...this.#s.offline, checking: false, tries: this.#s.offline.tries + 1 } });
   }
   async cancelOffline() {
     this.#set({ offline: null });
+  }
+  async checkEntitled() {
+    this.#log("stand-in: checkEntitled");
+    await new Promise((r) => setTimeout(r, 800));
+    this.#set({ entitled: true });
   }
   async setLang(lang) {
     this.#set({ settings: { lang } });
@@ -552,7 +617,6 @@ export class Controller extends EventEmitter {
   async openSettings() {}
   async openSplit() {}
   async refreshAccounts() {}
-  async checkEntitled() {}
   async reloadList() {}
   async copy() {}
   async copyLogs() {

@@ -96,11 +96,39 @@ enum class DialogId(val high: Boolean) {
 
   /** Sign in a TV or phone, or send it the relay (index.html #tvsend-modal). */
   TVSEND(false),
+
+  /** A notice, or the news (index.html #notice-modal): over the sign-in screen, as an account signed in to from there. */
+  NOTICE(true),
+
+  /** A new version's notes (index.html #notes-modal). */
+  NOTES(false),
+
+  /** The update's downloaded: install it (index.html #update-modal). */
+  UPDATE(false),
+
+  /** No internet, a connect waiting for it (index.html #offline-modal). */
+  OFFLINE(false),
+
+  /** Firefox's VPN not turned on for the account (index.html #unentitled-modal). */
+  UNENTITLED(false),
+
+  /** Data running low (index.html #low-modal). */
+  LOW(false),
+
+  /** A relay's test, as it's brought here (index.html #relaytest-modal). */
+  RELAY_TEST(false),
   ;
 
   /** Back: closed, as its Cancel (the certificate's question, as its Not now: the core stops asking it). */
   fun dismiss(nav: Nav) {
-    if (this == TRUST) Client.fire("dismissTrust")
+    when (this) {
+      TRUST -> Client.fire("dismissTrust")
+      NOTICE -> return closeNotice(nav)
+      // these go as the core says: they're open while it asks
+      OFFLINE -> return Client.fire("cancelOffline")
+      RELAY_TEST -> return Client.fire("closeRelayTest")
+      else -> {}
+    }
     nav.hide(this)
   }
 }
@@ -123,6 +151,13 @@ fun Dialogs(s: State, nav: Nav, high: Boolean) {
       DialogId.ADD -> Frame(d, nav) { AddAccount(nav) }
       DialogId.LOGOUT -> Frame(d, nav) { Logout(s, nav) }
       DialogId.TVSEND -> Frame(d, nav) { TvSend(s, nav) }
+      DialogId.NOTICE -> remember { FocusRequester() }.let { f -> Frame(d, nav, first = f) { NoticeDialog(nav, f) } }
+      DialogId.NOTES -> remember { FocusRequester() }.let { f -> Frame(d, nav, width = 480.dp, first = f) { NotesDialog(s, nav, f) } }
+      DialogId.UPDATE -> Frame(d, nav) { UpdateDialog(s, nav) }
+      DialogId.OFFLINE -> remember { FocusRequester() }.let { f -> Frame(d, nav, first = f, shake = offlineShakes(s)) { OfflineDialog(s, f) } }
+      DialogId.UNENTITLED -> Frame(d, nav) { UnentitledDialog(s, nav) }
+      DialogId.LOW -> Frame(d, nav) { LowDialog(s, nav) }
+      DialogId.RELAY_TEST -> remember { FocusRequester() }.let { f -> Frame(d, nav, first = f) { RelayTestDialog(s, f) } }
       DialogId.APPS -> Frame(d, nav, width = 460.dp, side = 32.dp, tall = 640.dp, pad = PaddingValues(start = 18.dp, end = 18.dp, top = 22.dp, bottom = 16.dp), gap = 10.dp) { Picker(s, nav) }
     }
   }
@@ -145,6 +180,8 @@ fun Frame(
   tall: Dp? = null,
   pad: PaddingValues = PaddingValues(start = 28.dp, end = 28.dp, top = 30.dp, bottom = 24.dp),
   gap: Dp = 14.dp,
+  first: FocusRequester? = null,
+  shake: Int = 0,
   content: @Composable ColumnScope.() -> Unit,
 ) {
   val open = id in nav.dialogs
@@ -167,7 +204,8 @@ fun Frame(
   )
   BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing), contentAlignment = Alignment.Center) {
     val bg: Brush = when (look) {
-      FrameLook.PLAIN -> linear(160f, Color(0xFF261E38), Color(0xFF110E1C))
+      // Firefox's VPN not turned on: dark red (style.css body[data-unentitled] .modal .box), solid over the backdrop
+      FrameLook.PLAIN -> if (p.unentitled) linear(160f, Color(0xFF361119), Color(0xFF15070B)) else linear(160f, Color(0xFF261E38), Color(0xFF110E1C))
       FrameLook.RELAY -> RELAY_BOX
     }
     Column(
@@ -180,7 +218,8 @@ fun Frame(
           scaleX = k
           scaleY = k
         }
-        .layer(nav, id)
+        .shake(shake)
+        .layer(nav, id, first)
         .then(
           if (look == FrameLook.RELAY) Modifier.boxShadow(shape, 30.dp, 80.dp, (-30).dp, Color(0xCC9B4DFF))
           else Modifier.boxShadow(shape, 40.dp, 90.dp, (-40).dp, Color.Black.copy(alpha = 0.85f)),
@@ -488,14 +527,17 @@ private fun ColumnScope.Wifi(nav: Nav) {
   }
 }
 
-/** A dialog's icon in a glowing tile (.lock-orb), its glow pulsing; the relay's in violet and pink. */
+/**
+ * A dialog's icon in a glowing tile (.lock-orb), its glow pulsing; the relay's in violet and pink, its glow steady, or
+ * in `glow`. `pulse`: the icon fades and shrinks a little, and back (style.css relay-pulse, a relay's test going).
+ */
 @Composable
-fun LockOrb(res: Int, relay: Boolean = false, colors: List<Color>? = null) {
+fun LockOrb(res: Int, relay: Boolean = false, colors: List<Color>? = null, glow: Color? = null, pulse: Boolean = false) {
   val p = LocalPalette.current
   val clock = LocalClock.current
   val shape = RoundedCornerShape(22.dp)
   val fill = colors ?: if (relay) listOf(Color(0xFFE6B3FF), Color(0xFFB76BFF), Color(0xFFFF6BD6)) else listOf(p.amber, p.fox, p.fox2)
-  val glow = if (relay) Color(0xFFB76BFF) else if (colors != null) colors[1] else p.fox
+  val lit = glow ?: if (relay) Color(0xFFB76BFF) else if (colors != null) colors[1] else p.fox
   Box(
     Modifier.padding(bottom = 2.dp).size(66.dp)
       .dropShadow(shape) {
@@ -504,12 +546,23 @@ fun LockOrb(res: Int, relay: Boolean = false, colors: List<Color>? = null) {
         radius = (44f - 10f * f).dp.toPx()
         spread = (-12f + 8f * f).dp.toPx()
         offset = Offset(0f, (18f - 10f * f).dp.toPx())
-        color = androidx.compose.ui.graphics.lerp(glow, p.fox2, f)
+        color = androidx.compose.ui.graphics.lerp(lit, p.fox2, f)
       }
       .background(linear(135f, Stop(fill[0]), Stop(fill[1], 0.55f), Stop(fill[2])), shape)
       .insetShadow(shape, 1.dp, 0.dp, 0.dp, Color.White.copy(alpha = 0.45f)),
     contentAlignment = Alignment.Center,
-  ) { Ico(res, size = 28.dp, tint = Color.White) }
+  ) {
+    Ico(
+      res,
+      if (!pulse) Modifier else Modifier.graphicsLayer {
+        val f = cycle(clock.value, 0.8f, alternate = true) { EaseInOut.transform(it) }
+        alpha = 1f - 0.55f * f
+        scaleX = 1f - 0.1f * f
+        scaleY = scaleX
+      },
+      size = 28.dp, tint = Color.White,
+    )
+  }
 }
 
 // ── The relay's way through Mozilla's block (app.js sayBlocked, the phone's texts in setPlatform) ───────────

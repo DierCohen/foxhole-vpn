@@ -441,6 +441,14 @@ private fun WaitFor(s: State, nav: Nav, tv: Boolean) {
     asked[0] = want
     Client.fire("tvWait", want != null, want ?: "signin")
   }
+  // a relay came while the relay's dialog was open (the core's count went up): the dialog goes, and the test's, under
+  // it, says from where (app.js renderTv). Left open, it said "Getting a code…" over the test, the wait over.
+  val relayOpen = DialogId.RELAY_WAIT in nav.dialogs
+  val got = remember { intArrayOf(s.relayGot) } // the core's count, as far as the dialog's seen
+  LaunchedEffect(s.relayGot, relayOpen) {
+    if (relayOpen && s.relayGot > got[0]) nav.hide(DialogId.RELAY_WAIT)
+    got[0] = s.relayGot
+  }
 }
 
 // ── Sheets ─────────────────────────────────────────────────────────────────────────────────────

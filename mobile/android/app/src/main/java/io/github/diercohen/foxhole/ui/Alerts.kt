@@ -105,11 +105,15 @@ fun AlertsFromState(s: State, nav: Nav) {
     if (nav.lowShown != key) nav.show(DialogId.LOW)
     nav.lowShown = key
   }
-  // a relay's test as it's brought here (from another device, imported, or set up): behind a notice, till its OK
+  // a relay's test as it's brought here (from another device, imported, or set up): behind a notice, till its OK. The
+  // relay's wait goes as it shows, whichever of the two the state brought first (WaitFor's count may come after): a
+  // relay's here, and its "Getting a code…" would stay over the test.
   val r = s.relayTest
   val test = r != null && !r.closed && r.via in setOf("wizard", "device", "import") && DialogId.NOTICE !in nav.dialogs
   LaunchedEffect(test) {
-    if (test) nav.show(DialogId.RELAY_TEST) else nav.hide(DialogId.RELAY_TEST)
+    if (!test) return@LaunchedEffect nav.hide(DialogId.RELAY_TEST)
+    nav.hide(DialogId.RELAY_WAIT)
+    nav.show(DialogId.RELAY_TEST)
   }
 }
 

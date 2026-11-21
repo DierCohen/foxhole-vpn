@@ -355,7 +355,7 @@ body.idle .zzz i { animation-play-state: paused; }
   background: linear-gradient(92deg, #fff 8%, color-mix(in oklab, var(--a1) 75%, #fff) 58%, color-mix(in oklab, var(--a2) 80%, #fff));
   -webkit-background-clip: text; background-clip: text; color: transparent;
   filter: drop-shadow(0 0 22px color-mix(in oklab, var(--a1) 38%, transparent)); }
-/* WebKit without color-mix (iOS 15 to 16.1) drops whole rules with it: the heading in plain ink, the orb in its two colors */
+/* A browser without color-mix drops whole rules with it: the heading in plain ink, the orb in its two colors */
 @supports not (color: color-mix(in oklab, red, blue)) {
   .status h1 { background: none; color: var(--ink); filter: none; }
   .orb { background: linear-gradient(150deg, var(--a1), var(--a2)); }
@@ -443,7 +443,7 @@ body.idle .zzz i { animation-play-state: paused; }
 .loc-head { display: flex; align-items: baseline; justify-content: space-between; padding: 0 10px; }
 .loc-head h2 { font-size: 18px; font-weight: 750; letter-spacing: -0.015em; }
 #loc-count { font-size: 12px; color: var(--ink-3); }
-#c-loc, .loc-head .close { display: none; } /* a phone's: the Locations as a sheet (@media max-width 760px) */
+#c-loc, .loc-head .close { display: none; } /* a narrow window's: the Locations as a sheet (@media max-width 760px) */
 .search { position: relative; display: block; margin: 14px 4px 8px; }
 .search .i { position: absolute; inset-inline-start: 13px; top: 50%; translate: 0 -50%; color: var(--ink-3); width: 17px; height: 17px; pointer-events: none; }
 input:not([type="checkbox"]) { width: 100%; height: 42px; padding: 0 14px; border: 0; border-radius: 14px; outline: none;
@@ -583,7 +583,7 @@ input:focus { background: rgba(0, 0, 0, 0.34); box-shadow: inset 0 0 0 1px color
 /* a dialog's way out under its buttons (Cancel, Close, Connect anyway): the same pill, bigger */
 :is(span, button).link.fine { align-self: center; padding: 6px 14px; }
 .note { font-size: 12.5px; font-weight: 600; min-height: 0; }
-.note:empty, #split-apps-hint:empty { display: none; }
+.note:empty { display: none; }
 .note[data-tone="error"] { color: var(--rose); }
 .note[data-tone="warn"] { color: var(--amber); }
 .note[data-tone="ok"] { color: var(--mint); }
@@ -607,7 +607,7 @@ code { padding: 1px 6px; border-radius: 6px; background: rgba(255, 255, 255, 0.0
 .chip-btn.more { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); background: rgba(255, 255, 255, 0.09); }
 .chip-btn.more .i { width: 15px; height: 15px; }
 /* The app picker: a search over every app, left-aligned, as tall as the window allows */
-.modal .box.picker { width: min(460px, calc(100% - 32px)); height: min(640px, calc(100dvh - 48px - var(--safe-top, 0px) - var(--safe-bottom, 0px))); /* the viewport's: a % would follow the list's length */ padding: 22px 18px 16px; gap: 10px; text-align: left; }
+.modal .box.picker { width: min(460px, calc(100% - 32px)); height: min(640px, calc(100dvh - 48px)); /* the viewport's: a % would follow the list's length */ padding: 22px 18px 16px; gap: 10px; text-align: left; }
 .picker header { display: flex; align-items: flex-start; gap: 12px; padding: 0 4px; }
 .picker header > div { flex: 1; min-width: 0; }
 .picker header p { margin-top: 2px; font-size: 12.5px; color: var(--ink-3); }
@@ -630,9 +630,9 @@ code { padding: 1px 6px; border-radius: 6px; background: rgba(255, 255, 255, 0.0
 .app-list .empty .btn { margin-top: 14px; }
 .picker .hint { padding: 0 4px; font-size: 12px; }
 @media (hover: none) { .app-row .go { opacity: 1; } } /* a finger: no hover to show where it goes */
-/* A short window (a phone on its side with the keyboard up): the list gets the room, not the count and the hint */
+/* A short window: the list gets the room, not the count and the hint */
 @media (max-height: 480px) {
-  .modal .box.picker { height: calc(100dvh - 12px - var(--safe-top, 0px)); padding: 10px 12px 8px; gap: 6px; }
+  .modal .box.picker { height: calc(100dvh - 12px); padding: 10px 12px 8px; gap: 6px; }
   .picker header { align-items: center; }
   .picker h2 { font-size: 17px; }
   .picker header p, .picker #apps-hint:not([data-tone="error"]) { display: none; }
@@ -758,7 +758,7 @@ code { padding: 1px 6px; border-radius: 6px; background: rgba(255, 255, 255, 0.0
 /* ── Password popup ───────────────────────────────────────────────────────────────────────── */
 
 .modal { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; pointer-events: none; }
-#notice-modal, #wifi-modal, #take-modal, #wizard, #relaywait-modal, #tvwait-modal { z-index: 80; } /* above the sign-in screens (.overlay): an account signed in to again from there, a relay imported, set up or brought before signing in */
+#notice-modal, #wifi-modal, #take-modal, #wizard, #tvwait-modal { z-index: 80; } /* above the sign-in screens (.overlay): an account signed in to again from there, a relay imported or set up before signing in */
 .modal .box { width: min(420px, calc(100% - 40px)); padding: 30px 28px 24px; text-align: center; display: flex; flex-direction: column; gap: 14px;
   background: linear-gradient(160deg, rgba(38, 30, 56, 0.9), rgba(17, 14, 28, 0.94)); -webkit-backdrop-filter: blur(40px) saturate(160%); backdrop-filter: blur(40px) saturate(160%);
   opacity: 0; transform: translateY(24px) scale(0.92); transition: transform 0.6s var(--spring), opacity 0.35s; }
@@ -772,7 +772,7 @@ code { padding: 1px 6px; border-radius: 6px; background: rgba(255, 255, 255, 0.0
 .modal .howto { width: min(240px, 70%); align-self: center; border-radius: 14px; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5); }
 #unentitled-modal p b { color: var(--ink); }
 .modal .actions .btn { flex: 1; }
-/* a phone's "Get it from your computer" is long: the buttons wrap where they don't fit side by side, the relay's on top */
+/* the buttons wrap where they don't fit side by side, the relay's on top */
 :is(#blocked-modal, #relay-modal) .actions { flex-wrap: wrap-reverse; }
 :is(#blocked-modal, #relay-modal) .actions .btn { flex: 1 1 auto; }
 /* The relay's setup: a wide modal over Settings, a step at a time */
@@ -863,12 +863,11 @@ code { padding: 1px 6px; border-radius: 6px; background: rgba(255, 255, 255, 0.0
 .sheet.on .relay-zone { animation: rise 0.8s var(--out) 180ms both; } /* rises as one */
 .sheet.on .relay-zone .group { animation: none; }
 /* the relay's own buttons, and the data ring counting its requests */
-#trust-modal.relay .btn.primary, #relay-modal .btn.primary, #cert-group .btn.primary, #relay-get, .relay-send .btn.primary, #blocked-modal .btn.primary, #notice-modal.relay .btn.primary { background: linear-gradient(135deg, #b76bff, #ff6bd6); }
-#trust-modal.relay .btn.primary:hover, #relay-modal .btn.primary:hover, #relay-get:hover, #blocked-modal .btn.primary:hover, #notice-modal.relay .btn.primary:hover { box-shadow: 0 14px 38px -10px #b76bff, inset 0 1px 0 rgba(255, 255, 255, 0.35); }
-/* Mozilla blocked or refusing the country: the relay's way through, in its purple (an iPhone has no relay: its own colors); and a relay come from another device */
-body:not(.ios) #blocked-modal .lock-orb, #notice-modal.relay .lock-orb { background: linear-gradient(135deg, #e6b3ff, #b76bff 55%, #ff6bd6); box-shadow: 0 18px 44px -12px #b76bff, inset 0 1px 0 rgba(255, 255, 255, 0.45); }
-:is(#blocked-modal, #relaywait-modal) .steps li::before { background: linear-gradient(135deg, #b76bff, #ff6bd6); box-shadow: 0 6px 16px -6px #b76bff; }
-#blocked-steps { padding: 0; }
+#trust-modal.relay .btn.primary, #relay-modal .btn.primary, #cert-group .btn.primary, .relay-send .btn.primary, #blocked-modal .btn.primary, #notice-modal.relay .btn.primary { background: linear-gradient(135deg, #b76bff, #ff6bd6); }
+#trust-modal.relay .btn.primary:hover, #relay-modal .btn.primary:hover, #blocked-modal .btn.primary:hover, #notice-modal.relay .btn.primary:hover { box-shadow: 0 14px 38px -10px #b76bff, inset 0 1px 0 rgba(255, 255, 255, 0.35); }
+/* Mozilla blocked or refusing the country: the relay's way through, in its purple; and a relay come from another device */
+#blocked-modal .lock-orb, #notice-modal.relay .lock-orb { background: linear-gradient(135deg, #e6b3ff, #b76bff 55%, #ff6bd6); box-shadow: 0 18px 44px -12px #b76bff, inset 0 1px 0 rgba(255, 255, 255, 0.45); }
+#blocked-modal .steps li::before { background: linear-gradient(135deg, #b76bff, #ff6bd6); box-shadow: 0 6px 16px -6px #b76bff; }
 #relay-more { margin-top: 2px; }
 body[data-relay] #g-ring stop:first-child { stop-color: #b76bff; }
 body[data-relay] #g-ring stop:last-child { stop-color: #ff6bd6; }
@@ -975,7 +974,7 @@ kbd { font-family: var(--mono); font-size: 12px; padding: 1px 6px; border-radius
   .stage { grid-template-columns: minmax(0, 1fr) clamp(300px, calc(74vw - 440px), 388px); } /* 34vw again at 1100 */
 }
 /* 761 to 999 px (two columns would cut the Proxy card's address): one column, the cards two by two under the orb. Tall,
-   the Locations below, in two columns; short, a sheet from the side that the Location card opens (as a phone's). Shorter
+   the Locations below, in two columns; short, a sheet from the side that the Location card opens (as a narrower one's). Shorter
    than all of it: the column scrolls. */
 @media (min-width: 761px) and (max-width: 999px) {
   .ver { display: none; }
@@ -1014,24 +1013,20 @@ kbd { font-family: var(--mono); font-size: 12px; padding: 1px 6px; border-radius
   .stage { grid-template-rows: minmax(min-content, 1fr); overflow-y: auto; }
 }
 
-/* A phone (the Android app, mobile/): one column that scrolls, panels from the bottom. Also a phone on its side or a
-   small tablet (short, by touch), and a desktop window this narrow (main.js's minWidth is a phone's); a TV has no touch.
-   --safe-*: the room the system's bars and a camera's cutout take, as the app passes it (App.tsx). */
+/* A narrow window (main.js's minWidth is narrower), or a short one by touch: one column that scrolls, panels from the bottom. */
 @media (max-width: 760px), (max-height: 600px) and (pointer: coarse) {
   html, body { height: auto; min-height: 100%; }
-  body { display: block; overflow: hidden auto; padding: var(--safe-top, 0px) var(--safe-right, 0px) var(--safe-bottom, 0px) var(--safe-left, 0px); }
-  /* the status bar over the page as it scrolls: glass (::before); the title bar stays on top, glass too once the page
-     is under it (::after; without scroll timelines, from the start), and what's scrolled to (a control focused) stops
-     below it */
-  body::before, body::after { content: ""; position: fixed; z-index: 30; top: 0; left: 0; right: 0; height: var(--safe-top, 0px);
+  body { display: block; overflow: hidden auto; }
+  /* the title bar stays on top, glass once the page is under it (::after; without scroll timelines, from the start), and
+     what's scrolled to (a control focused) stops below it */
+  body::after { content: ""; position: fixed; z-index: 30; top: 0; left: 0; right: 0; height: 60px;
     background: rgba(7, 6, 12, 0.72); -webkit-backdrop-filter: blur(18px) saturate(140%); backdrop-filter: blur(18px) saturate(140%); }
-  body::after { top: var(--safe-top, 0px); height: 60px; }
-  @supports (animation-timeline: scroll()) { /* not an animation at all elsewhere: iOS 16's WebKit stops painting with one (.still) */
+  @supports (animation-timeline: scroll()) {
     body::after { animation: glassIn linear both; animation-timeline: scroll(root); animation-range: 0 40px; }
   }
   @keyframes glassIn { from { opacity: 0; } }
-  .titlebar { position: sticky; top: var(--safe-top, 0px); z-index: 31; height: 60px; gap: 6px; padding: 0 12px 0 16px; }
-  html { scroll-padding-top: calc(var(--safe-top, 0px) + 60px); }
+  .titlebar { position: sticky; top: 0; z-index: 31; height: 60px; gap: 6px; padding: 0 12px 0 16px; }
+  html { scroll-padding-top: 60px; }
   .brand { gap: 8px; }
   .brand .logo { width: 28px; height: 28px; }
   .brand .word { font-size: 18px; }
@@ -1055,8 +1050,8 @@ kbd { font-family: var(--mono); font-size: 12px; padding: 1px 6px; border-radius
   /* the Locations: a sheet the Location card opens, not a long list at the bottom */
   #c-loc { display: flex; }
   #c-loc .flag { width: 40px; height: 40px; }
-  .locations { position: fixed; z-index: 50; left: 0; right: 0; bottom: 0; height: calc(100% - var(--safe-top, 0px) - 12px);
-    padding: 18px calc(var(--safe-right, 0px) + 8px) calc(var(--safe-bottom, 0px) + 10px) calc(var(--safe-left, 0px) + 8px); border-radius: 26px 26px 0 0; animation: none;
+  .locations { position: fixed; z-index: 50; left: 0; right: 0; bottom: 0; height: calc(100% - 12px);
+    padding: 18px 8px 10px; border-radius: 26px 26px 0 0; animation: none;
     background: linear-gradient(160deg, rgba(34, 27, 50, 0.86), rgba(16, 13, 26, 0.9)); -webkit-backdrop-filter: blur(40px) saturate(160%); backdrop-filter: blur(40px) saturate(160%);
     transform: translateY(calc(100% + 40px)); opacity: 0; visibility: hidden; transition: transform 0.65s var(--out), opacity 0.45s, visibility 0s 0.65s; }
   .locations.on { transform: none; opacity: 1; visibility: visible; transition-delay: 0s; }
@@ -1064,8 +1059,8 @@ kbd { font-family: var(--mono); font-size: 12px; padding: 1px 6px; border-radius
   #loc-count { margin-inline-start: auto; }
   .loc-head .close { display: inline-flex; }
   .toast { top: 12px; max-width: calc(100% - 24px); }
-  .sheet, .sheet.wide { top: auto; left: 0; right: 0; bottom: 0; width: 100%; height: calc(100% - var(--safe-top, 0px) - 12px);
-    padding: 0 var(--safe-right, 0px) var(--safe-bottom, 0px) var(--safe-left, 0px); border-radius: 26px 26px 0 0; transform: translateY(calc(100% + 40px)); }
+  .sheet, .sheet.wide { top: auto; left: 0; right: 0; bottom: 0; width: 100%; height: calc(100% - 12px);
+    padding: 0; border-radius: 26px 26px 0 0; transform: translateY(calc(100% + 40px)); }
   .sheet.on { transform: none; } /* after .sheet.wide above, or the Logs (wide) would stay below the screen */
   .sheet > header { gap: 12px; padding: 18px 16px 14px; }
   .sheet header p { font-size: 12px; }
@@ -1073,7 +1068,6 @@ kbd { font-family: var(--mono); font-size: 12px; padding: 1px 6px; border-radius
   .scroll { padding: 4px 16px 20px; }
   .logs { padding: 12px 16px 18px; }
   .relay-zone { margin: 14px -6px; padding: 0 14px; }
-  .modal { padding: var(--safe-top, 0px) 0 var(--safe-bottom, 0px); }
   .wizard .box { width: calc(100% - 16px); max-height: calc(100% - 16px); }
   .wizard header { padding: 16px 16px 12px; }
   .wz-stepper { gap: 6px; padding: 12px 16px 0; }
@@ -1081,11 +1075,11 @@ kbd { font-family: var(--mono); font-size: 12px; padding: 1px 6px; border-radius
   .wz-top { grid-template-columns: minmax(0, 1fr); }
   .wz-body { padding: 14px 16px 6px; }
   .wizard .actions { padding: 12px 16px 16px; }
-  .overlay { padding: calc(var(--safe-top, 0px) + 16px) 12px calc(var(--safe-bottom, 0px) + 12px); }
+  .overlay { padding: 16px 12px 12px; }
   .overlay .box { padding: 30px 20px 26px; }
   .overlay h2 { font-size: 23px; }
 }
-/* wide enough (a narrow window, a small tablet, a phone on its side): the cards two by two, the Location's across */
+/* wide enough (a narrow window, not the narrowest): the cards two by two, the Location's across */
 @media (min-width: 560px) and (max-width: 760px) {
   .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   #c-loc { grid-column: 1 / -1; }
@@ -1095,37 +1089,12 @@ kbd { font-family: var(--mono); font-size: 12px; padding: 1px 6px; border-radius
   :is(.row, .card, .btn, .chip, .icon-btn, .mini, .chip-btn, .via, .orb):hover:not(:active), .orb:hover:not(:active) ~ .fox3d, .card.link:hover .chev { transform: none; }
   .orb:hover { filter: none; }
 }
-.phone .desktop-only { display: none !important; }
-body:not(.android) .android-only { display: none !important; }
-.phone #c-net { display: none; } /* no Network card on a phone */
-.ios :is(.relay-zone, .relay-only) { display: none; } /* no relay on an iPhone (controller.js NO_RELAY) */
-.phone #c-split { order: 1; } .phone #c-proxy { order: 2; } /* a phone's order: Location, Split tunneling, Proxy */
-/* Android: no frosted glass, solid panels instead; animations stay */
-.android * { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
-.android .overlay { background: radial-gradient(900px 600px at 50% 30%, rgba(255, 122, 26, 0.1), transparent 70%), rgb(7, 6, 12); }
-.android .toast { background: rgba(16, 12, 26, 0.96); }
-body.android::before, body.android::after { background: rgba(7, 6, 12, 0.96); }
-.android .sheet, .android .locations { background: linear-gradient(160deg, rgb(34, 27, 50), rgb(16, 13, 26)); }
-.android .modal .box { background: linear-gradient(160deg, rgb(38, 30, 56), rgb(17, 14, 28)); }
-.android .embers { display: none; } /* off on Android: with them the page drew 16-18 fps instead of 19-28 (emulator, phase changes) */
-/* No filters (blur, drop-shadow) on Android: with the orb's blurred glows a phase change repaints so slowly that the page
-   goes blank for a moment (measured on the emulator: ~25 blank frames per run, none without them). The orb's colors still
-   show the state; its glows would draw as hard shapes unblurred, so they go. */
-.android *, .android *::before, .android *::after { filter: none !important; }
-.android .ring.glow, .android .orb::before { display: none; }
-/* Panels keep their own layer: else, as their open/close transition ends, Chromium drops it and repaints them into the
-   page, and Android shows a frame or two without them (the relay wizard flickered as it opened) */
-.android :is(.modal .box, .sheet, .locations, .overlay, .scrim, .toast) { will-change: transform, opacity; }
-.ios .mode { display: none; } /* no whole-system mode on iOS (app.js) */
-/* iOS 16 and older (.still, app.js): with CSS animations or transitions running, WebKit stops painting the page about a second in, until the app
-   leaves the screen and comes back (taps still act, unseen). The window stands still there. */
-.still *, .still *::before, .still *::after { animation: none !important; transition: none !important; }
 
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }
 }
 
-/* ── A sign-in from another device: a TV's, a phone's or computer's too (app.js tvPanel), and signing one in from here ─────────────────────── */
+/* ── A sign-in from another device (app.js tvPanel), and signing a TV or phone in from here ─────────────────────── */
 
 .tvpair { width: 100%; display: flex; align-items: center; gap: 30px; text-align: start; }
 /* Data: the month's VPN data by site */
@@ -1159,19 +1128,9 @@ body.android::before, body.android::after { background: rgba(7, 6, 12, 0.96); }
 .tv-net > .i { flex: none; width: 18px; height: 18px; color: var(--fox); }
 .tv-net.warn { color: var(--amber); }
 .tv-nets { display: flex; flex-direction: column; gap: 8px; }
-#tvwait-modal .box, #relaywait-modal .box { width: min(760px, calc(100% - 40px)); }
-/* a relay brought from a computer or phone (app.js relayPanel), and sent from here: in the relay's purple */
-#relaywait-modal .box { background:
-    radial-gradient(120% 80% at 100% 0%, rgba(255, 107, 214, 0.16), transparent 58%),
-    radial-gradient(100% 70% at 0% 100%, rgba(124, 92, 255, 0.24), transparent 62%),
-    linear-gradient(160deg, rgba(43, 17, 88, 0.92), rgba(18, 7, 42, 0.94));
-  box-shadow: inset 0 0 0 1px rgba(201, 150, 255, 0.28), 0 30px 80px -30px rgba(155, 77, 255, 0.8); }
-#relaywait-body { display: flex; flex-direction: column; gap: 14px; } /* its how-to, then the code */
-#relaywait-modal .tv-qr { box-shadow: 0 14px 50px -10px rgba(183, 107, 255, 0.7); }
-#relaywait-modal .tv-code { text-shadow: 0 0 24px rgba(183, 107, 255, 0.8); }
-:is(#relaywait-modal, .relay-send) .tv-net > .i { color: #d9a0ff; }
-#relaywait-modal .tv-net { box-shadow: inset 0 0 0 1px rgba(201, 150, 255, 0.2); background: rgba(183, 107, 255, 0.06); }
-#relaywait-modal .tv-net.warn { color: var(--amber); }
+#tvwait-modal .box { width: min(760px, calc(100% - 40px)); }
+/* a relay sent from here: in the relay's purple */
+.relay-send .tv-net > .i { color: #d9a0ff; }
 .relay-send .lock-orb { background: linear-gradient(135deg, #e6b3ff, #b76bff 55%, #ff6bd6); box-shadow: 0 18px 44px -12px #b76bff, inset 0 1px 0 rgba(255, 255, 255, 0.45); }
 #tvsend-relay.on { background: linear-gradient(135deg, #b76bff, #ff6bd6); }
 #tvsend-relay-wrap { text-align: start; }
@@ -1188,21 +1147,13 @@ body.android::before, body.android::after { background: rgba(7, 6, 12, 0.96); }
 .tv-code-form input { flex: 1; font-family: var(--mono); text-transform: uppercase; }
 .row-btns { display: flex; flex-wrap: wrap; gap: 10px; }
 .row-btns .btn { flex: 1; }
-body.tv .not-tv { display: none; }
-body:not(.tv) .tv-only { display: none !important; }
-/* a TV's page is 540px high: Mozilla blocked, wide, so its steps and both buttons fit; any box scrolls to what the remote focuses */
-body.tv #blocked-modal .box { width: min(760px, calc(100% - 40px)); }
-body.tv .modal .box { max-height: calc(100% - 24px); overflow-y: auto; }
-/* the remote's focus, plain to see from the sofa */
-body.tv :focus { outline: 3px solid #ffd2a8; outline-offset: 3px; box-shadow: 0 0 0 7px rgba(255, 122, 26, 0.35); }
-body.tv [data-use]:focus { border-radius: 14px; }
 @media (max-width: 640px) {
   .tvpair { flex-direction: column; gap: 18px; }
   .tv-code { padding-inline-start: 0; text-align: center; }
 }
 
 /* ── Share Foxhole (share.ts): its QR code, what it shares, and importing a link ─────────────────────────────────── */
-#give-modal .box, #take-modal .box { width: min(440px, calc(100% - 32px)); max-height: calc(100dvh - 40px - var(--safe-top, 0px) - var(--safe-bottom, 0px)); overflow-y: auto; }
+#give-modal .box, #take-modal .box { width: min(440px, calc(100% - 32px)); max-height: calc(100dvh - 40px); overflow-y: auto; }
 .give-qr { flex: none; align-self: center; width: min(280px, 100%); aspect-ratio: 1; border-radius: 16px; box-shadow: 0 14px 50px -10px rgba(255, 122, 26, 0.45); }
 .give-what { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; text-align: start; }
 .give-what:empty { display: none; }
@@ -1235,7 +1186,7 @@ html[lang="ru"] { --font: Golos, "Golos Latin", var(--system-font); }
 [dir="rtl"] input:placeholder-shown { direction: rtl; }
 [dir="rtl"] .search input { padding-left: 14px; padding-right: 40px; }
 [dir="rtl"] svg:has(> use[href="#i-chevron"]) { scale: -1 1; }
-/* the sheets come in from the left; on a phone (below), up from the bottom as before */
+/* the sheets come in from the left; in a narrow window (below), up from the bottom as before */
 [dir="rtl"] .sheet { right: auto; left: 14px; transform: translateX(calc(-100% - 40px)) scale(0.98);
   box-shadow: 30px 0 90px -30px rgba(0, 0, 0, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.07), inset 0 0 0 1px rgba(255, 255, 255, 0.06); }
 [dir="rtl"] .sheet.on { transform: none; }

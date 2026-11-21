@@ -135,16 +135,10 @@ function syncLang() {
   }
   void act("setLang", LANG);
 }
-const PHONE = fh.platform === "android" || fh.platform === "ios"; // the app on a phone (mobile/): Mozilla's sign-in is its own
-const IOS = fh.platform === "ios"; // its VPN Android's; iOS has none (Apple's needs a paid developer account): proxy only
 const WIN = fh.platform === "win32"; // an update goes in by its installer, in its window, once Foxhole has closed (updater.js)
-// iOS 16 and older (or a version not found): no animations, transitions or 3D fox; they stop its WebKit painting (style.css)
-const STILL = IOS && !(+/OS (\d+)_/.exec(navigator.userAgent)?.[1] > 16);
-const TV = !!fh.tv; // Android TV (phone.js): signs in from a phone or computer on its network, driven by a remote
-let remoteUsed = false; // a TV: until its first key or click, the power button keeps the focus
-const DEVICE = TV ? t`TV` : PHONE ? t`phone` : t`computer`;
-/** What brings this device online: the offline dialog's words, and the sign-in screen's. */
-const ONLINE_HOW = TV ? t`Check the TV's Wi-Fi or its cable.` : PHONE ? t`Turn on Wi-Fi or mobile data.` : t`Turn on Wi-Fi, or plug in a cable.`;
+const DEVICE = t`computer`; // this device, in the words that name it ("this {}")
+/** What brings this computer online: the offline dialog's words, and the sign-in screen's. */
+const ONLINE_HOW = t`Turn on Wi-Fi, or plug in a cable.`;
 /**
  * Share Foxhole (Settings' Share and Import settings, the sign-in screens' "Import them", a shared link opening the
  * app): hidden for now, on every platform. true shows it all again (the terminal UI's: tui.ts SHARE_FOXHOLE).
@@ -235,7 +229,6 @@ function render() {
   renderShield();
   renderSettings();
   renderNet();
-  renderDisguise();
   renderPassword();
   renderTrust();
   renderAccounts();
@@ -292,13 +285,13 @@ function renderHeader() {
       : up.phase === "installing" ? t`Installing…`
       : up.error && up.file ? t`Install update`
       : up.error ? t`Update failed · retry`
-      : up.ready ? (PHONE || WIN ? t`Install update` : t`Restart to update`)
+      : up.ready ? (WIN ? t`Install update` : t`Restart to update`)
       : t`Update to ${up.version}`;
     const page = t`<span class="link" data-open="releases">download page</span>`;
     $("#about-update").innerHTML = !up
       ? t`Firefox's free VPN for your whole system. Unofficial, not affiliated with Mozilla.`
       : !up.auto ? t`Version ${esc(up.version)} is out. <span class="link" id="get-update">Download it</span>`
-      : up.ready && (PHONE || WIN) ? t`Version ${esc(up.version)} is downloaded${up.error ? t`, but couldn't be installed: ${esc(up.error)}` : ""}. <span class="link" id="get-update">${up.error ? t`Try again` : t`Install it`}</span>`
+      : up.ready && WIN ? t`Version ${esc(up.version)} is downloaded${up.error ? t`, but couldn't be installed: ${esc(up.error)}` : ""}. <span class="link" id="get-update">${up.error ? t`Try again` : t`Install it`}</span>`
       : up.ready ? t`Version ${esc(up.version)} is ready: restart Foxhole to switch to it. <span class="link" id="get-update">Restart now</span>`
       : up.phase === "downloading" && via ? t`Downloading version ${esc(up.version)} ${via} · ${up.progress ?? 0}%…`
       : up.phase === "downloading" ? t`Downloading version ${esc(up.version)} · ${up.progress ?? 0}%…`
@@ -310,7 +303,7 @@ function renderHeader() {
   });
 }
 
-// The title bar's items keep their size (style.css). Where they don't all fit (a phone, a narrow window, longer words),
+// The title bar's items keep their size (style.css). Where they don't all fit (a narrow window, longer words),
 // the least needed give way whole, in turn: the wordmark and version, the data's words (the ring stays; its title and
 // the Data sheet have them), the logo (a Mac's narrowest window, its buttons beside it, with an update to get).
 const FIT = ["tight", "tighter", "tightest"];
@@ -330,9 +323,9 @@ document.fonts.addEventListener("loadingdone", fitBar); // the words' widths
 // ── The orb and what's under it ────────────────────────────────────────────────────────────
 
 function renderHero(ph) {
-  const c = country(S.connecting ?? S.global ?? S.active ?? S.paused?.code ?? S.selected);
+  const c = country(S.connecting ?? S.global ?? S.active ?? S.selected);
   const where = c ? `${flagInline(c.code)}${esc(c.name)}` : ""; // HTML: the subtitle shows the flag
-  // a phone's Location card (style.css): its flag drawn again only when it changes
+  // a narrow window's Location card (style.css): its flag drawn again only when it changes
   section("loc", [c], () => {
     $("#loc-flag").innerHTML = c ? flag(c.code) : `<span class="ico">${icon("globe")}</span>`;
     $("#c-loc .v").textContent = c?.name ?? t`Pick a location`;
@@ -354,10 +347,8 @@ function renderHero(ph) {
   else if (ph === "on" && S.relayOn) [title, sub, label] = [t`Relay on`, t`Through your Google script · apps set to use the proxy`, t`Disconnect`];
   else if (ph === "global") [title, sub, label] = [t`Fully protected`, t`${where} · all of this ${DEVICE}'s traffic`, t`Disconnect`];
   else if (ph === "on") [title, sub, label] = [t`Connected`, t`${where} · apps set to use the proxy`, t`Disconnect`];
-  // paused from Android's notification (mobile/node/main.mjs): the orb resumes, whole-system mode too
-  else if (S.paused) [title, sub, label] = [t`Paused`, t`${TV ? t`Press OK` : t`Tap`} to resume · ${where}${S.paused.global ? t` · whole system` : ""}`, t`Resume`];
   else if (S.entitled === false) [title, sub, label] = [t`VPN not turned on`, t`Turn it on in Firefox, for this account`, t`Connect`];
-  else [title, sub, label] = [t`Not connected`, c ? t`${TV ? t`Press OK` : t`Tap`} to connect · ${where}` : t`Pick a location to connect`, t`Connect`];
+  else [title, sub, label] = [t`Not connected`, c ? t`${t`Tap`} to connect · ${where}` : t`Pick a location to connect`, t`Connect`];
   const st = $("#status-title");
   if (st.textContent !== title) {
     st.textContent = title;
@@ -367,15 +358,13 @@ function renderHero(ph) {
   $("#orb-label").textContent = label;
   $("#orb").setAttribute("aria-label", label);
   $("#orb").disabled = ph === "busy" || S.auth.stage !== "ready";
-  // the remote's next OK connects or disconnects: on opening, and once connecting's over (a disabled button loses its focus)
-  if (TV && !$("#orb").disabled && (!remoteUsed || document.activeElement === document.body)) $("#orb").focus({ preventScroll: true });
   const mode = $("#mode");
   mode.dataset.v = globalMode() ? "1" : "0";
   for (const b of mode.querySelectorAll("button")) b.setAttribute("aria-pressed", String((b.dataset.mode === "global") === globalMode()));
   mode.classList.toggle("disabled", ph === "busy" || S.auth.stage !== "ready");
 }
 
-/** The mode switch's side: while off, a phone's shows the mode it connects in (mobile/node/main.mjs). */
+/** The mode switch's side: while off, the mode it connects in. */
 const globalMode = () => (S.active ? S.globalOn : !!S.wantGlobal);
 
 function renderCards() {
@@ -400,7 +389,7 @@ function renderCards() {
     fill("#c-proxy", p ? esc(p.addr) : "—", p ? t`SOCKS5 + HTTP${p.shared ? t` · shared` : ""}` : t`SOCKS5 + HTTP, once connected`, p ? "" : "dim");
     $("#copy-proxy").hidden = !p;
     // Telegram through the proxy, the rest of this device not: Proxy only mode's (whole-system mode takes it anyway)
-    $("#tg-proxy").hidden = !p || S.globalOn || TV;
+    $("#tg-proxy").hidden = !p || S.globalOn;
     const split = S.splitSummary;
     fill("#c-split", esc(split ?? t`Off`), split ? (S.globalOn ? t`for the whole system` : t`for the proxy`) : t`everything through the ${S.relayOn ? t`relay` : "VPN"}`, split ? "" : "dim");
     const lists = S.shield.lists.filter((l) => l.on);
@@ -417,9 +406,8 @@ function renderList() {
   const q = $("#search").value.trim().toLowerCase();
   section("list", [S.countries, S.active, S.connecting, S.listError, q, S.auth.stage === "ready"], () => {
     const list = $("#list");
-    // Relay first, set up or not (then dimmed: a click says what it is), a line between it and the countries; none on a phone
-    // not on a TV (its apps don't trust relay mode's certificate) nor an iPhone (controller.js #rows, NO_RELAY)
-    const relay = IOS || TV ? null : S.countries.find((c) => c.code === RELAY) ?? { code: RELAY, name: t`Relay`, locked: false, available: false, intro: true };
+    // Relay first, set up or not (then dimmed: a click says what it is), a line between it and the countries
+    const relay = S.countries.find((c) => c.code === RELAY) ?? { code: RELAY, name: t`Relay`, locked: false, available: false, intro: true };
     const count = S.countries.length - (relay && !relay.intro ? 1 : 0);
     const shown = [relay, ...S.countries.filter((c) => c !== relay)].filter((c) => c && (!q || c.name.toLowerCase().includes(q) || c.en?.toLowerCase().includes(q) || c.code.toLowerCase() === q));
     $("#loc-count").textContent = count ? t`${count} countries` : "";
@@ -555,16 +543,15 @@ function renderRelayTest() {
       : r.via === "import" ? t`Your VPN relay came with the settings you imported. First, Foxhole checks that it works, and how steadily.`
       : t`Your VPN relay is set up. First, Foxhole checks that it works, and how steadily.`;
     $("#relaytest-steps").innerHTML = relaySteps(r);
-    // a phone or TV can't run the setup: it's updated on a computer, and sent here again
-    $("#relaytest-text").textContent = !r.tone ? "" : r.old && PHONE ? t`Update the script on a computer (Settings → VPN relay → Update the script step by step), then send the relay here again.` : tr(r.text);
+    $("#relaytest-text").textContent = !r.tone ? "" : tr(r.text);
     // an old script: its update's the way on (a check again would find it as old)
     $("#relaytest-again").hidden = !r.tone || r.tone === "ok" || r.old;
     $("#relaytest-update").hidden = !r.old;
-    const update = r.old && !PHONE; // a phone or TV has no setup: Done's its button
+    const update = r.old;
     $("#relaytest-update").classList.toggle("primary", update);
     $("#relaytest-ok").classList.toggle("primary", !update);
     $("#relaytest-ok").textContent = r.tone ? t`Done` : t`Close`;
-    if (!was || update) (update ? $("#relaytest-update") : $("#relaytest-ok")).focus(); // a TV's remote, a keyboard: on its button
+    if (!was || update) (update ? $("#relaytest-update") : $("#relaytest-ok")).focus(); // the keyboard: on its button
   });
 }
 
@@ -618,7 +605,7 @@ function renderOffline() {
     $("#offline-retry").disabled = !!o.checking;
     if (wasOpen && o.tries > offlineTries) replay($("#offline-modal .box"), "shake");
     offlineTries = o.tries;
-    if (!wasOpen) setTimeout(() => S.offline && $("#offline-retry").focus({ preventScroll: true }), 250); // Enter (a TV's OK) tries again
+    if (!wasOpen) setTimeout(() => S.offline && $("#offline-retry").focus({ preventScroll: true }), 250); // Enter tries again
   });
 }
 
@@ -703,21 +690,13 @@ function renderSplit() {
   }
   section("split", [S.split.default, S.split.rules, S.split.smart, S.split.probe, S.splitNote, S.split.apps === null, S.globalOn, Object.keys(appIcons).length], () => {
     const sp = S.split;
-    const apps = sp.apps !== null; // iOS: only sites
+    const apps = sp.apps !== null; // null: no apps here, only sites (controller.js APPS)
     const what = apps ? t`sites and apps` : t`sites`;
     $("#split-what").textContent = t`Choose which ${what} use the VPN and which go direct.`;
     $("#split-add-label").textContent = apps ? t`Add a site or app` : t`Add a site`;
     $("#split-list-label").textContent = apps ? t`Sites and apps` : t`Sites`;
     $("#split-input").placeholder = apps ? t`bbc.co.uk, *.ir, 1.2.3.4 or an app: Telegram` : t`bbc.co.uk, *.ir, 1.2.3.4 or 10.0.0.0/8`;
     $("#split-fine").textContent = t`${apps ? t`An app's rule covers all its connections; a site` : t`A site`} covers its subdomains, and the most specific rule wins. Direct ${what} see your real IP. Changes apply to new connections.`;
-    // Android's own VPN does apps: only in whole-system mode (a TV's only one), and while some apps are listed for the
-    // VPN with everything else direct, only they go into it
-    const appRules = sp.rules.filter((r) => r.app !== null);
-    $("#split-apps-hint").textContent =
-      fh.platform !== "android" || !appRules.length ? ""
-        : !S.globalOn && !TV ? t`Apps follow their rules in Whole system mode.`
-        : sp.default === "direct" && appRules.some((r) => r.via === "vpn") && sp.rules.some((r) => r.app === null && r.via === "vpn") ? t`With apps listed for the VPN, only they use it: the sites listed for the VPN do too, but only in those apps.`
-        : "";
     $("#split-default").dataset.v = sp.default === "vpn" ? "0" : "1";
     $("#split-default-hint").innerHTML =
       (sp.default === "vpn" ? t`${apps ? t`Sites and apps` : t`Sites`} not listed use the <b>VPN</b>: list the ones to bypass it.` : t`${apps ? t`Sites and apps` : t`Sites`} not listed go <b>direct</b>: list the ones that need the VPN.`) +
@@ -781,10 +760,9 @@ let knownBlockRules = null; // the rules last drawn: a new one pops in
 function renderShield() {
   section("shield", [S.shield, S.shieldNote, S.smartDns === null, S.caOk], () => {
     const sh = S.shield;
-    $("#shield-info").textContent = IOS
-      ? t`Shield blocks the sites on the lists you turn on, in apps using the proxy.`
-      : t`Shield blocks the sites on the lists you turn on: in every app in Whole system mode, in apps using the proxy in Proxy only mode.` +
-        (S.smartDns ? ` ${t`TVs and consoles using Smart DNS get it too.`}` : "");
+    $("#shield-info").textContent =
+      t`Shield blocks the sites on the lists you turn on: in every app in Whole system mode, in apps using the proxy in Proxy only mode.` +
+      (S.smartDns ? ` ${t`TVs and consoles using Smart DNS get it too.`}` : "");
     $("#shield-lists").innerHTML = sh.lists
       .map((l) => {
         const [ico, name] = LISTS_SHOWN[l.id];
@@ -795,14 +773,11 @@ function renderShield() {
           <button class="switch${l.on ? " on" : ""}" data-list="${l.id}" role="switch" aria-checked="${l.on}" aria-label="${esc(name)}"></button></div>`;
       })
       .join("");
-    // YouTube's ads (youtube.ts): in browsers trusting Foxhole's certificate; never a TV's
+    // YouTube's ads (youtube.ts): in browsers trusting Foxhole's certificate
     const yt = sh.youtube;
     const [ytStatus, ytTone] = !yt ? [t`Allowing`, ""]
       : !S.caOk ? [t`Needs Foxhole's certificate`, "warn"]
-      : IOS ? [t`Blocking in Safari, not in YouTube's app`, "on"]
-      : PHONE ? [t`Blocking in Chrome, not in YouTube's app`, "on"]
       : [t`Blocking in your browsers`, "on"];
-    $("#shield-youtube").hidden = TV;
     $("#shield-youtube").innerHTML = `<div class="row-line shield-row${yt ? " on" : ""}">
       <span class="dot">${icon("play")}</span>
       <div><b>${t`YouTube ads`}</b><span data-tone="${ytTone}">${ytStatus}</span>${yt && !S.caOk ? `<button class="link" data-yt-trust>${t`Trust it`}</button>` : ""}</div>
@@ -843,21 +818,19 @@ function drawRecent() {
 
 const pickerOn = () => $("#apps-modal").classList.contains("on");
 
-/** Opens the picker, searching for `query` (what was typed in the sheet). A phone's keyboard waits for a tap on the field. */
+/** Opens the picker, searching for `query` (what was typed in the sheet), its field ready to type in. */
 function openPicker(query = "") {
   $("#apps-search").value = query;
   drawn.delete("picker");
   $("#apps-modal").classList.add("on");
   drawPicker();
   $("#apps-list").scrollTop = 0;
-  // a computer types at once; a TV's remote starts in the list (↑ to the field); a phone's keyboard waits for a tap
-  if (TV) setTimeout(() => $("#apps-list .app-row")?.focus(), 60);
-  else if (!PHONE) setTimeout(() => $("#apps-search").focus(), 60);
+  setTimeout(() => $("#apps-search").focus(), 60);
 }
 
 function closePicker() {
   $("#apps-modal").classList.remove("on");
-  if (TV || document.activeElement === document.body) $("#split-apps .more")?.focus(); // the remote carries on from where it was
+  if (document.activeElement === document.body) $("#split-apps .more")?.focus(); // the keyboard carries on from where it was
 }
 
 /** `name` with where `q` is in it marked. */
@@ -866,7 +839,7 @@ function marked(name, q) {
   return i < 0 ? esc(name) : `${esc(name.slice(0, i))}<mark>${esc(name.slice(i, i + q.length))}</mark>${esc(name.slice(i + q.length))}`;
 }
 
-/** The apps that have what's searched for, those starting with it first; on Android by package too. */
+/** The apps that have what's searched for, those starting with it first; by their id too. */
 function pickerApps() {
   const q = $("#apps-search").value.trim().toLowerCase();
   const all = S.split.apps ?? [];
@@ -924,10 +897,10 @@ $("#apps-modal").addEventListener("click", (e) => {
   if (btn.dataset.pick) return pick(btn.dataset.pick);
   if (btn.hasAttribute("data-pick-typed")) return pick($("#apps-search").value.trim());
 });
-// The keyboard on a computer (a TV's remote moves the focus itself): Enter in the field picks the first one found,
+// The keyboard: Enter in the field picks the first one found,
 // ↓/↑ go through the list and back up to the field
 $("#apps-modal").addEventListener("keydown", (e) => {
-  if (TV || !S) return;
+  if (!S) return;
   const rows = [...$("#apps-list").querySelectorAll(".app-row")];
   const at = rows.indexOf(document.activeElement);
   const inField = document.activeElement === $("#apps-search");
@@ -968,21 +941,9 @@ function renderNet() {
   });
 }
 
-/** Look like a calculator (Android, Disguise.kt): the code that opens Foxhole there, or the field to pick one. */
-function renderDisguise() {
-  section("disguise", [S.disguise], () => {
-    const code = S.disguise;
-    $("#disguise-set").hidden = !!code;
-    $("#disguise-off").hidden = !code;
-    $("#disguise-hint").innerHTML = code
-      ? t`On: once you leave Foxhole, it's <b>Calculator</b> among your apps, and works as one. To open Foxhole, type <b>${esc(code)}</b> in it, then <b>=</b>. While connected, Android still shows Foxhole's VPN, so disconnect before a search, and remove Foxhole's widget and tile if you added them. Forgot the code? Clearing Foxhole's storage in Android's Settings ends this, and signs you out.`
-      : t`For when your phone may be searched: Foxhole's icon and name become a calculator's, one that works, and the code you pick here, then =, opens Foxhole. Android's own Settings still list Foxhole.`;
-  });
-}
-
 /** Telegram's QR code for this proxy, for another device; nothing unless sharing is on. */
 const tgShare = () => S.shareTg ? t`<div class="tg-share"><svg class="tg-qr" viewBox="0 0 ${S.shareTg.qr.size} ${S.shareTg.qr.size}" role="img" aria-label="Telegram's QR code for this proxy"><rect width="100%" height="100%" fill="#fff"/><path d="${S.shareTg.qr.path}"/></svg>
-           <div><b>${icon("telegram")}Telegram on ${PHONE ? t`another phone` : t`your phone`}</b><span>Scan this with its camera: Telegram asks to use this proxy, with its sign-in.</span><button class="mini" data-copy="${esc(S.shareTg.link)}" title="Copy the link">${icon("copy")}</button></div></div>` : "";
+           <div><b>${icon("telegram")}Telegram on ${t`your phone`}</b><span>Scan this with its camera: Telegram asks to use this proxy, with its sign-in.</span><button class="mini" data-copy="${esc(S.shareTg.link)}" title="Copy the link">${icon("copy")}</button></div></div>` : "";
 
 function renderSettings() {
   section("settings", [S.settings.share, S.settings.port, S.settings.username, S.settings.password, S.settings.relay, S.relayOld, S.lanIp, S.fwHint, S.caOk, S.shareTg?.link, S.settings.smartDns, S.smartDns, S.smartRouter, !!S.active], () => {
@@ -993,18 +954,16 @@ function renderSettings() {
     $("#share-hint").textContent = s.share ? t`Other devices on this Wi-Fi can use the VPN through this ${DEVICE}.` : t`Only this ${DEVICE} can use the proxy.`;
     const addr = `${S.lanIp ?? t`this ${DEVICE}'s IP`}:${s.port}`;
     $("#share-box").innerHTML = s.share
-      ? t`<div class="hint">Set ${PHONE ? t`the other device's` : t`your phone's`} Wi-Fi proxy to</div>
+      ? t`<div class="hint">Set ${t`your phone's`} Wi-Fi proxy to</div>
          <div class="addr"><span class="mono">${esc(addr)}</span><button class="mini" data-copy="${esc(addr)}" title="Copy">${icon("copy")}</button></div>
          ${tgShare()}
          ${S.fwHint ? t`<div class="hint">If they can't connect, open the port in the firewall:</div>${S.fwHint.map((c) => `<div class="cmd"><span class="mono">${esc(c)}</span><button class="mini" data-copy="${esc(c)}" title="Copy">${icon("copy")}</button></div>`).join("")}` : ""}
          ${s.username || s.password ? t`<div class="hint">Devices sign in with the username and password below.</div>` : t`<div class="warn-line">No password: anyone on this network can use it. Set one below.</div>`}`
-      : t`<div class="hint">Turn on to use the VPN from ${PHONE ? t`a computer or another phone` : t`your phone`}, on the same Wi-Fi.</div>`;
+      : t`<div class="hint">Turn on to use the VPN from ${t`your phone`}, on the same Wi-Fi.</div>`;
     $("#login-form").hidden = !s.share; // the login is asked of other devices only: shown with sharing on
     drawSmartDns();
     $("#give-group").hidden = !SHARE_FOXHOLE;
-    $("#give-hint").textContent = S.platform === "android"
-      ? t`Foxhole itself for a phone nearby, from this one with no internet, and your relay and split tunneling for the family's other devices.`
-      : t`Your relay and split tunneling, for the family's other devices: a QR code for a phone to scan, or a link to send.`;
+    $("#give-hint").textContent = t`Your relay and split tunneling, for the family's other devices: a QR code for a phone to scan, or a link to send.`;
     // typed values stay until saved; a change from elsewhere (a save) shows here
     if (document.activeElement !== $("#port")) $("#port").value = String(s.port);
     if (document.activeElement !== $("#username")) $("#username").value = s.username;
@@ -1015,24 +974,14 @@ function renderSettings() {
     $("#relay-key").placeholder = r?.set ? t`•••••••• — type to replace` : t`Auth key`;
     $("#relay-badge").className = r ? "tier on" : "tier off";
     $("#relay-badge").textContent = r ? t`enabled` : t`disabled`;
-    // a computer makes the relay (step by step); a phone or TV gets one made there, from it or a phone (relayWait)
-    $("#relay-about").innerHTML = TV
-      ? t`Where Mozilla is blocked or refuses your country (e.g. Iran), your own free Google Apps Script reaches it for Foxhole, so Firefox VPN works on this TV. Make the relay on a computer, then get it here.`
-      : PHONE
-        ? t`Where Mozilla is blocked or refuses your country (e.g. Iran), your own free Google Apps Script reaches it for Foxhole. Once it's set up, <b>Relay</b>, first in Locations, can also carry your browsing when nothing else gets through. Make the relay on a computer, where Foxhole shows each click, then get it here.`
-        : t`Where Mozilla is blocked or refuses your country (e.g. Iran), your own free Google Apps Script reaches it for Foxhole. Once it's set up, <b>Relay</b>, first in Locations, can also carry your browsing when nothing else gets through.`;
+    $("#relay-about").innerHTML = t`Where Mozilla is blocked or refuses your country (e.g. Iran), your own free Google Apps Script reaches it for Foxhole. Once it's set up, <b>Relay</b>, first in Locations, can also carry your browsing when nothing else gets through.`;
     $("#relay-state").innerHTML = !r
       ? t`<strong>Off:</strong> Foxhole talks to Mozilla directly.`
-      : TV
-        ? t`<strong>On:</strong> Firefox VPN goes through it when Mozilla can't be reached or refuses your country.`
-        : t`<strong>On:</strong> Firefox VPN goes through it when Mozilla can't be reached or refuses your country, and <b>Relay</b> is first in Locations.`;
-    $("#relay-get span").textContent = TV ? t`Get it from your phone or computer` : t`Get it from your computer`;
+      : t`<strong>On:</strong> Firefox VPN goes through it when Mozilla can't be reached or refuses your country, and <b>Relay</b> is first in Locations.`;
     // with a relay on, its setup isn't needed: offered again only to update a script found old (controller.js relayOld)
     $("#relay-wizard").hidden = !!r && !S.relayOld;
     $("#relay-wizard").innerHTML = icon("spark") + (r ? t`Update the script step by step` : t`Set up step by step`);
-    $("#relay-get").hidden = !!r;
-    $("#relay-check").hidden = TV && !r; // nothing to check: a TV has no fields to type one in
-    $("#relay-more").hidden = !r; // Send to a TV or phone (a TV's: Remove)
+    $("#relay-more").hidden = !r; // Send to a TV or phone
     $("#cert-group").hidden = !r && !S.caOk;
     $("#cert-state").className = S.caOk ? "ok" : "warn";
     $("#cert-state").textContent = S.caOk ? t`Trusted on this ${DEVICE}` : t`Not trusted yet: sites won't open through the relay`;
@@ -1062,7 +1011,7 @@ function dnsSteps(ip) {
     + routerStep(box) + "</ol>";
 }
 
-/** Smart DNS (controller.js, smartdns.ts): what to set on the TV, or why it couldn't start. Not on a phone. */
+/** Smart DNS (controller.js, smartdns.ts): what to set on the TV, or why it couldn't start. */
 function drawSmartDns() {
   $("#dns-group").hidden = !S.smartDns;
   if (!S.smartDns) return;
@@ -1120,11 +1069,7 @@ function renderTrust() {
       ? t`To take out YouTube's ads, Foxhole opens YouTube's encryption here, with certificates from its own authority: made here, and never sent anywhere.`
       : t`The relay can only fetch web pages, so Foxhole opens each site's encryption on this computer to carry it, with certificates from its own authority: made on this computer, and never sent anywhere.`;
     const how = { darwin: t`macOS asks for your password once`, win32: t`Windows asks you to confirm once: choose Yes` }[fh.platform] ?? t`It takes your login password once`;
-    $("#trust-how").textContent = IOS
-      ? t`iOS has you install it yourself: Safari downloads it, and Foxhole says what to tap in Settings then. Safari and other apps trust it then.`
-      : PHONE
-        ? t`Android has you install it yourself: Foxhole opens the screen for it and says what to tap there. Chrome trusts it then; most other apps don't.`
-        : t`${how}, then restart your browser.`;
+    $("#trust-how").textContent = t`${how}, then restart your browser.`;
   });
 }
 
@@ -1158,11 +1103,11 @@ function accountRow(a, { remove = true } = {}) {
  */
 function choices(email, { firefox = true } = {}) {
   const mac = fh.platform === "darwin";
-  const ff = !firefox || PHONE ? ""
+  const ff = !firefox ? ""
     : `<button class="choice" type="button" data-act="addAccount" data-arg="firefox">${icon("external")}<span><b>${email ? t`Use Firefox's account, ${esc(email)}` : t`Use Firefox's sign-in`}</b>
         <span>${email ? t`Firefox is signed in to it on this computer.` : mac ? t`macOS asks you to let Foxhole read Firefox's data (Full Disk Access).` : t`Firefox signed in to your Mozilla account, on this computer.`}</span></span></button>`;
-  // the sign-in of a device that's signed in already, sent here as a TV gets its own (tvModal)
-  const from = `<button class="choice" type="button" data-from>${icon(PHONE ? "monitor" : "phone")}<span><b>${t`Sign in from another device`}</b>
+  // the sign-in of a device that's signed in already, sent here (tvModal)
+  const from = `<button class="choice" type="button" data-from>${icon("phone")}<span><b>${t`Sign in from another device`}</b>
       <span>${t`Foxhole on your computer, phone or TV, signed in, sends its sign-in here: with a QR code, or a 6-character code.`}</span></span></button>`;
   return t`<button class="choice primary" type="button" data-act="addAccount" data-arg="mozilla">${icon("user")}<span><b>Sign in to a Mozilla account</b>
       <span>Mozilla's own page opens in Foxhole. Nothing to allow, and no Firefox needed.</span></span></button>${ff}` + from;
@@ -1205,10 +1150,9 @@ function renderAccounts() {
   });
 }
 
-/** Adds an account: a TV waits for a sign-in from another device (its remote's way is a link there); else the choice. */
+/** Adds an account: the ways to sign in. */
 function addAccount() {
-  if (TV) return tvModal(true);
-  if (!PHONE) act("refreshAccounts"); // Firefox's account, freshly read where that asks nothing
+  act("refreshAccounts"); // Firefox's account, freshly read where that asks nothing
   $("#add-modal").classList.add("on");
 }
 
@@ -1224,10 +1168,10 @@ function highlight(code) {
 
 function renderOnboard() {
   const a = S.auth;
-  section("onboard", [a, S.accounts.map((x) => [x.id, x.email, x.current]), TV && [S.tvWait, S.net]], () => {
+  section("onboard", [a, S.accounts.map((x) => [x.id, x.email, x.current])], () => {
     $("#onboard").classList.toggle("on", a.stage !== "ready");
     $("#onboard").classList.toggle("wait", a.stage === "checking"); // shown only if the check takes a while
-    $("#onboard-box").classList.toggle("wide", a.stage === "console" || (TV && TV_STAGES.has(a.stage)));
+    $("#onboard-box").classList.toggle("wide", a.stage === "console");
     if (a.stage === "ready") return;
     const fox = '<svg class="fox-hero"><use href="#fox"/></svg>';
     const err = a.error ? `<div class="err-box">${esc(a.error)}</div>` : "";
@@ -1240,29 +1184,9 @@ function renderOnboard() {
     const take = !SHARE_FOXHOLE ? "" : t`<p class="fine">Got Foxhole settings from your family? <span class="link" id="onboard-take">Import them</span>: a relay in them gets through where Mozilla is blocked.</p>`;
     // instead of Firefox's sign-in: Foxhole's own
     const own = t`<p class="fine">Or <span class="link" data-act="addAccount" data-arg="mozilla">sign in to a Mozilla account here</span>, without Firefox.</p>`;
-    // or a sign-in sent from a device that's signed in, as a TV gets its own (tvModal)
-    const from = `<button class="btn" type="button" data-from>${icon("monitor")}${t`Sign in from another device`}</button>`;
-    const fromToo = TV ? "" : t`<p class="fine">Or <span class="link" data-from>get the sign-in from another device</span> with Foxhole, signed in to it.</p>`;
-    // a phone: Mozilla's sign-in page opens in the app itself (App.tsx), no Firefox needed
-    const phone = {
-      checking: () => t`${fox}<h2>Waking up the fox…</h2><p>Getting the VPN token from your Mozilla account.</p>${wait(t`One moment`)}`,
-      choose: () => t`${fox}<h2>Sign in to your Mozilla account</h2>
-        <p>Foxhole uses Firefox's free VPN, which comes with a <b>Mozilla account</b>: the one Firefox signs in with. Sign in with yours, or make one: it's free.</p>
-        ${err}
-        <div class="buttons"><button class="btn primary" data-act="addAccount" data-arg="mozilla">${icon("user")}Sign in</button>${from}</div>
-        <p class="fine">You sign in on Mozilla's own page. Foxhole keeps the sign-in on this phone, to get the VPN's token with.</p>${take}`,
-    };
-    // a TV: signed in from a phone or computer on its network (tvPanel)
-    const tv = {
-      checking: phone.checking,
-      choose: () => t`<h2>Sign in to your Mozilla account</h2>
-        <p>Foxhole uses Firefox's free VPN, which comes with a <b>Mozilla account</b>. Sign in to yours from your phone or computer, with Foxhole on it:</p>
-        ${err}${tvPanel()}`,
-      expired: () => t`<h2>Sign in again</h2>
-        <p>The sign-in to <b>${esc(a.email || t`your account`)}</b> has ended. Sign in again from your phone or computer, with Foxhole on it:</p>
-        ${tvPanel()}<div class="buttons"><button class="btn" data-act="removeAccount" data-arg="${esc(a.id)}">${icon("logout")}Remove it</button></div>${rest}`,
-    };
-    $("#onboard-box").innerHTML = ((TV && tv[a.stage]) || (PHONE && phone[a.stage]) || {
+    // or a sign-in sent from a device that's signed in (tvModal)
+    const fromToo = t`<p class="fine">Or <span class="link" data-from>get the sign-in from another device</span> with Foxhole, signed in to it.</p>`;
+    $("#onboard-box").innerHTML = ({
       checking: () => t`${fox}<h2>Waking up the fox…</h2><p>Getting the VPN token from your Mozilla account.</p>${wait(t`One moment`)}`,
       // none yet: how to sign in (Firefox's account named where reading it asks nothing)
       choose: () => t`${fox}<h2>Sign in to your Mozilla account</h2>
@@ -1276,9 +1200,9 @@ function renderOnboard() {
       offline: () => a.blocked
         ? t`${fox}<h2>Mozilla's VPN service is blocked here</h2>
           <p>It seems your government or internet provider blocks Mozilla's server for the VPN (<b>${esc(a.blocked)}</b>), so Foxhole can't get the VPN's token for <b>${esc(a.email || t`your account`)}</b>.</p>` +
-          (IOS ? "" : `<p>${PHONE ? t`A relay gets around it: a free script on your own Google account that asks Mozilla for Foxhole, from Google. It's made on a computer, then brought here:` : t`A relay gets around it: a free script on your own Google account that asks Mozilla for Foxhole, from Google. Setting it up takes a few minutes, and Foxhole shows you each click.`}</p>`) +
-          `<div class="buttons">${IOS ? "" : `<button class="btn primary" id="onboard-relay">${PHONE ? icon("relay") + (TV ? t`Get it from your phone or computer` : t`Get it from your computer`) : icon("spark") + t`Set up a relay`}</button>`}
-          <button class="btn${IOS ? " primary" : ""}" data-act="retrySignIn">${icon("refresh")}${t`Try again`}</button></div>
+          `<p>${t`A relay gets around it: a free script on your own Google account that asks Mozilla for Foxhole, from Google. Setting it up takes a few minutes, and Foxhole shows you each click.`}</p>` +
+          `<div class="buttons"><button class="btn primary" id="onboard-relay">${icon("spark") + t`Set up a relay`}</button>
+          <button class="btn" data-act="retrySignIn">${icon("refresh")}${t`Try again`}</button></div>
           ${wait(t`Trying again in a moment…`)}${take}${rest}`
         // no internet (controller.js #netOff): it signs in by itself once it's back
         : a.net ? `${fox}<h2>${a.net === "cut" ? t`International internet looks cut off` : t`You're offline`}</h2>
@@ -1329,58 +1253,46 @@ function renderOnboard() {
   });
 }
 
-// ── A sign-in from another device (controller.js tvWait): a TV's way in, and a phone's or computer's other one ─────
-
-const TV_STAGES = new Set(["choose", "expired"]); // a TV's sign-in screens, which show tvPanel (elsewhere it's in its dialog: tvModal)
+// ── A sign-in from another device (controller.js tvWait): a computer's other way in ──────────────────────────────
 
 /** This device's QR code and code, for one on its network that's signed in to sign it in with, and that network. */
 function tvPanel() {
   const w = S.tvWait;
   if (w?.error) return `<div class="err-box">${esc(w.error)}</div>`;
-  if (!w || w.want === "relay") return t`<div class="waiting"><span class="spin"></span>Getting a code…</div>`;
+  if (!w) return t`<div class="waiting"><span class="spin"></span>Getting a code…</div>`;
   const on = [icon("wifi"), esc(tr(S.net) ?? t`a network`), esc(w.host), showName()];
   const net = !w.host
-    ? TV ? t`<div class="tv-net warn">${icon("wifi")}<span>This TV isn't on a network: connect it to the Wi-Fi or a cable first.</span></div>`
-      : t`<div class="tv-net warn">${icon("wifi")}<span>This ${DEVICE} isn't on a network: connect it to the Wi-Fi first.</span></div>`
-    : TV ? t`<div class="tv-net">${on[0]}<span>This TV is on <b>${on[1]}</b> · ${on[2]}${on[3]}. The phone or computer must be on it too.</span></div>`
-      : t`<div class="tv-net">${on[0]}<span>This ${DEVICE} is on <b>${on[1]}</b> · ${on[2]}${on[3]}. The other device must be on it too.</span></div>`;
+    ? t`<div class="tv-net warn">${icon("wifi")}<span>This ${DEVICE} isn't on a network: connect it to the Wi-Fi first.</span></div>`
+    : t`<div class="tv-net">${on[0]}<span>This ${DEVICE} is on <b>${on[1]}</b> · ${on[2]}${on[3]}. The other device must be on it too.</span></div>`;
   const qr = w.qr
     ? `<svg class="tv-qr" viewBox="0 0 ${w.qr.size} ${w.qr.size}" role="img" aria-label="${esc(t`The QR code to sign in with`)}"><rect width="100%" height="100%" fill="#fff"/><path d="${w.qr.path}"/></svg>`
     : "";
-  const where = TV ? t`<li><span>On your phone or computer, open <b>Foxhole</b>, then <b>Settings</b> → <b>Sign in a TV or phone</b>.</span></li>`
-    : PHONE ? t`<li><span>On your computer, or a phone or TV that's signed in, open <b>Foxhole</b>, then <b>Settings</b> → <b>Sign in a TV or phone</b>.</span></li>`
-    : t`<li><span>On your phone or TV, signed in, open <b>Foxhole</b>, then <b>Settings</b> → <b>Sign in a TV or phone</b>.</span></li>`;
+  const where = t`<li><span>On your phone or TV, signed in, open <b>Foxhole</b>, then <b>Settings</b> → <b>Sign in a TV or phone</b>.</span></li>`;
   // a computer's firewall (Linux): the other device finds it once the port's open
   const fw = w.fw?.length
     ? t`<div class="hint">If the other device can't find this computer, open the port in its firewall:</div>` +
       w.fw.map((c) => `<div class="cmd"><span class="mono">${esc(c)}</span><button class="mini" data-copy="${esc(c)}" title="Copy">${icon("copy")}</button></div>`).join("")
     : "";
-  const relayToo = IOS ? "" // an iPhone has no use for one
-    : TV ? t`<p class="fine relay-note">Where Mozilla is blocked or refuses your country, the VPN relay on your phone or computer comes along with the sign-in.</p>`
-    : t`<p class="fine relay-note">Where Mozilla is blocked or refuses your country, the other device's VPN relay comes along with the sign-in.</p>`;
+  const relayToo = t`<p class="fine relay-note">Where Mozilla is blocked or refuses your country, the other device's VPN relay comes along with the sign-in.</p>`;
   return `<div class="tvpair">${qr}<div class="tv-how">
     <ol class="steps">${where}${t`<li><span>Scan this QR code, or type this code:</span></li>`}</ol>
     <div class="tv-code">${esc(w.code.slice(0, 3))} ${esc(w.code.slice(3))}</div>
     ${net}${fw}
-    ${TV ? t`<p class="fine">Or <span class="link" data-act="addAccount" data-arg="mozilla">sign in on the TV, with the remote</span>.</p>` : ""}
   </div></div>${relayToo}`;
 }
 
-let tvWanted = null; // what this device waits for, as last asked: "signin", "relay", or nothing (null)
-/** It waits for a sign-in from another device while tvPanel's on screen (its dialog; a TV's sign-in screens too); a TV or phone, for a relay while relayPanel is. */
+let tvWanted = false; // whether this computer waits for a sign-in, as last asked
+/** It waits for a sign-in from another device while tvPanel's on screen (its dialog). */
 function syncTv() {
-  const want = !S ? null
-    : $("#relaywait-modal").classList.contains("on") ? "relay"
-    : $("#tvwait-modal").classList.contains("on") || (TV && $("#onboard").classList.contains("on") && TV_STAGES.has(S.auth.stage)) ? "signin"
-    : null;
-  if (want !== tvWanted) void act("tvWait", !!want, (tvWanted = want) ?? "signin");
+  const want = !!S && $("#tvwait-modal").classList.contains("on");
+  if (want !== tvWanted) void act("tvWait", (tvWanted = want), "signin");
 }
 
-/** The dialog with tvPanel: a TV's Add account; a phone's or computer's "Sign in from another device". */
+/** The dialog with tvPanel: "Sign in from another device". */
 function tvModal(on) {
   $("#tvwait-modal").classList.toggle("on", on);
   if (on) {
-    $("#tvwait-title").textContent = TV ? t`Add a Mozilla account` : t`Sign in from another device`;
+    $("#tvwait-title").textContent = t`Sign in from another device`;
     $("#tvwait-body").innerHTML = tvPanel();
   }
   syncTv();
@@ -1388,45 +1300,8 @@ function tvModal(on) {
 
 function renderTv() {
   section("tvsendnet", [S.net, S.lanIp], () => $("#tvsend-modal").classList.contains("on") && drawSendNet());
-  const relayOpen = $("#relaywait-modal").classList.contains("on");
-  if (relayOpen && S.relayGot > relayGotSeen) relayWait(false); // it came: the test's dialog says from where
-  else section("relaywait", [S.tvWait, S.net], () => relayOpen && ($("#relaywait-body").innerHTML = relayPanel()));
-  relayGotSeen = S.relayGot;
   section("tvwait", [S.tvWait, S.net], () => $("#tvwait-modal").classList.contains("on") && ($("#tvwait-body").innerHTML = tvPanel()));
   syncTv();
-}
-
-// ── A relay made on a computer, brought to a TV or phone (controller.js tvWait "relay") ──────────────────────
-
-let relayGotSeen = 0; // the controller's count of relays that came from another device, as far as the dialog's seen
-
-/** "Get your VPN relay": while it's open, this TV or phone waits for one from a computer or phone on its network. */
-function relayWait(on) {
-  $("#relaywait-modal").classList.toggle("on", on);
-  if (on) (relayGotSeen = S.relayGot), ($("#relaywait-body").innerHTML = relayPanel());
-  syncTv();
-}
-
-/** The dialog's QR code and code, for the computer or phone with the relay to send it with, and this device's network. */
-function relayPanel() {
-  const w = S.tvWait?.want === "relay" ? S.tvWait : null;
-  const intro = t`<p>Make the relay on a computer, where Foxhole shows each click: <b>Settings</b> → <b>VPN relay</b> → <b>Set up step by step</b>. Then send it here from that computer, or from a phone that has it.</p>`;
-  if (w?.error) return `${intro}<div class="err-box">${esc(w.error)}</div>`;
-  if (!w) return intro + t`<div class="waiting"><span class="spin"></span>Getting a code…</div>`;
-  const net = w.host
-    ? t`<div class="tv-net">${icon("wifi")}<span>This ${DEVICE} is on <b>${esc(tr(S.net) ?? t`a network`)}</b> · ${esc(w.host)}${showName()}. The computer or phone must be on it too.</span></div>`
-    : t`<div class="tv-net warn">${icon("wifi")}<span>This ${DEVICE} isn't on a network: connect it to the Wi-Fi first.</span></div>`;
-  const qr = w.qr
-    ? `<svg class="tv-qr" viewBox="0 0 ${w.qr.size} ${w.qr.size}" role="img" aria-label="${esc(t`The QR code to send the relay with`)}"><rect width="100%" height="100%" fill="#fff"/><path d="${w.qr.path}"/></svg>`
-    : "";
-  return intro + t`<div class="tvpair">${qr}<div class="tv-how">
-    <ol class="steps">
-      <li><span>On that computer or phone, open <b>Foxhole</b>, then <b>Settings</b> → <b>VPN relay</b> → <b>Send to a TV or phone</b>.</span></li>
-      <li><span>Scan this QR code, or type this code:</span></li>
-    </ol>
-    <div class="tv-code">${esc(w.code.slice(0, 3))} ${esc(w.code.slice(3))}</div>
-    ${net}
-  </div></div>`;
 }
 
 // ── Sharing Foxhole (controller.js shareOpen, share.ts) ────────────────────────────────────
@@ -1477,12 +1352,12 @@ function drawGive() {
 
 let takeAsk = 0; // the newest check of the link typed: an older one's answer is dropped
 
-function takeOpen(link = "") {
-  if (!SHARE_FOXHOLE) return; // a shared link that opened the app too (foxholeImport)
-  $("#take-link").value = link;
+function takeOpen() {
+  if (!SHARE_FOXHOLE) return;
+  $("#take-link").value = "";
   $("#take-modal").classList.add("on");
   void takeCheck();
-  if (!link && !PHONE) $("#take-link").focus();
+  $("#take-link").focus();
 }
 
 const takeClose = () => $("#take-modal").classList.remove("on");
@@ -1525,9 +1400,6 @@ $("#take-form").addEventListener("submit", async (e) => {
     btn.disabled = false;
   }
 });
-
-/** Android opened Foxhole with shared settings (App.tsx: the share page's "Open in Foxhole"). */
-window.foxholeImport = (link) => (S ? takeOpen(link) : setTimeout(() => window.foxholeImport(link), 200));
 
 // ── Signing in a TV, phone or computer from here (controller.js tvSend) ───────────────────────────────────────
 
@@ -1586,9 +1458,9 @@ function drawRelayToo() {
 
 /**
  * The "Sign in a TV or phone" dialog, for a computer waiting too (`mode` "relay": sends this device's relay to a TV
- * or phone instead); with a QR code's `link` (scanned with the phone's camera app: App.tsx), it sends at once.
+ * or phone instead).
  */
-function tvSendOpen(link, mode = "signin") {
+function tvSendOpen(mode = "signin") {
   sendMode = mode;
   sendRelay = true;
   const relay = mode === "relay";
@@ -1611,8 +1483,7 @@ function tvSendOpen(link, mode = "signin") {
   $("#tvsend-modal").classList.add("on");
   void findTvs();
   void (canScan ??= scanWorks()).then((ok) => ($("#tvsend-scan").hidden = !ok || !!camera));
-  if (link) void tvSend({ link });
-  else if (!PHONE) $("#tvsend-code").focus();
+  $("#tvsend-code").focus();
 }
 
 const drawSendNet = () => ($("#tvsend-net").innerHTML = t`This ${DEVICE} is on <b>${esc(tr(S.net) ?? t`no network`)}</b>${S.lanIp ? ` · ${esc(S.lanIp)}` : ""}${showName()}`);
@@ -1690,22 +1561,18 @@ $("#tvsend-code").addEventListener("input", (e) => {
   if (v.length === 6) $("#tvsend-form").requestSubmit();
 });
 
-/** A TV's QR code (a phone's or computer's, waiting as one) scanned with the phone's camera app opens Foxhole with it (App.tsx). */
-window.foxholeTvLink = (link) => (S ? tvSendOpen(link) : setTimeout(() => window.foxholeTvLink(link), 200));
+// ── The Wi-Fi's name, which macOS and Windows show only to apps allowed Location ─────────────────────────────
 
-// ── The Wi-Fi's name, which macOS, Windows and Android show only to apps allowed Location ─────────────────
-
-const OS = IOS ? "iOS" : PHONE ? "Android" : { darwin: "macOS", win32: "Windows" }[fh.platform] ?? t`The system`;
+const OS = { darwin: "macOS", win32: "Windows" }[fh.platform] ?? t`The system`;
 /** " · Show the name", where the system hides it (netinfo.ts WIFI_HIDDEN): what it takes is told first (askWifi). */
 const showName = () => (S.net?.endsWith("name hidden") && OS !== "macOS" ? t` · <span class="link" data-wifi>Show the name</span>` : "");
 
 /** Why Foxhole would want Location, and what the system then asks: before it asks (the user may say not now). */
 function askWifi() {
   $("#wifi-why").textContent = t`${OS} shows apps the Wi-Fi's name only if they're allowed Location, as a Wi-Fi's name can tell where you are.`;
-  $("#wifi-how").textContent = {
-    Windows: t`Windows' Location settings open: turn on Location services and Let desktop apps access your location. You can turn them off there any time.`,
-    Android: t`Android asks you once: choose Precise and While using the app. You can change it any time in Android's settings.`,
-  }[OS] ?? "";
+  $("#wifi-how").textContent = OS === "Windows"
+    ? t`Windows' Location settings open: turn on Location services and Let desktop apps access your location. You can turn them off there any time.`
+    : "";
   $("#wifi-note").textContent = "";
   $("#wifi-ok").textContent = t`Continue`;
   $("#wifi-modal").classList.add("on");
@@ -1719,7 +1586,6 @@ async function wifiAsk(btn) {
   btn.textContent = t`Continue`;
   const note = (tone, text) => (($("#wifi-note").dataset.tone = tone), ($("#wifi-note").textContent = text));
   if (how?.error) return note("error", tr(how.error));
-  if (how === "approximate") return note("warn", t`Android gives apps the Wi-Fi's name only with Precise location: Continue, and choose Precise.`);
   if (how === "denied") return note("warn", t`Not allowed, so the name stays hidden. You can allow it here any time.`);
   if (how === "settings") fh.open("location");
   $("#wifi-modal").classList.remove("on"); // allowed (the name shows within seconds), or it's turned on in Settings
@@ -1737,13 +1603,13 @@ function drawAutostart(on) {
   $("#autostart-hint").textContent = t`Foxhole opens in the ${fh.platform === "darwin" ? t`menu bar` : t`tray`} and connects to your last location.`;
 }
 
-// .locations: a sheet on a phone (style.css), the side panel elsewhere
+// .locations: a sheet in a narrow window (style.css), the side panel elsewhere
 function showSheet(name, line) {
   for (const el of document.querySelectorAll(".sheet, .locations")) el.classList.toggle("on", el.id === `sheet-${name}`);
   openSheet = name;
   $("#scrim").classList.add("on");
   if (name === "settings") act("openSettings");
-  if (name === "settings" && !PHONE) void act("autostart").then(drawAutostart);
+  if (name === "settings") void act("autostart").then(drawAutostart);
   if (name === "split") act("openSplit");
   if (name === "logs") void act("logs").then((lines) => ((logBuf = lines.slice(-1000)), drawLogs(true, [], line)));
   if (name === "data") void ((showHidden = false), drawData());
@@ -1800,7 +1666,7 @@ function showNotes(up) {
   $("#notes-body").scrollTop = 0;
   $("#notes-update").textContent = up.auto ? t`Update now` : t`Download`;
   $("#notes-modal").classList.add("on");
-  setTimeout(() => $("#notes-update").focus({ preventScroll: true }), 60); // a TV's remote and the keyboard start on it
+  setTimeout(() => $("#notes-update").focus({ preventScroll: true }), 60); // the keyboard starts on it
 }
 
 /** Downloads and installs the new version; once it's ready, asks to restart; failed with the file there, offers it by hand. */
@@ -1941,8 +1807,6 @@ fh.onLog((lines) => {
 
 // ── Events ─────────────────────────────────────────────────────────────────────────────────
 
-// the update dialog's words on a phone: Android's installer replaces the app (updater.js), closing it and the VPN
-const PHONE_UPDATE = t`Android asks you to install it. Foxhole closes while it does, and the VPN with it: open Foxhole again after.`;
 document.addEventListener("click", async (e) => {
   const btn = e.target.closest("button, .link, #toast");
   // an account's row (not its button): use it
@@ -1953,7 +1817,7 @@ document.addEventListener("click", async (e) => {
   }
   if (!btn || !S) return;
   if (btn.dataset.lang) return setLang(btn.dataset.lang);
-  if (btn.dataset.act === "addAccount") $("#add-modal").classList.remove("on"), TV && tvModal(false);
+  if (btn.dataset.act === "addAccount") $("#add-modal").classList.remove("on");
   if (btn.hasAttribute("data-from")) return $("#add-modal").classList.remove("on"), tvModal(true); // Sign in from another device
   if (btn.dataset.logout !== undefined) return askLogout(btn.dataset.logout);
   if (btn.hasAttribute("data-wifi")) return askWifi();
@@ -1977,7 +1841,7 @@ document.addEventListener("click", async (e) => {
     return flash(btn, icon("check"));
   }
   if (btn.dataset.code) {
-    closeSheet(); // a phone's Locations sheet: the orb behind it shows the connecting
+    closeSheet(); // a narrow window's Locations sheet: the orb behind it shows the connecting
     return act("connect", btn.dataset.code);
   }
   if (btn.dataset.mode) return (btn.dataset.mode === "global") !== globalMode() && act("toggleGlobal");
@@ -2000,12 +1864,11 @@ document.addEventListener("click", async (e) => {
   }
   switch (btn.id) {
     case "orb": {
-      if (!STILL) { // its ripple (old iOS: no animations, style.css)
-        const shock = document.createElement("i");
-        shock.className = "shock";
-        $("#orb-wrap").append(shock);
-        shock.addEventListener("animationend", () => shock.remove());
-      }
+      // its ripple
+      const shock = document.createElement("i");
+      shock.className = "shock";
+      $("#orb-wrap").append(shock);
+      shock.addEventListener("animationend", () => shock.remove());
       return act("power");
     }
     // Telegram's own link: it asks to use the proxy (this device's, so no sign-in)
@@ -2024,7 +1887,6 @@ document.addEventListener("click", async (e) => {
     case "copy-logs": return (await act("copyLogs")) && flash(btn, t`${icon("check")}Copied`);
     case "share": return act("setShare", !S.settings.share);
     case "smart-dns": return act("setSmartDns", !S.settings.smartDns);
-    case "disguise-off": return act("disguise", null).catch((err) => ($("#disguise-hint").textContent = why(err)));
     case "autostart": return drawAutostart(await act("autostart", !btn.classList.contains("on")));
     case "smart": return act("setSmart", !S.split.smart);
     case "probe": return act("setSmart", true, !S.split.probe);
@@ -2039,13 +1901,7 @@ document.addEventListener("click", async (e) => {
       return;
     }
     case "relay-wizard": return openWizard();
-    case "relay-get": return relayWait(true);
-    case "relaywait-close": return relayWait(false);
-    case "relay-send": return tvSendOpen(null, "relay");
-    case "relay-remove":
-      // Remove goes with the relay: the remote carries on from Get it (shown again), not Connect behind the sheet
-      if (TV) ($("#relay-get").hidden = false), $("#relay-get").focus();
-      return act("setRelay", "", "");
+    case "relay-send": return tvSendOpen("relay");
     case "tvsend-relay":
       sendRelay = !sendRelay;
       return drawRelayToo();
@@ -2075,7 +1931,7 @@ document.addEventListener("click", async (e) => {
       giveRelay = !giveRelay;
       return act("shareOpen", true, giveRelay);
     case "take-open": case "onboard-take": return takeOpen();
-    case "onboard-relay": return PHONE ? relayWait(true) : openWizard(); // the sign-in screen's, as Mozilla's blocked
+    case "onboard-relay": return openWizard(); // the sign-in screen's, as Mozilla's blocked
     case "take-close": return takeClose();
     case "tvsend-close": return tvSendClose();
     case "tvsend-scan": return startScan();
@@ -2103,12 +1959,8 @@ document.addEventListener("click", async (e) => {
       if (!up) return fh.open("releases");
       if (up.phase) return;
       if (!up.auto || (!up.ready && !up.error)) return showNotes(up); // what's new first; its button gets it
-      if (up.error && up.file && !PHONE) return showManual(up); // it didn't go in by itself: install it by hand (a phone's ready one tries Android's installer again)
-      if (up.ready) {
-        // a phone's last try at Android's installer failed: why, in the dialog (a TV has no tooltip to show it)
-        if (PHONE) $("#update-modal p").textContent = up.error ? t`It didn't install: ${up.error}.` : PHONE_UPDATE;
-        return $("#update-modal").classList.add("on");
-      }
+      if (up.error && up.file) return showManual(up); // it didn't go in by itself: install it by hand
+      if (up.ready) return $("#update-modal").classList.add("on");
       return startUpdate(); // failed before: tries again
     }
     case "notes-later": return $("#notes-modal").classList.remove("on");
@@ -2125,21 +1977,16 @@ document.addEventListener("click", async (e) => {
     case "trust-later": return act("dismissTrust");
     case "trust-ok": return act("trustCa");
     case "cert-btn": return act(S.caOk ? "untrustCa" : "trustCa");
-    // a phone or TV gets a relay made on a computer (relayWait); a computer makes one, step by step
+    // the relay's setup, step by step
     case "blocked-setup":
       $("#blocked-modal").classList.remove("on");
-      return PHONE ? relayWait(true) : openWizard();
+      return openWizard();
     case "relay-intro": return $("#relay-modal").classList.add("on");
     case "relay-later": return $("#relay-modal").classList.remove("on");
     case "relay-setup":
       $("#relay-modal").classList.remove("on");
-      return PHONE ? relayWait(true) : openWizard();
+      return openWizard();
     case "up-restart":
-      // a phone's installer asks first: the dialog goes, to come back if the user says no there
-      if (PHONE) {
-        $("#update-modal").classList.remove("on");
-        return act("restartToUpdate");
-      }
       btn.disabled = true;
       btn.textContent = WIN ? t`Closing…` : t`Restarting…`;
       return act("restartToUpdate");
@@ -2168,19 +2015,6 @@ $("#port-form").addEventListener("submit", async (e) => {
   if (await act("setPort", Number($("#port").value))) flash(btn, t`${icon("check")}Saved`);
 });
 $("#port").addEventListener("input", (e) => (e.target.value = e.target.value.replace(/\D/g, "")));
-
-$("#disguise-form").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const code = $("#disguise-code").value;
-  if (!/^\d{4,12}$/.test(code)) return replay($("#disguise-set"), "shake");
-  try {
-    await act("disguise", code);
-    $("#disguise-code").value = "";
-  } catch (err) {
-    $("#disguise-hint").textContent = why(err); // Android refused
-  }
-});
-$("#disguise-code").addEventListener("input", (e) => (e.target.value = e.target.value.replace(/\D/g, "")));
 
 $("#login-form").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -2250,7 +2084,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     if (S?.pw) return void act("cancelPassword");
     if (S?.trustAsk) return void act("dismissTrust");
-    if (S?.offline) return void act("cancelOffline"); // a phone's Back too (phone.js)
+    if (S?.offline) return void act("cancelOffline");
     if ($("#wizard").classList.contains("on")) return closeWizard();
     if ($("#update-modal").classList.contains("on")) return $("#update-modal").classList.remove("on");
     if ($("#notes-modal").classList.contains("on")) return $("#notes-modal").classList.remove("on");
@@ -2264,7 +2098,6 @@ document.addEventListener("keydown", (e) => {
     if ($("#take-modal").classList.contains("on")) return takeClose();
     if ($("#give-modal").classList.contains("on")) return giveClose();
     if ($("#tvwait-modal").classList.contains("on")) return tvModal(false);
-    if ($("#relaywait-modal").classList.contains("on")) return relayWait(false);
     if ($("#unentitled-modal").classList.contains("on")) return $("#unentitled-modal").classList.remove("on");
     if ($("#logout-modal").classList.contains("on")) return $("#logout-modal").classList.remove("on");
     if ($("#add-modal").classList.contains("on")) return $("#add-modal").classList.remove("on");
@@ -2282,7 +2115,7 @@ document.addEventListener("keydown", (e) => {
     $("#search").focus();
   }
 });
-/** The Locations are a sheet the Location card opens (a phone, a narrow and short window: style.css), not a panel always shown. */
+/** The Locations are a sheet the Location card opens (a narrow and short window: style.css), not a panel always shown. */
 const locationsSheet = () => getComputedStyle($("#sheet-locations")).position === "fixed";
 // a window widened while they're open as a sheet: they're a panel again, so the scrim over the rest goes
 addEventListener("resize", () => openSheet === "locations" && !locationsSheet() && closeSheet());
@@ -2342,123 +2175,8 @@ window.addEventListener("focus", () => document.body.classList.remove("idle"));
     $("#update-modal p").textContent = t`Foxhole closes and its installer opens. Once it's in, Foxhole starts again, connected if it was.`;
     $("#up-restart").textContent = t`Install`;
   }
-  if (!PHONE) $("#c-loc .s").textContent = t`Click to change`; // a narrow window's Location card (style.css)
-  if (PHONE) {
-    document.body.classList.add("phone", fh.platform); // .ios: no whole-system mode (style.css)
-    if (IOS) $("#blocked-later").textContent = t`OK`; // the blocked dialog's only button there: no relay on an iPhone (controller.js NO_RELAY)
-    else {
-      // a phone or TV can't make a relay (Apps Script wants a computer): one made on a computer comes here (relayWait)
-      const get = TV ? t`Get it from your phone or computer` : t`Get it from your computer`;
-      $("#blocked-how").textContent = t`A relay gets around it: a free script on your own Google account that asks Mozilla for Foxhole, from Google. It's made on a computer, then brought here:`;
-      $("#blocked-steps").innerHTML =
-        t`<li><span>On a computer with Foxhole (Windows, Mac or Linux): <b>Settings</b> → <b>VPN relay</b> → <b>Set up step by step</b>. It takes a few minutes, and Foxhole shows each click.</span></li>` +
-        (TV
-          ? t`<li><span>Pick <b>Get it from your phone or computer</b>: this TV shows a QR code and a 6-character code. On the computer, or a phone that has the relay, open <b>Settings</b> → <b>VPN relay</b> → <b>Send to a TV or phone</b>, then scan the QR code or type the code.</span></li>`
-          : t`<li><span>Tap <b>Get it from your computer</b>: this phone shows a 6-character code. On the computer, open <b>Settings</b> → <b>VPN relay</b> → <b>Send to a TV or phone</b>, and type it.</span></li>`);
-      $("#blocked-setup span").textContent = get;
-      $("#blocked-setup use").setAttribute("href", "#i-relay");
-      $("#relay-intro-how").textContent = t`It carries web pages only, and sites can still see your IP. Make it on a computer, where Foxhole shows each click, then send it to this phone.`;
-      $("#relay-setup span").textContent = get;
-    }
-    // Android's installer replaces the app (updater.js): it closes, the VPN with it
-    $("#update-modal h2").textContent = t`The update is downloaded`;
-    $("#update-modal p").textContent = PHONE_UPDATE;
-    $("#up-restart").textContent = t`Install`;
-    if (STILL) document.body.classList.add("still");
-    // the page's own words, written for a computer
-    const words = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-    while (words.nextNode()) words.currentNode.nodeValue = words.currentNode.nodeValue.replaceAll(t`this computer`, t`this ${DEVICE}`);
-  }
+  $("#c-loc .s").textContent = t`Click to change`; // a narrow window's Location card (style.css)
   $("#split-smart .flag").outerHTML = flag("IR");
-}
-
-// ── A TV's remote: its arrows move the focus to the nearest control that way, in the layer on top ────────
-
-if (TV) {
-  document.body.classList.add("tv");
-  $("#mode").hidden = true; // a TV is whole-system only: nothing on it can be set to use a proxy (mobile/node/main.mjs)
-  const CONTROLS = "button:not([disabled]), input, select, [data-use], .link";
-  const LAYERS = ".modal.on, .overlay.on, .sheet.on, .locations.on";
-  // the open dialog, sign-in screen or sheet that's highest (the last, of the same height), else the window
-  const layer = () => [...document.querySelectorAll(LAYERS)].reduce((top, el) =>
-    !top || +getComputedStyle(el).zIndex >= +getComputedStyle(top).zIndex ? el : top, null);
-  // shown: closed sheets, dialogs and sign-in screens are hidden (style.css), the Locations panel beside the orb isn't
-  // (WebView 111-120 know the options by their first names, checkOpacity and checkVisibilityCSS: without them, faded out counts as shown)
-  const shown = (el) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true, checkOpacity: true, checkVisibilityCSS: true }) && el.getClientRects().length > 0;
-  // on screen, not scrolled out of its list nor covered; a list's rows out of view are reached from within it
-  const inView = (el) => {
-    const q = el.getBoundingClientRect();
-    return el.contains(document.elementFromPoint((q.left + q.right) / 2, (q.top + q.bottom) / 2));
-  };
-  const scroller = (el) => {
-    for (let p = el?.parentElement; p; p = p.parentElement) if (/auto|scroll/.test(getComputedStyle(p).overflowY)) return p;
-    return null;
-  };
-  // A field the remote lands on is read-only: else Android's keyboard takes the arrows, and the remote is stuck in it
-  // until Back. OK opens it for typing, and it's read-only again once the keyboard's gone (App.tsx) or it's left.
-  const FIELD = 'input:not([type="checkbox"], [type="radio"], [type="range"])'; // one typed in
-  let opening = null; // the field OK is opening
-  const typing = (el, on) => {
-    if (!el?.matches?.(FIELD) || el.dataset.tvKeys === undefined) return;
-    if (!on) return void (el.readOnly = true);
-    opening = el;
-    el.blur(); // focused again, editable: the keyboard comes up
-    el.readOnly = false;
-    el.focus();
-    opening = null;
-  };
-  window.foxholeKeyboard = (up) => up || typing(document.activeElement, false);
-  document.addEventListener("focusout", (e) => typing(e.target, false));
-  // Android's first focus (App.tsx) goes to the page's first control, not to the power button
-  for (const type of ["keydown", "pointerdown"]) document.addEventListener(type, () => (remoteUsed = true), true);
-  document.addEventListener("focusin", () => remoteUsed || $("#orb").disabled || $("#orb").focus({ preventScroll: true }));
-  // a field focused some other way (the page's own, as a search opens) is read-only too
-  document.addEventListener("focusin", (e) => {
-    const el = e.target;
-    if (el.matches?.(FIELD) && el !== opening && !el.readOnly) (el.dataset.tvKeys = ""), (el.readOnly = true);
-  });
-  const focus = (el) => {
-    if (!el.matches("button, input, select")) el.tabIndex = -1; // a row or link: focusable from here
-    if (el.matches(FIELD) && !el.readOnly) (el.dataset.tvKeys = ""), (el.readOnly = true);
-    el.focus({ preventScroll: true });
-    el.scrollIntoView({ block: "nearest", inline: "nearest" });
-  };
-  const DIRS = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
-  document.addEventListener("keydown", (e) => {
-    const at = document.activeElement;
-    const d = DIRS[e.key];
-    if (!d && e.key !== "Enter") return;
-    // a field's caret moves left and right inside it, up to its ends
-    if (at?.matches("input") && d?.[0] && (d[0] < 0 ? at.selectionStart > 0 : at.selectionEnd < at.value.length)) return;
-    const top = layer();
-    const all = [...(top ?? document).querySelectorAll(CONTROLS)].filter((el) => shown(el) && (inView(el) || (scroller(el) && scroller(el) === scroller(at))));
-    // nothing focused here yet (the WebView's own first focus can be behind what's on top): the first press lands here
-    if (!all.includes(at)) {
-      if (!all.length) return;
-      e.preventDefault();
-      return focus(all.find((el) => el.matches("#orb, .primary")) ?? all[0]);
-    }
-    // OK on a field opens it for typing (once open, it keeps Enter: its form's sent); else OK clicks, not left to the
-    // WebView, which clicks only on a key's character
-    if (!d && at.matches(FIELD) && at.readOnly && at.dataset.tvKeys !== undefined) return e.preventDefault(), typing(at, true);
-    if (!d) return !at.matches("input, select") && (e.preventDefault(), at.click());
-    e.preventDefault();
-    // the nearest the way pressed: the gap along it, then (twice as costly) across it
-    const r = at.getBoundingClientRect();
-    let best = null, bestCost = Infinity;
-    for (const el of all) {
-      if (el === at) continue;
-      const q = el.getBoundingClientRect();
-      const ahead = d[0] * (q.left + q.right - r.left - r.right) + d[1] * (q.top + q.bottom - r.top - r.bottom);
-      const gap = d[0] ? (d[0] > 0 ? q.left - r.right : r.left - q.right) : (d[1] > 0 ? q.top - r.bottom : r.top - q.bottom);
-      // not that way: its middle not past this one's, or (unless one holds the other: a row's button) overlapping it
-      if (ahead <= 1 || (gap < -8 && !at.contains(el) && !el.contains(at))) continue;
-      const across = d[0] ? Math.max(0, q.top - r.bottom, r.top - q.bottom) : Math.max(0, q.left - r.right, r.left - q.right);
-      const cost = Math.max(0, gap) + 2 * across + ahead / 100;
-      if (cost < bestCost) (best = el), (bestCost = cost);
-    }
-    if (best) focus(best);
-  });
 }
 
 let blockedSeen = 0; // the controller's count of times vpn.mozilla.org was found blocked, as far as the window said so

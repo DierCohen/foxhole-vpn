@@ -3,9 +3,7 @@
 // when connected, its eyes glowing in a ring of stars in whole-system mode; looking slowly about while connected with
 // no internet (body[data-lost]); sad, in tears, when the account hasn't turned on Firefox's VPN (body[data-unentitled]).
 // Without WebGL the orb keeps its power icon.
-// Not on Android, nor on iOS 16 and older (.still, app.js), where WebGL in WebKit's GPU process stalls the page's painting for good about a second in.
 (() => {
-  if (document.body.classList.contains("still") || window.foxhole?.platform === "android") return;
   const canvas = document.querySelector("#fox3d");
   const wrap = canvas.closest(".orb-wrap");
   const gl = canvas.getContext("webgl", { antialias: true, premultipliedAlpha: true });

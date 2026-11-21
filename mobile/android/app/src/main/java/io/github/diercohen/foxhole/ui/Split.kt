@@ -93,7 +93,7 @@ private fun verdictIcon(v: String) = when (v) {
 
 /** A tone's color (style.css data-tone, .check[data-v]). */
 @Composable
-private fun toneColor(tone: String?): Color? {
+fun toneColor(tone: String?): Color? {
   val p = LocalPalette.current
   return when (tone) {
     "error", "blocked" -> p.rose
@@ -105,7 +105,7 @@ private fun toneColor(tone: String?): Color? {
 
 /** The sheet's groups (style.css .group): a line under each, rising in one after another as the sheet opens. */
 @Composable
-private fun Group(index: Int, key: Any, line: Boolean = true, gap: Dp = 10.dp, content: @Composable ColumnScope.() -> Unit) {
+fun Group(index: Int, key: Any, line: Boolean = true, gap: Dp = 10.dp, content: @Composable ColumnScope.() -> Unit) {
   val p = LocalPalette.current
   Column(
     Modifier.fillMaxWidth().groupRise(index, key)
@@ -487,67 +487,107 @@ private fun CheckBox(c: Check, s: State, draft: SplitDraft) {
   }
 }
 
-/** The rules (style.css .rules, .rule): each a row, new ones popping in, one removed sliding out; or none yet. */
+/** The rules (style.css .rules, .rule): Split tunneling's, each a site or an app, its matches and way; or none yet. */
 @Composable
 private fun Rules(s: State, nav: Nav, what: String) {
   val p = LocalPalette.current
   val w = LocalWords.current
   val sp = s.split
   val icons by Client.appIcons.collectAsState()
+  val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+  val empty = w.t(
+    "<div class=\"empty\"><b>No {} yet</b>Everything goes {}.</div>",
+    what, if (sp.default == "vpn") w.t("through the VPN") else w.t("direct"),
+  )
+  RuleList(sp.rules, { it.match }, empty, nav.splitFirst, "removeRule") { r, mod ->
+    RuleRow(mod, way = { Via(if (r.via == "vpn") "VPN" else w.t("Direct"), r.via == "vpn", { Client.fire("toggleRule", r.match) }) }) {
+      if (r.app != null) {
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+          val icon = icons[r.match.removePrefix("app:")]
+          if (icon != null) AppIcon(icon, 18.dp, Modifier.padding(end = 8.dp))
+          else {
+            val tagShape = RoundedCornerShape(6.dp)
+            CssText(
+              if (rtl) w.t("App") else w.t("App").uppercase(),
+              Modifier.padding(end = 7.dp).background(Color.White.copy(alpha = 0.08f), tagShape).padding(horizontal = 6.dp, vertical = 1.dp),
+              style = baseText().css(10f, 700, p.ink3, spacing = if (rtl) 0f else 0.04f), maxLines = 1,
+            )
+          }
+          CssText(r.app, style = baseText().css(13f, 600), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+      } else RuleSite(r.match)
+      if (r.hits > 0) CssText(w.t("{} matched", r.hits), style = baseText().css(11.5f, 400, p.ink3), maxLines = 1)
+    }
+  }
+}
+
+/** A rule's row as it's drawn: popping in (`fresh`), sliding out (`leaving`); its Remove, for a TV's remote. */
+class RuleMod(val fresh: Boolean, val leaving: Boolean, val removeFocus: FocusRequester, val onRemove: () -> Unit)
+
+/**
+ * Rules (style.css .rules): each a row, new ones popping in, one removed sliding out before the core's told (`remove`);
+ * none, the `empty` box. A TV's remote goes from a Remove to the next one's (the one before, for the last; `fallback`,
+ * for the only one), not to wherever Compose would put it once that row's gone.
+ */
+@Composable
+fun <T> RuleList(rules: List<T>, match: (T) -> String, empty: String, fallback: FocusRequester, remove: String, row: @Composable (T, RuleMod) -> Unit) {
   // the rules last drawn: a new one pops in (the first drawing, none)
   val known = remember { mutableStateOf<Set<String>?>(null) }
   val before = known.value
-  LaunchedEffect(sp.rules) { known.value = sp.rules.map { it.match }.toSet() }
+  LaunchedEffect(rules) { known.value = rules.map(match).toSet() }
   val leaving = remember { mutableStateListOf<String>() }
   val tv = LocalTv.current
-  val removes = remember { HashMap<String, FocusRequester>() } // each rule's Remove, for a TV's remote
-  if (sp.rules.isEmpty()) {
-    val html = w.t(
-      "<div class=\"empty\"><b>No {} yet</b>Everything goes {}.</div>",
-      what, if (sp.default == "vpn") w.t("through the VPN") else w.t("direct"),
-    )
-    Empty(html, Modifier.padding(top = 10.dp))
+  val removes = remember { HashMap<String, FocusRequester>() }
+  if (rules.isEmpty()) {
+    Empty(empty, Modifier.padding(top = 10.dp))
     return
   }
   Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-    sp.rules.forEachIndexed { i, r ->
-      androidx.compose.runtime.key(r.match) {
-      RuleRow(
-        r, icons[r.match.removePrefix("app:")], fresh = before != null && r.match !in before, leaving = r.match in leaving,
-        removeFocus = removes.getOrPut(r.match) { FocusRequester() },
-        onToggle = { Client.fire("toggleRule", r.match) },
-      ) {
-        // a TV's remote goes on to the next one's Remove (the one before, for the last; Add, for the only one), not to
-        // wherever Compose would put it once this one's gone
-        if (tv) {
-          val next = (sp.rules.getOrNull(i + 1) ?: sp.rules.getOrNull(i - 1))?.let { removes[it.match] } ?: nav.splitFirst
-          runCatching { next.requestFocus() }
-        }
-        leaving += r.match
-        Client.scope.launchCatching {
-          delay(260)
-          try {
-            Client.act("removeRule", r.match)
-          } finally {
-            leaving -= r.match
+    rules.forEachIndexed { i, r ->
+      val m = match(r)
+      androidx.compose.runtime.key(m) {
+        val mod = RuleMod(before != null && m !in before, m in leaving, removes.getOrPut(m) { FocusRequester() }) {
+          if (tv) {
+            val next = (rules.getOrNull(i + 1) ?: rules.getOrNull(i - 1))?.let { removes[match(it)] } ?: fallback
+            runCatching { next.requestFocus() }
+          }
+          leaving += m
+          Client.scope.launchCatching {
+            delay(260)
+            try {
+              Client.act(remove, m)
+            } finally {
+              leaving -= m
+            }
           }
         }
-      }
+        row(r, mod)
       }
     }
   }
 }
 
-/** A rule's row: the site (or the app, its icon), its matches, its way (a tap switches it), and Remove. */
+/** A rule's site (style.css .rule .m; [dir="rtl"] .rule .m: left to right, at the right). */
 @Composable
-private fun RuleRow(r: Rule, icon: ImageBitmap?, fresh: Boolean, leaving: Boolean, removeFocus: FocusRequester, onToggle: () -> Unit, onRemove: () -> Unit) {
+fun RowScope.RuleSite(match: String) {
+  val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+  CssText(
+    match, Modifier.weight(1f),
+    style = baseText().css(13f).copy(fontFamily = Mono, textDirection = TextDirection.Ltr, textAlign = if (rtl) TextAlign.Right else TextAlign.Left),
+    maxLines = 1, overflow = TextOverflow.Ellipsis,
+  )
+}
+
+/** A rule's row (style.css .rule): what it's for, then its way (a tap switches it), and Remove. */
+@Composable
+fun RuleRow(mod: RuleMod, way: @Composable () -> Unit, what: @Composable RowScope.() -> Unit) {
   val p = LocalPalette.current
   val w = LocalWords.current
   val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
   val shape = RoundedCornerShape(14.dp)
-  val pop = remember { Animatable(if (fresh) 0f else 1f) }
-  LaunchedEffect(Unit) { if (fresh) pop.animateTo(1f, tween(700, easing = Spring)) }
-  val out by animateFloatAsState(if (leaving) 1f else 0f, tween(350, easing = Out), label = "leaving")
+  val pop = remember { Animatable(if (mod.fresh) 0f else 1f) }
+  LaunchedEffect(Unit) { if (mod.fresh) pop.animateTo(1f, tween(700, easing = Spring)) }
+  val out by animateFloatAsState(if (mod.leaving) 1f else 0f, tween(350, easing = Out), label = "leaving")
   Row(
     Modifier.fillMaxWidth()
       .graphicsLayer {
@@ -564,30 +604,9 @@ private fun RuleRow(r: Rule, icon: ImageBitmap?, fresh: Boolean, leaving: Boolea
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(10.dp),
   ) {
-    if (r.app != null) {
-      Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-        if (icon != null) AppIcon(icon, 18.dp, Modifier.padding(end = 8.dp))
-        else {
-          val tagShape = RoundedCornerShape(6.dp)
-          CssText(
-            if (rtl) w.t("App") else w.t("App").uppercase(),
-            Modifier.padding(end = 7.dp).background(Color.White.copy(alpha = 0.08f), tagShape).padding(horizontal = 6.dp, vertical = 1.dp),
-            style = baseText().css(10f, 700, p.ink3, spacing = if (rtl) 0f else 0.04f), maxLines = 1,
-          )
-        }
-        CssText(r.app, style = baseText().css(13f, 600), maxLines = 1, overflow = TextOverflow.Ellipsis)
-      }
-    } else {
-      // [dir="rtl"] .rule .m: the site left to right, at the right
-      CssText(
-        r.match, Modifier.weight(1f),
-        style = baseText().css(13f).copy(fontFamily = Mono, textDirection = TextDirection.Ltr, textAlign = if (rtl) TextAlign.Right else TextAlign.Left),
-        maxLines = 1, overflow = TextOverflow.Ellipsis,
-      )
-    }
-    if (r.hits > 0) CssText(w.t("{} matched", r.hits), style = baseText().css(11.5f, 400, p.ink3), maxLines = 1)
-    Via(if (r.via == "vpn") "VPN" else w.t("Direct"), r.via == "vpn", onToggle)
-    Mini(R.drawable.ic_trash, w.t("Remove"), modifier = Modifier.focusRequester(removeFocus), onClick = onRemove)
+    what()
+    way()
+    Mini(R.drawable.ic_trash, w.t("Remove"), modifier = Modifier.focusRequester(mod.removeFocus), onClick = mod.onRemove)
   }
 }
 

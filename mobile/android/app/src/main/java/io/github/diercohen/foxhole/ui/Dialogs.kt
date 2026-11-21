@@ -84,10 +84,16 @@ enum class DialogId(val high: Boolean) {
 
   /** Split tunneling's app picker: every app, found by name (index.html #apps-modal). */
   APPS(false),
+
+  /** Trusting Foxhole's certificate, for relay mode or YouTube's ads (index.html #trust-modal): the core asks it. */
+  TRUST(false),
   ;
 
-  /** Back: closed, as its Cancel. */
-  fun dismiss(nav: Nav) = nav.hide(this)
+  /** Back: closed, as its Cancel (the certificate's question, as its Not now: the core stops asking it). */
+  fun dismiss(nav: Nav) {
+    if (this == TRUST) Client.fire("dismissTrust")
+    nav.hide(this)
+  }
 }
 
 /**
@@ -104,6 +110,7 @@ fun Dialogs(s: State, nav: Nav, high: Boolean) {
       DialogId.BLOCKED -> Frame(d, nav) { Blocked(s, nav) }
       DialogId.RELAY_INTRO -> Frame(d, nav) { RelayIntro(nav) }
       // style.css .modal .box.picker: as tall as the window allows, left-aligned, its list scrolling
+      DialogId.TRUST -> Frame(d, nav) { Trust(s, nav) }
       DialogId.APPS -> Frame(d, nav, width = 460.dp, side = 32.dp, tall = 640.dp, pad = PaddingValues(start = 18.dp, end = 18.dp, top = 22.dp, bottom = 16.dp), gap = 10.dp) { Picker(s, nav) }
     }
   }
@@ -532,6 +539,29 @@ private fun ColumnScope.Blocked(s: State, nav: Nav) {
       }
     },
   )
+}
+
+/**
+ * Trusting Foxhole's certificate (#trust-modal, app.js renderTrust): why, for relay mode (in its purple) or YouTube's
+ * ads, and how Android has it installed; Not now, or Trust it.
+ */
+@Composable
+private fun ColumnScope.Trust(s: State, nav: Nav) {
+  val w = LocalWords.current
+  val yt = s.trustAsk == "youtube"
+  val text = blockText(BlockLook.DIALOG, null).copy(textAlign = TextAlign.Center)
+  LockOrb(R.drawable.ic_lock, relay = !yt)
+  Title(w.t("One more step: trust Foxhole's certificate"), BlockLook.DIALOG)
+  CssText(
+    if (yt) w.t("To take out YouTube's ads, Foxhole opens YouTube's encryption here, with certificates from its own authority: made here, and never sent anywhere.")
+    else w.t("The relay can only fetch web pages, so Foxhole opens each site's encryption on this computer to carry it, with certificates from its own authority: made on this computer, and never sent anywhere."),
+    style = text,
+  )
+  CssText(w.t("Android has you install it yourself: Foxhole opens the screen for it and says what to tap there. Chrome trusts it then; most other apps don't."), style = text)
+  Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Btn(w.t("Not now"), Modifier.weight(1f)) { DialogId.TRUST.dismiss(nav) }
+    Btn(w.t("Trust it"), Modifier.weight(1f), icon = R.drawable.ic_shield, primary = true, relay = !yt) { Client.fire("trustCa") }
+  }
 }
 
 /** The Locations' Relay, not set up (#relay-modal): what it is, and getting one made on a computer. */

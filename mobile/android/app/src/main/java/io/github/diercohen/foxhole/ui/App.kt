@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -159,6 +161,15 @@ class Nav {
   /** Split tunneling's field and check: they stay as the sheet closes, as the window's do. */
   val split = SplitDraft()
 
+  /** Shield's field, and its custom rules open or not. */
+  val shield = ShieldDraft()
+
+  /** Shield's first list's switch: where a TV's remote starts in it. */
+  val shieldFirst = FocusRequester()
+
+  /** Shield's Block: where a TV's remote goes once its only rule's removed. */
+  val shieldAdd = FocusRequester()
+
   /** Split tunneling's Add: where a TV's remote starts in it. */
   val splitFirst = FocusRequester()
 
@@ -288,6 +299,7 @@ fun App() {
           Dialogs(s, nav, high = true)
           WaitFor(s, nav, tv)
           SayBlocked(s, nav)
+          AskTrust(s, nav)
         }
         SignInPage(nav)
         // three-button navigation (Android 9's too): its buttons on the status bar's glass, not over the page; a
@@ -305,6 +317,14 @@ fun App() {
   // the window's
   BackHandler {
     if (!nav.back()) activity?.moveTaskToBack(true)
+  }
+}
+
+/** The certificate's question (app.js renderTrust): open while the core asks it, for relay mode or YouTube's ads. */
+@Composable
+private fun AskTrust(s: State, nav: Nav) {
+  LaunchedEffect(s.trustAsk) {
+    if (s.trustAsk != null) nav.show(DialogId.TRUST) else nav.hide(DialogId.TRUST)
   }
 }
 
@@ -398,7 +418,8 @@ private fun Sheets(s: State, nav: Nav) {
           .insetShadow(shape, 0.dp, 0.dp, 1.dp, Color.White.copy(alpha = 0.06f))
           .litEdge(p, shape)
           .pointerInput(Unit) { detectTapGestures { } } // a tap inside isn't the scrim's
-          .windowInsetsPadding(WindowInsets.navigationBars),
+          // above the keyboard too, as the window's page: its scroll keeps the field typed in in view
+          .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)),
       ) { Sheet(showing, s, nav) }
     }
   } else {
@@ -434,7 +455,7 @@ private fun ColumnScope.Sheet(id: SheetId, s: State, nav: Nav) {
     // the rest come in phases 5 to 7 (NATIVE-UI.md)
     SheetId.LOCATIONS -> Locations(s, nav)
     SheetId.SPLIT -> Split(s, nav)
-    SheetId.SHIELD -> SheetHead(R.drawable.ic_shield, w.t("Shield"), w.t("Blocks ads, trackers, malware and more before they load."), nav)
+    SheetId.SHIELD -> Shield(s, nav)
     SheetId.SETTINGS -> SheetHead(R.drawable.ic_sliders, w.t("Settings"), w.t("The proxy, sharing it, and your account."), nav)
     SheetId.DATA -> SheetHead(R.drawable.ic_chart, w.t("Data"), w.t("This month's VPN data, and the sites that spend it."), nav)
   }

@@ -1,6 +1,6 @@
 # Android's native UI: the plan
 
-**Status (2026-11-21):** phases 0 to 4 done, on the `native-ui` branch, and the Logs of phase 7 (the toast opens them). The open decisions are at the end.
+**Status (2026-11-21):** phases 0 to 5 done, on the `native-ui` branch, and the Logs of phase 7 (the toast opens them). The open decisions are at the end.
 
 Today the Android app (phones and Android TV) shows the desktop app's window (`gui/renderer`) in a WebView, inside
 React Native (`mobile/App.tsx`). This plan replaces both with native Kotlin screens (Jetpack Compose) that look and
@@ -203,7 +203,16 @@ How testing changes:
   that trap also stopped `clearFocus()`, so a field stayed focused after its keyboard went (phase 4).
 - **Where a TV's remote starts in a sheet:** the window's first press lands on its primary button, so Split
   tunneling's starts on Add, not on its field (which would scroll the sheet). Once a rule is removed, the remote goes
-  on to the next one's Remove.
+  on to the next one's Remove. Shield's starts on its first list's switch (its Block is folded away until Manage
+  custom rules is opened, which a TV's remote can do natively; the window's can't reach its <summary>).
+- **The keyboard on a phone:** the sheet stops above it, as the window's page does, so the field typed in stays in
+  view (Shield's is near the bottom).
+- **Typed sites read left to right**, at the field's left in Persian too, as the window's inputs (`[dir="rtl"]
+  input:not([dir])`); the placeholder stays at the right.
+- **Manage custom rules is laid out as Chrome 131 and later do** (10 dp under its label, the rules right under the
+  form): older WebViews, as the phone's 124, ignore `display: flex` on a `<details>` and leave out the gap.
+- **The certificate's question** (relay mode's, YouTube's) is a dialog opened while the core asks it (`trustAsk`);
+  Back is its Not now.
 - **Speed on old phones:** judged on release builds only. Endless animations stop while the app isn't on screen.
 - **Google's Maven** (Compose, CameraX) isn't reachable from every network, so the first Gradle sync may need the VPN.
 - **The release key** is only in CI's secrets, and a local build is signed with the debug key. So the update end to end

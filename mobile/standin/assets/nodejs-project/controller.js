@@ -379,11 +379,53 @@ export class Controller extends EventEmitter {
     const want = verdict === "open" ? "direct" : verdict === "down" ? null : "vpn";
     return { site, verdict, title, more, direct, vpn, now, offer: want && now !== want ? want : null };
   }
+  // YouTube's switch, as controller.js setYoutubeAds: on, the certificate's asked for while it isn't trusted
   async setYoutubeAds(on) {
-    this.#set({ shield: { youtube: on } });
+    if (this.#s.tv) return false;
+    this.#set({ shield: { youtube: on }, shieldNote: null });
+    if (on && !this.#s.caOk) setTimeout(() => this.#set({ caOk: false, trustAsk: "youtube" }), 300);
+    return true;
   }
+  // a list turned on is got first (blocker.ts): "Getting the list…", then blocking
   async setBlockList(id, on) {
-    this.#set({ shield: { lists: this.#s.shield.lists.map((l) => (l.id === id ? (on ? { id, on, state: "ready", count: 1000 } : { id, on }) : l)) } });
+    const put = (l2) => this.#set({ shield: { lists: this.#s.shield.lists.map((l) => (l.id === id ? l2 : l)) }, shieldNote: null });
+    put(on ? { id, on, state: "getting", count: 0 } : { id, on });
+    if (on) setTimeout(() => this.#s.shield.lists.find((l) => l.id === id)?.on && put({ id, on, state: id === "crypto" ? "failed" : "ready", count: 1000 }), 1500);
+    return true;
+  }
+  // Shield's own rules, as controller.js addBlockRule
+  #blockRules(rules) {
+    this.#set({ shield: { rules }, shieldNote: null });
+    return true;
+  }
+  #shieldNote(tone, text) {
+    this.#set({ shieldNote: { tone, text } });
+    return false;
+  }
+  async addBlockRule(text, via) {
+    const t = String(text ?? "").trim();
+    const match = t.toLowerCase();
+    if (!/^(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(match))
+      return this.#shieldNote("error", t ? `Not a site: “${t.slice(0, 40)}”. Try ads.example.com, *.example.com or 1.2.3.4.` : "Type a site first.");
+    const rules = this.#s.shield.rules;
+    const want = via === "allow" ? "allow" : "block";
+    const had = rules.find((r) => r.match === match);
+    if (had?.via === want) return this.#shieldNote("warn", `${match} is already in the list.`);
+    return this.#blockRules(had ? rules.map((r) => (r === had ? { match, via: want } : r)) : [...rules, { match, via: want }]);
+  }
+  async toggleBlockRule(match) {
+    return this.#blockRules(this.#s.shield.rules.map((r) => (r.match === match ? { match, via: r.via === "block" ? "allow" : "block" } : r)));
+  }
+  async removeBlockRule(match) {
+    return this.#blockRules(this.#s.shield.rules.filter((r) => r.match !== match));
+  }
+  // the certificate's question (the real one opens Android's screen for it)
+  async dismissTrust() {
+    this.#set({ trustAsk: false });
+  }
+  async trustCa() {
+    this.#set({ trustAsk: false, caOk: true });
+    return true;
   }
   async dismissLow() {
     this.#set({ low: null });
@@ -440,9 +482,9 @@ export class Controller extends EventEmitter {
 // what the window asks for that isn't above: answered with nothing, as a core that did it would
 for (const name of [
   "setRelay", "checkRelay", "closeRelayTest", "relaySetup", "hideSite", "shareOpen", "importCheck", "importSettings",
-  "setNetRule", "addBlockRule", "toggleBlockRule", "removeBlockRule", "addAccount",
-  "useAccount", "removeAccount", "retrySignIn", "tvWait", "tvFind", "tvSend", "showWifiName", "trustCa", "untrustCa",
-  "dismissTrust", "connectAnyway",
+  "setNetRule", "addAccount",
+  "useAccount", "removeAccount", "retrySignIn", "tvWait", "tvFind", "tvSend", "showWifiName", "untrustCa",
+  "connectAnyway",
 ])
   Controller.prototype[name] ??= async function () {
     this.emit("log", stamp(`stand-in: ${name}`));

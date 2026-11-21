@@ -112,7 +112,7 @@ fun TextBox(
     val standSource = remember { MutableInteractionSource() }
     val on by standSource.collectIsFocusedAsState()
     FieldLook(value, placeholder, hint, icon, height, lit = false, ring = on, modifier.focusRequester(stand).clickable(standSource, null) { typing = true }) {
-      CssText(value, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
+      CssText(value, Modifier.fillMaxWidth(), style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
   } else {
     BasicTextField(
@@ -125,7 +125,13 @@ fun TextBox(
       keyboardActions = KeyboardActions(onAny = { action() }),
       interactionSource = source,
       cursorBrush = SolidColor(p.a1),
-      decorationBox = { inner -> FieldLook(value, placeholder, hint, icon, height, lit = focused, ring = focused && tv, Modifier) { inner() } },
+      decorationBox = { inner ->
+        FieldLook(value, placeholder, hint, icon, height, lit = focused, ring = focused && tv, Modifier) {
+          // as wide as the field, so what's typed lines up as it reads: a site at the left in Persian too (style.css
+          // [dir="rtl"] input:not([dir]))
+          Box(Modifier.fillMaxWidth(), propagateMinConstraints = true) { inner() }
+        }
+      },
     )
   }
 }
@@ -161,7 +167,8 @@ private fun FieldLook(
   ) {
     if (icon != null) Ico(icon, Modifier.padding(start = 13.dp, end = 10.dp), size = 17.dp, tint = p.ink3)
     Box(Modifier.weight(1f).padding(start = if (icon != null) 0.dp else 14.dp, end = 14.dp), contentAlignment = Alignment.CenterStart) {
-      // a placeholder too long is cut at its end, as Chrome's (no ellipsis): its start stays in view, the right in Persian
+      // the placeholder at the start, the right in Persian ([dir="rtl"] input:placeholder-shown); one too long is cut at
+      // its end, as Chrome's (no ellipsis)
       if (text.isEmpty()) {
         Box(Modifier.fillMaxWidth().clipToBounds()) {
           CssText(placeholder, Modifier.wrapContentWidth(Alignment.Start, unbounded = true), style = hint, maxLines = 1, softWrap = false)

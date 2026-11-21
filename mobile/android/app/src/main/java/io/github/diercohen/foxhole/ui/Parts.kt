@@ -482,14 +482,14 @@ fun Btn(
  * says which, springing.
  */
 @Composable
-fun Switch(on: Boolean, label: String, enabled: Boolean = true, onClick: () -> Unit) {
+fun Switch(on: Boolean, label: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
   val p = LocalPalette.current
   val shape = RoundedCornerShape(999.dp)
   val at by animateFloatAsState(if (on) 1f else 0f, tween(500, easing = Spring), label = "switch")
   val lit by animateFloatAsState(if (on) 1f else 0f, tween(400), label = "switch lit")
   val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
   Box(
-    Modifier.size(50.dp, 30.dp).graphicsLayer { alpha = if (enabled) 1f else 0.55f }
+    modifier.size(50.dp, 30.dp).graphicsLayer { alpha = if (enabled) 1f else 0.55f }
       .tap(999.dp, enabled = enabled, label = label, role = Role.Switch, onClick = onClick)
       .then(if (on) Modifier.boxShadow(shape, 0.dp, 22.dp, (-4).dp, p.mint) else Modifier)
       .background(Color.White.copy(alpha = 0.1f), shape)

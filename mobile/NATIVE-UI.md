@@ -1,6 +1,6 @@
 # Android's native UI: the plan
 
-**Status (2026-11-21):** phases 0 to 6 done, on the `native-ui` branch, and the Logs of phase 7 (the toast opens them). The open decisions are at the end.
+**Status (2026-11-21):** phases 0 to 7 done, on the `native-ui` branch. The open decisions are at the end.
 
 Today the Android app (phones and Android TV) shows the desktop app's window (`gui/renderer`) in a WebView, inside
 React Native (`mobile/App.tsx`). This plan replaces both with native Kotlin screens (Jetpack Compose) that look and
@@ -224,6 +224,10 @@ How testing changes:
   the Android 15 one.
 - **The relay's fields save when left:** Compose reports a field unfocused once as it's first laid out, which would
   save the still empty draft and turn the relay off; only a field that had focus saves on leaving it.
+- **Data** (phase 7) asks the core for `traffic` every 2 s while it's open, as the window does, and again at once after
+  Send direct, hiding a site, or the show-hidden switch (off each time it opens). Its rows take the window's narrow
+  columns on a phone (its `max-width: 520px`) and the wide ones on a TV. The stand-in answers `traffic` and `hideSite`
+  with made-up sites whose counts climb.
 - **Speed on old phones:** judged on release builds only. Endless animations stop while the app isn't on screen.
 - **Google's Maven** (Compose, CameraX) isn't reachable from every network, so the first Gradle sync may need the VPN.
 - **The release key** is only in CI's secrets, and a local build is signed with the debug key. So the update end to end

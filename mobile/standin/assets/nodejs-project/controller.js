@@ -520,8 +520,34 @@ export class Controller extends EventEmitter {
   async appIcons() {
     return ICONS;
   }
-  async traffic() {
-    return { up: 0, down: 0 };
+  // the Data sheet, as controller.js traffic: this month's data by site, the biggest first, climbing as it's asked
+  #sites = [
+    ["video.example.net", 812e6], ["cdn.example.net", 418e6], ["social.example.com", 220e6], ["chat.example.org", 96e6],
+    ["code.example.dev", 41e6], ["bank.example.ir", 18e6], ["ads.example.com", 9.4e6], ["news.example.org", 3.2e6],
+    ["maps.example.com", 860e3],
+  ];
+  #hidden = new Set(["ads.example.com"]);
+  async traffic(showHidden = false) {
+    for (const x of this.#sites.slice(0, 3)) x[1] += 1.5e6 * Math.random();
+    const size = (n) => {
+      const [v, unit] = n >= 1e9 ? [n / 1e9, "GB"] : n >= 1e6 ? [n / 1e6, "MB"] : [n / 1e3, "KB"];
+      return `${v >= 10 || unit === "KB" ? Math.round(v) : v.toFixed(1)} ${unit}`;
+    };
+    const sp = this.#s.split;
+    const rules = new Map(sp.rules.map((r) => [r.match, r.via]));
+    const all = [...this.#sites].sort((a, b) => b[1] - a[1]);
+    const sites = showHidden === true ? all : all.filter(([site]) => !this.#hidden.has(site));
+    return {
+      since: "Nov 1",
+      direct: size(1.27e9),
+      canSend: sp.default === "vpn",
+      hidden: all.filter(([site]) => this.#hidden.has(site)).length,
+      sites: sites.map(([site, vpn]) => ({ site, vpn, size: size(vpn), rule: rules.get(site) ?? null, stuck: site === "code.example.dev", hidden: this.#hidden.has(site) })),
+    };
+  }
+  async hideSite(site, hide) {
+    if (hide === true) this.#hidden.add(site);
+    else this.#hidden.delete(site);
   }
   async openSettings() {}
   async openSplit() {}
@@ -559,7 +585,7 @@ export class Controller extends EventEmitter {
 
 // what the window asks for that isn't above: answered with nothing, as a core that did it would
 for (const name of [
-  "relaySetup", "hideSite", "shareOpen", "importCheck", "importSettings",
+  "relaySetup", "shareOpen", "importCheck", "importSettings",
   "addAccount", "retrySignIn", "tvWait", "showWifiName",
   "connectAnyway",
 ])

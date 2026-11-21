@@ -504,7 +504,7 @@ private fun ColumnScope.Sheet(id: SheetId, s: State, nav: Nav) {
     SheetId.SPLIT -> Split(s, nav)
     SheetId.SHIELD -> Shield(s, nav)
     SheetId.SETTINGS -> Settings(s, nav)
-    SheetId.DATA -> SheetHead(R.drawable.ic_chart, w.t("Data"), w.t("This month's VPN data, and the sites that spend it."), nav)
+    SheetId.DATA -> Data(s, nav)
   }
 }
 

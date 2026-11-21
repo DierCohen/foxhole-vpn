@@ -449,10 +449,11 @@ fun Btn(
   padX: Dp = 17.dp,
   height: Dp = 42.dp,
   size: Float = 13.5f,
+  radius: Dp = 14.dp,
   onClick: () -> Unit,
 ) {
   val p = LocalPalette.current
-  val shape = RoundedCornerShape(14.dp)
+  val shape = RoundedCornerShape(radius)
   val ink = when {
     done -> Color(0xFF03150F)
     primary -> Color.White
@@ -460,7 +461,7 @@ fun Btn(
   }
   Row(
     modifier.height(height).graphicsLayer { alpha = if (enabled) 1f else 0.55f }
-      .tap(14.dp, enabled = enabled, pressed = 0.97f, label = label, onClick = onClick)
+      .tap(radius, enabled = enabled, pressed = 0.97f, label = label, onClick = onClick)
       .then(
         when {
           done -> Modifier.boxShadow(shape, 10.dp, 28.dp, (-12).dp, p.mint).background(linear(135f, p.mint, p.sky), shape)

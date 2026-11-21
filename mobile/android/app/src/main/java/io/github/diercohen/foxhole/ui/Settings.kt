@@ -109,7 +109,7 @@ fun deviceWord(): String = if (LocalTv.current) LocalWords.current.t("TV") else 
 
 /** Words of the window's page itself, written for a computer: a phone's say "this phone" (app.js setPlatform). */
 @Composable
-private fun page(key: String): String {
+fun page(key: String): String {
   val w = LocalWords.current
   return w.t(key).replace(w.t("this computer"), w.t("this {}", deviceWord()))
 }
@@ -184,7 +184,7 @@ fun IconLabel(icon: Int, text: String, tint: Color = LocalPalette.current.ink3, 
 
 /** A label and its hint beside a switch (style.css .row-line). */
 @Composable
-private fun SwitchLine(label: @Composable () -> Unit, hint: String, on: Boolean, name: String, onClick: () -> Unit) {
+fun SwitchLine(label: @Composable () -> Unit, hint: String, on: Boolean, name: String, onClick: () -> Unit) {
   Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
       label()

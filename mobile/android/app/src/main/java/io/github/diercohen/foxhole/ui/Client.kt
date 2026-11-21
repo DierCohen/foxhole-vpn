@@ -58,6 +58,12 @@ object Client {
   /** The accounts' pictures by email, lowercase (Mozilla's profile pictures, asked for apart from the state: avatars). */
   val avatars: StateFlow<Map<String, androidx.compose.ui.graphics.ImageBitmap>> = pictures.asStateFlow()
 
+  private val icons = MutableStateFlow<Map<String, androidx.compose.ui.graphics.ImageBitmap>>(emptyMap())
+  private var iconsAsked = -1
+
+  /** The apps' icons by id (asked for apart from the state, as their count changes: app.js appIcons). */
+  val appIcons: StateFlow<Map<String, androidx.compose.ui.graphics.ImageBitmap>> = icons.asStateFlow()
+
   /** For what's done after a tap and needn't be waited for. */
   val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -96,6 +102,10 @@ object Client {
         if (s.avatars != picturesAsked) {
           picturesAsked = s.avatars
           scope.launch { loadAvatars() }
+        }
+        if (s.split.icons != iconsAsked) {
+          iconsAsked = s.split.icons
+          scope.launch { loadIcons() }
         }
       } catch (e: Exception) {
         Log.w(TAG, "the state: ${e.message}", e)
@@ -180,6 +190,24 @@ object Client {
       read[email.lowercase()] = bmp.asImageBitmap()
     }
     pictures.value = read
+  }
+
+  /** The apps' icons, as data: URLs (PNG; an SVG isn't read here), each read into an image. */
+  private suspend fun loadIcons() {
+    val m = try {
+      act("appIcons") as? JSONObject
+    } catch (e: ActError) {
+      null
+    } ?: return
+    val ok = Regex("""^data:image/png;base64,([A-Za-z0-9+/=]+)$""")
+    val read = HashMap<String, androidx.compose.ui.graphics.ImageBitmap>()
+    for (id in m.keys()) {
+      val b64 = ok.find(m.optString(id))?.groupValues?.get(1) ?: continue
+      val bytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
+      val bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: continue
+      read[id] = bmp.asImageBitmap()
+    }
+    icons.value = read
   }
 
   /** A link outside the app (Links). */

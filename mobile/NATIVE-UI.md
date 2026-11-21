@@ -1,6 +1,6 @@
 # Android's native UI: the plan
 
-**Status (2026-11-21):** phases 0 to 3 done, on the `native-ui` branch, and the Logs of phase 7 (the toast opens them). The open decisions are at the end.
+**Status (2026-11-21):** phases 0 to 4 done, on the `native-ui` branch, and the Logs of phase 7 (the toast opens them). The open decisions are at the end.
 
 Today the Android app (phones and Android TV) shows the desktop app's window (`gui/renderer`) in a WebView, inside
 React Native (`mobile/App.tsx`). This plan replaces both with native Kotlin screens (Jetpack Compose) that look and
@@ -197,7 +197,13 @@ How testing changes:
   the Locations search (phase 3): read-only isn't enough natively. A focused Compose field holds the keyboard's
   connection, and the TV's keyboard takes the remote's arrows through it even while hidden. So until OK the search is a
   plain control drawn like the field; OK puts the real field in its place with the keyboard up, and once the keyboard
-  goes, it's the plain control again, focused. The later phases' fields (Settings, Split tunneling) do the same.
+  goes, it's the plain control again, focused. It's `TextBox` (`ui/Fields.kt`), which Split tunneling (phase 4) uses
+  too, as will Settings and Shield.
+- **The layer's trap is for a TV only:** the top sheet or dialog keeps the remote's focus from leaving it. On a phone
+  that trap also stopped `clearFocus()`, so a field stayed focused after its keyboard went (phase 4).
+- **Where a TV's remote starts in a sheet:** the window's first press lands on its primary button, so Split
+  tunneling's starts on Add, not on its field (which would scroll the sheet). Once a rule is removed, the remote goes
+  on to the next one's Remove.
 - **Speed on old phones:** judged on release builds only. Endless animations stop while the app isn't on screen.
 - **Google's Maven** (Compose, CameraX) isn't reachable from every network, so the first Gradle sync may need the VPN.
 - **The release key** is only in CI's secrets, and a local build is signed with the debug key. So the update end to end

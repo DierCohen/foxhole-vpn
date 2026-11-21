@@ -156,6 +156,15 @@ class Nav {
   /** What's typed in the Locations' search: it stays as the sheet closes, as the window's field does. */
   var search by mutableStateOf("")
 
+  /** Split tunneling's field and check: they stay as the sheet closes, as the window's do. */
+  val split = SplitDraft()
+
+  /** Split tunneling's Add: where a TV's remote starts in it. */
+  val splitFirst = FocusRequester()
+
+  /** What's searched for in the app picker: what was typed in the sheet, as it opened. */
+  var picker by mutableStateOf("")
+
   /** Counts the openings: a sheet's opening work is done again at each. */
   var opened by mutableIntStateOf(0)
     private set
@@ -422,9 +431,9 @@ private fun ColumnScope.Sheet(id: SheetId, s: State, nav: Nav) {
   val w = LocalWords.current
   when (id) {
     SheetId.LOGS -> Logs(nav)
-    // the rest come in phases 4 to 7 (NATIVE-UI.md)
+    // the rest come in phases 5 to 7 (NATIVE-UI.md)
     SheetId.LOCATIONS -> Locations(s, nav)
-    SheetId.SPLIT -> SheetHead(R.drawable.ic_split, w.t("Split tunneling"), w.t("Choose which sites and apps use the VPN and which go direct."), nav)
+    SheetId.SPLIT -> Split(s, nav)
     SheetId.SHIELD -> SheetHead(R.drawable.ic_shield, w.t("Shield"), w.t("Blocks ads, trackers, malware and more before they load."), nav)
     SheetId.SETTINGS -> SheetHead(R.drawable.ic_sliders, w.t("Settings"), w.t("The proxy, sharing it, and your account."), nav)
     SheetId.DATA -> SheetHead(R.drawable.ic_chart, w.t("Data"), w.t("This month's VPN data, and the sites that spend it."), nav)
@@ -452,7 +461,7 @@ fun SheetHead(icon: Int, title: String, sub: String, nav: Nav, extra: @Composabl
     ) { Ico(icon, size = 21.dp, tint = Color.White) }
     Column(Modifier.weight(1f)) {
       Line(title, baseText().css(19f, 760, lineHeight = 1.25f, spacing = if (LocalType.current.rtl) 0f else -0.015f))
-      Line(sub, baseText().css(if (phone) 12f else 12.5f, 400, p.ink3), Modifier.padding(top = 2.dp))
+      Line(sub, baseText().css(if (phone) 12f else 12.5f, 400, p.ink3), Modifier.padding(top = 2.dp), maxLines = 3)
     }
     extra()
     IconBtn(R.drawable.ic_close, w.t("Close")) { nav.close() }

@@ -15,7 +15,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -79,6 +81,9 @@ enum class DialogId(val high: Boolean) {
 
   /** The Locations' Relay, not set up yet: what it is, and getting one (index.html #relay-modal). */
   RELAY_INTRO(false),
+
+  /** Split tunneling's app picker: every app, found by name (index.html #apps-modal). */
+  APPS(false),
   ;
 
   /** Back: closed, as its Cancel. */
@@ -98,6 +103,8 @@ fun Dialogs(s: State, nav: Nav, high: Boolean) {
       DialogId.WIFI -> Frame(d, nav) { Wifi(nav) }
       DialogId.BLOCKED -> Frame(d, nav) { Blocked(s, nav) }
       DialogId.RELAY_INTRO -> Frame(d, nav) { RelayIntro(nav) }
+      // style.css .modal .box.picker: as tall as the window allows, left-aligned, its list scrolling
+      DialogId.APPS -> Frame(d, nav, width = 460.dp, side = 32.dp, tall = 640.dp, pad = PaddingValues(start = 18.dp, end = 18.dp, top = 22.dp, bottom = 16.dp), gap = 10.dp) { Picker(s, nav) }
     }
   }
 }
@@ -110,7 +117,17 @@ enum class FrameLook { PLAIN, RELAY }
  * same way. A TV's remote stays in it while it's the top one; it goes in as it opens, and back as one over it closes.
  */
 @Composable
-fun Frame(id: DialogId, nav: Nav, width: Dp = 420.dp, look: FrameLook = FrameLook.PLAIN, content: @Composable ColumnScope.() -> Unit) {
+fun Frame(
+  id: DialogId,
+  nav: Nav,
+  width: Dp = 420.dp,
+  look: FrameLook = FrameLook.PLAIN,
+  side: Dp = 40.dp,
+  tall: Dp? = null,
+  pad: PaddingValues = PaddingValues(start = 28.dp, end = 28.dp, top = 30.dp, bottom = 24.dp),
+  gap: Dp = 14.dp,
+  content: @Composable ColumnScope.() -> Unit,
+) {
   val open = id in nav.dialogs
   var shown by remember { mutableStateOf(false) }
   if (open) shown = true
@@ -135,7 +152,8 @@ fun Frame(id: DialogId, nav: Nav, width: Dp = 420.dp, look: FrameLook = FrameLoo
       FrameLook.RELAY -> RELAY_BOX
     }
     Column(
-      Modifier.width(minOf(width, maxWidth - 40.dp)).heightIn(max = maxHeight - 24.dp)
+      Modifier.width(minOf(width, maxWidth - side))
+        .then(if (tall != null) Modifier.height(minOf(tall, maxHeight - 48.dp)) else Modifier.heightIn(max = maxHeight - 24.dp))
         .graphicsLayer {
           alpha = fade.value
           translationY = (1f - move.value) * 24.dp.toPx()
@@ -155,10 +173,10 @@ fun Frame(id: DialogId, nav: Nav, width: Dp = 420.dp, look: FrameLook = FrameLoo
         )
         .clip(shape)
         .pointerInput(Unit) { detectTapGestures { } }
-        .scrolls(rememberScrollState())
-        .padding(start = 28.dp, end = 28.dp, top = 30.dp, bottom = 24.dp),
-      horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.spacedBy(14.dp),
+        .then(if (tall != null) Modifier else Modifier.scrolls(rememberScrollState())) // a tall one's list scrolls
+        .padding(pad),
+      horizontalAlignment = if (tall != null) Alignment.Start else Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.spacedBy(gap),
       content = content,
     )
   }
@@ -204,7 +222,8 @@ fun Modifier.layer(nav: Nav, me: Any, first: FocusRequester? = null): Modifier {
     }
   }
   return focusRequester(group).onFocusChanged { has = it.hasFocus }
-    .focusProperties { onExit = { if (nav.top == me) cancelFocusChange() } }.focusGroup()
+    // a remote's held in it; a finger needn't be, and a field's focus has to be let go as the keyboard goes
+    .focusProperties { onExit = { if (tv && nav.top == me) cancelFocusChange() } }.focusGroup()
 }
 
 // ── A sign-in, or a relay, from another device (app.js tvPanel, relayPanel) ─────────────────────────────────

@@ -39,6 +39,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -295,6 +296,8 @@ fun Seg(
   thumbGlow: Color? = null,
   pickedInk: Color? = null,
   fill: Boolean = false,
+  glowY: Dp = 8.dp,
+  glowBlur: Dp = 26.dp,
 ) {
   val p = LocalPalette.current
   val shape = RoundedCornerShape(999.dp)
@@ -307,9 +310,9 @@ fun Seg(
           .then(
             if (dim) Modifier.background(Color.White.copy(alpha = 0.1f), shape).insetShadow(shape, 1.dp, 0.dp, 0.dp, Color.White.copy(alpha = 0.12f))
             else Modifier.dropShadow(shape) {
-              radius = 26.dp.toPx()
+              radius = glowBlur.toPx()
               spread = (-6).dp.toPx()
-              offset = Offset(0f, 8.dp.toPx())
+              offset = Offset(0f, glowY.toPx())
               color = thumbGlow ?: mix(p.a1, 0.75f)
             }.background(thumb ?: linear(135f, p.a1, p.a2), shape).insetShadow(shape, 1.dp, 0.dp, 0.dp, Color.White.copy(alpha = 0.4f)),
           ),
@@ -399,11 +402,11 @@ fun lerpWhite(c: Color, p: Float) = androidx.compose.ui.graphics.lerp(Color.Whit
 
 /** A card's small square button (style.css .mini): an icon, its label read out; `done` lights it in mint for a moment. */
 @Composable
-fun Mini(res: Int, label: String, done: Boolean = false, onClick: () -> Unit) {
+fun Mini(res: Int, label: String, done: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
   val p = LocalPalette.current
   val shape = RoundedCornerShape(10.dp)
   Box(
-    Modifier.size(32.dp).tap(10.dp, label = label, onClick = onClick)
+    modifier.size(32.dp).tap(10.dp, label = label, onClick = onClick)
       .then(if (done) Modifier.boxShadow(shape, 0.dp, 16.dp, (-4).dp, p.mint) else Modifier)
       .background(Color.White.copy(alpha = 0.05f), shape)
       .insetShadow(shape, 0.dp, 0.dp, 1.dp, if (done) p.mint.copy(alpha = 0.4f) else p.line),
@@ -441,6 +444,10 @@ fun Btn(
   done: Boolean = false,
   enabled: Boolean = true,
   relay: Boolean = false,
+  label: String = text,
+  padX: Dp = 17.dp,
+  height: Dp = 42.dp,
+  size: Float = 13.5f,
   onClick: () -> Unit,
 ) {
   val p = LocalPalette.current
@@ -451,8 +458,8 @@ fun Btn(
     else -> p.ink
   }
   Row(
-    modifier.height(42.dp).graphicsLayer { alpha = if (enabled) 1f else 0.55f }
-      .tap(14.dp, enabled = enabled, pressed = 0.97f, label = text, onClick = onClick)
+    modifier.height(height).graphicsLayer { alpha = if (enabled) 1f else 0.55f }
+      .tap(14.dp, enabled = enabled, pressed = 0.97f, label = label, onClick = onClick)
       .then(
         when {
           done -> Modifier.boxShadow(shape, 10.dp, 28.dp, (-12).dp, p.mint).background(linear(135f, p.mint, p.sky), shape)
@@ -461,11 +468,37 @@ fun Btn(
           else -> Modifier.background(Color.White.copy(alpha = 0.06f), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line2)
         },
       )
-      .padding(horizontal = 17.dp),
+      .padding(horizontal = padX),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
   ) {
     if (done) Ico(R.drawable.ic_check, tint = ink) else if (icon != null) Ico(icon, tint = ink)
-    CssText(text, style = baseText().css(13.5f, 650, ink, lineHeight = 1.2f), maxLines = 1)
+    if (text.isNotEmpty()) CssText(text, style = baseText().css(size, 650, ink, lineHeight = 1.2f), maxLines = 1)
+  }
+}
+
+/**
+ * An on/off switch (style.css .switch): grey, or lit in mint and sky with a glow; its knob slides to the end that
+ * says which, springing.
+ */
+@Composable
+fun Switch(on: Boolean, label: String, enabled: Boolean = true, onClick: () -> Unit) {
+  val p = LocalPalette.current
+  val shape = RoundedCornerShape(999.dp)
+  val at by animateFloatAsState(if (on) 1f else 0f, tween(500, easing = Spring), label = "switch")
+  val lit by animateFloatAsState(if (on) 1f else 0f, tween(400), label = "switch lit")
+  val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+  Box(
+    Modifier.size(50.dp, 30.dp).graphicsLayer { alpha = if (enabled) 1f else 0.55f }
+      .tap(999.dp, enabled = enabled, label = label, role = Role.Switch, onClick = onClick)
+      .then(if (on) Modifier.boxShadow(shape, 0.dp, 22.dp, (-4).dp, p.mint) else Modifier)
+      .background(Color.White.copy(alpha = 0.1f), shape)
+      .drawBehind { if (lit > 0f) drawRoundRect(linear(135f, p.mint, p.sky), alpha = lit, cornerRadius = CornerRadius(size.height / 2)) }
+      .insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line2.copy(alpha = p.line2.alpha * (1f - lit))),
+  ) {
+    Box(
+      Modifier.padding(4.dp).graphicsLayer { translationX = at * 20.dp.toPx() * (if (rtl) -1f else 1f) }
+        .size(22.dp).boxShadow(CircleShape, 3.dp, 8.dp, 0.dp, Color.Black.copy(alpha = 0.45f)).background(Color.White, CircleShape),
+    )
   }
 }

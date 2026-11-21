@@ -161,91 +161,13 @@ private fun Modifier.fades(): Modifier = graphicsLayer { compositingStrategy = C
  * keyboard up; once the keyboard's gone, or the field's left, it's back to what the remote moves through.
  */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+/** The search (style.css .search): what's typed stays as the sheet closes, as the window's field does. */
 @Composable
 private fun Search(nav: Nav) {
-  val p = LocalPalette.current
-  val tv = LocalTv.current
-  val keyboard = LocalSoftwareKeyboardController.current
-  val focus = LocalFocusManager.current
-  val source = remember { MutableInteractionSource() }
-  val focused by source.collectIsFocusedAsState()
-  val field = remember { FocusRequester() }
-  val stand = remember { FocusRequester() }
-  var typing by remember { mutableStateOf(false) }
-  val ime = WindowInsets.isImeVisible
-  // the keyboard put away: a phone's field's left (Compose would bring the keyboard back as the app comes back); a
-  // TV's goes back to its stand-in, the remote on it
-  var imeSeen by remember { mutableStateOf(false) }
-  LaunchedEffect(ime, focused) {
-    if (ime && focused) imeSeen = true
-    else if (!ime && imeSeen) {
-      imeSeen = false
-      if (tv) typing = false else focus.clearFocus()
-    }
-  }
-  LaunchedEffect(typing) {
-    if (!tv) return@LaunchedEffect
-    if (typing) {
-      delay(16)
-      runCatching { field.requestFocus() }
-      keyboard?.show()
-      // no keyboard came (one with keys of its own): the remote's back on the stand-in after a while
-      delay(1500)
-      if (!imeSeen && !ime) typing = false
-    } else if (focused) runCatching { stand.requestFocus() }
-  }
-  // the field left (the remote moved on, or a row was picked): no more typing
-  LaunchedEffect(focused) { if (!focused && typing) { delay(50); if (!focused) typing = false } }
-  val style = baseText().css(14f).copy(textDirection = TextDirection.Content)
-  Box(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 14.dp, bottom = 8.dp)) {
-    if (tv && !typing) {
-      val standSource = remember { MutableInteractionSource() }
-      val on by standSource.collectIsFocusedAsState()
-      FieldLook(nav.search, style, lit = false, ring = on, Modifier.focusRequester(stand).clickable(standSource, null) { typing = true }) {
-        CssText(nav.search, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
-      }
-    } else {
-      BasicTextField(
-        nav.search,
-        { nav.search = it },
-        Modifier.fillMaxWidth().focusRequester(field),
-        textStyle = style,
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
-        interactionSource = source,
-        cursorBrush = SolidColor(p.a1),
-        decorationBox = { inner -> FieldLook(nav.search, style, lit = focused, ring = focused && tv, Modifier) { inner() } },
-      )
-    }
-  }
-}
-
-/**
- * How the search looks (style.css input, .search): dark, its icon at the start, the placeholder while it's empty;
- * `lit`, focused, in the phase's color; `ring`, a TV's focus.
- */
-@Composable
-private fun FieldLook(text: String, style: TextStyle, lit: Boolean, ring: Boolean, modifier: Modifier, content: @Composable () -> Unit) {
-  val p = LocalPalette.current
   val w = LocalWords.current
-  val shape = RoundedCornerShape(14.dp)
-  Row(
-    modifier.fillMaxWidth().height(42.dp)
-      .then(if (lit) Modifier.boxShadow(shape, 0.dp, 26.dp, (-8).dp, p.a1).boxShadow(shape, 0.dp, 0.dp, 4.dp, mix(p.a1, 0.14f)) else Modifier)
-      .background(Color.Black.copy(alpha = if (lit) 0.34f else 0.26f), shape)
-      .insetShadow(shape, 0.dp, 0.dp, 1.dp, if (lit) mix(p.a1, 0.6f) else p.line)
-      .drawWithContent {
-        drawContent()
-        if (ring) focusRing(14.dp)
-      },
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
-    Ico(R.drawable.ic_search, Modifier.padding(start = 13.dp, end = 10.dp), size = 17.dp, tint = p.ink3)
-    Box(Modifier.weight(1f).padding(end = 14.dp), contentAlignment = Alignment.CenterStart) {
-      if (text.isEmpty()) CssText(w.t("Search countries"), style = style.copy(color = p.ink4), maxLines = 1, overflow = TextOverflow.Ellipsis)
-      content()
-    }
+  val keyboard = LocalSoftwareKeyboardController.current
+  Box(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 14.dp, bottom = 8.dp)) {
+    TextBox(nav.search, { nav.search = it }, w.t("Search countries"), Modifier.fillMaxWidth(), icon = R.drawable.ic_search, ime = ImeAction.Search, onAction = { keyboard?.hide() })
   }
 }
 

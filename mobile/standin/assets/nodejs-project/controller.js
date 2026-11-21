@@ -25,6 +25,9 @@ const TV_QR = {"size":41,"path":"M4,4h1v1h-1zM5,4h1v1h-1zM6,4h1v1h-1zM7,4h1v1h-1
 /** What a device waiting for a sign-in (or a relay) from another device shows: its code, its address, the QR code. */
 const tvWaiting = (want) => ({ code: "K7Q9XP", host: "192.168.1.40", qr: TV_QR, want, fw: null, error: null });
 
+// two apps' icons, as Android draws them for the core (PNG data: URLs)
+const ICONS = {"org.telegram.messenger":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAC/ElEQVR42tXP2U4UQRQG4PMQc82ouCDuC4oo6lP0/TzF3Ltv4xK3dl/ivmu86QeYFxBRoRBBpEFENHNPjn8l1Unb6eX0SviT76a76py/6OD7v7Sc0YF3f4pQAwta4ICCDiwaHfPNMWcscyf3btr/diGPBjjAGTlmRuYONPhmIYsmuMAFcc3M1F1o8PXvNCxQwCVRZoe4E+17NS9lA1fElvaivS/nk9ShDVyxttkd248GXvyK0wsKeIko0yGyIw08n4tSBwW8xJTpEtqT9jybi9IGDqMT9a8k7aie1P/0ZxgbOIqXuDMlsMO6Uv+T2SALOI4/SWcLZgX70u7Hs0EKOE4wSecLpIJ9adejGb8mcJKwSO4VpOnvTH0PZ/xc4CRRkdwtgOvvTH0PXE8DWCIu0hk5NbzetPP+tMcBlkiKdE4Ojtebdtyb1mrAUpKkmZeR7ky0/e4PzQJOQ5K0M1PSnfGAO1NaCzgt0SMyzBXSnYm23Z7SHOAsJMk6O4HuTLT11ndNAWclSZ75EXRnPODmpNYBzkP0iJw7AnRnoi03JrVF4LwkKWKPoTsTbb4+oS0CF0GSgnbpzkSbrk1oHeCiSFLAHt0ZD7C/aQq4SKJH5NuhOxNtvDquOcBFkyTHfN2ZaMOVca0FXAZJMs7WnfGAy181C7gsokekn6s7E/VeGtNqwGWSJOVM3Zlo/cUxjwNcJkmEsxyvN/VcUJ4GcNmSIpzT8HpTz/lRPxe4bLEPSL7v+jvTunOjfk3gKkRFcLfp70xrz44EKeAqhCXhjgr2pTWtkSALuCrBJJy3gn1pzZkvYWzgqvz3gOhzdlhXWn36c5Q2cFW8RPxvR/Wk7lOfo9RBAVdFJ+S7Ml1Ce1L3yU9xekEBLxFlOkR2pFUnhpPUoQ1csbbZHduPVh4flrKBK2JLe9GKYx/TsEABl0SZHeJOtOLoUBZNcIEL4pqZqbtQ/chQHg1wgDNyzIzMHajr8Ici1MCCFjigoAOLRsd8c8wZy9zJvZu6Dn1Y1v4B9sOBJDsRGasAAAAASUVORK5CYII=","com.android.chrome":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAC+klEQVR42tXP7YcVYRgG8PuPON/3+3487y8rIiIiYojIiYiIiENERERHRAwREREREUNEDP0Pz27bttv03ranbdviuLuePMOYnZd7Xtde/L7MPM/9XDf9fb1EBxn9cUdlaIAFU3BAwQzmxsx8c8wZy9wp/DbtvhoVMQYHOCfHzMjdgXZfjvKYgAdcEs/MzNyFfr8YZWGBAq6IMm+IO9GOM5SygWtiS3vRzvNhmgVwgWvmmrcT+9GvZ8Mki6CA94kyHWI70vbTYZwFUMD7TJkukT1p+8kwjgscRSfuX0XcuJ708/Egig0cx0/SmQrYUV1p9mgQZgEnCSbtbMmscF+aPRyEKeAk4aSdL5EK96WtB4OgCXCaqEjulWQS7Exb9wdBHnCauEjulsALdqYf9/q+MbBEUqQzChr7vWnT7vscYIm0SOcU4Pi9afNuX2sAS0mSZV5OujPR9zt9zQLOQpKsMzPSnYm+3e5pU+CsJMkzV0h3xgK3epoDnIdoiZyzU+jORF9v9jQFnJckRebH0J2JvtzoaTPgIiQp+kaI7owFrve0OXBRoiVKeMfQnYk+X+tqc+AySFLSW7ozFrja1WbAZREtUfwd3Zno05WupoDLJEnBN3Rnoo+TruYAl02SAvN1ZyxwuatNgasgWiLfbN2Z6MOljmYBV0WSHHN1ZyLvYkdrAFdJkowzdWcscKHjc4CrJFpCNsvxe9P78x3fGLhqaRHOGfu9aeNcO8gDrlpSBPe9YGfaONsOmgDXIXaB9LuTYGdaP9MOU8B1iErKHRXuS+un22EWcF32LJB83gr3pXen2lFs4LoEk3DOjupKa1YrjgtcFz8x/924nrR2shVnARRwXf4vsPe7Ml0ie9LbE60ki6CA94kyHWI70urxVpoFcIFr5pq3E/vR6rGWlA1cE1vai94cbWZhgQKuiDJviDvRypFmHhPwgEvimZmZu9DK4WYRY3CAc3LMjNwdaPlQswwNsGAKDiiYwdyYmW+OOWOZO4XfpuWl5oH2D9yhSF+LdV36AAAAAElFTkSuQmCC"};
+
 const usage = (left, max, fraction, runsOut = null) => ({ left, max, reset: "Dec 1", fraction, runsOut });
 const ACCOUNT = "fox.tester@example.com";
 
@@ -86,10 +89,15 @@ function base() {
         { match: "*.example.com", via: "vpn", hits: 3, app: null },
       ],
       recent: ["news.example.org", "video.example.net", "shop.example.ir"],
-      apps: [{ id: "org.telegram.messenger", name: "Telegram" }, { id: "com.android.chrome", name: "Chrome" }],
+      apps: [
+        ["org.telegram.messenger", "Telegram"], ["com.android.chrome", "Chrome"], ["com.whatsapp", "WhatsApp"],
+        ["com.instagram.android", "Instagram"], ["com.google.android.youtube", "YouTube"], ["com.spotify.music", "Spotify"],
+        ["ir.divar", "Divar"], ["com.snapp.passenger", "Snapp"], ["com.google.android.gm", "Gmail"],
+        ["com.google.android.apps.maps", "Maps"], ["org.mozilla.firefox", "Firefox"], ["com.netflix.mediaclient", "Netflix"],
+      ].map(([id, name]) => ({ id, name })),
       appsLoading: false,
       canTypeApp: false,
-      icons: 0,
+      icons: 2,
     },
     splitNote: null,
     shield: {
@@ -317,8 +325,59 @@ export class Controller extends EventEmitter {
   async setSplitDefault(v) {
     this.#set({ split: { default: v } });
   }
-  async setSmart(on) {
-    this.#set({ split: { smart: on } });
+  async setSmart(smart, probe = this.#s.split.probe) {
+    this.#set({ split: { smart, probe: smart && probe } });
+  }
+
+  // Split tunneling's rules, as controller.js addRule (roughly: an app by its name or id, else a site)
+  #rules(rules) {
+    this.#set({ split: { rules }, splitNote: null });
+    return true;
+  }
+  #splitNote(tone, text) {
+    this.#set({ splitNote: { tone, text } });
+    return false;
+  }
+  async addRule(text, via) {
+    const sp = this.#s.split;
+    const t = String(text ?? "").trim();
+    let match = t.toLowerCase(), app = null;
+    if (/^app:/i.test(t)) {
+      const a = sp.apps.find((x) => x.id === t.slice(4)) ?? sp.apps.find((x) => x.name.toLowerCase() === t.slice(4).toLowerCase());
+      if (!a) return this.#splitNote("error", `No app called “${t.slice(4, 44)}” on this phone: pick one below.`);
+      [match, app] = [`app:${a.id}`, a.name];
+    } else if (!/^(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(match)) {
+      const a = sp.apps.find((x) => x.name.toLowerCase() === match);
+      if (a) [match, app] = [`app:${a.id}`, a.name];
+      else return this.#splitNote("error", t ? `Not a site, or an app: “${t.slice(0, 40)}”. Try bbc.co.uk, *.ir or 1.2.3.4 or Telegram.` : "Type a site, or an app first.");
+    }
+    const had = sp.rules.find((r) => r.match === match);
+    if (had && via) return this.#rules(sp.rules.map((r) => (r === had ? { ...r, via } : r)));
+    if (had) return this.#splitNote("warn", `${app ?? match} is already in the list.`);
+    return this.#rules([...sp.rules, { match, via: via ?? (sp.default === "vpn" ? "direct" : "vpn"), hits: 0, app }]);
+  }
+  async toggleRule(match) {
+    return this.#rules(this.#s.split.rules.map((r) => (r.match === match ? { ...r, via: r.via === "vpn" ? "direct" : "vpn" } : r)));
+  }
+  async removeRule(match) {
+    return this.#rules(this.#s.split.rules.filter((r) => r.match !== match));
+  }
+  /** Blocked or sanctioned? A few seconds, then a verdict by the site's name (blocked…, sanctioned…, down…, else open). */
+  async checkSite(text) {
+    const site = String(text ?? "").trim().toLowerCase().replace(/^https?:\/\//, "").split("/")[0];
+    if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(site)) {
+      this.#splitNote("error", "Type a site's name to check it, like x.com.");
+      return null;
+    }
+    await new Promise((r) => setTimeout(r, 1800));
+    const [verdict, title, more, direct] = site.startsWith("blocked") ? ["blocked", "Blocked here", "Iran's filter stops it: it needs the VPN.", "blocked (fake address)"]
+      : site.startsWith("sanctioned") ? ["sanctioned", "Sanctioned", "It refuses Iran's addresses: it needs the VPN.", "refused (403)"]
+      : site.startsWith("down") ? ["down", "Down", "It doesn't open either way.", "timed out"]
+      : ["open", "Open directly", null, "opens"];
+    const vpn = verdict === "down" ? "timed out" : this.#s.active ? "opens" : "not tried (not connected)";
+    const now = this.#s.split.rules.find((r) => r.match === site)?.via ?? (this.#s.split.default === "vpn" ? "vpn" : "direct");
+    const want = verdict === "open" ? "direct" : verdict === "down" ? null : "vpn";
+    return { site, verdict, title, more, direct, vpn, now, offer: want && now !== want ? want : null };
   }
   async setYoutubeAds(on) {
     this.#set({ shield: { youtube: on } });
@@ -339,7 +398,7 @@ export class Controller extends EventEmitter {
     return {};
   }
   async appIcons() {
-    return {};
+    return ICONS;
   }
   async traffic() {
     return { up: 0, down: 0 };
@@ -380,8 +439,8 @@ export class Controller extends EventEmitter {
 
 // what the window asks for that isn't above: answered with nothing, as a core that did it would
 for (const name of [
-  "setRelay", "checkRelay", "closeRelayTest", "relaySetup", "hideSite", "checkSite", "shareOpen", "importCheck", "importSettings",
-  "setNetRule", "addRule", "toggleRule", "removeRule", "addBlockRule", "toggleBlockRule", "removeBlockRule", "addAccount",
+  "setRelay", "checkRelay", "closeRelayTest", "relaySetup", "hideSite", "shareOpen", "importCheck", "importSettings",
+  "setNetRule", "addBlockRule", "toggleBlockRule", "removeBlockRule", "addAccount",
   "useAccount", "removeAccount", "retrySignIn", "tvWait", "tvFind", "tvSend", "showWifiName", "trustCa", "untrustCa",
   "dismissTrust", "connectAnyway",
 ])

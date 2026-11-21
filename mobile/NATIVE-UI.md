@@ -1,9 +1,11 @@
 # Android's native UI: the plan
 
-**Status (2026-11-21):** phases 0 to 8 done, on the `native-ui` branch. The open decisions are at the end.
+**Status (2026-11-21):** phases 0 to 9 done, on the `native-ui` branch: the app is native, and React Native, the
+WebView window and the iOS app are gone (what phase 9 found is under the switch-over). The release is cut from main
+once the branch is merged. The open decisions are at the end.
 
-Today the Android app (phones and Android TV) shows the desktop app's window (`gui/renderer`) in a WebView, inside
-React Native (`mobile/App.tsx`). This plan replaces both with native Kotlin screens (Jetpack Compose) that look and
+Until phase 9 the Android app (phones and Android TV) showed the desktop app's window (`gui/renderer`) in a WebView, inside
+React Native (`mobile/App.tsx`). This plan replaced both with native Kotlin screens (Jetpack Compose) that look and
 behave as the window does on Android now, keeps the core as it is, and removes the iOS app.
 
 ## Where it ends up
@@ -111,8 +113,8 @@ Not built, since Android doesn't show them:
 
 ## Phases
 
-The work happens on a branch, `native-ui`. Until the last phase, the Compose UI is a second activity in the same app,
-beside today's window, started with `adb shell am start -n io.github.diercohen.foxhole/.ui.NativeActivity`. Releases
+The work happens on a branch, `native-ui`. Until the last phase, the Compose UI was a second activity in the same app,
+beside the window, started with `adb shell am start -n io.github.diercohen.foxhole/.ui.NativeActivity`. Releases
 from main don't change.
 
 A stand-in core puts both in the same state, so each screen can be checked against today's window side by side on the
@@ -184,6 +186,41 @@ How testing changes:
   - the remote's code, and `fox3d.js`'s phone check
 
   `i18n.test.mjs` then shows the words no one uses anymore.
+
+What phase 9 found:
+- **Gradle without React Native:** its plugin had set AGP's and Kotlin's versions (now AGP 9.2.1, with its built-in
+  Kotlin 2.2.10), the ABIs CMake builds (now `abis` in `gradle.properties`, `-Pabis=x86_64` for an emulator), and
+  `-DANDROID_STL=c++_shared`, which `libnode.so` needs (`libc++_shared.so` in the APK beside it). The stand-in's
+  build is `./gradlew assembleDebug -Pstandin`, as before.
+- **R8:** the defaults keep `Core.startNode` (JNI) and the sign-in page's `@JavascriptInterface`; `proguard-rules.pro`
+  keeps the tunnel's `hev.htproxy.TProxyService`, whose library finds it by name. Resources are shrunk too (all are
+  referenced from code, as `R.drawable.flag_*`).
+- **The notification's question** (Android 13 and later) comes on the first connect, once while the app runs, as
+  `App.tsx` asked it (`AskNotify` in `ui/App.kt`).
+- **A real core differs from the stand-in:** it starts the sign-in screen's error as `""`, where the stand-in has
+  null, and the native screen drew an empty red box for it (seen on the Nokia). The core's errors are read as null
+  when empty now (`err()` in `ui/Model.kt`), as the window's tests of them are.
+- **`foxhole://settings`** left the manifest with Share Foxhole's import (hidden, `SHARE_FOXHOLE`); it comes back
+  when they're built.
+- **Measured on a real Android 9 phone** (Nokia 6, TA-1021: Snapdragon 430, its WebView Chrome 138), signed out, cold
+  starts after the first, recorded with `screenrecord` and timed to the sign-in screen's Sign in button:
+
+  | | APK (universal) | first frame | Sign in shown | memory (PSS) |
+  |---|---|---|---|---|
+  | 1.3.3: React Native and the window | 81.5 MB | ~610 ms | 4.4 s | 330 MB, and 90 to 245 MB in Chrome's renderer |
+  | native, R8 off | (arm64 46 MB) | ~1,140 ms | 6.0 s | 192 MB |
+  | native, R8 on, just installed | 54.0 MB (arm64 21 MB) | ~855 ms | 5.3 s | 168 MB |
+  | native, R8 on, compiled (`speed-profile`) | | ~540 ms | 3.9 s | |
+
+  The native backdrop shows at 0.8 s (the window's first content at 2.2 s), but both wait about 4 s for Node's
+  first state: its main thread takes 2.8 s of CPU to start on this phone. Just installed, Android 9 runs the app's
+  code uncompiled; it compiles it with Compose's baseline profile in the background (idle and charging), within a
+  day, and from then on the native app is the quicker one. The window's own timing didn't change once compiled
+  (4.5 s).
+- **Checked on the Nokia:** signing in on Mozilla's page, Android's VPN question and whole-system mode (`tun0` up),
+  the notification's tap, disguise mode and its calculator's code, Back. On the emulators: the three of them start
+  with the real core; Mozilla's page on Android 15, the "Update Chrome" screen on Android 9 (WebView 69), the TV's
+  remote, `foxhole://tv?l=…`, the tile, and the notification's question (on the stand-in, connected).
 
 ## Risks
 

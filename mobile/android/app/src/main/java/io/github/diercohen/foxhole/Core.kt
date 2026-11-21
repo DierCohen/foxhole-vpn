@@ -15,8 +15,7 @@ import kotlin.concurrent.thread
 /**
  * Foxhole's core: Node, running node/main.mjs (the desktop app's Controller), once per process. It starts with the
  * window and outlives it while connected (FoxholeService keeps the process). A socket pair carries lines of JSON:
- * what the core asks of the phone is answered by Phone, the rest goes to the screens' listeners (the native screens'
- * ui.Client, and the window's FoxholeModule while it's there).
+ * what the core asks of the phone is answered by Phone, the rest goes to the screens' listener (ui.Client).
  */
 object Core {
   private const val TAG = "foxhole"

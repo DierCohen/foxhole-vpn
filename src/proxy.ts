@@ -879,9 +879,9 @@ function dialed(ok: boolean): void {
 
 /**
  * The app behind a client of this computer's, when a rule names apps (finding it costs a look at the system's
- * connections). Not on a phone: Android's VPN does apps itself, iOS can't tell them apart.
+ * connections). Not on a phone: Android's VPN does apps itself.
  */
-const PHONE = (process.platform as string) === "android" || (process.platform as string) === "ios";
+const PHONE = process.platform === "android";
 const appOf = (socket: net.Socket, target: Target) => (!PHONE && appsOn() ? appFor(socket, target) : Promise.resolve(undefined));
 
 // ── Relay mode (relaymode.ts): the web through the user's Apps Script; what isn't HTTP goes direct.

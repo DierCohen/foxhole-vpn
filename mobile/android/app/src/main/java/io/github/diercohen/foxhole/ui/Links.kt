@@ -5,7 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 
-/** What the screens open outside the app (App.tsx's LINKS): named pages, the repo's, and Telegram's link to the proxy. */
+/** What the screens open outside the app (as gui/main.js does): named pages, the repo's, and Telegram's link to the proxy. */
 object Links {
   const val REPO = "https://github.com/Diercohen/foxhole-vpn"
   private val NAMED = mapOf(

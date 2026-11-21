@@ -50,9 +50,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            mobile/package-lock.json
+          cache-dependency-path: package-lock.json
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -74,8 +72,7 @@ jobs:
             export FOXHOLE_KEYSTORE="$RUNNER_TEMP/release.jks"
           fi
           cd mobile
-          npm ci
-          npm run build
+          npm run build # the core built and copied in, then Gradle (no packages of its own to install)
           # one APK for phones and Android TV (it finds it's on a TV when it starts)
           mv android/app/build/outputs/apk/release/app-universal-release.apk "$GITHUB_WORKSPACE/phone-and-TV-android-foxhole-$v.apk"
           # the same file by its old name: Foxhole 1.0.0 looks for that one to update itself (gui/updater.js LEGACY)

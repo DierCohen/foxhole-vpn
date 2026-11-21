@@ -1,20 +1,12 @@
-apply plugin: "com.android.application"
-apply plugin: "org.jetbrains.kotlin.android"
+apply plugin: "com.android.application" // its Kotlin built in (AGP 9)
 apply plugin: "org.jetbrains.kotlin.plugin.compose"
-apply plugin: "com.facebook.react"
-
-react {
-    autolinkLibrariesWithApp()
-    // the stand-in's test build (-Pstandin, below) has the window's script in it, as a release does: no Metro to run
-    if (project.hasProperty("standin")) debuggableVariants = []
-}
 
 // Foxhole's version (../../package.json): a.b.c, versionCode a*10000+b*100+c
 def version = new groovy.json.JsonSlurper().parse(file("../../../package.json")).version
 def (major, minor, patch) = version.tokenize(".")*.toInteger()
 // Node for Android and the tunnel, fetched by scripts/prepare.mjs
 def nativeDir = file("../../native")
-def abis = (findProperty("reactNativeArchitectures") ?: "arm64-v8a").split(",")*.trim()
+def abis = (findProperty("abis") ?: "arm64-v8a").split(",")*.trim() // gradle.properties
 // the release key: FOXHOLE_KEYSTORE (a .jks file), FOXHOLE_KEYSTORE_PASSWORD, FOXHOLE_KEY_ALIAS; without it, the debug key
 def keystore = System.getenv("FOXHOLE_KEYSTORE")
 
@@ -30,7 +22,13 @@ android {
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode major * 10000 + minor * 100 + patch
         versionName version
-        externalNativeBuild { cmake { arguments "-DNODE_DIR=${nativeDir}/nodejs-mobile" } }
+        externalNativeBuild {
+            cmake {
+                abiFilters(*abis) // Node's (no 32-bit x86)
+                // libnode.so needs the NDK's libc++_shared.so: in the APK beside it
+                arguments "-DNODE_DIR=${nativeDir}/nodejs-mobile", "-DANDROID_STL=c++_shared"
+            }
+        }
     }
     externalNativeBuild { cmake { path "src/main/cpp/CMakeLists.txt" } }
     // an APK for each kind of processor (Node alone is 60 MB for each), and a universal one
@@ -43,9 +41,9 @@ android {
         }
     }
     packaging { jniLibs { useLegacyPackaging true } } // compressed in the APK
-    buildFeatures { compose true } // the native screens (NATIVE-UI.md)
+    buildFeatures { compose true } // the screens (ui/)
     // -Pstandin: a test build whose core is the stand-in (../../standin), fixed states switched over a local port, for
-    // checking the native screens against the window side by side. Never shipped: debug builds only.
+    // checking the screens in each of them. Never shipped: debug builds only.
     if (project.hasProperty("standin")) sourceSets.debug.assets.srcDir(file("../../standin/assets"))
     signingConfigs {
         debug {
@@ -69,13 +67,16 @@ android {
         }
         release {
             signingConfig keystore ? signingConfigs.release : signingConfigs.debug
-            minifyEnabled false
+            // R8: the code shrunk and optimized (Compose's above all), unused resources left out
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
         }
     }
 }
 
 dependencies {
-    // the native screens (NATIVE-UI.md): Compose's foundation, no Material
+    // the screens (ui/): Compose's foundation, no Material
     // 2026.09.00 (Compose 1.12.1): 1.13 needs compileSdk 37.1
     implementation(platform("androidx.compose:compose-bom:2026.09.00"))
     implementation("androidx.compose.foundation:foundation")
@@ -92,7 +93,5 @@ dependencies {
     // ui.Words' test on the computer: org.json itself there, where Android's is a stub
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20250517")
-    implementation("com.facebook.react:react-android")
-    implementation("com.facebook.react:hermes-android")
     implementation(files("${nativeDir}/hev-socks5-tunnel.aar"))
 }

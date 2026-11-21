@@ -1,21 +1,41 @@
 package io.github.diercohen.foxhole
 
 import android.content.Intent
-import com.facebook.react.ReactActivity
-import com.facebook.react.ReactActivityDelegate
-import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.fabricEnabled
-import com.facebook.react.defaults.DefaultReactActivityDelegate
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import io.github.diercohen.foxhole.ui.App
+import io.github.diercohen.foxhole.ui.Client
 
 /**
- * Foxhole's window. The launcher opens it as MainActivity, an alias (AndroidManifest.xml) under its old name, so home
- * screen icons from before still work, and disguise mode (Disguise.kt) can take Foxhole out of the launcher.
+ * Foxhole's screens, drawn by Compose (ui/) over the core. The launcher opens it as MainActivity, an alias
+ * (AndroidManifest.xml) under the app's old name, so home screen icons from before still work, and disguise mode
+ * (Disguise.kt) can take Foxhole out of the launcher.
  */
-class FoxholeActivity : ReactActivity() {
-  override fun getMainComponentName(): String = "Foxhole"
+class FoxholeActivity : ComponentActivity() {
+  override fun onCreate(savedInstanceState: Bundle?) {
+    // dark bars, whatever the phone's theme: the screens' background behind them
+    enableEdgeToEdge(SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
+    super.onCreate(savedInstanceState)
+    Client.start(this)
+    opened(intent)
+    setContent { App() }
+  }
 
-  override fun createReactActivityDelegate(): ReactActivityDelegate = DefaultReactActivityDelegate(this, mainComponentName, fabricEnabled)
+  // a QR code scanned with the camera app: a TV's page opens Foxhole with foxhole://tv?l=…
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    opened(intent)
+  }
 
-  // The core sends the window its state only while it's on screen
+  private fun opened(intent: Intent?) {
+    val url = intent?.data ?: return
+    if (url.scheme == "foxhole" && url.host == "tv") url.getQueryParameter("l")?.let { Client.tvLink.value = it }
+  }
+
+  // The core sends the screens its state only while they're on screen
   override fun onResume() {
     super.onResume()
     shown = this
@@ -37,14 +57,17 @@ class FoxholeActivity : ReactActivity() {
   }
 
   // the answer to Android's question whether Foxhole may be a VPN (Phone.vpnStart)
-  @Suppress("OVERRIDE_DEPRECATION")
+  @Deprecated("Android's question is asked with startActivityForResult, from Phone, which has no launcher of its own")
+  @Suppress("DEPRECATION")
   override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
     super.onActivityResult(requestCode, resultCode, data)
     if (requestCode == VPN_CONSENT) Phone.consented(resultCode == RESULT_OK)
   }
 
   // the answer to Android's question about Location, for the Wi-Fi's name (Phone.wifiAccess)
-  override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+  @Deprecated("Android's question is asked with requestPermissions, from Phone, which has no launcher of its own")
+  @Suppress("DEPRECATION")
+  override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
     super.onRequestPermissionsResult(requestCode, permissions, grantResults)
     if (requestCode == LOCATION) Phone.locationAnswered(permissions, grantResults)
   }
@@ -52,7 +75,7 @@ class FoxholeActivity : ReactActivity() {
   companion object {
     const val VPN_CONSENT = 0x5650
     const val LOCATION = 0x4c4f
-    /** The app on screen, if it is (this window, or the native screens' ui.NativeActivity): what asks Android for the VPN, and opens Settings. */
+    /** The app on screen, if it is: what asks Android for the VPN, and opens Settings. */
     @Volatile var shown: android.app.Activity? = null
   }
 }

@@ -25,7 +25,7 @@ class ActError(message: String) : Exception(message)
 data class LogLine(val n: Long, val text: String)
 
 /**
- * The native screens' way to the core (Core.kt), as www/phone.js was the window's: the latest state, in the language
+ * The screens' way to the core (Core.kt), as gui/preload.cjs is the desktop window's: the latest state, in the language
  * Settings has, the log, and the actions, each answered by its reply. One for the process: the core outlives the
  * screens while connected, and so does what it last said.
  */
@@ -39,6 +39,9 @@ object Client {
   private val lines = MutableStateFlow<List<LogLine>>(emptyList())
   private val lineCount = AtomicLong()
   private val signIn = MutableStateFlow(false)
+
+  /** Android's question whether the notification may be shown, asked once while the app runs (App.kt AskNotify). */
+  @Volatile var notifyAsked = false
 
   /** A TV's link (its QR code's, http://host/#x.y), from the camera app's foxhole://tv?l=…: Sign in a TV or phone takes it. */
   val tvLink = MutableStateFlow<String?>(null)
@@ -71,8 +74,7 @@ object Client {
   val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
   private val waiting = ConcurrentHashMap<Long, CompletableDeferred<Any?>>()
-  // its own ids, far from the window's (phone.js counts from 1): both hear every reply while both are in the app
-  private val seq = AtomicLong(1_000_000)
+  private val seq = AtomicLong()
   private var started = false
   private lateinit var app: Context
 

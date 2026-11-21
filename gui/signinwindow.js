@@ -1,5 +1,5 @@
 // Foxhole's own Mozilla sign-in (accounts.ts): Mozilla's page as Firefox opens it for its VPN, in a window of its own,
-// as the phone app has it (mobile/App.tsx). signin.cjs answers its WebChannel as Firefox would, and the session it hands
+// as the phone app has it (mobile's ui/SignIn.kt). signin.cjs answers its WebChannel as Firefox would, and the session it hands
 // over goes to `done` once Mozilla has confirmed it (fxalogin.ts PageSignIn): the app adds it to the accounts (main.js),
 // and its internal sign-in app hands it to the terminal's foxhole (start.js). The page talks to Firefox only: the window
 // says it's Firefox. A fresh, in-memory session each time, nothing left behind.

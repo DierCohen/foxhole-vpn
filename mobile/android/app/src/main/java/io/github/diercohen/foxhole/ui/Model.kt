@@ -11,6 +11,9 @@ import org.json.JSONObject
 /** A string, or null where it's missing or null. */
 internal fun JSONObject.str(key: String): String? = if (isNull(key)) null else opt(key)?.toString()
 
+/** An error the core says, or null: none, or empty (the core starts the sign-in's with ""), as the window's tests of it. */
+internal fun JSONObject.err(key: String): String? = str(key)?.ifEmpty { null }
+
 internal fun JSONObject.obj(key: String): JSONObject? = optJSONObject(key)
 
 internal fun <T> JSONArray?.map(each: (JSONObject) -> T): List<T> =
@@ -256,7 +259,7 @@ data class State(
         update = o.obj("update")?.let { u ->
           Update(
             u.optString("version"), u.optBoolean("auto"), u.str("phase"), if (u.isNull("progress")) null else u.optInt("progress"),
-            u.str("via"), u.optBoolean("ready"), u.str("error"), u.str("file"),
+            u.str("via"), u.optBoolean("ready"), u.err("error"), u.str("file"),
             u.optJSONArray("notes")?.map { n ->
               Notes(n.optString("version"), n.optJSONArray("blocks").map { b ->
                 Block(b.optString("kind"), b.optInt("depth"), b.optString("mark"), b.optJSONArray("spans").map { s ->
@@ -266,7 +269,7 @@ data class State(
             },
           )
         },
-        auth = Auth(auth.optString("stage", "checking"), auth.str("error"), auth.str("email"), auth.str("id"), auth.str("blocked"), auth.str("net")),
+        auth = Auth(auth.optString("stage", "checking"), auth.err("error"), auth.str("email"), auth.str("id"), auth.str("blocked"), auth.str("net")),
         email = o.str("email"),
         countries = o.optJSONArray("countries").map { c ->
           Country(c.optString("code"), c.optString("name"), c.optString("name"), c.optBoolean("locked"), c.optBoolean("available"))
@@ -283,7 +286,7 @@ data class State(
         message = o.obj("message")?.let { Message(it.optInt("id"), it.optString("tone"), it.optString("text"), it.str("line")) },
         usage = Usage.of(o.obj("usage")),
         accounts = o.optJSONArray("accounts").map { a ->
-          Account(a.optString("id"), a.optBoolean("current"), a.optBoolean("firefox"), a.optBoolean("send"), a.str("email"), Usage.of(a.obj("usage")), a.str("error"))
+          Account(a.optString("id"), a.optBoolean("current"), a.optBoolean("firefox"), a.optBoolean("send"), a.str("email"), Usage.of(a.obj("usage")), a.err("error"))
         },
         avatars = o.optInt("avatars"),
         firefoxEmail = o.str("firefoxEmail"),
@@ -294,7 +297,7 @@ data class State(
         switched = o.optInt("switched"),
         tv = o.optBoolean("tv"),
         tvWait = o.obj("tvWait")?.let { w ->
-          TvWait(w.optString("code"), w.str("host"), Qr.of(w.obj("qr")), w.str("want"), w.optJSONArray("fw").strings(), w.str("error"))
+          TvWait(w.optString("code"), w.str("host"), Qr.of(w.obj("qr")), w.str("want"), w.optJSONArray("fw").strings(), w.err("error"))
         },
         net = o.str("net"),
         netChecking = o.optBoolean("netChecking"),

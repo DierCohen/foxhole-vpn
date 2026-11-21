@@ -1,10 +1,8 @@
-// node mobile/node/main.test.mjs (after `npm run build` at the top): the notification's Pause and Resume in main.mjs,
-// and its fetch() where there's no WebAssembly (iOS), run as the app runs it (a socket on fd 3; no JIT, as on iOS), the
-// app's side played here, the Controller a stand-in (no account needed).
+// node mobile/node/main.test.mjs (after `npm run build` at the top): the notification's Pause and Resume in main.mjs, run
+// as the app runs it (a socket on fd 3), the app's side played here, the Controller a stand-in (no account needed).
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { copyFileSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import http from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -31,7 +29,6 @@ export class Controller extends EventEmitter {
   }
   async start() {}
   updateWays() { return [{ via: "direct" }]; }
-  reloadList(url, method) { return fetch(url, { method, body: method === "POST" ? "hi" : undefined }).then((r) => r.text()); }
   openSettings() {}
   #changed() { this.emit("change"); }
   // the stand-in's way into main.mjs's hooks for controller.js (#joined: a network's rule), e.g. "pause:Wi-Fi · Home"
@@ -70,14 +67,14 @@ export class Controller extends EventEmitter {
   }
 }`);
 
-const core = spawn(process.execPath, ["--jitless", "main.mjs", "3"], { cwd: dir, env: { ...process.env, HOME: dir }, stdio: ["ignore", "inherit", "inherit", "pipe"] });
+const core = spawn(process.execPath, ["main.mjs", "3"], { cwd: dir, env: { ...process.env, HOME: dir }, stdio: ["ignore", "inherit", "inherit", "pipe"] });
 const app = core.stdio[3];
 const out = (m) => app.write(`${JSON.stringify(m)}\n`);
 const notes = []; // what the notification said, in order: its title (" [Resume]" when paused), or "off"
 const texts = []; // and its text
 const vpn = []; // Android's VPN asked up and down
 const disguises = []; // disguise mode's codes, as the app was told them (Disguise.kt)
-const pages = []; // the sign-in page (App.tsx), as the app was told to show it (true) or put it away (false)
+const pages = []; // the sign-in page (ui/SignIn.kt), as the app was told to show it (true) or put it away (false)
 const replies = new Map();
 let buf = "";
 app.setEncoding("utf8");
@@ -96,25 +93,11 @@ app.on("data", (chunk) => {
   }
 });
 let seq = 0;
-/** A window's action, as the app passes it on; resolves with its answer once done. */
+/** A screen's action, as the app passes it on; resolves with its answer once done. */
 const act = (name, ...args) => new Promise((resolve) => (replies.set(++seq, resolve), out({ t: "act", id: seq, name, args })));
 const settle = () => new Promise((r) => setTimeout(r, 500)); // the notification follows the state within 50 ms
 
 try {
-  // fetch() without WebAssembly: redirects as fetch() follows them (a POST's 302 to a GET, a 307 kept a POST)
-  const server = http.createServer((req, res) => {
-    let body = "";
-    req.on("data", (d) => (body += d)).on("end", () => {
-      if (req.url === "/302" || req.url === "/307") return res.writeHead(Number(req.url.slice(1)), { location: "/to" }).end();
-      res.end(`${req.method} ${req.url} ${body}`);
-    });
-  });
-  await new Promise((r) => server.listen(0, "127.0.0.1", r));
-  const at = `http://127.0.0.1:${server.address().port}`;
-  assert.equal(await act("reloadList", `${at}/302`, "POST"), "GET /to ");
-  assert.equal(await act("reloadList", `${at}/307`, "POST"), "POST /to hi");
-  server.close();
-
   await act("connect", "DE");
   await act("toggleGlobal");
   await settle();
@@ -138,7 +121,7 @@ try {
   assert.equal(notes.at(-1), "Whole system · Germany");
 
   // Paused, the app's power button resumes as the notification's Resume does, whole-system mode too; meanwhile the
-  // window's state says paused
+  // state says paused
   out({ t: "pause" });
   await settle();
   assert.deepEqual((await act("state")).paused, { code: "DE", global: true });
@@ -201,14 +184,14 @@ try {
   await settle();
   assert.equal(notes.at(-1), "off");
 
-  // Settings → Look like a calculator: the app is told the code, and the window's state has it; null, Foxhole again
+  // Settings → Look like a calculator: the app is told the code, and the state has it; null, Foxhole again
   assert.equal(await act("disguise", "2580"), true);
   assert.equal((await act("state")).disguise, "2580");
   await act("disguise", null);
   assert.deepEqual(disguises, ["2580", null]);
   assert.equal((await act("state")).disguise, null);
 
-  // The sign-in page (App.tsx), opened by the window's Add account: what it hands over confirmed as the password's in
+  // The sign-in page (ui/SignIn.kt), opened by Add account: what it hands over confirmed as the password's in
   // is signed in with, and the page put away once it is; its last step after that signs in nothing more
   await act("addAccount", "mozilla");
   await settle();
@@ -237,7 +220,7 @@ try {
   await settle();
   assert.deepEqual((await act("state")).signed, ["me@example.com", "two@example.com"]);
   assert.deepEqual(pages, [true, false, true, false, true]);
-  console.log("main.mjs: fetch() without WebAssembly, Pause and Resume, the tile, a network's pause, disguise mode and the sign-in page ok");
+  console.log("main.mjs: Pause and Resume, the tile, a network's pause, disguise mode and the sign-in page ok");
 } finally {
   core.kill();
   rmSync(dir, { recursive: true, force: true });

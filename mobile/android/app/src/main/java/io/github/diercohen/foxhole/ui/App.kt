@@ -1,10 +1,15 @@
 package io.github.diercohen.foxhole.ui
 
+import android.Manifest
 import android.app.UiModeManager
 import android.content.Context
+import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -307,7 +312,7 @@ class Nav {
   }
 }
 
-/** The native screens: the state, in the language and colors it has. */
+/** Foxhole's screens: the state, in the language and colors it has. */
 @Composable
 fun App() {
   val state by Client.state.collectAsState()
@@ -317,7 +322,7 @@ fun App() {
   val nav = remember { Nav() }
   val context = LocalContext.current
   val activity = LocalActivity.current
-  // a TV (as React Native's Platform.isTV): its remote's focus shows, it signs in from another device
+  // a TV (Android TV): its remote's focus shows, it signs in from another device
   val tv = remember { (context.getSystemService(Context.UI_MODE_SERVICE) as UiModeManager).currentModeType == Configuration.UI_MODE_TYPE_TELEVISION }
   Themed(words, palette) {
     BoxWithConstraints(Modifier.fillMaxSize().background(palette.bg)) {
@@ -337,6 +342,7 @@ fun App() {
           AlertsFromState(s, nav)
           Switched(s, nav)
           TvLink(nav)
+          AskNotify(s)
         }
         SignInPage(nav)
         // three-button navigation (Android 9's too): its buttons on the status bar's glass, not over the page; a
@@ -354,6 +360,23 @@ fun App() {
   // the window's
   BackHandler {
     if (!nav.back()) activity?.moveTaskToBack(true)
+  }
+}
+
+/**
+ * The notification that keeps Foxhole running while connected, and its Pause: Android 13 and later ask whether it may
+ * be shown, on the first connect (once while the app runs, as Android asks only so often).
+ */
+@Composable
+private fun AskNotify(s: State) {
+  if (Build.VERSION.SDK_INT < 33) return
+  val context = LocalContext.current
+  val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+  val on = s.active != null
+  LaunchedEffect(on) {
+    if (!on || Client.notifyAsked) return@LaunchedEffect
+    Client.notifyAsked = true
+    if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) ask.launch(Manifest.permission.POST_NOTIFICATIONS)
   }
 }
 

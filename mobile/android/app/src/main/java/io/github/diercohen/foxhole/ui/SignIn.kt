@@ -55,7 +55,7 @@ import io.github.diercohen.foxhole.R
 import org.json.JSONObject
 
 // ── Mozilla's sign-in ───────────────────────────────────────────────────────────────────────────────────────
-// Mozilla's sign-in as Firefox opens it for its VPN (App.tsx's, which this replaces): the page talks to the browser
+// Mozilla's sign-in as Firefox opens it for its VPN (the desktop app's is gui/signin.cjs): the page talks to the browser
 // in WebChannel messages, which CHANNEL answers as Firefox would, and hands it the signed-in session, which Firefox
 // keeps in its profile and Foxhole gets the VPN's token with (AUTH.md). The page sends them only to Firefox: the
 // WebView says it's Firefox.
@@ -258,7 +258,7 @@ private fun signInView(ctx: Context, onLoaded: () -> Unit, onBroken: (() -> Unit
     )
   }
   // the channel at the document's start, before the page's scripts; an older WebView can't: as a page starts loading
-  // (which can still be the page before) and again once it has, as App.tsx did
+  // (which can still be the page before) and again once it has
   if (early) WebViewCompat.addDocumentStartJavaScript(v, Fxa.CHANNEL, setOf(Fxa.ORIGIN))
   v.webViewClient = object : WebViewClient() {
     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -297,8 +297,8 @@ private fun signInView(ctx: Context, onLoaded: () -> Unit, onBroken: (() -> Unit
 private val WEBVIEWS = mapOf("com.android.chrome" to "Chrome", "com.google.android.webview" to "Android System WebView")
 
 /**
- * Mozilla's page can't run in this WebView (App.tsx's OldWebView, for the page now, not the screens): which app to
- * update, and where; or a sign-in from another device, with Foxhole on it, signed in.
+ * Mozilla's page can't run in this WebView: which app to update, and where; or a sign-in from another device, with
+ * Foxhole on it, signed in.
  */
 @Composable
 private fun OldWebView(old: Pair<String, Int?>, nav: Nav) {

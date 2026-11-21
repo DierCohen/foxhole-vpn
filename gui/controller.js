@@ -44,14 +44,10 @@ const flip = (v) => (v === "vpn" ? "direct" : "vpn");
 const label = (c) => countryName(c.code, c.name);
 /** The Relay "location", first in the list once a relay is set up: the web through the user's own Apps Script (relaymode.ts). */
 const RELAY_ROW = { code: RELAY_CODE, name: "Relay", locked: false, available: true, servers: [] };
-/** No relay on an iPhone (not there yet): it's never set up there, so it carries nothing and isn't offered. */
-const NO_RELAY = process.platform === "ios";
 // Smart DNS (smartdns.ts) needs ports 53, 443 and 80, which a phone's apps can't have
 const SMART_DNS = ["darwin", "win32", "linux"].includes(process.platform);
 // ponytail: a Mac's until it's proven on a phone. Linux needs net.ipv4.ip_forward and FORWARD rules (ufw, Docker), Windows netsh forwarding and WIN_ALLOWED.
 const GATEWAY = process.platform === "darwin";
-/** Split tunneling by app: a computer's proxy finds each connection's app (apps.ts), Android's VPN leaves apps out or takes only some; iOS can't tell apps apart. */
-const APPS = process.platform !== "ios";
 
 /** Data left, as the window shows it. */
 const usageView = (u) =>
@@ -811,7 +807,7 @@ export class Controller extends EventEmitter {
       }
       if (!tvs.length) throw new Error("Nothing is waiting on this network. Is the other device on the same Wi-Fi, showing its code?");
     }
-    // the settings' own relay (an iPhone can't use one, but can hand one on)
+    // the settings' own relay
     const relay = this.#settings.relay ?? null;
     // the sign-in, made only when a TV takes one: a VPN-only refresh token of its own, and its first token (auth.ts)
     let account = null;
@@ -1649,7 +1645,6 @@ export class Controller extends EventEmitter {
   openSplit() {
     this.#splitNote = null;
     this.#changed();
-    if (!APPS) return;
     this.#appsLoading = true;
     const apps = this.#android ? this.#android.apps() : listApps().then((list) => list.map((a) => ({ id: a.name, ...a })));
     void apps.then(
@@ -1788,8 +1783,7 @@ export class Controller extends EventEmitter {
     const t = String(text ?? "").trim();
     let match = typeof text === "string" ? parseRule(text) : null;
     const app = match && appOf(match);
-    if (app !== null && !APPS) match = null; // iOS: only sites
-    else if (app !== null && this.#android) {
+    if (app !== null && this.#android) {
       // Android's rules name packages: a typed name is the app's label
       const a = this.#apps.find((x) => x.id === app) ?? this.#apps.find((x) => x.name.toLowerCase() === app.toLowerCase());
       if (!a) {
@@ -1799,8 +1793,7 @@ export class Controller extends EventEmitter {
       match = `app:${a.id}`;
     }
     if (!match) {
-      const apps = APPS ? ", or an app" : "";
-      this.#note("split", "error", t ? `Not a site${apps}: “${t.slice(0, 40)}”. Try bbc.co.uk, *.ir or 1.2.3.4${APPS ? " or Telegram" : ""}.` : `Type a site${apps} first.`);
+      this.#note("split", "error", t ? `Not a site, or an app: “${t.slice(0, 40)}”. Try bbc.co.uk, *.ir or 1.2.3.4 or Telegram.` : "Type a site, or an app first.");
       return false;
     }
     const had = sp.rules.find((r) => r.match.toLowerCase() === match.toLowerCase());
@@ -1956,9 +1949,9 @@ export class Controller extends EventEmitter {
     if (this.#active === RELAY_ROW) void (this.#relay() ? this.connect(RELAY_CODE) : this.disconnect());
   }
 
-  /** The relay as set up in Settings, or null: none, or on an iPhone. */
+  /** The relay as set up in Settings, or null. */
   #relay() {
-    return NO_RELAY ? null : loadRelay(this.#settings);
+    return loadRelay(this.#settings);
   }
 
   /** Connected through the relay (relaymode.ts), not Firefox VPN. */
@@ -2143,9 +2136,9 @@ export class Controller extends EventEmitter {
         smartHits: hits.get(SMART) ?? 0,
         rules: sp.rules.map((r) => ({ ...r, hits: hits.get(r.match) ?? 0, app: appOf(r.match) !== null ? this.#appName(appOf(r.match)) : null })),
         recent: recentSites.filter((s) => !listed.has(s)).slice(0, 30),
-        apps: APPS ? this.#apps.filter((a) => !listed.has(`app:${a.id}`)) : null, // null: no apps here (iOS)
+        apps: this.#apps.filter((a) => !listed.has(`app:${a.id}`)),
         appsLoading: this.#appsLoading,
-        canTypeApp: APPS && !this.#android, // a computer's rules take any app's name, one not running too; Android's name installed ones
+        canTypeApp: !this.#android, // a computer's rules take any app's name, one not running too; Android's name installed ones
         icons: [...this.#icons.values()].filter(Boolean).length, // more drawn: the window asks for them (appIcons)
       },
       splitNote: this.#splitNote,

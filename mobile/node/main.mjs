@@ -1,9 +1,6 @@
-// Foxhole's core on a phone: the desktop app's Controller (gui/controller.js) in the Node the app starts (Core.kt on
-// Android, FoxholeModule.mm on iOS), its window the same page in a WebView. One socket to the app carries lines of JSON
-// both ways: the window's actions and their answers, the state and the log out; and what only the phone does (its VPN,
-// clipboard, sign-in page), asked of the app.
-import http from "node:http";
-import https from "node:https";
+// Foxhole's core on Android: the desktop app's Controller (gui/controller.js) in the Node the app starts (Core.kt), its
+// screens native (ui/, Compose). One socket to the app carries lines of JSON both ways: the screens' actions and their
+// answers, the state and the log out; and what only the phone does (its VPN, clipboard, sign-in page), asked of the app.
 import net from "node:net";
 import { readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -22,38 +19,8 @@ import "./ru.js";
 net.setDefaultAutoSelectFamilyAttemptTimeout(3000); // as cli.ts: far VPN servers take 600-900 ms to answer
 useFastlyFallback(); // where the network drops Fastly's addresses Mozilla's hosts get (dns.ts)
 
-// iOS's Node runs V8 without JIT, so without WebAssembly, which Node 18's fetch() reads HTTP with (undici): there the
-// core's fetch() goes over node:http(s), as guardian.ts's directRequest() does, following redirects as fetch() does
-// (Apps Script answers the relay's POST with a 302)
-if (typeof WebAssembly === "undefined")
-  globalThis.fetch = function request(url, { method = "GET", headers, body, signal } = {}, hops = 0) {
-    const u = new URL(url);
-    return new Promise((resolve, reject) => {
-      const req = (u.protocol === "http:" ? http : https).request(u, { method, headers, signal }, (res) => {
-        const status = res.statusCode;
-        if (res.headers.location && [301, 302, 303, 307, 308].includes(status) && hops < 20) {
-          res.resume();
-          const get = (status === 303 && method !== "HEAD") || (status < 303 && method === "POST");
-          const to = new URL(res.headers.location, u);
-          const init = { method: get ? "GET" : method, headers: to.origin === u.origin ? headers : undefined, body: get ? undefined : body, signal };
-          return resolve(request(to, init, hops + 1));
-        }
-        const chunks = [];
-        res.on("data", (c) => chunks.push(c)).on("error", reject).on("end", () => {
-          try {
-            const all = new Headers();
-            for (let i = 0; i < res.rawHeaders.length; i += 2) all.append(res.rawHeaders[i], res.rawHeaders[i + 1]);
-            resolve(new Response(chunks.length ? Buffer.concat(chunks) : null, { status, headers: all }));
-          } catch (err) {
-            reject(err); // a status or header Response refuses
-          }
-        });
-      });
-      req.on("error", reject).end(body);
-    });
-  };
-
-// What the window may ask for, as gui/main.js (less the desktop's own: relaunch, an update to install by hand)
+// What the screens may ask for: what the desktop window may (gui/main.js), less the desktop's own (relaunch, an update
+// to install by hand)
 const ACTIONS = new Set([
   "update", "restartToUpdate",
   "state", "power", "connect", "disconnect", "toggleGlobal", "retryOffline", "cancelOffline", "connectAnyway",
@@ -118,22 +85,14 @@ function globalSession({ proxyPort }) {
   return session;
 }
 
-// iOS installs a certificate from Safari only: the app opens it there, served from here
-let caServed = null;
-const caUrl = () =>
-  (caServed ??= new Promise((resolve) => {
-    const server = http.createServer((_, res) => res.writeHead(200, { "content-type": "application/x-x509-ca-cert" }).end(loadCa().pem));
-    server.listen(0, "127.0.0.1", () => resolve(`http://127.0.0.1:${server.address().port}/foxhole-relay-ca.crt`));
-  }));
-
-// a new version on GitHub: on Android the APK, downloaded here, checked and installed by the app (Phone.kt); on iOS the
-// window links to the releases page (target null: no update in place)
+// a new version on GitHub: the APK, downloaded here, checked and installed by the app (Phone.kt); not where this runs on
+// a computer (main.test.mjs)
 const apk = process.platform === "android" && {
   kind: "apk",
   check: (file, version) => ask("apkCheck", { path: file, version }),
   open: (file) => ask("apkInstall", { path: file }),
 };
-// The app's sign-in page (App.tsx): what it hands over, kept till Mozilla has confirmed it (fxalogin.ts PageSignIn),
+// The app's sign-in page (ui/SignIn.kt): what it hands over, kept till Mozilla has confirmed it (fxalogin.ts PageSignIn),
 // then added to the accounts and in use; once it's signed in with, the page is put away.
 let page = null;
 const newPage = () => new PageSignIn((account) => controller.signedIn(account));
@@ -150,7 +109,7 @@ const updater = new Updater({ dir: join(homedir(), "update"), downloads: join(ho
 const controller = new Controller({
   copy: (text) => void ask("copy", { text }).catch(() => {}),
   updates: updater,
-  android: { // the phone's part (iOS's too), and a TV's
+  android: { // the phone's part, and a TV's
     get tv() {
       return !!device.tv;
     },
@@ -169,12 +128,11 @@ const controller = new Controller({
     connect: () => connect(),
     wifiAccess: () => ask("wifiAccess"), // Android's question for the Wi-Fi's name (Phone.kt)
     caTrusted: () => (caPem() ? ask("caTrusted", { pem: caPem() }).catch(() => false) : Promise.resolve(false)),
-    setCaTrust: async (add) =>
-      ask(add ? "caInstall" : "caRemove", { pem: add ? loadCa().pem : caPem(), url: add && process.platform === "ios" ? await caUrl() : undefined }),
+    setCaTrust: (add) => ask(add ? "caInstall" : "caRemove", { pem: add ? loadCa().pem : caPem() }),
   },
 });
 
-// The state to the window at most every 50 ms, and each second while it's on screen (split tunneling's counts climb);
+// The state to the screens at most every 50 ms, and each second while they're on screen (split tunneling's counts climb);
 // the notification that keeps Foxhole running while connected (or paused, to resume from it) follows it.
 let shown = true; // the app is on screen
 let timer = null;
@@ -182,8 +140,8 @@ let kept = "";
 let told = ""; // the tile's and the widget's status, as last sent (Status.kt)
 let paused = null; // paused from the notification: { code, global, net? }, what its Resume connects to again (net: by that network's rule)
 
-// The mode last picked in the window, Proxy only or Whole system: connecting goes back to it, after a restart too.
-// iOS has no whole-system mode; a TV has nothing else (nothing on it can be set to use a proxy): see global().
+// The mode last picked, Proxy only or Whole system: connecting goes back to it, after a restart too. A TV has nothing
+// else (nothing on it can be set to use a proxy): see global(). Proxy only where this runs on a computer (main.test.mjs).
 const MODE = join(homedir(), "mode");
 let wantGlobal = process.platform === "android" && (() => {
   try {
@@ -216,7 +174,7 @@ async function connect(code) {
   if (device.tv && controller.state().active && !controller.state().globalOn) await controller.disconnect();
 }
 
-/** The window's Proxy only / Whole system: switched while on; while off, only remembered for the next connect. A TV has no switch. */
+/** The mode switch, Proxy only / Whole system: switched while on; while off, only remembered for the next connect. A TV has no switch. */
 async function setMode() {
   if (device.tv) return;
   if (!controller.state().active) return saveMode(!wantGlobal);
@@ -225,7 +183,7 @@ async function setMode() {
   if (s.active) saveMode(s.globalOn); // what it is now: Android's VPN refused leaves the proxy
 }
 
-/** The state, with the notification's pause in it (the window says so), and the mode to show while off. */
+/** The state, with the notification's pause in it (the screens say so), and the mode to show while off. */
 function view() {
   const s = controller.state();
   if (s.active) paused = null; // connected again: by Resume, or in the app
@@ -305,7 +263,7 @@ async function pause(net) {
   controller.emit("change");
 }
 
-/** The notification's Resume, and the window's connect while paused (to `code`): connected as before, whole-system mode too. */
+/** The notification's Resume, and the screens' connect while paused (to `code`): connected as before, whole-system mode too. */
 async function resume(code) {
   const was = paused;
   if (!was) return;
@@ -325,7 +283,7 @@ controller.on("log", (line) => {
 
 function handle(msg) {
   switch (msg.t) {
-    case "act": // the window's, through the app
+    case "act": // the screens', through the app
       if (!ACTIONS.has(msg.name)) return send({ t: "reply", id: msg.id, error: `no such action: ${msg.name}` });
       return void Promise.resolve()
         .then(() => {
@@ -346,7 +304,7 @@ function handle(msg) {
       asked.delete(msg.id);
       return msg.error ? a?.reject(new Error(msg.error)) : a?.resolve(msg.v);
     }
-    case "signedIn": // the app's sign-in page's session (App.tsx), confirmed or with a code from the email to type
+    case "signedIn": // the app's sign-in page's session (ui/SignIn.kt), confirmed or with a code from the email to type
       return (page ??= newPage()).login(msg.account);
     case "signInDone": // the page's last step: the sign-in's confirmed
       return page?.confirmed();
@@ -395,11 +353,7 @@ app.on("error", (err) => log(`app: ${err.message}`));
 
 // Node's own exit would end the whole app (and its VPN): a stray error is logged instead
 process.on("uncaughtException", (err) => log(`error: ${err.stack ?? err.message}`));
-process.on("unhandledRejection", (err) => {
-  // but undici's own, on iOS: loaded for Response and Headers, its HTTP reader (unused there: fetch() above) can't be
-  if (err instanceof ReferenceError && err.message === "WebAssembly is not defined") return;
-  log(`error: ${err?.stack ?? err}`);
-});
+process.on("unhandledRejection", (err) => log(`error: ${err?.stack ?? err}`));
 
 const started = deviceKnown.then(() => controller.start()); // signed in, and the locations listed
 started.catch((err) => log(`couldn't start: ${err.stack ?? err.message}`));

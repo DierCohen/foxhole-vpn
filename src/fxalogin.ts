@@ -82,7 +82,7 @@ const parse = (s: string): unknown => {
 const ASK_FOR = 15 * 60_000;
 
 /**
- * Mozilla's sign-in page in Foxhole's own window (gui/signinwindow.js; the phone's, mobile/App.tsx, through its core):
+ * Mozilla's sign-in page in Foxhole's own window (gui/signinwindow.js; the phone's, mobile's ui/SignIn.kt, through its core):
  * the session it hands over, to `give` once Mozilla has confirmed the sign-in, once. The page hands it over as soon as
  * the password's in, confirmed then (`verified`) or with a code from the email still to type. Once that's in, the page
  * says so only by its last step (`confirmed`), and where that step fails (its red alert) it says nothing more, though

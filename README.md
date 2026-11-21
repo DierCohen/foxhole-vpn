@@ -21,7 +21,7 @@ routing**, on Linux, macOS and Windows. A desktop app or a terminal app.
 - 🧦 **SOCKS5 and HTTP proxy on one port** (`127.0.0.1:1080`) for any app
 - 🛡️ **Whole-system mode** (TUN) with DNS over HTTPS inside the tunnel and IPv6/QUIC leak protection
 - 📞 **Calls** through it: UDP to the ports the VPN takes (WebRTC's), in whole-system mode
-- ✂️ **Split tunneling**: pick the sites and apps that skip the VPN, or the only ones that use it (apps: on computers, and on Android in whole-system mode; iOS can only split sites)
+- ✂️ **Split tunneling**: pick the sites and apps that skip the VPN, or the only ones that use it (apps: on computers, and on Android in whole-system mode)
 - 🇮🇷 **Iranian sites direct** in one switch, and **Save data**: other sites go direct too where they open, blocked ones through the VPN
 - 🔎 **Blocked or sanctioned?** Split tunneling's **Check** tries a site directly and through the VPN: Iran's filter, sanctions, or open (then it can skip the VPN). And when Iran cuts the international internet off, Foxhole says so
 - 📊 **Data by site**: which sites spend the VPN's monthly data, when it runs out at this rate, and one click to send a big one direct; hide the sites you'd rather not list
@@ -138,7 +138,7 @@ The lists are [HaGeZi's](https://github.com/hagezi/dns-blocklists) (GPL-3.0), wi
 list when you turn it on (through the VPN when connected), and a newer one each day (Malware) or week (the
 others). Malware and Ads take about 3 MB.
 
-**YouTube ads** (computers, Chrome on Android, Safari on iPhone; not TVs): YouTube sends its ads from the servers
+**YouTube ads** (computers, Chrome on Android; not TVs): YouTube sends its ads from the servers
 its videos come from, so no list can block them. With this switch on, Foxhole opens YouTube's pages
 (`www.youtube.com`, `m.youtube.com`, `music.youtube.com`) here, with a certificate from its own authority, and
 takes the ads out before your browser sees them, as uBlock Origin does in Firefox: the player gets no ads to play,
@@ -172,7 +172,7 @@ scans the QR code or takes the code. A TV signed in from a phone or computer (**
 relay with the sign-in, and so does a phone or computer that picks **Sign in from another device** where it asks to sign in;
 in the terminal UI, **Settings → Sign in a TV or phone** takes the code and sends both (tab leaves
 the relay out), and a TV or phone waiting for a relay alone gets just the relay. On a TV the relay only reaches Mozilla: a TV's apps don't trust relay mode's certificate, so it has
-no **Relay** location. iPhones don't have the relay yet.
+no **Relay** location.
 
 **Split tunneling → Iranian sites direct** sends Iran's sites around the VPN: by
 name (`.ir`, and 57,000 more from [iran-hosted-domains](https://github.com/bootmortis/iran-hosted-domains))
@@ -264,14 +264,16 @@ elsewhere) disconnects and asks to sign in again.
 ```sh
 npm install && npm run build   # the CLI: node dist/cli.js
 cd gui && npm install && npm start   # the desktop app (Node 22.12+); npm run dist for installers
-cd mobile && npm install && npm run build   # the Android app (Node 22.13+, JDK 17, Android SDK + NDK 27.1)
+cd mobile && npm run build   # the Android app (JDK 17, Android SDK + NDK 27.1)
 ```
 
-The Android app is the desktop app's window and core in React Native, on Node for
+The Android app, for phones and TVs, is native: Kotlin screens drawn by Jetpack Compose
+(`mobile/android/app/src/main/java/…/ui`), over the desktop app's core on Node for
 Android ([nodejs-mobile](https://github.com/nodejs-mobile/nodejs-mobile)), with
 [hev-socks5-tunnel](https://github.com/heiher/hev-socks5-tunnel) for whole-system
-mode. Its APKs, one per ABI, land in `mobile/android/app/build/outputs/apk/release`,
-signed with the keystore at `FOXHOLE_KEYSTORE` (`FOXHOLE_KEYSTORE_PASSWORD`,
+mode. Its words are the desktop window's translations. Its APKs, one per ABI and a
+universal one, land in `mobile/android/app/build/outputs/apk/release`, shrunk by R8
+and signed with the keystore at `FOXHOLE_KEYSTORE` (`FOXHOLE_KEYSTORE_PASSWORD`,
 `FOXHOLE_KEY_ALIAS`), or else the debug key.
 
 The Persian is `gui/renderer/fa.js` and the Russian `gui/renderer/ru.js`, by the English. A window text is written

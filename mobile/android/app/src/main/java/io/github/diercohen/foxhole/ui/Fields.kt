@@ -35,10 +35,16 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import kotlinx.coroutines.delay
 
 // A text field (style.css input), as the window's: on a phone, a field; on a TV, a control drawn as one until OK, as the
@@ -64,6 +70,13 @@ fun TextBox(
   latin: Boolean = false,
   ime: ImeAction = ImeAction.Done,
   onAction: () -> Unit = {},
+  keys: KeyboardType = KeyboardType.Text,
+  caps: KeyboardCapitalization = KeyboardCapitalization.None,
+  hidden: Boolean = false,
+  mono: Boolean = false,
+  end: (@Composable () -> Unit)? = null,
+  visual: VisualTransformation? = null,
+  center: Boolean = false,
 ) {
   val p = LocalPalette.current
   val tv = LocalTv.current
@@ -106,13 +119,16 @@ fun TextBox(
   }
   val base = baseText().css(size)
   // [dir="rtl"] input:not([dir]): typed Latin, left to right; a search (dir="auto") as its first letters go
-  val style = base.copy(textDirection = if (latin) TextDirection.Ltr else TextDirection.Content)
-  val hint = base.copy(color = p.ink4)
+  // a dialog's (style.css .modal input): centered, its letters spaced 0.2 em
+  val look = if (center) base.copy(textAlign = TextAlign.Center, letterSpacing = 0.2.em, fontFamily = if (mono) Mono else base.fontFamily)
+  else base.copy(fontFamily = if (mono) Mono else base.fontFamily)
+  val style = look.copy(textDirection = if (latin) TextDirection.Ltr else TextDirection.Content)
+  val hint = look.copy(color = p.ink4)
   if (tv && !typing) {
     val standSource = remember { MutableInteractionSource() }
     val on by standSource.collectIsFocusedAsState()
-    FieldLook(value, placeholder, hint, icon, height, lit = false, ring = on, modifier.focusRequester(stand).clickable(standSource, null) { typing = true }) {
-      CssText(value, Modifier.fillMaxWidth(), style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    FieldLook(value, placeholder, hint, icon, height, lit = false, ring = on, modifier.focusRequester(stand).clickable(standSource, null) { typing = true }, end, center) {
+      CssText(if (hidden) "•".repeat(value.length) else visual?.filter(androidx.compose.ui.text.AnnotatedString(value))?.text?.text ?: value, Modifier.fillMaxWidth(), style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
   } else {
     BasicTextField(
@@ -121,12 +137,13 @@ fun TextBox(
       modifier.focusRequester(field),
       textStyle = style,
       singleLine = true,
-      keyboardOptions = KeyboardOptions(imeAction = ime, autoCorrectEnabled = false),
+      keyboardOptions = KeyboardOptions(capitalization = caps, autoCorrectEnabled = false, keyboardType = if (hidden) KeyboardType.Password else keys, imeAction = ime),
+      visualTransformation = visual ?: if (hidden) PasswordVisualTransformation() else VisualTransformation.None,
       keyboardActions = KeyboardActions(onAny = { action() }),
       interactionSource = source,
       cursorBrush = SolidColor(p.a1),
       decorationBox = { inner ->
-        FieldLook(value, placeholder, hint, icon, height, lit = focused, ring = focused && tv, Modifier) {
+        FieldLook(value, placeholder, hint, icon, height, lit = focused, ring = focused && tv, Modifier, end, center) {
           // as wide as the field, so what's typed lines up as it reads: a site at the left in Persian too (style.css
           // [dir="rtl"] input:not([dir]))
           Box(Modifier.fillMaxWidth(), propagateMinConstraints = true) { inner() }
@@ -150,6 +167,8 @@ private fun FieldLook(
   lit: Boolean,
   ring: Boolean,
   modifier: Modifier,
+  end: (@Composable () -> Unit)?,
+  center: Boolean,
   content: @Composable () -> Unit,
 ) {
   val p = LocalPalette.current
@@ -166,15 +185,17 @@ private fun FieldLook(
     verticalAlignment = Alignment.CenterVertically,
   ) {
     if (icon != null) Ico(icon, Modifier.padding(start = 13.dp, end = 10.dp), size = 17.dp, tint = p.ink3)
-    Box(Modifier.weight(1f).padding(start = if (icon != null) 0.dp else 14.dp, end = 14.dp), contentAlignment = Alignment.CenterStart) {
+    Box(Modifier.weight(1f).padding(start = if (icon != null) 0.dp else 14.dp, end = if (end != null) 8.dp else 14.dp), contentAlignment = Alignment.CenterStart) {
       // the placeholder at the start, the right in Persian ([dir="rtl"] input:placeholder-shown); one too long is cut at
       // its end, as Chrome's (no ellipsis)
       if (text.isEmpty()) {
         Box(Modifier.fillMaxWidth().clipToBounds()) {
-          CssText(placeholder, Modifier.wrapContentWidth(Alignment.Start, unbounded = true), style = hint, maxLines = 1, softWrap = false)
+          CssText(placeholder, if (center) Modifier.fillMaxWidth() else Modifier.wrapContentWidth(Alignment.Start, unbounded = true), style = hint, maxLines = 1, softWrap = false)
         }
       }
       content()
     }
+    // a button in the field, at its end (style.css .pw-wrap .mini: 5 px in)
+    if (end != null) Box(Modifier.padding(end = 5.dp)) { end() }
   }
 }

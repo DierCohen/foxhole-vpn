@@ -40,6 +40,9 @@ object Client {
   private val lineCount = AtomicLong()
   private val signIn = MutableStateFlow(false)
 
+  /** A TV's link (its QR code's, http://host/#x.y), from the camera app's foxhole://tv?l=…: Sign in a TV or phone takes it. */
+  val tvLink = MutableStateFlow<String?>(null)
+
   /** The state, its words in the screens' language (Words.localize); null till the core first says it. */
   val state: StateFlow<State?> = shown.asStateFlow()
 

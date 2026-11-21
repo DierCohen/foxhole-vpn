@@ -22,7 +22,19 @@ class NativeActivity : ComponentActivity() {
     enableEdgeToEdge(SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
     super.onCreate(savedInstanceState)
     Client.start(this)
+    opened(intent)
     setContent { App() }
+  }
+
+  // a QR code scanned with the camera app: a TV's page opens Foxhole with foxhole://tv?l=… (App.tsx opened)
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    opened(intent)
+  }
+
+  private fun opened(intent: Intent?) {
+    val url = intent?.data ?: return
+    if (url.scheme == "foxhole" && url.host == "tv") url.getQueryParameter("l")?.let { Client.tvLink.value = it }
   }
 
   // The core sends the screens its state only while they're on screen

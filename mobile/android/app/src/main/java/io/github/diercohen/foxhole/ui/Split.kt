@@ -105,12 +105,12 @@ fun toneColor(tone: String?): Color? {
 
 /** The sheet's groups (style.css .group): a line under each, rising in one after another as the sheet opens. */
 @Composable
-fun Group(index: Int, key: Any, line: Boolean = true, gap: Dp = 10.dp, content: @Composable ColumnScope.() -> Unit) {
+fun Group(index: Int, key: Any, line: Boolean = true, gap: Dp = 10.dp, bottom: Dp = 18.dp, rise: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
   val p = LocalPalette.current
   Column(
-    Modifier.fillMaxWidth().groupRise(index, key)
+    Modifier.fillMaxWidth().then(if (rise) Modifier.groupRise(index, key) else Modifier)
       .then(if (line) Modifier.drawBehind { drawLine(p.line, Offset(0f, size.height - 0.5.dp.toPx()), Offset(size.width, size.height - 0.5.dp.toPx()), 1.dp.toPx()) } else Modifier)
-      .padding(vertical = 18.dp),
+      .padding(top = 18.dp, bottom = bottom),
     verticalArrangement = Arrangement.spacedBy(gap),
     content = content,
   )
@@ -361,7 +361,7 @@ private fun kLabel(html: String) = plain(Regex("""<span class="k">(.*?)</span>""
 
 /** A chip to add from (style.css .chip-btn): a site, an app with its icon, or every app (`more`). */
 @Composable
-private fun ChipBtn(text: String, icon: ImageBitmap? = null, more: Boolean = false, onClick: () -> Unit) {
+fun ChipBtn(text: String, icon: ImageBitmap? = null, more: Boolean = false, onClick: () -> Unit) {
   val p = LocalPalette.current
   val shape = RoundedCornerShape(999.dp)
   Row(

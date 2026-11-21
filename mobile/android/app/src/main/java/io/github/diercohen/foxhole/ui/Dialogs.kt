@@ -87,6 +87,15 @@ enum class DialogId(val high: Boolean) {
 
   /** Trusting Foxhole's certificate, for relay mode or YouTube's ads (index.html #trust-modal): the core asks it. */
   TRUST(false),
+
+  /** Settings' Add account: Mozilla's page, or a sign-in from another device (index.html #add-modal). */
+  ADD(false),
+
+  /** Signing an account out of Foxhole, asked first (index.html #logout-modal). */
+  LOGOUT(false),
+
+  /** Sign in a TV or phone, or send it the relay (index.html #tvsend-modal). */
+  TVSEND(false),
   ;
 
   /** Back: closed, as its Cancel (the certificate's question, as its Not now: the core stops asking it). */
@@ -111,6 +120,9 @@ fun Dialogs(s: State, nav: Nav, high: Boolean) {
       DialogId.RELAY_INTRO -> Frame(d, nav) { RelayIntro(nav) }
       // style.css .modal .box.picker: as tall as the window allows, left-aligned, its list scrolling
       DialogId.TRUST -> Frame(d, nav) { Trust(s, nav) }
+      DialogId.ADD -> Frame(d, nav) { AddAccount(nav) }
+      DialogId.LOGOUT -> Frame(d, nav) { Logout(s, nav) }
+      DialogId.TVSEND -> Frame(d, nav) { TvSend(s, nav) }
       DialogId.APPS -> Frame(d, nav, width = 460.dp, side = 32.dp, tall = 640.dp, pad = PaddingValues(start = 18.dp, end = 18.dp, top = 22.dp, bottom = 16.dp), gap = 10.dp) { Picker(s, nav) }
     }
   }
@@ -371,13 +383,13 @@ private fun TvNet(e: El, relay: Boolean, onTap: (Tap) -> Unit) {
  * screen; in a rounded box, glowing in the fox's colors (`relay`: the relay's violet).
  */
 @Composable
-fun QrCode(qr: Qr, size: Dp, relay: Boolean = false, label: String? = null) {
+fun QrCode(qr: Qr, size: Dp, relay: Boolean = false, label: String? = null, radius: Dp = 16.dp, glow: Boolean = true) {
   val w = LocalWords.current
   val path = remember(qr.path) { PathParser().parsePathString(qr.path).toPath() }
-  val shape = RoundedCornerShape(16.dp)
+  val shape = RoundedCornerShape(radius)
   val text = label ?: if (relay) w.t("The QR code to send the relay with") else w.t("The QR code to sign in with")
   Canvas(
-    Modifier.size(size).boxShadow(shape, 14.dp, 50.dp, (-10).dp, if (relay) Color(0xB3B76BFF) else Color(0x73FF7A1A))
+    Modifier.size(size).then(if (glow) Modifier.boxShadow(shape, 14.dp, 50.dp, (-10).dp, if (relay) Color(0xB3B76BFF) else Color(0x73FF7A1A)) else Modifier)
       .clip(shape).semantics { contentDescription = text },
   ) {
     drawRect(Color.White)

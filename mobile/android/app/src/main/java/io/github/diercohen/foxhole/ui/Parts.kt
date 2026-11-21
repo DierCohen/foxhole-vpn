@@ -234,13 +234,14 @@ fun Chip(label: String, start: Dp, end: Dp, onClick: () -> Unit, content: @Compo
  * A badge (style.css .tier): free, on, the relay's, off, the Shield card's New; and a location's paid (struck through)
  * and no servers (plain words), neither on a ground.
  */
-enum class TierKind { FREE, RELAY, OFF, NEW, PAID, NONE }
+enum class TierKind { FREE, ON, RELAY, OFF, NEW, PAID, NONE }
 
 @Composable
 fun Tier(text: String, kind: TierKind, modifier: Modifier = Modifier) {
   val p = LocalPalette.current
   val (ink, bg, edge) = when (kind) {
     TierKind.FREE -> if (p.unentitled) Triple(Color(0xFFFF8A99), Color(0x1AE0384F), Color(0x47E0384F)) else Triple(MintText, Color(0x1A2EF2B0), Color(0x3D2EF2B0))
+    TierKind.ON -> Triple(MintText, Color(0x1A2EF2B0), Color(0x3D2EF2B0))
     TierKind.RELAY -> Triple(RelayColors.text, Color(0x1FB76BFF), Color(0x4DB76BFF))
     TierKind.OFF -> Triple(p.ink3, Color.White.copy(alpha = 0.05f), p.line2)
     TierKind.NEW -> Triple(Color(0xFFFFB27A), Color(0xFF2A1810), Color(0x52FF7A1A))
@@ -482,7 +483,7 @@ fun Btn(
  * says which, springing.
  */
 @Composable
-fun Switch(on: Boolean, label: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+fun Switch(on: Boolean, label: String, modifier: Modifier = Modifier, enabled: Boolean = true, relay: Boolean = false, onClick: () -> Unit) {
   val p = LocalPalette.current
   val shape = RoundedCornerShape(999.dp)
   val at by animateFloatAsState(if (on) 1f else 0f, tween(500, easing = Spring), label = "switch")
@@ -493,7 +494,8 @@ fun Switch(on: Boolean, label: String, modifier: Modifier = Modifier, enabled: B
       .tap(999.dp, enabled = enabled, label = label, role = Role.Switch, onClick = onClick)
       .then(if (on) Modifier.boxShadow(shape, 0.dp, 22.dp, (-4).dp, p.mint) else Modifier)
       .background(Color.White.copy(alpha = 0.1f), shape)
-      .drawBehind { if (lit > 0f) drawRoundRect(linear(135f, p.mint, p.sky), alpha = lit, cornerRadius = CornerRadius(size.height / 2)) }
+      // the relay's (#tvsend-relay.on): violet to pink
+      .drawBehind { if (lit > 0f) drawRoundRect(if (relay) linear(135f, RelayColors.a, RelayColors.b) else linear(135f, p.mint, p.sky), alpha = lit, cornerRadius = CornerRadius(size.height / 2)) }
       .insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line2.copy(alpha = p.line2.alpha * (1f - lit))),
   ) {
     Box(

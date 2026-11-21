@@ -1,6 +1,6 @@
 # Android's native UI: the plan
 
-**Status (2026-11-21):** phases 0 to 5 done, on the `native-ui` branch, and the Logs of phase 7 (the toast opens them). The open decisions are at the end.
+**Status (2026-11-21):** phases 0 to 6 done, on the `native-ui` branch, and the Logs of phase 7 (the toast opens them). The open decisions are at the end.
 
 Today the Android app (phones and Android TV) shows the desktop app's window (`gui/renderer`) in a WebView, inside
 React Native (`mobile/App.tsx`). This plan replaces both with native Kotlin screens (Jetpack Compose) that look and
@@ -131,9 +131,9 @@ same emulator.
 | 3 | Locations (search, list, relay row); the Relay and Blocked dialogs | phone, TV |
 | 4 | Split tunneling, the app picker, the site check | phone, TV |
 | 5 | Shield: YouTube ads, block lists, custom rules | phone, TV |
-| 6 | Settings: language (live, right to left for Persian), the network rule and the Wi-Fi's name, sharing, port, login, disguise, relay (get, check, send, remove), certificate, accounts, *Sign in a TV or phone*, About | all three |
+| 6 | Settings: language (live, right to left for Persian), the network rule and the Wi-Fi's name, sharing, port, login, disguise, relay (get, check, send, remove), certificate, accounts and the sign-out dialog, *Sign in a TV or phone* with the QR scanner, About | all three |
 | 7 | Data and Logs | phone, Android 9 |
-| 8 | The other dialogs (update and its notes, offline, Firefox VPN not turned on, low data, notices, relay test, sign out); the remote on every screen | all three; the update end to end |
+| 8 | The other dialogs (update and its notes, offline, Firefox VPN not turned on, low data, notices, relay test); the remote on every screen | all three; the update end to end |
 | 9 | The switch-over release (below) | all three, then a real Android 9 phone |
 
 The test devices, on the Linux computer (Intel):
@@ -213,6 +213,17 @@ How testing changes:
   form): older WebViews, as the phone's 124, ignore `display: flex` on a `<details>` and leave out the gap.
 - **The certificate's question** (relay mode's, YouTube's) is a dialog opened while the core asks it (`trustAsk`);
   Back is its Not now.
+- **Settings' hidden groups:** Language and *On this network* are hidden in the window (since 50e0a98 and 58fe932).
+  Natively they're built, behind `SHOW_LANG` and `SHOW_NET` in `ui/Settings.kt`, off as the window's are.
+- **Sign in a TV or phone** (phase 6): the account is picked by tapping the field, which goes through the accounts in
+  turn, where the window has a `<select>`. The QR scanner is CameraX's analysis read by ZXing (`readQr`, tested in
+  `ScanTest`), never offered on a TV, as the window's isn't (its WebView reads no QR codes). A TV's QR code read with
+  the phone's camera app opens Foxhole with `foxhole://tv?l=…`, and it's sent at once: `NativeActivity` reads the link, though the manifest's filter
+  stays on today's activity until phase 9 (checked with `am start -n …/.ui.NativeActivity -d 'foxhole://tv?l=…'`). The Android 9 emulator
+  crashes once its emulated camera starts ("Unknown format: 0x18"), the emulator's fault; the scanner reads frames on
+  the Android 15 one.
+- **The relay's fields save when left:** Compose reports a field unfocused once as it's first laid out, which would
+  save the still empty draft and turn the relay off; only a field that had focus saves on leaving it.
 - **Speed on old phones:** judged on release builds only. Endless animations stop while the app isn't on screen.
 - **Google's Maven** (Compose, CameraX) isn't reachable from every network, so the first Gradle sync may need the VPN.
 - **The release key** is only in CI's secrets, and a local build is signed with the debug key. So the update end to end

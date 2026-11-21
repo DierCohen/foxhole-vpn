@@ -1,5 +1,6 @@
 package io.github.diercohen.foxhole.ui
 
+import io.github.diercohen.foxhole.R
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -207,7 +208,7 @@ private fun Accounts(others: List<Account>) {
 
 /** An account's row (app.js accountRow): its picture, its email and how it is, and its data left as a ring. */
 @Composable
-fun AccountRow(x: Account, onClick: () -> Unit) {
+fun AccountRow(x: Account, remove: (() -> Unit)? = null, onClick: () -> Unit) {
   val p = LocalPalette.current
   val w = LocalWords.current
   val shape = RoundedCornerShape(14.dp)
@@ -227,6 +228,8 @@ fun AccountRow(x: Account, onClick: () -> Unit) {
       if (what.isNotEmpty()) CssText(what, style = baseText().css(12.5f, color = p.ink3))
     }
     x.usage?.let { Gauge(it, Modifier.padding(horizontal = 4.dp)) }
+    // its button signs it out of Foxhole (app.js accountRow, data-logout)
+    if (remove != null) IconBtn(R.drawable.ic_logout, if (x.firefox) w.t("Stop using Firefox's sign-in (Firefox stays signed in)") else w.t("Sign out of this account"), size = 36.dp, onClick = remove)
   }
 }
 

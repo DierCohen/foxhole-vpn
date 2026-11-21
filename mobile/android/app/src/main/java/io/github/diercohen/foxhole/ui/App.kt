@@ -173,6 +173,30 @@ class Nav {
   /** Split tunneling's Add: where a TV's remote starts in it. */
   val splitFirst = FocusRequester()
 
+  /** Settings' fields, as typed, and the account the sign-out's asked about. */
+  val settings = SettingsDraft()
+
+  /** Sign in a TV or phone's dialog, as it goes. */
+  val send = SendDraft()
+
+  /**
+   * Opens Sign in a TV or phone (app.js tvSendOpen), or (`mode` "relay") Send your VPN relay; with a QR code's `link`
+   * (scanned with the camera app), it sends at once.
+   */
+  fun sendOpen(link: String?, mode: String = "signin") {
+    send.mode = mode
+    send.link = link
+    send.relayToo = true
+    send.code = ""
+    send.note = null
+    send.sending = false
+    send.found = null
+    send.scanning = false
+    send.gotRelay = false
+    send.opened++
+    show(DialogId.TVSEND)
+  }
+
   /** What's searched for in the app picker: what was typed in the sheet, as it opened. */
   var picker by mutableStateOf("")
 
@@ -300,6 +324,8 @@ fun App() {
           WaitFor(s, nav, tv)
           SayBlocked(s, nav)
           AskTrust(s, nav)
+          Switched(s, nav)
+          TvLink(nav)
         }
         SignInPage(nav)
         // three-button navigation (Android 9's too): its buttons on the status bar's glass, not over the page; a
@@ -317,6 +343,27 @@ fun App() {
   // the window's
   BackHandler {
     if (!nav.back()) activity?.moveTaskToBack(true)
+  }
+}
+
+/** Switched to another account (app.js renderSwitched): Settings closes, the toast says so. */
+@Composable
+private fun Switched(s: State, nav: Nav) {
+  val seen = remember { intArrayOf(s.switched) }
+  LaunchedEffect(s.switched) {
+    if (s.switched != seen[0] && nav.sheet == SheetId.SETTINGS) nav.close()
+    seen[0] = s.switched
+  }
+}
+
+/** A TV's QR code scanned with the camera app, opening Foxhole with it (foxhole://tv?l=…): Sign in a TV or phone sends it. */
+@Composable
+private fun TvLink(nav: Nav) {
+  val link by Client.tvLink.collectAsState()
+  LaunchedEffect(link) {
+    val l = link ?: return@LaunchedEffect
+    Client.tvLink.value = null
+    nav.sendOpen(l)
   }
 }
 
@@ -456,7 +503,7 @@ private fun ColumnScope.Sheet(id: SheetId, s: State, nav: Nav) {
     SheetId.LOCATIONS -> Locations(s, nav)
     SheetId.SPLIT -> Split(s, nav)
     SheetId.SHIELD -> Shield(s, nav)
-    SheetId.SETTINGS -> SheetHead(R.drawable.ic_sliders, w.t("Settings"), w.t("The proxy, sharing it, and your account."), nav)
+    SheetId.SETTINGS -> Settings(s, nav)
     SheetId.DATA -> SheetHead(R.drawable.ic_chart, w.t("Data"), w.t("This month's VPN data, and the sites that spend it."), nav)
   }
 }

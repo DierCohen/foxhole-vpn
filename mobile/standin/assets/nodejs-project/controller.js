@@ -119,6 +119,7 @@ function base() {
     relayGot: 0,
     relayTest: null,
     relayOld: false,
+    disguise: null,
   };
 }
 
@@ -314,13 +315,16 @@ export class Controller extends EventEmitter {
     this.#set({ settings: { lang } });
   }
   async setPort(port) {
-    this.#set({ settings: { port } });
+    if (!(port >= 1 && port <= 65535)) return this.#set({ settingsNote: { tone: "error", text: "A port is a number from 1 to 65535." } });
+    this.#set({ settings: { port }, settingsNote: null });
+    return true;
   }
   async setShare(share) {
-    this.#set({ settings: { share }, shareTg: share ? { link: "tg://socks?server=192.168.1.23&port=1080&user=fox&pass=hunter22", qr: null } : null });
+    this.#set({ settings: { share }, shareTg: share ? { link: "tg://socks?server=192.168.1.23&port=1080&user=fox&pass=hunter22", qr: TV_QR } : null });
   }
   async setLogin(username, password) {
     this.#set({ settings: { username, password } });
+    return true;
   }
   async setSplitDefault(v) {
     this.#set({ split: { default: v } });
@@ -419,6 +423,80 @@ export class Controller extends EventEmitter {
   async removeBlockRule(match) {
     return this.#blockRules(this.#s.shield.rules.filter((r) => r.match !== match));
   }
+  // Settings → VPN relay, as controller.js setRelay and checkRelay: its test ticks off a step at a time
+  #relayTests = 0;
+  async setRelay(id, key) {
+    const text = String(id ?? "").trim();
+    const was = this.#s.settings.relay;
+    if (text && !(String(key ?? "").trim() || was)) return this.#set({ settingsNote: { tone: "error", text: "Enter both the deployment ID and the auth key, or clear both to turn the relay off." } });
+    if (text && !/^[\w-]{20,}$/.test(text)) return this.#set({ settingsNote: { tone: "error", text: "That isn't a Deployment ID or web app URL: copy it again from Google." } });
+    this.#set({ settings: { relay: text ? { deploymentId: text, set: true } : null }, settingsNote: null, ...(text ? {} : { relayTest: null }) });
+    if (text && text !== was?.deploymentId) void this.#testRelay("settings", false);
+    return true;
+  }
+  async checkRelay(id, key) {
+    const text = String(id ?? "").trim();
+    if (!/^[\w-]{20,}$/.test(text)) return { tone: "error", text: text ? "That isn't a Deployment ID or web app URL: copy it again from Google." : "Type the Deployment ID first." };
+    if (!String(key ?? "").trim() && !this.#s.settings.relay) return { tone: "error", text: "Type the auth key first." };
+    return this.#testRelay("check", text !== this.#s.settings.relay?.deploymentId);
+  }
+  async #testRelay(via, unsaved) {
+    const id = ++this.#relayTests;
+    const texts = ["Google answers with your deployment ID and auth key", "Steady and fast enough: 4 of 4 tries, 620 ms on average", "It reaches Mozilla for Firefox VPN", "Its script is current"];
+    const steps = texts.map((text) => ({ text, tone: null }));
+    const put = (r) => id === this.#relayTests && this.#set({ relayTest: { id, via, from: null, unsaved, closed: false, old: false, title: "", text: "", tone: null, steps: steps.map((x) => ({ ...x })), ...r } });
+    put({});
+    for (let i = 0; i < steps.length; i++) {
+      await new Promise((r) => setTimeout(r, 700));
+      steps[i].tone = i === 3 ? "warn" : "ok";
+      put({});
+    }
+    put({ tone: "warn", title: "It works, with a problem", text: "Its script is old: update it on a computer, then send the relay here again.", old: true });
+    return this.#s.relayTest;
+  }
+  async closeRelayTest() {
+    if (this.#s.relayTest) this.#set({ relayTest: { ...this.#s.relayTest, closed: true } });
+  }
+  async untrustCa() {
+    this.#set({ caOk: false });
+    return true;
+  }
+  // accounts, as controller.js useAccount and removeAccount
+  async useAccount(id) {
+    const accounts = this.#s.accounts.map((a) => ({ ...a, current: a.id === id }));
+    const a = accounts.find((x) => x.current);
+    if (!a) return;
+    this.#set({ accounts, email: a.email, usage: a.usage, switched: this.#s.switched + 1, message: { tone: "ok", id: Date.now(), text: `Switched to ${a.email}.` } });
+  }
+  async removeAccount(id) {
+    const accounts = this.#s.accounts.filter((a) => a.id !== id);
+    if (accounts.length && !accounts.some((a) => a.current)) accounts[0] = { ...accounts[0], current: true };
+    const a = accounts.find((x) => x.current);
+    this.#set(a ? { accounts, email: a.email, usage: a.usage } : { accounts, email: null, usage: null, active: null, auth: { stage: "choose", firefox: null } });
+  }
+  // Sign in a TV or phone, as controller.js tvFind and tvSend: a TV waits, its code K7Q9XP
+  async tvFind() {
+    await new Promise((r) => setTimeout(r, 900));
+    return [{ host: "192.168.1.40", name: "Living room TV", want: "signin" }];
+  }
+  async tvSend({ code, link } = {}, id, { relayOnly = false, withRelay = true } = {}) {
+    await new Promise((r) => setTimeout(r, 1200));
+    if (code && code !== "K7Q9XP") throw new Error("No TV or phone on this network shows that code: check it, and that both are on the same Wi-Fi.");
+    const relay = !!this.#s.settings.relay && (relayOnly || withRelay);
+    return { name: "Living room TV", account: !relayOnly, relay };
+  }
+  // On this network, as controller.js setNetRule
+  async setNetRule(net, rule) {
+    const netRules = { ...this.#s.netRules };
+    if (rule) netRules[net] = rule;
+    else delete netRules[net];
+    this.#set({ netRules });
+  }
+  // Look like a calculator (Phone.kt "disguise"): its code, or null
+  async disguise(code) {
+    this.#set({ disguise: code });
+  }
+
   // the certificate's question (the real one opens Android's screen for it)
   async dismissTrust() {
     this.#set({ trustAsk: false });
@@ -481,9 +559,8 @@ export class Controller extends EventEmitter {
 
 // what the window asks for that isn't above: answered with nothing, as a core that did it would
 for (const name of [
-  "setRelay", "checkRelay", "closeRelayTest", "relaySetup", "hideSite", "shareOpen", "importCheck", "importSettings",
-  "setNetRule", "addAccount",
-  "useAccount", "removeAccount", "retrySignIn", "tvWait", "tvFind", "tvSend", "showWifiName", "untrustCa",
+  "relaySetup", "hideSite", "shareOpen", "importCheck", "importSettings",
+  "addAccount", "retrySignIn", "tvWait", "showWifiName",
   "connectAnyway",
 ])
   Controller.prototype[name] ??= async function () {

@@ -16,7 +16,7 @@ import { createHash } from "node:crypto";
 import { join, dirname, basename } from "node:path";
 import { tmpdir } from "node:os";
 import type { Connection } from "./connection.js";
-import { startProxy, checkVpn, setDirectFrom, holdDirect, directReady, setPinDirect, type ProxyLogin } from "./proxy.js";
+import { startProxy, checkVpn, setDirectFrom, holdDirect, directReady, setPinDirect, setLendDirect, type ProxyLogin } from "./proxy.js";
 import { startDnsForwarder, DOH_HOST, type DnsForwarder } from "./dns.js";
 import { GUARDIAN_HOST, pinGuardian } from "./guardian.js";
 import { publicIp, ipv4Of } from "./netinfo.js";
@@ -663,7 +663,10 @@ export class GlobalSession {
       const res = await this.#mac.start((code, signal) => this.#exitCb?.(code ?? signal));
       // relay mode's direct connections (what the relay can't carry) get routed around the tun first, by address
       const mac = this.#mac;
-      if (mac instanceof DarwinRouting) setPinDirect((ip) => mac.pin(ip));
+      if (mac instanceof DarwinRouting) {
+        setPinDirect((ip) => mac.pin(ip));
+        setLendDirect((ip) => mac.lend(ip)); // a relay check's way around the tunnel, for its while
+      }
       await this.#direct();
       this.#arm(this.#mac as Rerouter<unknown>);
       return res;
@@ -904,7 +907,8 @@ export class GlobalSession {
     if (this.#watchTimer) clearTimeout(this.#watchTimer);
     await this.#tick; // a re-pin in flight would add routes after the teardown below
     holdDirect(); // until the routes are gone: a direct site dialed now would loop through the tun
-    if (this.#mac) return void (await this.#mac.stop(), setDirectFrom(null), setPinDirect(null));
+    // no relay check's route lent from now: one in flight is taken back with the rest
+    if (this.#mac) return void (setLendDirect(null), await this.#mac.stop(), setDirectFrom(null), setPinDirect(null));
     if (this.#udpBlocked)
       await this.#o.priv.run(["iptables", "-D", ...QUIC_REJECT], true);
     for (const cidr of this.#addedPrivate) await this.#o.priv.run(["ip", "route", "del", cidr], true);

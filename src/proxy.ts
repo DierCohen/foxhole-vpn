@@ -14,7 +14,7 @@ import { appFor } from "./apps.js";
 import { answers } from "./restore.js";
 import { nameOf, DOH_HOST } from "./dns.js";
 import { IP_HOST, TRACE_HOST } from "./netinfo.js";
-import { relayServe, fakeName, realIp, setDirectTo, setDirectDial } from "./relaymode.js";
+import { relayServe, fakeName, realIp, setDirectTo, setDirectDial, setAroundTun } from "./relaymode.js";
 import { udpAssociate, closeUdp } from "./udp.js";
 import { dialFirst, passRefused, useTunnel, tunnelInUse } from "./guardian.js";
 
@@ -889,6 +889,9 @@ const appOf = (socket: net.Socket, target: Target) => (!PHONE && appsOn() ? appF
 // macOS global mode: an address must be routed out the uplink before a direct connection to it (global.ts sets this)
 let pinDirect: ((ip: string) => Promise<void>) | null = null;
 export const setPinDirect = (fn: typeof pinDirect): void => void (pinDirect = fn);
+/** macOS's global mode: `ip` routed around the tun for a while (a relay check's), and what takes the route back. */
+let lendDirect: ((ip: string) => Promise<() => Promise<void>>) | null = null;
+export const setLendDirect = (fn: typeof lendDirect): void => void (lendDirect = fn);
 
 // The ports where a client's first bytes tell HTTP and TLS apart; elsewhere some protocols wait for the server first
 const WEB_PORTS = new Set([80, 443, 8080, 8443]);
@@ -915,6 +918,17 @@ async function pastTun(ip: string): Promise<{ localAddress?: string; family?: nu
 }
 setDirectTo(pastTun); // relay mode's own direct connections (YouTube's videos) go the same way
 setDirectDial((conn, host, port) => relayDirect(conn, { host, port }, host)); // its check that a site opens directly
+// A check of the relay (relaymode.ts checking) reaches Google's front around global mode's tun, not through Firefox
+// VPN: from the uplink's address, as direct sites do; on macOS by a route for the front's address, only while the check
+// runs, since every app's connections there take it too. Held, or where direct sites can't get past the tun: through it.
+setAroundTun(
+  () => !!(directFrom || lendDirect) || !directOk,
+  async (ip) => {
+    if (lendDirect) return { local: {}, done: await lendDirect(ip) };
+    if (!directOk || !directFrom) return null;
+    return { local: { localAddress: directFrom, family: 4 }, done: async () => {} };
+  },
+);
 
 /** Relay mode: a connection the client opened (after its reply), web traffic to the relay, the rest direct. `early`: bytes it already sent. */
 async function relayOpen(conn: Connection, socket: net.Socket, target: Target, early: Buffer): Promise<void> {

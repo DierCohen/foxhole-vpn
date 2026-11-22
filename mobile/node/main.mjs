@@ -109,6 +109,7 @@ const updater = new Updater({ dir: join(homedir(), "update"), downloads: join(ho
 const controller = new Controller({
   copy: (text) => void ask("copy", { text }).catch(() => {}),
   updates: updater,
+  words: (lang) => foxholeWords(lang), // Share Foxhole's page, in the phone's Settings → Language
   android: { // the phone's part, and a TV's
     get tv() {
       return !!device.tv;

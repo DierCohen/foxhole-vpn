@@ -78,6 +78,8 @@ export function trayView(s, act) {
             ? { label: s.update.phase ? t`Updating to ${s.update.version}…` : t`Update to Foxhole ${s.update.version}`, enabled: !s.update.phase, click: () => act.getUpdate() }
             : { label: t`Get Foxhole ${s.update.version}…`, click: () => act.releases() }]
           : []),
+      // the Android app from here, over the Wi-Fi (the window's dialog: over the sign-in screens it couldn't be seen)
+      ...(s.phoneApp ? [{ label: t`Foxhole on your phone…`, enabled: s.auth.stage === "ready", click: () => act.phone() }] : []),
       { label: t`Show Foxhole`, click: () => act.show() },
       { label: t`Quit Foxhole`, click: () => act.quit() },
     ],

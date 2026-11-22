@@ -236,6 +236,7 @@ function render() {
   renderOnboard();
   renderTv();
   renderGive();
+  renderPhone();
   $("#restoring").classList.toggle("on", S.restoring);
 }
 
@@ -945,8 +946,11 @@ function renderNet() {
 const tgShare = () => S.shareTg ? t`<div class="tg-share"><svg class="tg-qr" viewBox="0 0 ${S.shareTg.qr.size} ${S.shareTg.qr.size}" role="img" aria-label="Telegram's QR code for this proxy"><rect width="100%" height="100%" fill="#fff"/><path d="${S.shareTg.qr.path}"/></svg>
            <div><b>${icon("telegram")}Telegram on ${t`your phone`}</b><span>Scan this with its camera: Telegram asks to use this proxy, with its sign-in.</span><button class="mini" data-copy="${esc(S.shareTg.link)}" title="Copy the link">${icon("copy")}</button></div></div>` : "";
 
+/** The way to Foxhole on your phone from a section for another device (sharing, Smart DNS); none where there isn't one. */
+const phoneHint = (text) => (S.phoneApp ? `<div class="hint phone-hint">${icon("phone")}<span>${text}</span></div>` : "");
+
 function renderSettings() {
-  section("settings", [S.settings.share, S.settings.port, S.settings.username, S.settings.password, S.settings.relay, S.relayOld, S.lanIp, S.fwHint, S.caOk, S.shareTg?.link, S.settings.smartDns, S.smartDns, S.smartRouter, !!S.active], () => {
+  section("settings", [S.settings.share, S.settings.port, S.settings.username, S.settings.password, S.settings.relay, S.relayOld, S.lanIp, S.fwHint, S.caOk, S.shareTg?.link, S.settings.smartDns, S.smartDns, S.smartRouter, !!S.active, S.phoneApp], () => {
     const s = S.settings;
     const share = $("#share");
     share.classList.toggle("on", s.share);
@@ -960,6 +964,8 @@ function renderSettings() {
          ${S.fwHint ? t`<div class="hint">If they can't connect, open the port in the firewall:</div>${S.fwHint.map((c) => `<div class="cmd"><span class="mono">${esc(c)}</span><button class="mini" data-copy="${esc(c)}" title="${t`Copy`}">${icon("copy")}</button></div>`).join("")}` : ""}
          ${s.username || s.password ? t`<div class="hint">Devices sign in with the username and password below.</div>` : t`<div class="warn-line">No password: anyone on this network can use it. Set one below.</div>`}`
       : t`<div class="hint">Turn on to use the VPN from ${t`your phone`}, on the same Wi-Fi.</div>`;
+    // the phone app does what sharing can't: away from this Wi-Fi, with this computer off
+    $("#share-box").innerHTML += phoneHint(t`On an Android phone, Foxhole itself works away from this Wi-Fi too: <span class="link" data-phone>get it on your phone</span>.`);
     $("#login-form").hidden = !s.share; // the login is asked of other devices only: shown with sharing on
     drawSmartDns();
     $("#give-group").hidden = !SHARE_FOXHOLE;
@@ -1029,7 +1035,8 @@ function drawSmartDns() {
     : err ? `<div class="warn-line">${esc(cmd ? err.slice(0, err.indexOf(cmd)) : err)}</div>${cmd ? t`<div class="cmd"><span class="mono">${esc(cmd)}</span><button class="mini" data-copy="${esc(cmd)}" title="Copy">${icon("copy")}</button></div><div class="hint">Then turn this off and on again.</div>` : ""}`
     : dnsSteps(ip)
       + t`<div class="hint">Only the web and WhatsApp's messages go through, not games or calls. An iPhone's Private Relay, and a browser's secure DNS, skip it. When this ${DEVICE} is off, set the device's DNS back to automatic.</div>`
-      + (S.smartRouter || S.shareTg ? "" : t`<div class="hint">Telegram doesn't use DNS: turn on Share with devices on this network for its QR code.</div>`);
+      + (S.smartRouter || S.shareTg ? "" : t`<div class="hint">Telegram doesn't use DNS: turn on Share with devices on this network for its QR code.</div>`)
+      + phoneHint(t`An Android TV can run Foxhole itself, for all its apps: <span class="link" data-phone>get it from here</span>.`);
 }
 
 // ── The administrator password ─────────────────────────────────────────────────────────────
@@ -1517,7 +1524,8 @@ async function tvSend(to) {
       $("#tvsend-orb").innerHTML = icon("relay");
     }
     tvNote("ok", !got.account ? t`${got.name} has your VPN relay now.` : got.relay ? t`${got.name} is signed in, with your VPN relay.` : t`${got.name} is signed in.`);
-    setTimeout(tvSendClose, 2500);
+    // Foxhole on your phone, under it: done with too, once the phone's signed in
+    setTimeout(() => (tvSendClose(), got.account && $("#phone-modal").classList.contains("on") && phoneClose()), 2500);
   } catch (err) {
     tvNote("error", why(err));
   }
@@ -1568,6 +1576,110 @@ $("#tvsend-code").addEventListener("input", (e) => {
   e.target.value = v.length > 3 ? `${v.slice(0, 3)} ${v.slice(3)}` : v;
   if (v.length === 6) $("#tvsend-form").requestSubmit();
 });
+
+// ── Foxhole on your phone (controller.js phoneOpen): the Android app from here, over the Wi-Fi ─────────────────────
+
+/** What this window keeps of it (localStorage): the days Foxhole was connected, and that it was opened or its card closed. */
+const kept = (key) => {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null; // no storage
+  }
+};
+const keep = (key, value) => {
+  try {
+    localStorage.setItem(key, value);
+  } catch {}
+};
+// The main screen offers it from the second day Foxhole's connected here: the first asks enough (a sign-in, a relay, its certificate)
+const PHONE_DAYS = 2;
+const connectedDays = () => (kept("connectedDays") ?? "").split(" ").filter(Boolean);
+
+/** Today among the days Foxhole was connected here, while it is (up to PHONE_DAYS of them: all the card needs). */
+function countDay() {
+  if (!S.active || !S.phoneApp) return;
+  const d = new Date();
+  const today = `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+  const days = connectedDays();
+  if (days.length < PHONE_DAYS && !days.includes(today)) keep("connectedDays", [...days, today].join(" "));
+}
+
+/** Settings' entry (New till it's opened), the main screen's card (once), and the dialog as the state changes. */
+function renderPhone() {
+  countDay();
+  const seen = kept("phoneSeen") === "1";
+  $("#phone-group").hidden = !S.phoneApp;
+  $("#phone-new").hidden = seen;
+  const card = S.phoneApp && !seen && kept("phoneCard") !== "closed" && S.auth.stage === "ready" && connectedDays().length >= PHONE_DAYS;
+  for (const c of ["#c-phone", "#l-phone"]) $(c).hidden = !card; // the cards' or the Locations', by the window's width (style.css)
+  section("phonehint", [!!S.settings.relay], () => {
+    $("#phone-hint").textContent = t`The Android app, over the Wi-Fi from here: the phone needs no VPN to get it, and Foxhole here signs it in${S.settings.relay ? t`, with your VPN relay` : ""}.`;
+  });
+  section("phone", [S.phone, S.net, S.accounts.map((a) => a.send), !!S.settings.relay], () => $("#phone-modal").classList.contains("on") && drawPhone());
+}
+
+/** The dialog: the page's QR code for the phone's camera, the Android app's download here, then the phone signed in from here. */
+function phoneOpen() {
+  if (!S.phoneApp) return;
+  if ($("#give-modal").classList.contains("on")) giveClose(); // its page has the same port (from the tray, over it)
+  keep("phoneSeen", "1"); // Settings' New and the main screen's card are done with
+  $("#phone-modal").classList.add("on");
+  drawPhone();
+  renderPhone();
+  void act("phoneOpen", true);
+}
+
+function phoneClose() {
+  $("#phone-modal").classList.remove("on");
+  void act("phoneOpen", false);
+}
+
+/** The main screen's card, closed: not offered there again (Settings and the tray still have it). */
+function phoneCardClose() {
+  keep("phoneCard", "closed");
+  for (const c of ["#c-phone", "#l-phone"]) $(c).hidden = true;
+}
+
+function drawPhone() {
+  const p = S.phone;
+  if (!p) return void ($("#phone-body").innerHTML = t`<div class="waiting"><span class="spin"></span>Getting ready…</div>`);
+  if (p.error) return void ($("#phone-body").innerHTML = `<div class="err-box">${esc(tr(p.error))}</div>`);
+  const a = p.apk;
+  const qr = p.qr
+    ? `<svg class="tv-qr" viewBox="0 0 ${p.qr.size} ${p.qr.size}" role="img" aria-label="${esc(t`The QR code for your phone's camera`)}"><rect width="100%" height="100%" fill="#fff"/><path d="${p.qr.path}"/></svg>`
+    : "";
+  const send = S.accounts.some((x) => x.send); // an account here that can sign the phone in (controller.js tvSend)
+  const relay = S.settings.relay ? t`, with your VPN relay` : "";
+  const steps = `<ol class="steps">${t`<li><span>Scan this QR code with your Android phone's camera, on the same Wi-Fi as this ${DEVICE}.</span></li>`}${t`<li><span>Download Foxhole on the phone and install it. It comes from this ${DEVICE}, so the phone needs no VPN to get it.</span></li>`}${send
+    ? t`<li><span>Open Foxhole on the phone and tap <b>Sign in from another device</b>. Then sign it in from here${relay}.</span></li>`
+    : t`<li><span>Open Foxhole on the phone and sign in to your Mozilla account there.</span></li>`}</ol>`;
+  const on = [icon("wifi"), esc(tr(S.net) ?? t`a network`), esc(p.host), showName()];
+  const net = !p.host
+    ? t`<div class="tv-net warn">${icon("wifi")}<span>This ${DEVICE} isn't on a network: connect it to the Wi-Fi first.</span></div>`
+    : t`<div class="tv-net">${on[0]}<span>This ${DEVICE} is on <b>${on[1]}</b> · ${on[2]}${on[3]}. The other device must be on it too.</span></div>`;
+  // the app here: the newest, coming (by which way, how far), or why not; the page on the phone waits for it
+  const via = a.via === "vpn" ? t`through Firefox VPN` : a.via === "relay" ? t`through your relay` : a.via === "direct" ? t`directly` : "";
+  const coming = a.version == null ? t`Looking for the newest Foxhole for Android…`
+    : a.progress == null ? t`Getting Foxhole ${esc(a.version)} for Android here…`
+    : via ? t`Getting Foxhole ${esc(a.version)} for Android here ${via} · ${a.progress}%`
+    : t`Getting Foxhole ${esc(a.version)} for Android here · ${a.progress}%`;
+  const status = a.ready
+    ? t`<div class="tv-net ok">${icon("check")}<span>Foxhole ${esc(a.version)} for Android is ready here · ${Math.round(a.size / 1e6)} MB</span></div>`
+    : a.getting ? `<div class="tv-net"><span class="spin"></span><span>${coming}</span></div>` : "";
+  const failed = a.error && !a.getting
+    ? t`<div class="tv-net warn">${icon("wifi-off")}<span>Foxhole for Android: ${esc(tr(a.error))}. <span class="link" id="phone-retry">Try again</span></span></div>`
+    : "";
+  // a computer's firewall (Linux), or Windows' question: the phone opens the page once the port's open
+  const fw = p.fw?.length
+    ? t`<div class="hint">If the phone can't open the page, open the port in the firewall:</div>` +
+      p.fw.map((c) => `<div class="cmd"><span class="mono">${esc(c)}</span><button class="mini" data-copy="${esc(c)}" title="${t`Copy`}">${icon("copy")}</button></div>`).join("")
+    : WIN ? t`<div class="hint">If Windows asks whether Foxhole may use your networks, allow it: the phone gets the app from here.</div>` : "";
+  const signIn = send ? t`<button class="btn primary" type="button" id="phone-signin">${icon("user")}Sign the phone in</button>` : "";
+  // an Android TV has no camera: its Downloader app opens the page by its address
+  const tv = p.url ? t`<p class="fine">On an Android TV, type <span class="mono">${esc(p.url)}</span> into its <b>Downloader</b> app.</p>` : "";
+  $("#phone-body").innerHTML = `<div class="tvpair">${qr}<div class="tv-how">${steps}${net}${status}${failed}${fw}</div></div>${signIn}${tv}`;
+}
 
 // ── The Wi-Fi's name, which macOS and Windows show only to apps allowed Location ─────────────────────────────
 
@@ -1827,6 +1939,7 @@ document.addEventListener("click", async (e) => {
   if (btn.dataset.lang) return setLang(btn.dataset.lang);
   if (btn.dataset.act === "addAccount") $("#add-modal").classList.remove("on");
   if (btn.hasAttribute("data-from")) return $("#add-modal").classList.remove("on"), tvModal(true); // Sign in from another device
+  if (btn.hasAttribute("data-phone")) return phoneOpen(); // Foxhole on your phone, from a hint (sharing, Smart DNS)
   if (btn.dataset.logout !== undefined) return askLogout(btn.dataset.logout);
   if (btn.hasAttribute("data-wifi")) return askWifi();
   if (btn.dataset.netRule !== undefined) return act("setNetRule", S.net, btn.dataset.netRule || null);
@@ -1933,6 +2046,11 @@ document.addEventListener("click", async (e) => {
     case "wifi-ok": return wifiAsk(btn);
     case "tvwait-close": return tvModal(false);
     case "tvsend-open": return tvSendOpen();
+    case "phone-open": case "c-phone-get": case "l-phone-get": return phoneOpen();
+    case "c-phone-close": case "l-phone-close": return phoneCardClose();
+    case "phone-close": return phoneClose();
+    case "phone-retry": return act("phoneOpen", true);
+    case "phone-signin": return tvSendOpen(); // over this dialog: the phone, waiting with its code, signed in from here
     case "give-open": return giveOpen();
     case "give-close": return giveClose();
     case "give-relay":
@@ -2103,6 +2221,7 @@ document.addEventListener("keydown", (e) => {
     if ($("#relaytest-modal").classList.contains("on")) return void act("closeRelayTest");
     if ($("#wifi-modal").classList.contains("on")) return $("#wifi-modal").classList.remove("on");
     if ($("#tvsend-modal").classList.contains("on")) return tvSendClose();
+    if ($("#phone-modal").classList.contains("on")) return phoneClose(); // under tvsend-modal, as it's opened from it
     if ($("#take-modal").classList.contains("on")) return takeClose();
     if ($("#give-modal").classList.contains("on")) return giveClose();
     if ($("#tvwait-modal").classList.contains("on")) return tvModal(false);

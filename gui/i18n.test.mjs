@@ -89,6 +89,7 @@ const sources = {
   "tray.js": tagged(read("tray.js")),
   "main.js": tagged(read("main.js")),
   "../mobile/node/main.mjs": tagged(read("../mobile/node/main.mjs")),
+  "../src/share.ts": tagged(read("../src/share.ts")), // the page a phone opens from a QR code, in the tag controller.js gives it
   "renderer/index.html": pageWords(read("renderer/index.html")),
 };
 // the phone's native screens (mobile/NATIVE-UI.md), each file's
@@ -123,7 +124,7 @@ for (const [table, letters] of [[FA, /[؀-ۿ]|^[^A-Za-z]*$/], [RU, /[а-яё]|^[
 
 // no text that's gone: each piece of a key between its {} is in the code (the core's words too: controller.js, updater.js, src/, and
 // the phone's Kotlin), a list's ", " beside a {} aside
-const code = ["renderer/app.js", "renderer/index.html", "controller.js", "updater.js", "tray.js", "main.js", "../mobile/node/main.mjs"]
+const code = ["renderer/app.js", "renderer/index.html", "controller.js", "updater.js", "phoneapk.js", "tray.js", "main.js", "../mobile/node/main.mjs"]
   .concat(readdirSync(new URL("../src/", import.meta.url)).filter((f) => f.endsWith(".ts")).map((f) => `../src/${f}`))
   .map((f) => norm(read(f)))
   .concat(kotlinFiles.map((f) => norm(read(f).replace(/\\(["\\$'])/g, "$1")))) // a Kotlin string's \" as the text has it

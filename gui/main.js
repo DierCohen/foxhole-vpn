@@ -11,6 +11,7 @@ import "./renderer/fa.js"; // foxholeWords: for Settings → Language
 import "./renderer/ru.js";
 import { createBadge } from "./badge.js";
 import { Updater, afterExit } from "./updater.js";
+import { PhoneApk } from "./phoneapk.js";
 import { AUTOSTART_FLAG, loginItem } from "./autostart.js";
 import { REPO_URL } from "./dist/ui.js";
 import { FULL_DISK_ACCESS } from "./dist/profile.js";
@@ -42,7 +43,7 @@ const ACTIONS = new Set([
   "setShare", "setLang", "setSmartDns", "allowRouter", "setPort", "setLogin", "setRelay", "checkRelay", "closeRelayTest", "relaySetup", "openSettings", "openSplit", "appIcons", "traffic", "hideSite", "setSplitDefault", "setSmart", "checkSite", "shareOpen", "importCheck", "importSettings", "newsShown", "setNetRule", "addRule", "toggleRule", "removeRule",
   "setBlockList", "addBlockRule", "toggleBlockRule", "removeBlockRule", "setYoutubeAds",
   "logs", "copy", "copyLogs", "openFirefox", "copySnippet", "reloadList",
-  "addAccount", "useAccount", "removeAccount", "refreshAccounts", "avatars", "dismissLow", "retrySignIn", "checkEntitled", "tvWait", "tvFind", "tvSend", "showWifiName",
+  "addAccount", "useAccount", "removeAccount", "refreshAccounts", "avatars", "dismissLow", "retrySignIn", "checkEntitled", "tvWait", "tvFind", "tvSend", "showWifiName", "phoneOpen",
   "trustCa", "untrustCa", "dismissTrust", "copyEnv",
 ]);
 
@@ -87,9 +88,13 @@ const startHidden = process.argv.includes(AUTOSTART_FLAG);
 const restartArgs = () => process.argv.slice(1).filter((a) => a !== AUTOSTART_FLAG && a !== "--whole-system" && a !== "--reconnect" && a !== "--updated");
 
 const updater = new Updater({ dir: join(app.getPath("userData"), "update"), downloads: app.getPath("downloads"), target: updateTarget(), ways: () => controller.updateWays(), changed: () => controller.emit("change") });
+// Foxhole for Android, for a phone on this computer's Wi-Fi ("Foxhole on your phone"): by the same ways as updates
+const phoneApk = new PhoneApk({ dir: join(app.getPath("userData"), "phone"), ways: () => controller.updateWays(), changed: () => controller.emit("change") });
 const controller = new Controller({
   copy: (text) => clipboard.writeText(text),
   updates: updater,
+  phoneApk,
+  words: (lang) => foxholeWords(lang), // the page the phone opens, in Settings → Language
   openSignIn: () =>
     openSignIn({ title: foxholeWords(controller.state().settings.lang)`Sign in to your Mozilla account`, parent: win ?? undefined, done: (account) => controller.signedIn(account) }),
   // split tunneling's app chips: an .app's or .exe's own icon. macOS's getFileIcon gives a stand-in for apps
@@ -171,6 +176,8 @@ app.whenReady().then(() => {
       update: restartToUpdate,
       // the window's Update button: what's new, then its button downloads it
       getUpdate: () => (show(), void win?.webContents.executeJavaScript('document.getElementById("update").click()')),
+      // Settings' Foxhole on your phone: its dialog, over the main screen
+      phone: () => (show(), void win?.webContents.executeJavaScript('document.getElementById("phone-open").click()')),
       releases: () => shell.openExternal(LINKS.releases),
       quit: () => app.quit(),
     },

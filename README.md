@@ -3,11 +3,11 @@
 [![npm version](https://img.shields.io/npm/v/foxhole-vpn)](https://www.npmjs.com/package/foxhole-vpn)
 [![npm downloads](https://img.shields.io/npm/dm/foxhole-vpn)](https://www.npmjs.com/package/foxhole-vpn)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-![Platforms](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-lightgrey)
+![Platforms](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows%20%7C%20Android-lightgrey)
 
 Use **Firefox's built-in VPN** (the free "IP Protection" proxy) outside the
 browser: a **local SOCKS5 + HTTP proxy** for any app, or **whole-system VPN
-routing**, on Linux, macOS and Windows. A desktop app or a terminal app.
+routing**, on Linux, macOS, Windows and Android (phones and TVs). A desktop app, an Android app or a terminal app.
 
 ![Foxhole desktop app: connecting the proxy, then whole-system mode](docs/demo.gif)
 
@@ -27,6 +27,7 @@ routing**, on Linux, macOS and Windows. A desktop app or a terminal app.
 - 📊 **Data by site**: which sites spend the VPN's monthly data, when it runs out at this rate, and one click to send a big one direct; hide the sites you'd rather not list
 - ✈️ **Telegram in one tap**: the proxy card's button sets Telegram on this device; with sharing on, a QR code sets your phone's
 - 📱 **Share with your phone** on the same Wi-Fi
+- 📲 **Foxhole on your phone**: the desktop app gives your Android phone or TV the app itself over the Wi-Fi, with no VPN needed there to get it, then signs it in with your relay ([Install](#install))
 - 📺 **Smart DNS for a TV or console**: set its DNS to your computer, and YouTube and blocked or sanctioned sites open on it, with no app
 - 🧱 **Shield**: malware, ads and trackers blocked before they load, and at a switch social networks, porn, gambling, clickbait, other VPNs and crypto miners, with rules of your own; and **YouTube's ads** taken out in your browsers
 <!-- Share Foxhole: hidden for now
@@ -52,6 +53,13 @@ Updates (the **Update** button on computers and Android; `u` in the terminal UI)
 it's on, else directly. With it off they go directly first, then through Firefox VPN opened just for the download;
 your [relay](#where-firefox-vpn-is-blocked-eg-iran) last. Each takes over when the one before can't get through or
 crawls (under 1 MB in 30 seconds), carrying on from where it stopped.
+
+**Android app**, for phones and TVs (Android 9+): in the desktop app, **Settings → Foxhole on your phone** (or the
+tray menu), then scan its QR code with the phone's camera, on the same Wi-Fi. The computer gets the app the way
+updates come, so the phone needs no VPN to get it, and gives it over the Wi-Fi; **Sign the phone in** then sends it
+your sign-in, with your relay. An Android TV types the page's address into its **Downloader** app. Or download
+`phone-and-TV-android-foxhole-<version>.apk` from the release: Chrome warns first (**Keep**, then **Download
+anyway**), and Android asks to let it install apps.
 
 **Terminal app** (Node.js 18.18+):
 

@@ -155,6 +155,12 @@ export class Controller extends EventEmitter {
   #shareRelay = false; // its link carries the relay too
   #shareError = null; // why the page couldn't be served
   #shareQr = null; // { url, qr }: its QR code, drawn once per link
+  #phoneApk; // phoneapk.js: Foxhole for Android, got for a phone (a computer's; null on a phone)
+  #phone = null; // "Foxhole on your phone" (phoneOpen): its page on the local network, while it's open: a promise of its server
+  #phoneError = null; // why the page couldn't be served
+  #phoneQr = null; // { url, qr }: its QR code, drawn once per address
+  #phoneFw = null; // a computer's firewall is on (Linux): the commands that let the phone in (netinfo.ts firewallHint)
+  #wordsFor; // (lang) => a t`…` tag in that language (fa.js foxholeWords, from main.js): a page's words
   #tvsFound = []; // the TVs found waiting on this device's network (tvFind), for a code typed
   #firefoxEmail = null; // Firefox's sign-in's, once read (peekFirefox: where reading it asks nothing)
   #others = new Map(); // an account's id → { usage, error }: the data left of those not in use (refreshAccounts)
@@ -171,11 +177,13 @@ export class Controller extends EventEmitter {
    */
   #android;
 
-  constructor({ copy, updates, android = null, openSignIn = null, fileIcon = null }) {
+  constructor({ copy, updates, android = null, openSignIn = null, fileIcon = null, phoneApk = null, words = null }) {
     super();
     this.#fileIcon = fileIcon;
     this.#copy = copy;
     this.#updates = updates;
+    this.#phoneApk = android ? null : phoneApk; // a phone gives its own APK (Share Foxhole)
+    this.#wordsFor = words;
     this.#android = android;
     this.#openSignIn = openSignIn ?? android?.openSignIn ?? null;
     this.#firefoxEmail = peekFirefox();
@@ -689,7 +697,7 @@ export class Controller extends EventEmitter {
     this.#shareRelay = relay === true;
     this.#shareError = null;
     // on Android its own APK (Core.kt), for a phone without Foxhole
-    this.#share ??= serveShare({ name: this.#deviceName(), version: VERSION, apk: process.env.FOXHOLE_APK || null }).catch((err) => {
+    this.#share ??= serveShare({ name: this.#deviceName(), version: VERSION, apk: process.env.FOXHOLE_APK || null, t: this.#words(), lang: this.#settings.lang }).catch((err) => {
       this.#share = null;
       this.#shareError = err.code === "EADDRINUSE" ? `Another app here is using Foxhole's sharing port (${SHARE_PORT}).` : err.message;
       this.#changed();
@@ -723,6 +731,49 @@ export class Controller extends EventEmitter {
       relay: this.#shareRelay && !!s.relay,
       hasRelay: !!s.relay,
     };
+  }
+
+  /**
+   * "Foxhole on your phone" opened (again: a try that failed, tried again) or closed. While it's open, the page a phone's
+   * camera opens from its QR code is on the local network (share.ts), with the Android app: the latest release's, got
+   * here by the update's ways (phoneapk.js), so the phone needs no way to GitHub of its own. The page waits while it
+   * comes; then the phone, Foxhole on it, signs in from here (tvSend), with the relay. Closed, a download under way
+   * stops, and carries on from there the next time.
+   */
+  async phoneOpen(on) {
+    if (!this.#phoneApk) return;
+    if (on !== true) {
+      const server = this.#phone; // let go of first: opened again meanwhile, it's a new one
+      [this.#phone, this.#phoneError] = [null, null];
+      this.#phoneApk.stop();
+      this.#changed();
+      return void (await server)?.close();
+    }
+    this.#phoneError = null;
+    void firewallHint(SHARE_PORT).then((hint) => ((this.#phoneFw = hint), this.#changed()), () => {});
+    this.#phone ??= serveShare({ name: this.#deviceName(), apk: () => this.#phoneApk.now(), computer: true, t: this.#words(), lang: this.#settings.lang }).catch((err) => {
+      this.#phone = null;
+      this.#phoneError = err.code === "EADDRINUSE" ? `Another app here is using Foxhole's sharing port (${SHARE_PORT}).` : err.message;
+      this.#changed();
+      return null;
+    });
+    void this.#phoneApk.get();
+    this.#changed();
+  }
+
+  /** The phone dialog's: its QR code (of the page), the Android app's download here, a firewall's commands. */
+  #phoneView() {
+    if (!this.#phone && !this.#phoneError) return null;
+    const lan = lanIp();
+    const url = lan ? `http://${lan}:${SHARE_PORT}/` : null;
+    if (this.#phoneQr?.url !== url) this.#phoneQr = { url, qr: url && qrSvgPath(url) };
+    const { file, ...apk } = this.#phoneApk.now();
+    return { error: this.#phoneError, host: lan, url, qr: this.#phoneQr.qr, apk: { ...apk, ready: !!file }, fw: this.#phoneFw };
+  }
+
+  /** The words of a page this app serves (share.ts), in Settings → Language; English where main.js gave none (a phone's). */
+  #words() {
+    return this.#wordsFor?.(this.#settings.lang ?? "en");
   }
 
   /** What importing a shared settings link would change here (share.ts), a line each, to show first; throws if it isn't one. */
@@ -2112,6 +2163,8 @@ export class Controller extends EventEmitter {
       tv: !!this.#android?.tv,
       tvWait: this.#tvView(),
       share: this.#shareView(),
+      phoneApp: !!this.#phoneApk, // "Foxhole on your phone": a computer's
+      phone: this.#phoneApk ? this.#phoneView() : null,
       net: this.#net ?? null,
       netChecking: this.#net === undefined,
       ip: this.#ip ?? null,

@@ -24,7 +24,7 @@ import { REPO_URL } from "./dist/ui.js";
 
 const exec = promisify(execFile);
 // FOXHOLE_RELEASES: a server laid out like GitHub's releases, for testing
-const RELEASES = process.env.FOXHOLE_RELEASES ?? `${REPO_URL}/releases`;
+export const RELEASES = process.env.FOXHOLE_RELEASES ?? `${REPO_URL}/releases`;
 const SEMVER = /^\d+\.\d+\.\d+$/;
 
 /** The latest release's version, from where /releases/latest redirects (GitHub's API allows few requests per IP, and NAT and VPN exits share one). `way`: ways.ts's. */

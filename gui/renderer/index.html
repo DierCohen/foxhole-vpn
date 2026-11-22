@@ -143,6 +143,9 @@
       <div class="card" id="c-proxy"><span class="ico"><svg class="i"><use href="#i-plug"/></svg></span><div class="body"><div class="k">Proxy</div><div class="v"></div><div class="s"></div></div><button class="mini" id="tg-proxy" title="Use in Telegram: it asks to use this proxy" hidden><svg class="i"><use href="#i-telegram"/></svg></button><button class="mini copy" id="copy-proxy" title="Copy the address" hidden><svg class="i"><use href="#i-copy"/></svg></button></div>
       <button class="card link" id="c-split"><span class="ico"><svg class="i"><use href="#i-split"/></svg></span><div class="body"><div class="k">Split tunneling</div><div class="v"></div><div class="s" id="split-card-s">Choose sites and apps that skip the VPN</div></div><svg class="i chev"><use href="#i-chevron"/></svg></button>
       <button class="card link" id="c-shield"><span class="ico"><svg class="i"><use href="#i-shield"/></svg></span><div class="body"><div class="k">Shield</div><div class="v"></div><div class="s"></div></div><svg class="i chev"><use href="#i-chevron"/></svg><span class="tier new">New</span></button>
+      <!-- Foxhole on your phone, offered once (app.js renderPhone): from the second day Foxhole's connected, till it's opened or closed.
+           Here in a window narrower than 1000 px, whose column scrolls; a wider one's is in the Locations, as there's no room here -->
+      <div class="card promo" id="c-phone" hidden><span class="ico"><svg class="i"><use href="#i-phone"/></svg></span><div class="body"><div class="k">For your phone</div><div class="v">Foxhole on Android too</div><div class="s">On mobile data and away from home, with this computer off</div></div><button class="btn primary" type="button" id="c-phone-get">Get it</button><button class="mini" type="button" id="c-phone-close" title="Don't show this again" aria-label="Don't show this again"><svg class="i"><use href="#i-close"/></svg></button></div>
     </div>
   </section>
 
@@ -150,6 +153,8 @@
     <div class="loc-head"><h2>Locations</h2><span id="loc-count"></span><button class="icon-btn close" data-close title="Close"><svg class="i"><use href="#i-close"/></svg></button></div>
     <label class="search"><svg class="i"><use href="#i-search"/></svg><input id="search" dir="auto" placeholder="Search countries" spellcheck="false" autocomplete="off"></label>
     <div class="list" id="list"></div>
+    <!-- a wide window's Foxhole on your phone (the cards' has no room there): in place of the tip, while it's offered -->
+    <div class="card promo" id="l-phone" hidden><span class="ico"><svg class="i"><use href="#i-phone"/></svg></span><div class="body"><div class="k">For your phone</div><div class="v">Foxhole on Android too</div><div class="s">On mobile data and away from home, with this computer off</div></div><button class="btn primary" type="button" id="l-phone-get">Get it</button><button class="mini" type="button" id="l-phone-close" title="Don't show this again" aria-label="Don't show this again"><svg class="i"><use href="#i-close"/></svg></button></div>
     <div class="tip">
       <svg class="i"><use href="#i-spark"/></svg>
       <p data-t>Claude, ChatGPT, Gemini, Netflix, YouTube Music, Spotify and banks often block shared VPN IPs: pick a <b>paid</b> location for them. Foxhole made the paid servers <em>free</em> for you.</p>
@@ -237,6 +242,13 @@
       <div class="row-line">
         <div><div class="label"><svg class="i"><use href="#i-power"/></svg>Start when you log in</div><div class="hint" id="autostart-hint"></div></div>
         <button class="switch" id="autostart" role="switch" aria-checked="false" aria-label="Start when you log in"></button>
+      </div>
+    </div>
+    <!-- Foxhole on your phone (app.js phoneOpen, controller.js phoneOpen): the Android app from this computer, over the Wi-Fi -->
+    <div class="group" id="phone-group" hidden>
+      <div class="row-line">
+        <div><div class="label"><svg class="i"><use href="#i-phone"/></svg>Foxhole on your phone<span class="tier new" id="phone-new">New</span></div><div class="hint" id="phone-hint"></div></div>
+        <button class="btn" type="button" id="phone-open">Get it</button>
       </div>
     </div>
     <div class="group" id="net-group" hidden>
@@ -534,6 +546,16 @@
     <h2 id="tvwait-title">Sign in from another device</h2>
     <div id="tvwait-body"></div>
     <span class="link fine" id="tvwait-close">Cancel</span>
+  </div>
+</div>
+
+<!-- Foxhole on your phone (controller.js phoneOpen): the page's QR code on the local network, the Android app got here for
+     it, then the phone signed in from here (tvsend-modal, which comes over this one) -->
+<div class="modal backdrop" id="phone-modal" role="dialog" aria-modal="true" aria-labelledby="phone-title">
+  <div class="box glass">
+    <h2 id="phone-title">Foxhole on your phone</h2>
+    <div id="phone-body"></div>
+    <span class="link fine" id="phone-close">Close</span>
   </div>
 </div>
 

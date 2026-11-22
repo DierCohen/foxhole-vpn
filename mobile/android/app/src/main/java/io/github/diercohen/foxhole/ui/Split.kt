@@ -28,6 +28,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -494,7 +495,7 @@ private fun Rules(s: State, nav: Nav, what: String) {
   val w = LocalWords.current
   val sp = s.split
   val icons by Client.appIcons.collectAsState()
-  val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+  val rtl = LocalType.current.rtl // Persian's words: no capitals, no spaced letters
   val empty = w.t(
     "<div class=\"empty\"><b>No {} yet</b>Everything goes {}.</div>",
     what, if (sp.default == "vpn") w.t("through the VPN") else w.t("direct"),
@@ -516,7 +517,8 @@ private fun Rules(s: State, nav: Nav, what: String) {
           CssText(r.app, style = baseText().css(13f, 600), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
       } else RuleSite(r.match)
-      if (r.hits > 0) CssText(w.t("{} matched", r.hits), style = baseText().css(11.5f, 400, p.ink3), maxLines = 1)
+      // "12 مورد": its number first, read right to left ([dir="rtl"] .rule .hits)
+      if (r.hits > 0) CssText(w.t("{} matched", r.hits), style = baseText().css(11.5f, 400, p.ink3).copy(textDirection = TextDirection.Content), maxLines = 1)
     }
   }
 }
@@ -567,23 +569,24 @@ fun <T> RuleList(rules: List<T>, match: (T) -> String, empty: String, fallback: 
   }
 }
 
-/** A rule's site (style.css .rule .m; [dir="rtl"] .rule .m: left to right, at the right). */
+/** A rule's site (style.css .rule .m): left to right, at the row's left. */
 @Composable
 fun RowScope.RuleSite(match: String) {
-  val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
   CssText(
     match, Modifier.weight(1f),
-    style = baseText().css(13f).copy(fontFamily = Mono, textDirection = TextDirection.Ltr, textAlign = if (rtl) TextAlign.Right else TextAlign.Left),
+    style = baseText().css(13f).copy(fontFamily = Mono, textDirection = TextDirection.Ltr, textAlign = TextAlign.Left),
     maxLines = 1, overflow = TextOverflow.Ellipsis,
   )
 }
 
-/** A rule's row (style.css .rule): what it's for, then its way (a tap switches it), and Remove. */
+/**
+ * A rule's row (style.css .rule): what it's for, then its way (a tap switches it), and Remove. Laid out as in English
+ * in Persian too, as most sites' and apps' names are Latin ([dir="rtl"] .rule): Split tunneling's and Shield's.
+ */
 @Composable
-fun RuleRow(mod: RuleMod, way: @Composable () -> Unit, what: @Composable RowScope.() -> Unit) {
+fun RuleRow(mod: RuleMod, way: @Composable () -> Unit, what: @Composable RowScope.() -> Unit) = CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
   val p = LocalPalette.current
   val w = LocalWords.current
-  val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
   val shape = RoundedCornerShape(14.dp)
   val pop = remember { Animatable(if (mod.fresh) 0f else 1f) }
   LaunchedEffect(Unit) { if (mod.fresh) pop.animateTo(1f, tween(700, easing = Spring)) }
@@ -594,7 +597,7 @@ fun RuleRow(mod: RuleMod, way: @Composable () -> Unit, what: @Composable RowScop
         val v = pop.value
         alpha = v.coerceIn(0f, 1f) * (1f - out)
         translationY = (1f - v) * -8.dp.toPx()
-        translationX = out * 30.dp.toPx() * (if (rtl) -1f else 1f)
+        translationX = out * 30.dp.toPx()
         val k = (0.96f + 0.04f * v) * (1f - 0.04f * out)
         scaleX = k
         scaleY = k

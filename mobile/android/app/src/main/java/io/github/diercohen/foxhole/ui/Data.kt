@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -158,13 +159,13 @@ private fun Left(html: String) {
 /**
  * A site (style.css .site-row): its name, a bar of its share of the biggest, its size, Send direct (or why not), and
  * hide it. A phone's columns are narrower (the window's max-width 520 px). A hidden one's faint, but for its button.
+ * Laid out as in English in Persian too, as most sites' names are Latin ([dir="rtl"] .site-row).
  */
 @Composable
-private fun SiteRow(x: SiteUse, top: Double, canSend: Boolean, direct: () -> Unit, hide: () -> Unit) {
+private fun SiteRow(x: SiteUse, top: Double, canSend: Boolean, direct: () -> Unit, hide: () -> Unit) = CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
   val p = LocalPalette.current
   val w = LocalWords.current
   val phone = LocalScreen.current.phone
-  val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
   val shape = RoundedCornerShape(14.dp)
   val faint = if (x.hidden) 0.45f else 1f
   Row(
@@ -173,16 +174,14 @@ private fun SiteRow(x: SiteUse, top: Double, canSend: Boolean, direct: () -> Uni
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(if (phone) 8.dp else 10.dp),
   ) {
-    // a site reads left to right, at the right in Persian ([dir="rtl"] .site-row .m)
     CssText(
       x.site, Modifier.weight(1f).alpha(faint),
-      style = baseText().css(13f, 400, p.ink).copy(fontFamily = Mono, textDirection = TextDirection.Ltr, textAlign = if (rtl) TextAlign.Right else TextAlign.Left),
+      style = baseText().css(13f, 400, p.ink).copy(fontFamily = Mono, textDirection = TextDirection.Ltr, textAlign = TextAlign.Left),
       maxLines = 1, overflow = TextOverflow.Ellipsis,
     )
     val share = maxOf(3, Math.round(x.vpn / top * 100).toInt()).coerceAtMost(100) / 100f
     Box(Modifier.width(if (phone) 40.dp else 90.dp).height(6.dp).alpha(faint).clip(RoundedCornerShape(3.dp)).background(Color.White.copy(alpha = 0.06f))) {
-      val ends = listOf(p.mint, p.sky).let { if (rtl) it.reversed() else it }
-      Box(Modifier.fillMaxHeight().fillMaxWidth(share).align(Alignment.CenterStart).clip(RoundedCornerShape(3.dp)).background(Brush.horizontalGradient(ends)))
+      Box(Modifier.fillMaxHeight().fillMaxWidth(share).align(Alignment.CenterStart).clip(RoundedCornerShape(3.dp)).background(Brush.horizontalGradient(listOf(p.mint, p.sky))))
     }
     CssText(
       x.size, Modifier.width(if (phone) 56.dp else 64.dp).alpha(faint),

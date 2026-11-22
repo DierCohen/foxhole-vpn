@@ -494,7 +494,7 @@ input:focus { background: rgba(0, 0, 0, 0.34); box-shadow: inset 0 0 0 1px color
 .tier.free, .tier.on { color: #79ffcf; background: rgba(46, 242, 176, 0.1); box-shadow: inset 0 0 0 1px rgba(46, 242, 176, 0.24); }
 .tier.relay { color: #e6c2ff; background: rgba(183, 107, 255, 0.12); box-shadow: inset 0 0 0 1px rgba(183, 107, 255, 0.3); }
 .tier.paid { padding: 4px 2px; color: var(--ink-3); text-decoration: line-through; text-decoration-thickness: 1.5px; }
-.tier.new { position: absolute; top: -7px; right: 14px; padding: 3px 7px; font-size: 9px; color: #ffb27a; background: #2a1810; box-shadow: inset 0 0 0 1px rgba(255, 122, 26, 0.32); } /* the Shield card's */
+.tier.new { position: absolute; top: -7px; inset-inline-end: 14px; padding: 3px 7px; font-size: 9px; color: #ffb27a; background: #2a1810; box-shadow: inset 0 0 0 1px rgba(255, 122, 26, 0.32); } /* the Shield card's: top right, top left in Persian */
 .tier.off { color: var(--ink-3); background: rgba(255, 255, 255, 0.05); box-shadow: inset 0 0 0 1px var(--line-2); }
 .tier.none { color: var(--ink-3); letter-spacing: 0.04em; text-transform: none; font-weight: 600; font-size: 11.5px; }
 .state-dot { width: 9px; height: 9px; border-radius: 50%; background: rgba(255, 255, 255, 0.12); justify-self: center; }
@@ -1183,7 +1183,12 @@ html[lang="ru"] { --font: Vazirmatn, Golos, "Golos Latin", var(--system-font); }
 [dir="rtl"] :is(.mono, code, kbd, b, .check .site) { unicode-bidi: isolate; }
 [dir="rtl"] :is(.mono, code, kbd, .check .site) { direction: ltr; }
 [dir="rtl"] :is(pre, .logs, .notes, .snippet, .wizard .code) { direction: ltr; text-align: left; }
-[dir="rtl"] :is(.rule .m:not(.app), .site-row .m, #c-proxy .v) { direction: ltr; text-align: right; }
+[dir="rtl"] #c-proxy .v { direction: ltr; text-align: right; }
+/* the rules (Split tunneling's sites and apps, Shield's sites) and the Data sheet's sites, laid out as in English: most
+   of their names are Latin */
+[dir="rtl"] :is(.rule, .site-row) { direction: ltr; --x: 1; --end: 90deg; }
+[dir="rtl"] .rule .hits { direction: rtl; } /* "12 مورد": its number first, read right to left */
+[dir="rtl"] .rule .tag { unicode-bidi: isolate; } /* "برنامه" left of the app's name, a Persian name too */
 /* what's typed is Latin (a port, a key, a link, a code), the search's may be Persian; a placeholder is in Persian */
 [dir="rtl"] :is(input:not([dir]), textarea) { direction: ltr; }
 [dir="rtl"] input:placeholder-shown { direction: rtl; }

@@ -84,6 +84,14 @@ private const val PAD = "pad:"
 private const val JOIN = "\u2060"
 
 /**
+ * A run with a background, and words in another language, set apart (first strong isolate … pop directional isolate):
+ * laid out whole, in its words' own direction, so its padding stays beside them. Without it an English pill in a
+ * Persian line (Settings → Language's English) had its padding sent to the line's two ends, its box across the rest.
+ */
+private const val FSI = "\u2068"
+private const val PDI = "\u2069"
+
+/**
  * The words' markup as styled text: <b> and <strong> bold, <em> and <i> italic, <s> struck through, <code> and <kbd> monospace in a box,
  * <br> a new line, and a <button>, <a> or <span class="link"> a pill that `onTap` hears (null: no link in the text).
  * A pill doesn't break across lines, as the window's (white-space: nowrap). `taps`, if given, gets each pill's, and the
@@ -97,7 +105,7 @@ fun markup(
   bold: SpanStyle = SpanStyle(fontWeight = FontWeight(650)),
   taps: MutableList<Tap>? = null,
 ): AnnotatedString = buildAnnotatedString {
-  data class Open(val tag: String, val tap: Tap?, val bg: Bg?, val styleAt: Int, val start: Int)
+  data class Open(val tag: String, val tap: Tap?, val bg: Bg?, val styleAt: Int, val start: Int, val iso: Boolean = false)
   val open = ArrayList<Open>()
   var at = 0
   fun inPill() = open.any { it.bg == Bg.PILL }
@@ -128,6 +136,7 @@ fun markup(
           if (onTap != null) addLink(LinkAnnotation.Clickable(tap.tag, TextLinkStyles(pill), { onTap(tap) }), o.start, length)
         }
         if (o.styleAt >= 0) pop(o.styleAt)
+        if (o.iso) append(PDI)
       }
       continue
     }
@@ -135,6 +144,8 @@ fun markup(
       a.groupValues[1].lowercase() to unescape(a.groupValues[2].ifEmpty { a.groupValues[3].ifEmpty { a.groupValues[4] } })
     }
     val cls = attrs["class"].orEmpty().split(' ')
+    // words in another language (lang="fa", "ru": a language's name) in its own font, as the window's --font has them
+    val own = attrs["lang"]?.takeIf { it != "en" }?.let { SpanStyle(fontFamily = familyFor(it)) }
     when (tag) {
       "br" -> append('\n')
       "b", "strong" -> open += Open(tag, null, null, pushStyle(bold), length)
@@ -142,24 +153,31 @@ fun markup(
       "s", "del" -> open += Open(tag, null, null, pushStyle(SpanStyle(textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough)), length)
       "small" -> open += Open(tag, null, null, pushStyle(SpanStyle(fontSize = 0.85.em)), length)
       "code", "kbd" -> {
+        append(FSI)
         val start = length
         appendInlineContent(PAD + Bg.CODE.name, " ")
         append(JOIN)
-        open += Open(tag, null, Bg.CODE, pushStyle(SpanStyle(fontFamily = mono, fontSize = 0.89.em)), start)
+        open += Open(tag, null, Bg.CODE, pushStyle(SpanStyle(fontFamily = mono, fontSize = 0.89.em)), start, iso = true)
       }
       "button", "a" -> {
+        append(FSI)
         val start = length
         appendInlineContent(PAD + Bg.PILL.name, " ")
         append(JOIN)
-        open += Open(tag, Tap(tag, attrs), Bg.PILL, pushStyle(pill), start)
+        open += Open(tag, Tap(tag, attrs), Bg.PILL, pushStyle(pill.merge(own)), start, iso = true)
       }
       "span" ->
         if ("link" in cls) {
+          append(FSI)
           val start = length
           appendInlineContent(PAD + Bg.PILL.name, " ")
           append(JOIN)
-          open += Open(tag, Tap(tag, attrs), Bg.PILL, pushStyle(pill), start)
-        } else open += Open(tag, null, null, -1, length)
+          open += Open(tag, Tap(tag, attrs), Bg.PILL, pushStyle(pill.merge(own)), start, iso = true)
+        } else {
+          val iso = "lang" in attrs
+          if (iso) append(FSI)
+          open += Open(tag, null, null, own?.let { pushStyle(it) } ?: -1, length, iso)
+        }
       "p", "div", "li" -> {
         if (length > 0 && !toString().endsWith("\n")) append('\n')
         open += Open(tag, null, null, -1, length)

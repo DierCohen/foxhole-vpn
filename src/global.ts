@@ -334,7 +334,7 @@ async function fetchZip(url: string, via: DownloadVia, sha256?: string): Promise
   let shown = "";
   const mb = (n: number) => (n / 1e6).toFixed(1);
   const progress = (got: number, total: number) => {
-    const msg = `downloading ${name} (once)… ${mb(got)}${total ? ` of ${mb(total)}` : ""} MB`;
+    const msg = total ? `downloading ${name} (once)… ${mb(got)} of ${mb(total)} MB` : `downloading ${name} (once)… ${mb(got)} MB`;
     if (msg !== shown) via.say?.((shown = msg));
   };
   let body: Buffer | undefined;
@@ -439,11 +439,7 @@ export async function ensureTun2socks(via: DownloadVia = {}): Promise<string> {
     });
     return join(home, "go/bin/tun2socks");
   } catch (err) {
-    throw new Error(
-      "Could not obtain tun2socks. Download it from " +
-        "https://github.com/xjasonlyu/tun2socks/releases and put it on your PATH " +
-        `or at ${cache}  (${(err as Error).message})`,
-    );
+    throw new Error(`Could not obtain tun2socks. Download it from https://github.com/xjasonlyu/tun2socks/releases and put it on your PATH or at ${cache} (${(err as Error).message})`);
   }
 }
 

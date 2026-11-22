@@ -271,7 +271,7 @@ object Phone {
         waitingApk = null
         error("Android needs Foxhole allowed to install apps first: in $where, turn on Foxhole, then try again")
       }
-      Toast.makeText(ctx, "Turn on Foxhole here, then come back", Toast.LENGTH_LONG).show()
+      Toast.makeText(ctx, Status.words(ctx).getString(R.string.allow_installs), Toast.LENGTH_LONG).show()
       return null
     }
     val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.updates", apk) // res/xml/updates.xml

@@ -209,7 +209,7 @@ export function verdictText(v: Verdict, direct: Try | null, vpn: Try | null): [s
   if (v === "sanctioned") return ["Refuses Iran (sanctions)", "It turns Iranian addresses away: it needs the VPN."];
   if (v === "partly") return ["Partly sanctioned", direct ? "Its page opens; sign-in or parts of it may turn Iran away." : "It's on the sanctions list: some or all of it turns Iran away."];
   if (v === "open") return ["Not blocked", "It opens directly: it can skip the VPN, saving data."];
-  if (v === "down") return ["Doesn't open", `${direct ? "Not directly, nor" : "Not"} through the VPN: it may be down.`];
+  if (v === "down") return ["Doesn't open", direct ? "Not directly, nor through the VPN: it may be down." : "Not through the VPN: it may be down."];
   return [
     "Can't tell",
     !direct ? "Whole system mode on a Mac doesn't try sites directly." : !vpn ? "Connect, and it's tried through the VPN too, to compare." : "It turned the check away both ways, as a bot check does.",

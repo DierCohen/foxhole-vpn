@@ -5,6 +5,10 @@ import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import org.json.JSONObject
 
+/** The languages Settings → Language has (app.js LANG_NAMES), and each one's name, in itself. */
+val LANGS = listOf("en", "fa", "ru")
+val LANG_NAMES = mapOf("en" to "English", "fa" to "فارسی", "ru" to "Русский")
+
 /**
  * Foxhole's words in a language: gui/renderer/fa.js and ru.js, the window's, which scripts/prepare.mjs writes into the
  * app's assets as JSON (words/fa.json, words/ru.json), keyed by the English. A port of fa.js's foxholeWords (t) and of

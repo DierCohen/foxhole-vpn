@@ -135,9 +135,10 @@ class FoxholeService : VpnService() {
     PendingIntent.getActivity(this, 0, Intent(this, FoxholeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
 
   private fun notification(): Notification {
-    getSystemService(NotificationManager::class.java)
-      .createNotificationChannel(NotificationChannel(CHANNEL, "Connection", NotificationManager.IMPORTANCE_LOW))
     val w = Status.words(this)
+    // its name in Android's settings, in Foxhole's language (made again, it's renamed)
+    getSystemService(NotificationManager::class.java)
+      .createNotificationChannel(NotificationChannel(CHANNEL, w.getString(R.string.channel), NotificationManager.IMPORTANCE_LOW))
     val (title, text, paused) = note ?: Triple("Foxhole", w.getString(R.string.starting), false)
     val button = { action: String -> PendingIntent.getService(this, 1, Intent(this, FoxholeService::class.java).setAction(action), PendingIntent.FLAG_IMMUTABLE) }
     return NotificationCompat.Builder(this, CHANNEL)

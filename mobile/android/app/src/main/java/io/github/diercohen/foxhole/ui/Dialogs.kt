@@ -450,6 +450,7 @@ fun ColumnScope.Panel(html: String, s: State, relay: Boolean, look: BlockLook, r
 /** What a tap on a button or link in the sign-in's words does (app.js's click handler, the parts of it they use). */
 fun signInTap(t: Tap, nav: Nav, tv: Boolean) {
   when {
+    t["data-lang"] != null -> Client.fire("setLang", t["data-lang"]!!) // the sign-in screen's other languages (langLink)
     t["data-from"] != null -> nav.show(DialogId.TV_WAIT) // Sign in from another device
     t["data-wifi"] != null -> nav.show(DialogId.WIFI)
     t["id"] == "onboard-relay" -> nav.show(DialogId.RELAY_WAIT) // a phone's: the relay from a computer

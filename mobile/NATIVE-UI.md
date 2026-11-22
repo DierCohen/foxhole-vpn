@@ -250,8 +250,11 @@ What phase 9 found:
   form): older WebViews, as the phone's 124, ignore `display: flex` on a `<details>` and leave out the gap.
 - **The certificate's question** (relay mode's, YouTube's) is a dialog opened while the core asks it (`trustAsk`);
   Back is its Not now.
-- **Settings' hidden groups:** Language and *On this network* are hidden in the window (since 50e0a98 and 58fe932).
-  Natively they're built, behind `SHOW_LANG` and `SHOW_NET` in `ui/Settings.kt`, off as the window's are.
+- **Settings' hidden group:** *On this network* is hidden in the window (since 58fe932). Natively it's built, behind
+  `SHOW_NET` in `ui/Settings.kt`, off as the window's is.
+- **Language** is in Settings, and on the sign-in screen as the window's link (`langLink` in `ui/Onboard.kt`): each
+  language's name in its own font, Persian's in Vazirmatn and Russian's in Golos (`Seg`'s `families`, a `lang`
+  attribute in `markup()`).
 - **Sign in a TV or phone** (phase 6): the account is picked by tapping the field, which goes through the accounts in
   turn, where the window has a `<select>`. The QR scanner is CameraX's analysis read by ZXing (`readQr`, tested in
   `ScanTest`), never offered on a TV, as the window's isn't (its WebView reads no QR codes). A TV's QR code read with

@@ -61,6 +61,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -305,6 +306,7 @@ fun Seg(
   fill: Boolean = false,
   glowY: Dp = 8.dp,
   glowBlur: Dp = 26.dp,
+  families: List<FontFamily?>? = null, // an option's own font (null: the language's)
 ) {
   val p = LocalPalette.current
   val shape = RoundedCornerShape(999.dp)
@@ -337,7 +339,8 @@ fun Seg(
           verticalAlignment = Alignment.CenterVertically,
         ) {
           if (icon != null) Ico(icon, size = 17.dp, tint = ink)
-          CssText(label, style = baseText().css(size, 650, ink, lineHeight = 1.2f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+          val style = baseText().css(size, 650, ink, lineHeight = 1.2f)
+          CssText(label, style = families?.getOrNull(i)?.let { style.copy(fontFamily = it) } ?: style, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
       }
     },

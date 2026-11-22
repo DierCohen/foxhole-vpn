@@ -62,9 +62,6 @@ import kotlinx.coroutines.launch
 // Settings (index.html #sheet-settings; app.js renderSettings, renderNet, renderDisguise, renderAccounts): the proxy,
 // sharing it, the disguise, the VPN relay and its certificate, the accounts, and About.
 
-/** The language's choice: hidden in the window for now (index.html #lang-group, since 50e0a98). */
-const val SHOW_LANG = false
-
 /** On this network: hidden in the window for now (index.html #net-group, since 58fe932). */
 const val SHOW_NET = false
 
@@ -142,14 +139,14 @@ fun ColumnScope.Settings(s: State, nav: Nav) {
   SheetBody {
     val key = nav.opened
     var i = 0
-    if (SHOW_LANG) Group(i++, key) {
+    Group(i++, key) {
       IconLabel(R.drawable.ic_globe, w.t("Language"))
-      val langs = listOf("en", "fa", "ru")
       Seg(
-        listOf(null to "English", null to "فارسی", null to "Русский"),
-        langs.indexOf(s.settings.lang ?: "en"),
-        { Client.fire("setLang", langs[it]) },
+        LANGS.map { null to LANG_NAMES.getValue(it) },
+        LANGS.indexOf(s.settings.lang ?: "en"),
+        { Client.fire("setLang", LANGS[it]) },
         padX = 16.dp, padY = 7.dp, size = 12.5f,
+        families = LANGS.map { if (it == "en") null else familyFor(it) }, // فارسی and Русский in their own fonts, as the window's
       )
     }
     if (SHOW_NET && !tv) Group(i++, key) { Net(s) }

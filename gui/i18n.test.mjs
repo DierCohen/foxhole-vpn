@@ -79,8 +79,10 @@ function pageWords(html) {
   return keys.filter((k) => /[A-Za-z]{2,}/.test(k));
 }
 
-// kept as they are in Persian too: names, and words that are the same (fa.js may have one, for tr() to translate its {})
-const SAME = new Set(["Foxhole", "VPN", "English", "SOCKS5 + HTTP", "SOCKS5 + HTTP{}", "Telegram", "DNS", "IP", "Firefox", "GitHub", "Google Apps Script", "Deployment ID", "Ctrl+Shift+J", "ABC 234", "ads.example.com", "IR", "{} · {}", "LAN {}", "Foxhole · {}", "IP {}", "VPN · {}"]);
+// kept as they are in Persian too: names, words that are the same, and Android's own settings, which fa.js keeps in
+// English as it does the systems' words (fa.js may have one, for tr() to translate its {}, or for ru.js to have it)
+const SAME = new Set(["Foxhole", "VPN", "English", "SOCKS5 + HTTP", "SOCKS5 + HTTP{}", "Telegram", "DNS", "IP", "Firefox", "GitHub", "Google Apps Script", "Deployment ID", "Ctrl+Shift+J", "ABC 234", "ads.example.com", "IR", "{} · {}", "LAN {}", "Foxhole · {}", "IP {}", "VPN · {}",
+  "Device Preferences → Security & restrictions → Unknown sources", "Settings → Apps → Special app access → Install unknown apps"]);
 
 const sources = {
   "renderer/app.js": tagged(read("renderer/app.js")),

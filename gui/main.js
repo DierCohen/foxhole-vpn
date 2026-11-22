@@ -247,7 +247,11 @@ app.whenReady().then(() => {
   const whole = argv.includes("--whole-system");
   const connect = startHidden || whole || argv.includes("--reconnect");
   (startHidden ? controller.wholeWithoutAsking() : Promise.resolve(whole)).then((global) => controller.start({ connect, global })).catch((err) => {
-    dialog.showErrorBox("Foxhole couldn't start", err.message);
+    let lang = "en"; // Settings' language, if the core got as far as its settings
+    try {
+      lang = controller.state().settings.lang;
+    } catch {}
+    dialog.showErrorBox(foxholeWords(lang)`Foxhole couldn't start`, err.message);
     app.quit();
   });
   updater.start();

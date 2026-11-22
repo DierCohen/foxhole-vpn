@@ -117,10 +117,16 @@ fun Onboard(s: State, nav: Nav) {
 
 /**
  * What the sign-in screen says at each stage, as the window's HTML (app.js renderOnboard): a phone's and a TV's own
- * stages, then the ones they share. Its fox, the TV's QR code and the accounts are drawn apart (<x-fox>, .tvpair,
- * .accounts).
+ * stages, then the ones they share, and under each, the other languages. Its fox, the TV's QR code and the accounts
+ * are drawn apart (<x-fox>, .tvpair, .accounts).
  */
-private fun onboardHtml(a: Auth, s: State, w: Words, tv: Boolean): String {
+private fun onboardHtml(a: Auth, s: State, w: Words, tv: Boolean): String = stageHtml(a, s, w, tv) + langLink(w)
+
+/** The sign-in screen's way to the other languages, before Settings can be reached (app.js langLink): each in itself. */
+private fun langLink(w: Words) =
+  """<p class="fine lang-link">""" + LANGS.filter { it != w.lang }.joinToString(" · ") { """<span class="link" data-lang="$it" lang="$it">${LANG_NAMES[it]}</span>""" } + "</p>"
+
+private fun stageHtml(a: Auth, s: State, w: Words, tv: Boolean): String {
   val fox = "<x-fox></x-fox>"
   val err = if (a.error != null) """<div class="err-box">${esc(a.error)}</div>""" else ""
   fun wait(text: String) = """<div class="waiting"><span class="spin"></span>$text</div>"""

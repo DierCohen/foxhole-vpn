@@ -119,7 +119,7 @@ async function setLang(lang) {
 }
 
 /** The sign-in screens' way to the other languages, before Settings can be reached. */
-const langLink = () => `<p class="fine lang-link" hidden>${Object.keys(LANG_NAMES).filter((l) => l !== LANG).map((l) => `<span class="link" data-lang="${l}" lang="${l}">${LANG_NAMES[l]}</span>`).join(" · ")}</p>`;
+const langLink = () => `<p class="fine lang-link">${Object.keys(LANG_NAMES).filter((l) => l !== LANG).map((l) => `<span class="link" data-lang="${l}" lang="${l}">${LANG_NAMES[l]}</span>`).join(" · ")}</p>`;
 
 let langSynced = false;
 /** Once: the language Settings set where this window's storage kept none (cleared), drawn anew in it; else the core follows the window. */
@@ -726,8 +726,8 @@ function renderSplit() {
           .map((r) => `<div class="rule${before && !before.has(r.match) ? " fresh" : ""}" data-match="${esc(r.match)}">
             ${r.app !== null ? `<span class="m app" title="${esc(r.match.slice(4))}">${appIcon(r.match.slice(4)) || `<span class="tag">${t`App`}</span>`}${esc(r.app)}</span>` : `<span class="m" title="${esc(r.match)}">${esc(r.match)}</span>`}
             <span class="hits">${r.hits ? t`${r.hits} matched` : ""}</span>
-            <button class="via ${r.via}" data-toggle title="Switch between VPN and direct">${r.via === "vpn" ? "VPN" : t`Direct`}</button>
-            <button class="mini" data-remove title="Remove">${icon("trash")}</button></div>`)
+            <button class="via ${r.via}" data-toggle title="${t`Switch between VPN and direct`}">${r.via === "vpn" ? "VPN" : t`Direct`}</button>
+            <button class="mini" data-remove title="${t`Remove`}">${icon("trash")}</button></div>`)
           .join("")
       : t`<div class="empty"><b>No ${what} yet</b>Everything goes ${sp.default === "vpn" ? t`through the VPN` : t`direct`}.</div>`;
   });
@@ -808,7 +808,7 @@ function drawRecent() {
   const all = S.split.apps;
   const apps = (all ?? []).filter((a) => a.name.toLowerCase().includes(typed)).slice(0, typed ? 11 : 8);
   // last, every app: the picker, searching for what's typed
-  const more = `<button type="button" class="chip-btn more" data-pick-open title="Search every app"><svg class="i"><use href="#i-apps"/></svg>${all?.length ? t`All ${all.length} apps` : t`All apps`}</button>`;
+  const more = `<button type="button" class="chip-btn more" data-pick-open title="${t`Search every app`}"><svg class="i"><use href="#i-apps"/></svg>${all?.length ? t`All ${all.length} apps` : t`All apps`}</button>`;
   $("#split-apps").innerHTML = all
     ? t`<span class="k">Apps</span>${apps.map((a) => `<button type="button" class="chip-btn" data-site="app:${esc(a.id)}" title="${esc(a.id)}">${appIcon(a.id)}${esc(a.name)}</button>`).join("")}${more}`
     : "";
@@ -936,7 +936,7 @@ function renderNet() {
       }[rule];
     const others = Object.entries(S.netRules).filter(([n]) => n !== net);
     $("#net-rules").innerHTML = others.length
-      ? t`<span class="k">Other networks</span>${others.map(([n, r]) => `<button type="button" class="chip-btn" data-net-forget="${esc(n)}" title="Forget this rule">${esc(n)} · ${r === "connect" ? t`Connect` : t`Pause`} ✕</button>`).join("")}`
+      ? t`<span class="k">Other networks</span>${others.map(([n, r]) => `<button type="button" class="chip-btn" data-net-forget="${esc(n)}" title="${t`Forget this rule`}">${esc(n)} · ${r === "connect" ? t`Connect` : t`Pause`} ✕</button>`).join("")}`
       : "";
   });
 }
@@ -957,7 +957,7 @@ function renderSettings() {
       ? t`<div class="hint">Set ${t`your phone's`} Wi-Fi proxy to</div>
          <div class="addr"><span class="mono">${esc(addr)}</span><button class="mini" data-copy="${esc(addr)}" title="Copy">${icon("copy")}</button></div>
          ${tgShare()}
-         ${S.fwHint ? t`<div class="hint">If they can't connect, open the port in the firewall:</div>${S.fwHint.map((c) => `<div class="cmd"><span class="mono">${esc(c)}</span><button class="mini" data-copy="${esc(c)}" title="Copy">${icon("copy")}</button></div>`).join("")}` : ""}
+         ${S.fwHint ? t`<div class="hint">If they can't connect, open the port in the firewall:</div>${S.fwHint.map((c) => `<div class="cmd"><span class="mono">${esc(c)}</span><button class="mini" data-copy="${esc(c)}" title="${t`Copy`}">${icon("copy")}</button></div>`).join("")}` : ""}
          ${s.username || s.password ? t`<div class="hint">Devices sign in with the username and password below.</div>` : t`<div class="warn-line">No password: anyone on this network can use it. Set one below.</div>`}`
       : t`<div class="hint">Turn on to use the VPN from ${t`your phone`}, on the same Wi-Fi.</div>`;
     $("#login-form").hidden = !s.share; // the login is asked of other devices only: shown with sharing on
@@ -1271,7 +1271,7 @@ function tvPanel() {
   // a computer's firewall (Linux): the other device finds it once the port's open
   const fw = w.fw?.length
     ? t`<div class="hint">If the other device can't find this computer, open the port in its firewall:</div>` +
-      w.fw.map((c) => `<div class="cmd"><span class="mono">${esc(c)}</span><button class="mini" data-copy="${esc(c)}" title="Copy">${icon("copy")}</button></div>`).join("")
+      w.fw.map((c) => `<div class="cmd"><span class="mono">${esc(c)}</span><button class="mini" data-copy="${esc(c)}" title="${t`Copy`}">${icon("copy")}</button></div>`).join("")
     : "";
   const relayToo = t`<p class="fine relay-note">Where Mozilla is blocked or refuses your country, the other device's VPN relay comes along with the sign-in.</p>`;
   return `<div class="tvpair">${qr}<div class="tv-how">
@@ -1728,12 +1728,12 @@ function drawWizard() {
      <div class="code"><pre id="wz-code">${codeHtml()}</pre><button class="btn" type="button" id="wz-copy">${icon("copy")}Copy code</button></div>`,
     "",
     "",
-    `<input id="wz-id" class="mono" placeholder="Paste the Deployment ID or web app URL" value="${esc(wz.id)}" spellcheck="false" autocomplete="off" aria-label="Deployment ID">`,
+    `<input id="wz-id" class="mono" placeholder="${t`Paste the Deployment ID or web app URL`}" value="${esc(wz.id)}" spellcheck="false" autocomplete="off" aria-label="Deployment ID">`,
   ][wz.step];
   $("#wz-body").innerHTML = `<div class="wz-top">
       <div><h3>${wz.step + 1}. ${esc(tr(st.title))}</h3><ol class="steps${many ? " clicks" : ""}">${st.lines.map((l, i) =>
         `<li${many ? ` data-shot="${i}" class="${i === wz.shot ? "on" : i < wz.shot ? "done" : ""}"` : ""}><span>${esc(tr(l)).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>")}</span></li>`).join("")}</ol></div>
-      <figure class="wz-shot" title="Click to enlarge"><img src="../dist/assets/relay/${st.shots[wz.shot]}" alt="Step ${wz.step + 1}">${many ? t`<figcaption>${wz.shot + 1} of ${st.shots.length}</figcaption>` : ""}</figure>
+      <figure class="wz-shot" title="${t`Click to enlarge`}"><img src="../dist/assets/relay/${st.shots[wz.shot]}" alt="${t`Step ${wz.step + 1}`}">${many ? t`<figcaption>${wz.shot + 1} of ${st.shots.length}</figcaption>` : ""}</figure>
     </div>${widget}`;
   $("#wz-body img").addEventListener("error", (e) => e.target.parentElement.remove()); // no screenshot for this step
   $("#wz-prev").disabled = wz.step === 0 && wz.shot === 0;

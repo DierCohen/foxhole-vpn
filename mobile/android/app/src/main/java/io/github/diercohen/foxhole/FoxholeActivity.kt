@@ -46,6 +46,7 @@ class FoxholeActivity : ComponentActivity() {
 
   override fun onPause() {
     if (shown === this) shown = null
+    Phone.paused()
     Core.send("""{"t":"ui","on":false}""")
     super.onPause()
   }
@@ -61,7 +62,7 @@ class FoxholeActivity : ComponentActivity() {
   @Suppress("DEPRECATION")
   override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
     super.onActivityResult(requestCode, resultCode, data)
-    if (requestCode == VPN_CONSENT) Phone.consented(resultCode == RESULT_OK)
+    if (requestCode == VPN_CONSENT) Phone.consented(if (resultCode == RESULT_OK) null else "Android's VPN wasn't allowed")
   }
 
   // the answer to Android's question about Location, for the Wi-Fi's name (Phone.wifiAccess)

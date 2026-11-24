@@ -12,7 +12,8 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync } from "node:fs";
-import { fetchPass, fetchUsage, mozillaFetch, pinGuardian, useDial, useDirect, useRelay, useTunnel, GuardianBlocked, GuardianError } from "../dist/guardian.js";
+import dns from "node:dns";
+import { dialFirst, fetchPass, fetchUsage, mozillaFetch, pinGuardian, useDial, useDirect, useRelay, useTunnel, GuardianBlocked, GuardianError } from "../dist/guardian.js";
 import { fetchServerList } from "../dist/serverlist.js";
 
 setTimeout(() => {
@@ -189,4 +190,16 @@ await assert.rejects(
   fetchPass("good"),
   (err) => err.message === "can't reach vpn.mozilla.org" && err.cause?.code === "ECONNREFUSED",
 );
-console.log("ok - Guardian requests dial the pinned IP and keep the hostname for TLS and Host, and a 451 goes through the relay");
+// dialFirst's time and its signal hold for the name's lookup too: one that never answers (a slow DNS, or Node's few lookup
+// threads all busy with an app's direct connections) is given up on, where it held the token, and the connect, for ever
+const realLookup = dns.lookup;
+dns.lookup = (host, ...rest) => (host === "never.invalid" ? undefined : realLookup(host, ...rest));
+const since = Date.now();
+await assert.rejects(dialFirst("never.invalid", 443, undefined, 300), (err) => err.message === "timed out");
+assert.ok(Date.now() - since < 2000, "within its time");
+const ctrl = new AbortController();
+setTimeout(() => ctrl.abort(new Error("stopped")), 100);
+await assert.rejects(dialFirst("never.invalid", 443, ctrl.signal), (err) => err.message === "stopped");
+dns.lookup = realLookup;
+
+console.log("ok - Guardian requests dial the pinned IP and keep the hostname for TLS and Host, and a 451 goes through the relay; dialFirst gives up on a lookup that doesn't answer");

@@ -169,7 +169,7 @@ app.whenReady().then(() => {
     {
       connect: (code) => controller.pick(code),
       disconnect: () => controller.disconnect(),
-      cancel: () => controller.cancelOffline(), // a connect waiting for the internet
+      cancel: () => (controller.cancelOffline(), controller.cancelConnect()), // a connect waiting for the internet, or under way
       retry: () => controller.retryOffline(),
       toggleGlobal: () => controller.setMode(),
       show,

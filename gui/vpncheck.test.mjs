@@ -33,13 +33,16 @@ free.close();
 mkdirSync(join(process.env.HOME, ".config", "foxhole-vpn"), { recursive: true });
 writeFileSync(join(process.env.HOME, ".config", "foxhole-vpn", "settings.json"), JSON.stringify({ port: proxyPort }));
 
-// Firefox VPN's server: answers each CONNECT's page while `vpn` is "ok", refuses it (403) while "refuse"
+// Firefox VPN's server: answers each CONNECT's page while `vpn` is "ok", refuses it (403) while "refuse", says nothing
+// while "silent" to a connect's look through it (`held`: so many), which hangs on it
 const dir = mkdtempSync(join(tmpdir(), "foxhole-gui-vpncheck-cert-"));
 execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", join(dir, "k.pem"), "-out", join(dir, "c.pem"), "-days", "1", "-subj", "/CN=localhost"], { stdio: "ignore" });
 let vpn = "ok";
+let held = 0;
 const server = tls.createServer({ key: readFileSync(join(dir, "k.pem")), cert: readFileSync(join(dir, "c.pem")) }, (s) => {
   s.on("error", () => {});
-  s.once("data", () => {
+  s.once("data", (d) => {
+    if (vpn === "silent" && !String(d).includes("vpn.mozilla.org")) return void held++;
     if (vpn === "refuse") return void s.end("HTTP/1.1 403 Forbidden\r\n\r\n");
     s.write("HTTP/1.1 200 OK\r\n\r\n");
     s.once("data", () => s.end("HTTP/1.1 200 OK\r\nContent-Length: 7\r\n\r\n1.2.3.4"));
@@ -107,7 +110,8 @@ const android = {
 };
 const { Controller } = await import("./controller.js");
 (await import("./dist/guardian.js")).useDirect((url, init) => fetch(url, init)); // Mozilla, directly: the fetch() stood in for above
-const c = new Controller({ copy: () => {}, updates: { state: () => ({}), on() {} }, android });
+const c = new Controller({ copy: () => {}, updates: { state: () => ({}), on() {} }, android, connectLimit: 5000 });
+const { logLines } = await import("./dist/log.js");
 c.signedIn({ uid: "u1", email: "me@example.com", sessionToken: "a".repeat(64) });
 assert.ok(await until(() => c.state().auth.stage === "ready"), "signed in");
 await c.reloadList();
@@ -123,7 +127,7 @@ assert.match(text(), /^connect failed: Firefox VPN's server/);
 
 // it answers: connected
 await c.connect("DE");
-assert.equal(c.state().active, "DE");
+assert.equal(c.state().active, "DE", text());
 assert.equal(text(), "connected");
 // a move to the one that doesn't answer: refused before anything moves, the connection there was carries on
 await c.connect("JP");
@@ -171,6 +175,37 @@ assert.equal(c.state().active, null, "not connected, nor tried again");
 assert.equal(refusals, 0);
 assert.equal(c.state().auth.stage, "ready");
 
+// ── a connect that hangs (the server takes the connection, then says nothing): the orb, a Cancel meanwhile, stops it at
+// once, the connection there was carrying on; Disconnect stops it and disconnects; with neither, it gives up in its time
+await c.connect("DE");
+assert.equal(c.state().active, "DE");
+vpn = "silent";
+let moving = c.connect("DE");
+assert.ok(await until(() => c.state().busy && c.state().connecting === "DE" && held > 0), "connecting, at its look");
+let since = Date.now();
+await c.power();
+await moving;
+assert.ok(Date.now() - since < 1000, "stopped at once");
+assert.equal(c.state().busy, false);
+assert.equal(c.state().connecting, null);
+assert.equal(c.state().active, "DE", "the connection there was carries on");
+assert.equal(text(), "cancelled");
+assert.match(logLines.at(-1), /connect: cancelled after [\d.]+ s, while checking the internet through 127\.0\.0\.1$/, "the log says where it was");
+moving = c.connect("DE");
+assert.ok(await until(() => c.state().busy));
+await c.disconnect();
+await moving;
+assert.equal(c.state().active, null, "disconnected");
+assert.equal(c.state().proxy, null);
+assert.equal(text(), "disconnected");
+since = Date.now();
+await c.connect("DE");
+assert.ok(Date.now() - since > 4500 && Date.now() - since < 8000, `in its time (${Date.now() - since} ms)`);
+assert.equal(c.state().active, null);
+assert.equal(c.state().busy, false);
+assert.equal(text(), "connect failed: no answer within 5 s, while checking the internet through 127.0.0.1");
+vpn = "ok";
+
 // ── the sign-in ends while connected: disconnected, and the window asks to sign in again ──────────────────────────
 await c.connect("DE");
 assert.equal(c.state().active, "DE");
@@ -203,5 +238,5 @@ net.connect = realConnect;
 https.request = realRequest;
 server.close();
 door.close();
-console.log("ok - vpn check: connected only once the internet opens through the server (a move to one that doesn't keeps the one there was); whole-system mode with none through it goes, the proxy staying if the VPN carries, else disconnected; an ended sign-in disconnects and asks to sign in again; a refused token at a connect, got anew and connected by itself, once; another VPN on, whole-system mode says which before a password");
+console.log("ok - vpn check: connected only once the internet opens through the server (a move to one that doesn't keeps the one there was); whole-system mode with none through it goes, the proxy staying if the VPN carries, else disconnected; an ended sign-in disconnects and asks to sign in again; a refused token at a connect, got anew and connected by itself, once; a connect that hangs, cancelled at once (a move's, the connection there was staying), ended by Disconnect, or given up on in its time; another VPN on, whole-system mode says which before a password");
 process.exit(0);

@@ -37,12 +37,17 @@ const send = (msg) => app.write(`${JSON.stringify(msg)}\n`);
 
 let seq = 0;
 const asked = new Map(); // id → { resolve, reject }
-/** Asks the app for what only the phone does; resolves with its answer. */
-const ask = (cmd, args = {}) =>
+/** Asks the app for what only the phone does; resolves with its answer. `limit`: given up on after that many ms (its answer, if it comes after all, unheeded). */
+const ask = (cmd, args = {}, limit = 0) =>
   new Promise((resolve, reject) => {
-    asked.set(++seq, { resolve, reject });
-    send({ t: "ask", id: seq, cmd, args });
+    const id = ++seq;
+    asked.set(id, { resolve, reject });
+    send({ t: "ask", id, cmd, args });
+    if (limit) setTimeout(() => asked.delete(id) && reject(new Error(`Android didn't answer within ${limit / 1000} s`)), limit);
   });
+// Android's VPN up or down: a moment (the tunnel's start, Phone.kt); not answered by then, given up on, or whole-system
+// mode said "Working…" for ever. Its question (vpnAllow) isn't timed: the user's reading it. Tests: less.
+const VPN_MS = Number(process.env.FOXHOLE_VPN_MS) || 20_000;
 
 /**
  * Split tunneling's apps, as Android's VPN takes them (its packages): `skip` stay out of it; `only`, when any, are the
@@ -58,7 +63,12 @@ let vpn = null; // whole-system mode's session while Android's VPN is up: told w
 function globalSession({ proxyPort }) {
   let exited = () => {};
   let apps = "";
-  const up = () => ((apps = JSON.stringify(vpnApps(currentSplit()))), ask("vpnStart", { port: proxyPort, ...JSON.parse(apps) }));
+  const up = async () => {
+    apps = JSON.stringify(vpnApps(currentSplit()));
+    await ask("vpnAllow"); // Android's question, the first time: answered however it ends (Phone.kt vpnAllow)
+    // given up on, the controller's stop (vpnStop) keeps it from coming up after (FoxholeService tunnelOn)
+    await ask("vpnStart", { port: proxyPort, ...JSON.parse(apps) }, VPN_MS);
+  };
   const session = {
     async start() {
       await up();
@@ -66,7 +76,7 @@ function globalSession({ proxyPort }) {
     },
     async stop() {
       if (vpn === session) vpn = null;
-      await ask("vpnStop");
+      await ask("vpnStop", {}, VPN_MS);
     },
     onExit: (cb) => (exited = cb),
     onNetworkChange() {}, // Android moves the VPN to the new network itself
@@ -290,6 +300,8 @@ function handle(msg) {
         .then(() => {
           const args = Array.isArray(msg.args) ? msg.args : [];
           if (msg.name === "state") return view();
+          // the orb's Cancel while connecting (a resume's too: it stays paused)
+          if (msg.name === "power" && controller.state().connecting) return controller.cancelConnect();
           if (msg.name === "update") return updater.update(); // resolves once it's ready (true) or the try failed
           if (msg.name === "restartToUpdate") return void updater.install();
           // paused from the notification: the power button, or a country picked, resumes as its Resume does

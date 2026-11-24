@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { hostname } from "node:os";
 import { userHome, findAccount } from "./profile.js";
 import { fetchServerList, type Country } from "./serverlist.js";
-import { Connection, RELAY_CODE } from "./connection.js";
+import { Connection, RELAY_CODE, CONNECT_LIMIT_MS, timeUp, unlessStopped } from "./connection.js";
 import { GuardianError, GuardianBlocked, GUARDIAN_HOST, useRelay } from "./guardian.js";
 import { network, publicIp, lanIp, firewallHint, WIFI_HIDDEN } from "./netinfo.js";
 import { loadSettings, saveSettings, proxyHost, validPort, loginFor, telegramLink, onJoin, withHidden, type Settings } from "./settings.js";
@@ -32,14 +32,14 @@ import { checkUpdate, canUpdate, canDownload, downloadUpdate, runUpdate, restart
 import { updateWays, wayName, triedText, type Way } from "./ways.js";
 import { bold, dim, under, italic, strike, green, red, yellow, cyan, lit, unlit, purple, litPurple, flag, EMOJI, emoji, countryName, gb, shortDate, vw, fit, box, grid, centerIn, draw, overlay, repoLink, REPO_URL, linkAt, openUrl, copyText } from "./ui.js";
 import { fox, FOX_W, FOX_H, type Mood } from "./fox.js";
-import { loadRelay } from "./httprelay.js";
+import { loadRelay, type RelayConfig } from "./httprelay.js";
 import { newAuthKey } from "./relaysetup.js";
 import { RelayWizard, GRAPHICS, CELL_QUERY, cellSize, pictureAt, wrap } from "./relaywizard.js";
 import { relayCheck, relayTest, relayStats, onRelayNotice, onRelaySplit, type RelayReport } from "./relaymode.js";
 import { caTrusted, setCaTrust } from "./catrust.js";
 import { startGateway } from "./gateway.js";
 import { TV_PORT, findTvs, normalizeCode, sendToTv, waitForSignIn, type TvAccount, type TvRelay, type TvSignIn } from "./tvpair.js";
-import { SessionAuth, destroyToken } from "./auth.js";
+import { FxaError, SessionAuth, destroyToken } from "./auth.js";
 
 const ESC = "\x1b[";
 // alternate screen + hidden cursor + mouse reports (SGR): clicks and the wheel, see #mouse()
@@ -234,6 +234,9 @@ export class Tui {
   #active: Country | null = null;
   #message = "";
   #busy = false;
+  #connectStop: AbortController | null = null; // a connect under way: its stop (d or esc, its time up)
+  #connectRun: Promise<void> | null = null; // and its promise, settled once it's over
+  #tokenRetry = false; // a connect again on a new token, Mozilla having refused the last (#connect): refused again, it's said
   // Enter with no internet: the popup says so, and it connects to `country` by itself once the internet's back
   // (why "cut": only Iran's own sites open; tries: the Try again's that found it still so; checking: one under way)
   #offline: { country: Country; why: Exclude<Reach, "online">; tries: number; checking: boolean } | null = null;
@@ -450,16 +453,12 @@ export class Tui {
     this.#followNet();
   }
 
-  /** Before Enter's connect while off: whether the internet's there (or can't be told). If not, the popup says so (#offlinePopup). */
-  async #online(): Promise<boolean> {
-    const country = this.#countries[this.#sel];
+  /** Before Enter's connect while off (part of it: busy, and stopped as it is): whether the internet's there (or can't be told). If not, the popup says so (#offlinePopup). */
+  async #online(country: Country, signal: AbortSignal): Promise<boolean> {
     if (this.#skipLook) return !(this.#skipLook = false);
-    if (!country || country === RELAY_SETUP || (country === RELAY_ROW && !loadRelay(this.#settings))) return true; // nothing to wait for
-    this.#busy = true;
     this.#message = dim(country === RELAY_ROW ? "connecting through your relay…" : `connecting to ${countryName(country.code, country.name)}…`);
     this.#render();
-    const r = await reach();
-    this.#busy = false;
+    const r = await unlessStopped(signal, reach());
     if (!r || r === "online") return true;
     this.#wait(country, r);
     return false;
@@ -1047,6 +1046,8 @@ export class Tui {
         if (this.#dataOpen) return this.#dataKey(key);
         if (key.name === "q") return void quit();
         if (key.name === "l") return void ((this.#logsOpen = true), (this.#logsNote = ""), this.#render());
+        // connecting: d or esc stops it (the window's orb is a Cancel meanwhile), a connection there was carrying on
+        if (this.#connectRun && (key.name === "d" || key.name === "escape")) return void this.#cancelConnect();
         if (this.#busy) return;
         if (key.name === "s") {
           this.#settingsOpen = true;
@@ -1148,80 +1149,159 @@ export class Tui {
       const a = h.buttons.lastIndexOf("[", fx), z = h.buttons.indexOf("]", fx);
       if (a < 0 || z < 0 || h.buttons.lastIndexOf("]", fx - 1) > a) return;
       const label = h.buttons.slice(a + 1, z);
-      press(label.startsWith("⏎") ? "return" : label.startsWith("Split") ? "t" : label.startsWith("Data") ? "m" : label[0].toLowerCase());
+      press(label.startsWith("⏎") ? "return" : label.startsWith("esc") ? "escape" : label.startsWith("Split") ? "t" : label.startsWith("Data") ? "m" : label[0].toLowerCase());
     }
   }
 
-  /** `looked`: the network was looked at first (Enter's, while off): a failure for want of the internet waits for it, as that does. */
-  async #connect(country = this.#countries[this.#sel], looked = false): Promise<void> {
-    if (!country) return;
+  /**
+   * Connects to `country`. `look`: the network's looked at first (Enter's, while off), and with no internet it waits for
+   * it (the popup), then connects; `looked`: it was, so a failure for want of the internet waits for it too. Busy all
+   * along, but stopped by d or esc (#cancelConnect), and by itself after CONNECT_LIMIT_MS, whatever it's waiting for: as
+   * the window's and the phone's (gui/controller.js connect).
+   */
+  async #connect(country = this.#countries[this.#sel], looked = false, look = false): Promise<void> {
+    if (!country || this.#busy || this.#connectRun) return;
     if (country === RELAY_SETUP) return void ((this.#relayIntro = true), this.#render());
     const relay = country === RELAY_ROW ? loadRelay(this.#settings) : null;
     if (country === RELAY_ROW && !relay) return;
+    const stop = new AbortController();
+    const limit = setTimeout(() => stop.abort(timeUp()), CONNECT_LIMIT_MS);
+    let over = () => {};
+    this.#connectRun = new Promise<void>((r) => (over = r));
+    this.#connectStop = stop;
     this.#busy = true;
-    this.#message = dim(relay ? "connecting through your relay…" : `connecting to ${countryName(country.code, country.name)}…`);
-    this.#render();
-    // between Firefox VPN and the relay: connections open now would go on the old way, so the proxy drops them
-    const switching = !!this.#active && !!relay !== !!this.#conn.relay;
+    let again = false;
     try {
-      // Global on: the new server's IP is pinned first, or the proxy's dial to it would loop through the tunnel.
+      again = await this.#connectSteps(country, relay, looked, look, stop.signal);
+    } finally {
+      clearTimeout(limit);
+      this.#busy = false;
+      this.#connectStop = this.#connectRun = null;
+      this.#refreshNet();
+      this.#render();
+      over();
+    }
+    if (!again) return;
+    this.#tokenRetry = true;
+    try {
+      await this.#connect(country);
+    } finally {
+      this.#tokenRetry = false;
+    }
+  }
+
+  /** #connect's steps, till `signal` stops them. True: Mozilla refused the VPN's token, a new one's in, so it connects again. */
+  async #connectSteps(country: Country, relay: RelayConfig | null, looked: boolean, look: boolean, signal: AbortSignal): Promise<boolean> {
+    const since = Date.now();
+    const took = () => `${((Date.now() - since) / 1000).toFixed(1)} s`;
+    const stopped = () => {
+      if (signal.aborted) throw signal.reason;
+    };
+    let step = "looking at the internet"; // what it's waiting for: the log says, should it be stopped or fail there
+    let again = false;
+    try {
+      if (look && !(await this.#online(country, signal))) return false; // no internet: the popup waits for it, then connects (#goOnline)
+      this.#message = dim(relay ? "connecting through your relay…" : `connecting to ${countryName(country.code, country.name)}…`);
+      this.#render();
+      log(`connect: ${relay ? "through your relay" : `to ${country.code}`}${this.#active ? ` (from ${this.#active.code})` : ""}…`);
+      // between Firefox VPN and the relay: connections open now would go on the old way, so the proxy drops them
+      const switching = !!this.#active && !!relay !== !!this.#conn.relay;
+      // Global on: the new server's IP is pinned first, or the proxy's dial to it would loop through the tunnel. Once
+      // it's looked at, a stop meanwhile leaves the one in use as it was.
       const session = this.#global;
       if (relay) {
-        await relayCheck({ relay, server: null }); // it answers, before anything moves to it
-        await this.#conn.selectRelay(relay, session ? (s) => session.addServer(s) : undefined);
+        step = "checking your relay";
+        await unlessStopped(signal, relayCheck({ relay, server: null })); // it answers, before anything moves to it
+        await unlessStopped(signal, this.#conn.selectRelay(relay, async (s) => (await session?.addServer(s), stopped())));
       } else {
-        await this.#conn.currentPass(); // warm the pass; surfaces auth/quota errors now, while the relay (if on) still works
+        step = "getting a VPN pass from Mozilla";
+        await unlessStopped(signal, this.#conn.currentPass()); // warm the pass; surfaces auth/quota errors now, while the relay (if on) still works
         // the internet through the server picked, before anything moves to it: a pass is no proof (a network that blocks
         // the VPN's servers), and it would say connected with nothing getting through. Failing, the one in use stays.
         const conn = this.#conn;
-        await conn.selectServer(country.locked ? country : country.available ? country : null, async (s) => {
-          await session?.addServer(s);
-          await checkVpn(conn, s);
-        });
+        await unlessStopped(
+          signal,
+          conn.selectServer(country.locked ? country : country.available ? country : null, async (s) => {
+            if (!signal.aborted) step = `checking the internet through ${s.hostname}`;
+            await session?.addServer(s);
+            await checkVpn(conn, s);
+            stopped();
+          }),
+        );
       }
+      step = "starting the proxy";
       if (!this.#proxy) this.#proxy = await this.#startProxy();
       else if (switching) this.#proxy.reset();
+      stopped();
       this.#active = country;
       if (this.#global) this.#globalCountry = country;
       saveLastCountry(country.code);
+      log(`connect: connected in ${took()}`);
       this.#message = relay ? purple("connected through your relay") : green("connected");
       void refreshBlocker(); // a list that didn't come directly comes through the VPN now
       if (relay) void this.#askTrust();
       else this.#refreshUsage();
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === "EADDRINUSE") this.#message = red(`port ${this.#port} is in use by another app (a VPN or proxy?) — quit it, or pick another port in Settings`);
-      else if (relay) this.#message = red((err as Error).message);
-      else if (err instanceof GuardianError && err.status === 401) {
-        forgetToken(); // so the next start shows the token window
-        this.#message = red("token rejected (expired) — quit and run foxhole again to get a new one");
+    } catch (thrown) {
+      if (signal.aborted && !(signal.reason as { limit?: boolean }).limit) {
+        // d or esc: a connection there was before (a switch's) carries on
+        log(`connect: cancelled after ${took()}, while ${step}`);
+        this.#message = dim("cancelled");
       } else {
-        const blocked = this.#saysBlocked(err);
-        // fetch's own message is just "fetch failed"; the network reason is in its cause
-        const cause = (err as Error).cause as { code?: string; message?: string } | undefined;
-        const ended = (err as { errno?: number }).errno === 110; // the sign-in's gone (onSignInEnded)
-        this.#message = red(`connect failed: ${(err as Error).message}${cause ? ` (${cause.code ?? cause.message})` : ""}`) + (ended ? dim(" · a: Accounts, to sign in again") : this.#relayHint());
-        const failed = this.#message;
-        // why, when it's the network (nothing said since): after a look first, it waits for it, as one found offline does
-        if (!blocked)
-          void netState().then((said) => {
-            if (!said || this.#message !== failed) return;
-            if (looked && !this.#active && !this.#busy && !this.#offline) return this.#wait(country, said === NET_CUT ? "cut" : "offline");
-            this.#message = red(said);
-            this.#render();
-          });
+        log(`connect: failed after ${took()}, while ${step}`);
+        const err = signal.aborted ? new Error(`no answer within ${CONNECT_LIMIT_MS / 1000} s, while ${step}`) : thrown;
+        if ((err as NodeJS.ErrnoException).code === "EADDRINUSE") this.#message = red(`port ${this.#port} is in use by another app (a VPN or proxy?) — quit it, or pick another port in Settings`);
+        else if (relay) this.#message = red((err as Error).message);
+        else if ((err instanceof GuardianError && err.status === 401) || (err instanceof FxaError && err.errno !== 110)) {
+          // Mozilla refused the VPN's token (a new one too: Connection asks again), or wouldn't give one. As the window and
+          // the phone do (controller.js): a new one from the account in use, then this connect again by itself. Once:
+          // refused again, it's said. Where there's no other (a pasted token, its account signed out), Accounts signs in.
+          // the status line's short (the action first), the log has why
+          forgetToken(); // a saved one (the token window's)
+          const auth = this.#tokenRetry || !this.#accounts.current ? null : authFor(this.#accounts, this.#accounts.current);
+          log(`connect: Mozilla refused the VPN's token (${(err as Error).message})${this.#tokenRetry ? ", the new one too" : auth ? " — a new one, and connecting again" : ""}`);
+          if (this.#tokenRetry) this.#message = red("token refused again — try in a few minutes");
+          else if (!auth) this.#message = red("token refused") + dim(" · a: Accounts, sign in again");
+          else {
+            auth.forget?.(); // its kept token: asked for anew
+            this.#conn.setAuth(auth);
+            this.#message = dim("getting a new token from Mozilla…");
+            again = true;
+          }
+        } else {
+          const blocked = this.#saysBlocked(err);
+          // fetch's own message is just "fetch failed"; the network reason is in its cause
+          const cause = (err as Error).cause as { code?: string; message?: string } | undefined;
+          const ended = (err as { errno?: number }).errno === 110; // the sign-in's gone (onSignInEnded)
+          this.#message = red(`connect failed: ${(err as Error).message}${cause ? ` (${cause.code ?? cause.message})` : ""}`) + (ended ? dim(" · a: Accounts, to sign in again") : this.#relayHint());
+          const failed = this.#message;
+          // why, when it's the network (nothing said since): after a look first, it waits for it, as one found offline does
+          if (!blocked)
+            void netState().then((said) => {
+              if (!said || this.#message !== failed) return;
+              if (looked && !this.#active && !this.#busy && !this.#offline) return this.#wait(country, said === NET_CUT ? "cut" : "offline");
+              this.#message = red(said);
+              this.#render();
+            });
+        }
       }
       if (this.#proxy && !this.#active) {
         await this.#proxy.close();
         this.#proxy = null;
       }
-    } finally {
-      this.#busy = false;
-      this.#refreshNet();
-      this.#render();
     }
+    return again;
+  }
+
+  /** d or esc while connecting, and Disconnect's first step: the connect under way stops at once, a connection there was before (a switch's) carrying on. */
+  async #cancelConnect(): Promise<void> {
+    const run = this.#connectRun;
+    if (!run) return;
+    this.#connectStop?.abort(new Error("cancelled"));
+    await run;
   }
 
   async #disconnect(): Promise<void> {
+    await this.#cancelConnect(); // a connect under way stops first, then off from what was there before
     this.#netPaused = null;
     this.#offline = null; // a connect waiting for the internet doesn't
     if (this.#global) await this.#disableGlobal();
@@ -1257,8 +1337,7 @@ export class Tui {
     this.#netPaused = null; // the user's choice from now on
     const off = !this.#active;
     const looked = off && !this.#skipLook;
-    if (off && !(await this.#online())) return; // no internet: the popup waits for it, then connects (#goOnline)
-    await this.#connect(undefined, looked);
+    await this.#connect(undefined, looked, off); // while off, it looks at the network first
     if (!off || !this.#active || this.#settings.proxyOnly || this.#global) return;
     // relay mode's certificate first: its question and the password's would come up together
     if (this.#relayOn() && !(await caTrusted())) return;
@@ -2568,7 +2647,9 @@ export class Tui {
     const globalBtn = (tun: string) => (globalOn ? ["[x] ", under("G"), "lobal" + tun].map(on).join("") : dim(`[ ] ${under("G")}lobal${tun}`));
     // On the connected country, D disconnects (lit like a switch that's on); elsewhere Enter connects
     const sel = this.#countries[this.#sel];
-    const connectBtn = this.#active && sel?.code === this.#active.code
+    const connectBtn = this.#connectRun
+      ? bold(yellow("[esc Cancel]")) // a connect under way: it stops (#cancelConnect)
+      : this.#active && sel?.code === this.#active.code
       ? ["[", under("D"), "isconnect]"].map(on).join("")
       : sel === RELAY_SETUP ? bold(purple("[⏎ What's Relay?]")) : bold((sel === RELAY_ROW ? purple : cyan)("[⏎ Connect]"));
     // Lit while any site is split off, like a switch that's on

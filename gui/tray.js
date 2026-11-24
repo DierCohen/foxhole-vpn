@@ -51,7 +51,10 @@ export function trayView(s, act) {
       ...(s.active && s.ip ? [{ label: `IP ${s.ip}`, enabled: false }] : []),
       { type: "separator" },
       // each click in its own arrow: Electron calls it with (menuItem, window, event)
-      ...(s.active
+      // connecting: it stops (controller.js cancelConnect), as the window's orb, a Cancel meanwhile, does
+      ...(s.busy && s.connecting && !s.restoring
+        ? [{ label: t`Cancel connecting`, click: () => act.cancel() }]
+        : s.active
         ? [{ label: t`Disconnect`, enabled: ready, click: () => act.disconnect() }]
         : s.offline
           ? [

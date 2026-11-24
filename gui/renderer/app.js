@@ -333,7 +333,8 @@ function renderHero(ph) {
   });
   let title, sub, label;
   if (S.restoring) [title, sub, label] = [t`Restoring…`, t`Putting your routes and DNS back`, t`Wait`];
-  else if (ph === "busy") [title, sub, label] = [S.connecting ? t`Connecting…` : t`Working…`, esc(S.message?.text ?? ""), t`Wait`];
+  // a connect can be cancelled (controller.js cancelConnect): the orb's Cancel; the rest is waited for
+  else if (ph === "busy") [title, sub, label] = [S.connecting ? t`Connecting…` : t`Working…`, esc(S.message?.text ?? ""), S.connecting ? t`Cancel` : t`Wait`];
   // connected, but the internet's gone (controller.js #lose): it carries on by itself once it's back
   else if (S.lost) {
     const cut = S.lost === "cut";
@@ -358,7 +359,7 @@ function renderHero(ph) {
   if ($("#status-sub").dataset.html !== sub) $("#status-sub").innerHTML = $("#status-sub").dataset.html = sub; // each state, not each second: the flag stays put
   $("#orb-label").textContent = label;
   $("#orb").setAttribute("aria-label", label);
-  $("#orb").disabled = ph === "busy" || S.auth.stage !== "ready";
+  $("#orb").disabled = (ph === "busy" && !(S.connecting && !S.restoring)) || S.auth.stage !== "ready"; // power() cancels a connect
   const mode = $("#mode");
   mode.dataset.v = globalMode() ? "1" : "0";
   for (const b of mode.querySelectorAll("button")) b.setAttribute("aria-pressed", String((b.dataset.mode === "global") === globalMode()));

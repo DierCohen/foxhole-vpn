@@ -166,7 +166,7 @@ fun Home(s: State, nav: Nav) {
       Column(Modifier.weight(1f).scrolls(scroll).padding(start = 24.dp, end = 24.dp, bottom = 24.dp)) { Hero(s, nav, orbFocus) }
     }
   }
-  val orbOn = s.phase != Phase.BUSY && s.signedIn
+  val orbOn = (s.phase != Phase.BUSY || s.cancellable) && s.signedIn
   // something over the home screen: a sheet, a dialog, the sign-in screen, Mozilla's page
   val covered = nav.top != null
   // a TV's remote: on the orb at first (Compose would start on the title bar's first chip), once the window has it
@@ -390,7 +390,8 @@ private fun Hero(s: State, nav: Nav, orbFocus: FocusRequester) {
       val c = s.country(s.connecting ?: s.global ?: s.active ?: s.paused?.code ?: s.selected)
       val (title, sub, label) = heroWords(s, ph, c, screen.tv)
       Box(Modifier.padding(top = m.orbTop, bottom = m.orbBottom)) {
-        Orb(ph, s.lost != null && ph != Phase.BUSY, label, ph != Phase.BUSY && s.signedIn, m.orb, orbFocus) { Client.fire("power") }
+        // connecting, it's a Cancel (main.mjs: power cancels it)
+        Orb(ph, s.lost != null && ph != Phase.BUSY, label, (ph != Phase.BUSY || s.cancellable) && s.signedIn, m.orb, orbFocus) { Client.fire("power") }
       }
       Status(title, sub, screen)
       if (!screen.tv) {
@@ -420,7 +421,7 @@ private fun heroWords(s: State, ph: Phase, c: Country?, tv: Boolean): Triple<Str
   val tap = if (tv) w.t("Press OK") else w.t("Tap")
   return when {
     s.restoring -> Triple(w.t("Restoring…"), w.t("Putting your routes and DNS back"), w.t("Wait"))
-    ph == Phase.BUSY -> Triple(if (s.connecting != null) w.t("Connecting…") else w.t("Working…"), s.message?.text ?: "", w.t("Wait"))
+    ph == Phase.BUSY -> Triple(if (s.connecting != null) w.t("Connecting…") else w.t("Working…"), s.message?.text ?: "", if (s.cancellable) w.t("Cancel") else w.t("Wait"))
     s.lost != null -> {
       val cut = s.lost == "cut"
       Triple(

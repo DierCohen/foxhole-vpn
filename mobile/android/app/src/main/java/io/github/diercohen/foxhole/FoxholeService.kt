@@ -61,6 +61,8 @@ class FoxholeService : VpnService() {
    */
   @Synchronized
   private fun tunnelOn(id: Int, port: Int, skip: List<String>, only: List<String>) {
+    // turned off since it was asked (the core gave up on it, vpnOff): it doesn't come up after all, unknown to it
+    if (id < stoppedAt) return Core.fail(id, "turned off meanwhile").also { idle() }
     try {
       tunnelOff()
       val builder = Builder()
@@ -186,7 +188,12 @@ class FoxholeService : VpnService() {
           .putStringArrayListExtra("skip", skip).putStringArrayListExtra("only", only),
       )
 
-    fun vpnOff() {
+    /** The core's last vpnStop (its ask's id): a start it asked for before that doesn't come up after it (tunnelOn). */
+    @Volatile private var stoppedAt = 0
+
+    /** Whole-system mode off: the core's ask `id`. */
+    fun vpnOff(id: Int) {
+      stoppedAt = maxOf(stoppedAt, id)
       running?.apply {
         tunnelOff()
         show()

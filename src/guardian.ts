@@ -214,23 +214,35 @@ type MozillaInit = { method?: "GET" | "POST"; headers?: Record<string, string>; 
  * With `secure`, the first TLS handshake done wins, not the first TCP one: the filter answers some addresses' TCP
  * itself, quicker than Fastly can (vpn.mozilla.org's 151.101.193.91 in 47 ms, the others in ~220, 2026-11-17), and
  * then lets nothing through, so the first to connect was that one each time, and the start hung on its handshake.
+ *
+ * `ms` and `signal` hold for the name's lookup too: a lookup isn't bounded by anything else, and it waits for a slow DNS,
+ * or for Node's four lookup threads when they're all busy (an app's connections sent direct, one lookup each: a phone
+ * stuck on "Connecting…" while an app retried names that don't exist several times a second, 2026-11-22).
  */
 export async function dialFirst(host: string, port: number, signal?: AbortSignal, ms = 10_000, each = 1, secure?: tls.ConnectionOptions): Promise<net.Socket> {
-  const found = await new Promise<dns.LookupAddress[]>((resolve, reject) => dns.lookup(host, { all: true }, (err, a) => (err ? reject(err) : resolve(a))));
-  const socks = [...new Set(found.map((a) => a.address))].flatMap((address) =>
-    Array.from({ length: each }, () => (secure ? tls.connect({ ...secure, host: address, port }) : net.connect({ host: address, port }))),
-  );
-  const stop = (err: Error) => socks.forEach((s) => s.destroy(err));
+  let socks: net.Socket[] = [];
+  let quit: (err: Error) => void = () => {};
+  const quitted = new Promise<never>((_, reject) => (quit = reject));
+  quitted.catch(() => {}); // given up once the sockets are dialled: they say why
+  const stop = (err: Error) => {
+    socks.forEach((s) => s.destroy(err));
+    quit(err);
+  };
   const onAbort = () => stop(signal?.reason);
   const timer = setTimeout(stop, ms, new Error("timed out"));
   signal?.addEventListener("abort", onAbort, { once: true });
   if (signal?.aborted) onAbort();
   try {
+    const lookup = new Promise<dns.LookupAddress[]>((resolve, reject) => dns.lookup(host, { all: true }, (err, a) => (err ? reject(err) : resolve(a))));
+    const found = await Promise.race([lookup, quitted]); // a lookup given up on goes on, its answer unused
+    socks = [...new Set(found.map((a) => a.address))].flatMap((address) =>
+      Array.from({ length: each }, () => (secure ? tls.connect({ ...secure, host: address, port }) : net.connect({ host: address, port }))),
+    );
     const first = await Promise.any(socks.map((s) => once(s, secure ? "secureConnect" : "connect").then(() => s)));
     for (const s of socks) if (s !== first) s.destroy();
     return first;
   } catch (err) {
-    throw (err as AggregateError).errors[0]; // the first address's, as one alone would say
+    throw err instanceof AggregateError ? err.errors[0] : err; // the first address's, as one alone would say
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener("abort", onAbort);

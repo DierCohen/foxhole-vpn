@@ -171,6 +171,17 @@ assert.equal(told, 1, "told once");
 gone.setAuth({ getAccessToken: async () => Promise.reject(Object.assign(new Error("offline"), { errno: undefined })) });
 await fails(gone.currentPass());
 assert.equal(told, 1, "another failure isn't an ended sign-in");
+
+// a pass that doesn't come (its token waiting on a lookup that never ends): given up on in its time, by all that wait
+// on it (a connect, and every connection through the proxy), not held for ever; the next asks anew, and gets one
+let hang = true;
+const stuck = new Connection({ getAccessToken: () => (hang ? new Promise(() => {}) : Promise.resolve("fresh")) }, 300);
+const since = Date.now();
+const waiting = await Promise.all([1, 2, 3].map(() => fails(stuck.currentPass())));
+assert.ok(waiting.every((e) => e.message === "no VPN pass from Mozilla within 0.3 s"), waiting.map((e) => e.message).join(", "));
+assert.ok(Date.now() - since < 2000, "within its time");
+hang = false;
+assert.equal((await stuck.currentPass()).token, jwtN(minted), "the next one asks anew");
 https.request = realRequest;
-console.log("ok - the pass: a refused token asked for anew once; a pass the VPN's server refuses, anew at a connect's look, once; an ended sign-in told once");
+console.log("ok - the pass: a refused token asked for anew once; a pass the VPN's server refuses, anew at a connect's look, once; an ended sign-in told once; one that doesn't come given up on in its time");
 process.exit(0);

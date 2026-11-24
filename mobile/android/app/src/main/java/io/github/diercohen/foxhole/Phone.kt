@@ -27,13 +27,16 @@ import androidx.core.content.FileProvider
 import androidx.core.graphics.drawable.toBitmap
 import java.io.File
 import java.security.KeyStore
+import kotlin.concurrent.thread
 import java.security.cert.CertificateFactory
 import org.json.JSONObject
 
 /** What the core asks of the phone (node/main.mjs `ask`), each answered by Core.answer or Core.fail. */
 object Phone {
   private val main = Handler(Looper.getMainLooper())
-  private var consent: ((Boolean) -> Unit)? = null // waits for Android's question whether Foxhole may be a VPN
+  // waits for Android's question whether Foxhole may be a VPN: told null once it may, else why not (main thread only)
+  private var consent: ((String?) -> Unit)? = null
+  private var consentUp = false // the question's screen came up over Foxhole's: back to it unanswered, it's lost
 
   fun ask(ctx: Context, id: Int, cmd: String, args: JSONObject) {
     try {
@@ -57,10 +60,11 @@ object Phone {
           Status.set(ctx, args)
           Core.answer(id, null)
         }
-        "vpnStart" -> vpnStart(ctx, id, args.getInt("port"), strings(args, "skip"), strings(args, "only"))
+        "vpnAllow" -> main.post { vpnAllow(ctx, id) }
+        "vpnStart" -> FoxholeService.vpnOn(ctx, id, args.getInt("port"), strings(args, "skip"), strings(args, "only"))
         "apps" -> Core.answer(id, apps(ctx))
-        "vpnStop" -> {
-          FoxholeService.vpnOff()
+        "vpnStop" -> thread { // not on this thread, the core's way in: a start under way holds the tunnel till it's done
+          FoxholeService.vpnOff(id)
           Core.answer(id, null)
         }
         "caTrusted" -> Core.answer(id, caTrusted(args.getString("pem")))
@@ -159,12 +163,22 @@ object Phone {
     return ArrayList((0 until a.length()).map { a.getString(it) })
   }
 
-  /** `skip`: split tunneling's direct apps, left out of the VPN; `only`: when any, the only apps in it (packages). */
-  private fun vpnStart(ctx: Context, id: Int, port: Int, skip: ArrayList<String>, only: ArrayList<String>) {
-    val question = VpnService.prepare(ctx) ?: return FoxholeService.vpnOn(ctx, id, port, skip, only)
+  /**
+   * Whether Foxhole may be a VPN, before whole-system mode starts it (the core's vpnStart, FoxholeService.vpnOn): Android
+   * asks the user the first time. No time limit (the user's reading it), so it's answered however it ends: allowed, not,
+   * no screen to ask on (some TV boxes have none), asked again, or its answer lost (#resumed). Else "Working…" for ever.
+   */
+  private fun vpnAllow(ctx: Context, id: Int) {
+    val question = VpnService.prepare(ctx) ?: return Core.answer(id, null)
     val activity = FoxholeActivity.shown ?: return Core.fail(id, "open Foxhole to allow its VPN")
-    consent = { ok -> if (ok) FoxholeService.vpnOn(ctx, id, port, skip, only) else Core.fail(id, "Android's VPN wasn't allowed") }
-    @Suppress("DEPRECATION") main.post { activity.startActivityForResult(question, FoxholeActivity.VPN_CONSENT) }
+    consented("asked again") // one still waiting: this one in its place
+    consent = { why -> if (why == null) Core.answer(id, null) else Core.fail(id, why) }
+    consentUp = false
+    try {
+      @Suppress("DEPRECATION") activity.startActivityForResult(question, FoxholeActivity.VPN_CONSENT)
+    } catch (e: android.content.ActivityNotFoundException) {
+      consented("this device has no screen to allow a VPN on: Whole system can't work here")
+    }
   }
 
   /** Split tunneling's apps to pick from: those with an icon in the launcher (a TV's too), by name, but this one, each with its icon. */
@@ -193,9 +207,16 @@ object Phone {
       null
     }
 
-  fun consented(ok: Boolean) {
-    consent?.invoke(ok)
+  /** Android's answer to its question (FoxholeActivity), or none (#resumed): null allowed, else why not. */
+  fun consented(why: String?) {
+    val told = consent ?: return
     consent = null
+    told(why)
+  }
+
+  /** Foxhole's screen went under another (FoxholeActivity): Android's question's, if one's waiting. */
+  fun paused() {
+    if (consent != null) consentUp = true
   }
 
   // ── Relay mode's certificate: in Android's store of the user's own ─────────────────────────────────────────
@@ -282,6 +303,9 @@ object Phone {
 
   /** The app is on screen again (FoxholeActivity): back from Settings with the leave to install, the update's installer. */
   fun resumed(ctx: Context) {
+    // back from Android's question with no answer (its result comes before this): lost, so said, not waited on
+    if (consentUp) consented("Android's question closed unanswered: try again")
+    consentUp = false
     val apk = waitingApk ?: return
     if (!ctx.packageManager.canRequestPackageInstalls()) return
     waitingApk = null

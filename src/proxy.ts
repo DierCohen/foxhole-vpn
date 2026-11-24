@@ -4,7 +4,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import type { Connection } from "./connection.js";
 import { red, verbose } from "./ui.js";
-import { log } from "./log.js";
+import { log, logCounted } from "./log.js";
 import { route, splitOn, appsOn, probeOn, type Via } from "./split.js";
 import { blocked, blockerOn } from "./blocker.js";
 import { serveYoutube, takesOver, youtubeHere, TAKEN_OVER } from "./youtube.js";
@@ -29,7 +29,7 @@ export function onProxyWarning(fn: (msg: string) => void): void {
   sink = fn;
 }
 function warn(msg: string): void {
-  log(`proxy: ${msg}`); // always: the TUI's Logs popup shows these
+  logCounted(`proxy: ${msg}`); // always: the TUI's Logs popup shows these (the same one again within the minute, counted)
   if (!verbose) return; // e.g. "Destination IP Prohibited" for a blocked port: noise in normal use
   const now = Date.now();
   if (msg === lastWarn && now - lastWarnAt < 5000) return;

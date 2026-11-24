@@ -5,7 +5,7 @@ import { hostname } from "node:os";
 import { readFile } from "node:fs/promises";
 import { findAccount, openBrowser, macApp } from "./dist/profile.js";
 import { fetchServerList } from "./dist/serverlist.js";
-import { Connection, RELAY_CODE } from "./dist/connection.js";
+import { Connection, RELAY_CODE, CONNECT_LIMIT_MS, timeUp, unlessStopped } from "./dist/connection.js";
 import { FirefoxAuth, FxaError, StaticAuth, destroyToken, fetchAvatar } from "./dist/auth.js";
 import { askAgain, askTv, findTvs, parseTvLink, sendToTv, waitForSignIn, TV_PORT } from "./dist/tvpair.js";
 import { qrSvgPath } from "./dist/qr.js";
@@ -88,6 +88,9 @@ export class Controller extends EventEmitter {
   #tun2socksPath = null;
   #busy = false;
   #connecting = null; // the country being connected to
+  #connectStop = null; // a connect under way: its AbortController (cancelConnect, its time up)
+  #connectRun = null; // and its promise, settled once it's over
+  #connectLimit = CONNECT_LIMIT_MS;
   // Connect pressed with no internet: { code, why: "offline" | "cut" (only Iran's own sites open), tries: Try again's
   // that found it still so, quiet: not to bring the window up (a start at login), id }. It connects by itself once the
   // internet's back, as it was asked (#again), till it's cancelled.
@@ -177,8 +180,10 @@ export class Controller extends EventEmitter {
    */
   #android;
 
-  constructor({ copy, updates, android = null, openSignIn = null, fileIcon = null, phoneApk = null, words = null }) {
+  /** `connectLimit`: the longest a connect goes on, in ms (CONNECT_LIMIT_MS; tests: less). */
+  constructor({ copy, updates, android = null, openSignIn = null, fileIcon = null, phoneApk = null, words = null, connectLimit = CONNECT_LIMIT_MS }) {
     super();
+    this.#connectLimit = connectLimit;
     this.#fileIcon = fileIcon;
     this.#copy = copy;
     this.#updates = updates;
@@ -281,15 +286,11 @@ export class Controller extends EventEmitter {
     this.#followNet();
   }
 
-  /** Before a connect while off: whether the internet's there (or can't be told). If not, the connect waits for it (#wait). */
-  async #online(code, again, quiet) {
-    const country = this.#rows().find((c) => c.code === code);
-    this.#busy = true;
-    this.#connecting = code ?? null;
+  /** Before a connect while off (part of it: busy, and stopped as it is): whether the internet's there (or can't be told). If not, the connect waits for it (#wait). */
+  async #online(code, again, quiet, signal) {
+    const country = this.#rows().find((c) => c.code === (code ?? this.#selected));
     this.#say("info", country === RELAY_ROW ? "connecting through your relay…" : country ? `connecting to ${label(country)}…` : "connecting…");
-    const r = await reach();
-    this.#busy = false;
-    this.#connecting = null;
+    const r = await unlessStopped(signal, reach());
     if (r !== "offline" && r !== "cut") return true;
     this.#wait(code, r, again, quiet);
     return false;
@@ -1126,95 +1127,156 @@ export class Controller extends EventEmitter {
   /**
    * Connects to `code`. `how.again`: how this connect is asked for once more (pick(), the phone's): with it, a connect
    * while off looks at the network first, and with no internet waits for it (the window says so), then connects by
-   * `again`; `how.quiet`: the window isn't brought up meanwhile (a start at login).
+   * `again`; `how.quiet`: the window isn't brought up meanwhile (a start at login). Busy all along, but stopped by
+   * cancelConnect (the orb's Cancel, Disconnect), and by itself after connectLimit, whatever it's waiting for.
    */
   async connect(code = this.#selected, how = null) {
-    if (this.#busy || !this.#conn) return;
+    if (this.#busy || this.#connectRun || !this.#conn) return;
+    const stop = new AbortController();
+    const limit = setTimeout(() => stop.abort(timeUp()), this.#connectLimit);
+    let over = () => {};
+    this.#connectRun = new Promise((r) => (over = r));
+    this.#connectStop = stop;
+    this.#busy = true;
+    this.#connecting = code ?? this.#selected ?? null;
+    let relay = null;
+    try {
+      relay = await this.#connect(code, how, stop.signal);
+    } finally {
+      clearTimeout(limit);
+      this.#busy = false;
+      this.#connecting = null;
+      this.#connectStop = this.#connectRun = null;
+      this.#refreshNet();
+      this.#changed();
+      over();
+    }
+    // Settings saved another relay while this ran (its fields save as they're typed): relay mode follows it now
+    if (relay && JSON.stringify(this.#relay()) !== JSON.stringify(relay)) this.#followRelay();
+  }
+
+  /** connect()'s steps, till `signal` stops them: the relay connected through, if it was one, else null. */
+  async #connect(code, how, signal) {
     const again = typeof how?.again === "function" ? how.again : null;
     const quiet = how?.quiet === true;
     const looked = !!again && !this.#skipLook && !this.#active;
     this.#skipLook = false;
-    if (looked && !(await this.#online(code, again, quiet))) return;
-    if (this.#listError && !this.#rows().some((c) => c.code === code)) await this.reloadList(); // the start found no internet: the locations come now
-    const country = this.#rows().find((c) => c.code === (code ?? this.#selected));
-    if (!country || this.#busy || !this.#conn) return;
-    const relay = country === RELAY_ROW ? this.#relay() : null;
-    this.#busy = true;
-    this.#connecting = this.#selected = country.code;
-    this.#say("info", relay ? "connecting through your relay…" : `connecting to ${label(country)}…`);
-    // between Firefox VPN and the relay: connections open now would go on the old way, so the proxy drops them
-    const switching = !!this.#active && !!relay !== !!this.#conn.relay;
+    const since = Date.now();
+    const took = () => `${((Date.now() - since) / 1000).toFixed(1)} s`;
+    const stopped = () => {
+      if (signal.aborted) throw signal.reason;
+    };
+    let step = "looking at the internet"; // what it's waiting for: the log says, should it be stopped or fail there
+    let country = null;
+    let relay = null;
     try {
-      // Global on: the new server's IP is pinned first, or the proxy's dial to it would loop through the tunnel.
+      if (looked && !(await this.#online(code, again, quiet, signal))) return null;
+      step = "getting the locations";
+      if (this.#listError && !this.#rows().some((c) => c.code === code)) await unlessStopped(signal, this.reloadList()); // the start found no internet: the locations come now
+      country = this.#rows().find((c) => c.code === (code ?? this.#selected));
+      if (!country || !this.#conn) return null;
+      relay = country === RELAY_ROW ? this.#relay() : null;
+      this.#connecting = this.#selected = country.code;
+      this.#say("info", relay ? "connecting through your relay…" : `connecting to ${label(country)}…`);
+      log(`connect: ${relay ? "through your relay" : `to ${country.code}`}${this.#active ? ` (from ${this.#active.code})` : ""}…`);
+      // between Firefox VPN and the relay: connections open now would go on the old way, so the proxy drops them
+      const switching = !!this.#active && !!relay !== !!this.#conn.relay;
+      // Global on: the new server's IP is pinned first, or the proxy's dial to it would loop through the tunnel. Once
+      // it's looked at, a stop meanwhile leaves the one in use as it was.
       const session = this.#global;
       if (relay) {
-        await relayCheck({ relay, server: null }); // it answers, before anything moves to it
-        await this.#conn.selectRelay(relay, session ? (s) => session.addServer(s) : undefined);
+        step = "checking your relay";
+        await unlessStopped(signal, relayCheck({ relay, server: null })); // it answers, before anything moves to it
+        await unlessStopped(signal, this.#conn.selectRelay(relay, async (s) => (await session?.addServer(s), stopped())));
       } else {
-        await this.#conn.currentPass(); // warm the pass; surfaces auth/quota errors now, while the relay (if on) still works
+        step = "getting a VPN pass from Mozilla";
+        await unlessStopped(signal, this.#conn.currentPass()); // warm the pass; surfaces auth/quota errors now, while the relay (if on) still works
         // the internet through the server picked, before anything moves to it: a pass is no proof (a network that blocks
         // the VPN's servers), and the window would say connected with nothing getting through. Failing, the one in use stays.
         const conn = this.#conn;
-        await conn.selectServer(country.locked ? country : country.available ? country : null, async (s) => {
-          await session?.addServer(s);
-          await checkVpn(conn, s);
-        });
+        await unlessStopped(
+          signal,
+          conn.selectServer(country.locked ? country : country.available ? country : null, async (s) => {
+            if (!signal.aborted) step = `checking the internet through ${s.hostname}`;
+            await session?.addServer(s);
+            await checkVpn(conn, s);
+            stopped();
+          }),
+        );
       }
+      step = "starting the proxy";
       if (!this.#proxy) this.#proxy = await this.#startProxy();
       else if (switching) this.#proxy.reset();
+      stopped();
       this.#active = country;
       if (this.#global) this.#globalCountry = country;
       saveLastCountry(country.code);
       this.#offline = this.#again = null; // a wait for the internet, made by another way meanwhile (the tray's)
       this.#followNet();
+      log(`connect: connected in ${took()}`);
       this.#say("ok", relay ? "connected through your relay" : "connected");
       void refreshBlocker(); // a list that didn't come directly comes through the VPN now
       if (relay) void this.#askTrust();
       else this.#refreshUsage();
-    } catch (err) {
-      if (err.code === "EADDRINUSE") this.#say("error", `port ${this.#port} is in use by another app (a VPN or proxy?) — quit it, or pick another port in Settings`);
-      else if (relay) this.#say("error", err.message);
-      else if ((err instanceof GuardianError && err.status === 401) || (err instanceof FxaError && err.errno !== 110)) {
-        // Mozilla refused the VPN's token (a new one too: Connection asks again), or wouldn't give one. What a restart
-        // did, which this said to do: a new one, the window showing it being got (and trying again while Mozilla won't
-        // give one), then this connect again by itself. Once: refused again, it's said.
-        if (this.#tokenRetry) this.#say("error", `Mozilla refused the VPN's token: ${err.message} — try again in a few minutes`);
-        else {
-          this.#tokenSource?.forget?.();
-          forgetToken(); // a saved one (Firefox's Browser Console)
-          this.#afterToken = again ?? (() => this.connect(country.code));
-          this.#say("info", "getting a new token from Mozilla…");
-          void this.#resignIn();
-        }
-      } else if (err instanceof GuardianError && err.status === 403) {
-        this.#setEntitled(false, true);
-        this.#say("error", "this account hasn't turned on Firefox's VPN yet");
+    } catch (thrown) {
+      if (signal.aborted && !signal.reason?.limit) {
+        // the orb's Cancel, or Disconnect: a connection there was before (a switch's) carries on
+        log(`connect: cancelled after ${took()}, while ${step}`);
+        this.#say("info", "cancelled");
       } else {
-        const blocked = this.#saysBlocked(err);
-        // fetch's own message is just "fetch failed"; the network reason is in its cause
-        const cause = err.cause;
-        const hint = this.#rows()[0] === RELAY_ROW ? " · or pick Relay, first in Locations" : "";
-        this.#say("error", `connect failed: ${err.message}${cause ? ` (${cause.code ?? cause.message})` : ""}${hint}`);
-        const id = this.#message.id;
-        // why, when it's the network (nothing said since): a connect that looked first waits for it, as one found offline does
-        if (!blocked)
-          void netState().then((said) => {
-            if (!said || this.#message?.id !== id) return;
-            if (looked && !this.#active && !this.#busy && !this.#offline) return this.#wait(country.code, said === NET_CUT ? "cut" : "offline", again, quiet);
-            this.#say("error", said);
-          });
+        log(`connect: failed after ${took()}, while ${step}`);
+        const err = signal.aborted ? new Error(`no answer within ${this.#connectLimit / 1000} s, while ${step}`) : thrown;
+        const target = country?.code ?? code ?? this.#selected;
+        if (err.code === "EADDRINUSE") this.#say("error", `port ${this.#port} is in use by another app (a VPN or proxy?) — quit it, or pick another port in Settings`);
+        else if (relay) this.#say("error", err.message);
+        else if ((err instanceof GuardianError && err.status === 401) || (err instanceof FxaError && err.errno !== 110)) {
+          // Mozilla refused the VPN's token (a new one too: Connection asks again), or wouldn't give one. What a restart
+          // did, which this said to do: a new one, the window showing it being got (and trying again while Mozilla won't
+          // give one), then this connect again by itself. Once: refused again, it's said.
+          if (this.#tokenRetry) this.#say("error", `Mozilla refused the VPN's token: ${err.message} — try again in a few minutes`);
+          else {
+            this.#tokenSource?.forget?.();
+            forgetToken(); // a saved one (Firefox's Browser Console)
+            this.#afterToken = again ?? (() => this.connect(target));
+            this.#say("info", "getting a new token from Mozilla…");
+            void this.#resignIn();
+          }
+        } else if (err instanceof GuardianError && err.status === 403) {
+          this.#setEntitled(false, true);
+          this.#say("error", "this account hasn't turned on Firefox's VPN yet");
+        } else {
+          const blocked = this.#saysBlocked(err);
+          // fetch's own message is just "fetch failed"; the network reason is in its cause
+          const cause = err.cause;
+          const hint = this.#rows()[0] === RELAY_ROW ? " · or pick Relay, first in Locations" : "";
+          this.#say("error", `connect failed: ${err.message}${cause ? ` (${cause.code ?? cause.message})` : ""}${hint}`);
+          const id = this.#message.id;
+          // why, when it's the network (nothing said since): a connect that looked first waits for it, as one found offline does
+          if (!blocked)
+            void netState().then((said) => {
+              if (!said || this.#message?.id !== id) return;
+              if (looked && !this.#active && !this.#busy && !this.#offline) return this.#wait(target, said === NET_CUT ? "cut" : "offline", again, quiet);
+              this.#say("error", said);
+            });
+        }
       }
       if (this.#proxy && !this.#active) {
         await this.#proxy.close();
         this.#proxy = null;
       }
-    } finally {
-      this.#busy = false;
-      this.#connecting = null;
-      this.#refreshNet();
     }
-    // Settings saved another relay while this ran (its fields save as they're typed): relay mode follows it now
-    if (relay && JSON.stringify(this.#relay()) !== JSON.stringify(relay)) this.#followRelay();
+    return relay;
+  }
+
+  /**
+   * The orb's Cancel while connecting, and Disconnect's first step: the connect under way stops at once (connect), a
+   * connection there was before (a switch's) carrying on. Resolves once it has stopped.
+   */
+  async cancelConnect() {
+    const run = this.#connectRun;
+    if (!run) return;
+    this.#connectStop?.abort(new Error("cancelled"));
+    await run;
   }
 
   /** Counts err when it says vpn.mozilla.org is blocked here, or refuses the country (with no relay set), for the window to say so; whether it did. */
@@ -1228,6 +1290,7 @@ export class Controller extends EventEmitter {
   }
 
   async disconnect() {
+    await this.cancelConnect(); // a connect under way stops first, then off from what was there before
     if (this.#busy) return;
     this.#netPaused = null;
     this.cancelOffline(); // a connect waiting for the internet doesn't
@@ -1244,8 +1307,9 @@ export class Controller extends EventEmitter {
     this.#refreshNet();
   }
 
-  /** The power button: on to the selected country, or off. */
+  /** The power button: on to the selected country, or off; while connecting, its Cancel. */
   power() {
+    if (this.#connectRun) return this.cancelConnect();
     return this.#active ? this.disconnect() : this.pick();
   }
 

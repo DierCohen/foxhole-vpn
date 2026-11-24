@@ -242,6 +242,9 @@ data class State(
     else -> Phase.OFF
   }
 
+  /** A connect under way, which the orb's Cancel stops (controller.js cancelConnect); the rest of busy is waited for. */
+  val cancellable: Boolean get() = busy && connecting != null && !restoring
+
   val signedIn: Boolean get() = auth.stage == "ready"
 
   fun country(code: String?): Country? = code?.let { c -> countries.find { it.code == c } }

@@ -33,12 +33,16 @@ export class Controller extends EventEmitter {
   #changed() { this.emit("change"); }
   // the stand-in's way into main.mjs's hooks for controller.js (#joined: a network's rule), e.g. "pause:Wi-Fi · Home"
   checkSite(what) { const [hook, arg] = what.split(":"); return this.#android[hook](arg); }
-  async connect(code = "DE") { // the location selected
+  #stop = null;
+  async connect(code = "DE") { // the location selected; "JP" hangs till it's cancelled
     if (this.#busy) return;
     this.#busy = true; this.#connecting = code; this.#changed();
-    await moment();
-    this.#active = code; this.#busy = false; this.#connecting = null; this.#changed();
+    const stopped = await new Promise((r) => ((this.#stop = () => r(true)), code !== "JP" && moment().then(() => r(false))));
+    this.#stop = null;
+    if (!stopped) this.#active = code;
+    this.#busy = false; this.#connecting = null; this.#changed();
   }
+  async cancelConnect() { this.#stop?.(); }
   async disconnect() {
     if (this.#busy) return;
     if (this.#global) await this.#globalOff();
@@ -51,9 +55,12 @@ export class Controller extends EventEmitter {
     if (this.#global) return this.#globalOff();
     this.#busy = true; this.#changed();
     const session = this.#android.globalSession({ proxyPort: 1080 });
-    await session.start();
-    this.#global = session; this.#busy = false; this.#changed();
+    // failing, it's undone, as controller.js #enableGlobal does
+    try { await session.start(); this.#global = session; this.#globalError = null; }
+    catch (err) { this.#globalError = err.message; await session.stop().catch(() => {}); }
+    this.#busy = false; this.#changed();
   }
+  #globalError = null;
   async #globalOff() {
     this.#busy = true; this.#changed();
     const session = this.#global;
@@ -62,17 +69,19 @@ export class Controller extends EventEmitter {
     this.#busy = false; this.#changed();
   }
   state() {
-    return { auth: this.#auth, signed: this.#signed, active: this.#active, global: this.#global ? this.#active : null, globalOn: !!this.#global, busy: this.#busy, connecting: this.#connecting,
+    return { globalError: this.#globalError, auth: this.#auth, signed: this.#signed, active: this.#active, global: this.#global ? this.#active : null, globalOn: !!this.#global, busy: this.#busy, connecting: this.#connecting,
       relayOn: false, proxy: this.#active ? { addr: "127.0.0.1:1080" } : null, countries: [{ code: "DE", name: "Germany" }, { code: "US", name: "United States" }] };
   }
 }`);
 
-const core = spawn(process.execPath, ["main.mjs", "3"], { cwd: dir, env: { ...process.env, HOME: dir }, stdio: ["ignore", "inherit", "inherit", "pipe"] });
+const core = spawn(process.execPath, ["main.mjs", "3"], { cwd: dir, env: { ...process.env, HOME: dir, FOXHOLE_VPN_MS: "1500" }, stdio: ["ignore", "inherit", "inherit", "pipe"] });
 const app = core.stdio[3];
 const out = (m) => app.write(`${JSON.stringify(m)}\n`);
 const notes = []; // what the notification said, in order: its title (" [Resume]" when paused), or "off"
 const texts = []; // and its text
 const vpn = []; // Android's VPN asked up and down
+const allowed = []; // Android's question asked (vpnAllow), each before a start
+let vpnHangs = false; // vpnStart unanswered: Android's VPN never coming up (Phone.kt)
 const disguises = []; // disguise mode's codes, as the app was told them (Disguise.kt)
 const pages = []; // the sign-in page (ui/SignIn.kt), as the app was told to show it (true) or put it away (false)
 const replies = new Map();
@@ -88,6 +97,8 @@ app.on("data", (chunk) => {
     if (m.t !== "ask") continue;
     if (m.cmd === "keepAlive") notes.push(m.args.off ? "off" : `${m.args.title}${m.args.paused ? " [Resume]" : ""}`), texts.push(m.args.text ?? "");
     if (m.cmd === "vpnStart" || m.cmd === "vpnStop") vpn.push(m.cmd);
+    if (m.cmd === "vpnAllow") allowed.push(vpn.length);
+    if (m.cmd === "vpnStart" && vpnHangs) continue;
     if (m.cmd === "disguise") disguises.push(m.args.code);
     out({ t: "answer", id: m.id, v: null });
   }
@@ -98,6 +109,14 @@ const act = (name, ...args) => new Promise((resolve) => (replies.set(++seq, reso
 const settle = () => new Promise((r) => setTimeout(r, 500)); // the notification follows the state within 50 ms
 
 try {
+  // connecting, the power button is its Cancel (controller.js cancelConnect): it stops, and nothing's connected
+  const hanging = act("connect", "JP");
+  await settle();
+  assert.equal((await act("state")).connecting, "JP");
+  await act("power");
+  await hanging;
+  assert.deepEqual(await act("state").then((s) => [s.active, s.connecting, s.busy]), [null, null, false]);
+
   await act("connect", "DE");
   await act("toggleGlobal");
   await settle();
@@ -220,7 +239,23 @@ try {
   await settle();
   assert.deepEqual((await act("state")).signed, ["me@example.com", "two@example.com"]);
   assert.deepEqual(pages, [true, false, true, false, true]);
-  console.log("main.mjs: Pause and Resume, the tile, a network's pause, disguise mode and the sign-in page ok");
+
+  // Android's question before each start; a start Android never answers is given up on in its time (not "Working…" for
+  // ever), and undone: its stop asked, so it can't come up after (FoxholeService tunnelOn)
+  assert.ok(allowed.length > 0 && allowed.every((n) => vpn[n] === "vpnStart"), `asked before each start: ${allowed} in ${vpn}`);
+  await act("disconnect");
+  await act("connect", "DE");
+  vpnHangs = true;
+  const since = Date.now(), before = vpn.length;
+  await act("toggleGlobal");
+  const s = await act("state");
+  assert.deepEqual([s.busy, s.globalOn, s.globalError], [false, false, "Android didn't answer within 1.5 s"]);
+  assert.ok(Date.now() - since < 4000, "in its time");
+  assert.deepEqual(vpn.slice(before), ["vpnStart", "vpnStop"], "undone");
+  vpnHangs = false;
+  await act("toggleGlobal");
+  assert.equal((await act("state")).globalOn, true, "and the next goes on as ever");
+  console.log("main.mjs: a connect's Cancel, Pause and Resume, the tile, a network's pause, disguise mode, the sign-in page, and Android's VPN not answering ok");
 } finally {
   core.kill();
   rmSync(dir, { recursive: true, force: true });

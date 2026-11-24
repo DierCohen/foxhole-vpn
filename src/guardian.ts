@@ -443,10 +443,13 @@ let refusedPass: string | null = null; // the last pass a VPN server didn't take
 
 /**
  * A VPN server didn't take this pass (x-fastly-proxy-auth-failed: "401 Bad Request (JWT)" once it's expired by its
- * clock): the next connection asks for a new one, where each was refused on it till this computer's clock said it's due.
+ * clock): the next currentPass asks for a new one, where each connection was refused on it till this computer's clock
+ * said it's due. The connection that was refused goes again on that one (proxy.ts dial, udp.ts). `why`: the header's.
  */
-export function passRefused(token: string): void {
+export function passRefused(token: string, why = ""): void {
+  if (token === refusedPass) return; // the connections opened on it at once: said once
   refusedPass = token;
+  log(`guardian: Firefox VPN's server refused the pass${why ? ` (${why})` : ""}: getting a new one`);
 }
 
 /** True when the pass is within `skewSeconds` of expiry, or a VPN server refused it, and should be rotated. */

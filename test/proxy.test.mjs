@@ -11,6 +11,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { lookup } from "node:dns/promises";
 import { startProxy } from "../dist/proxy.js";
+import { shouldRotate } from "../dist/guardian.js";
 process.env.HOME = process.env.USERPROFILE = mkdtempSync(path.join(os.tmpdir(), "foxhole-home-")); // the data counts (traffic.json) go here, not in ~/.config
 
 setTimeout(() => {
@@ -347,6 +348,62 @@ async function login() {
   console.log("ok - a proxy login is asked over SOCKS5 and HTTP");
 }
 
+// A pass the VPN's server no longer takes ("401 Bad Request (JWT)", as when this computer's clock is slow): the connection
+// that finds it out goes through on a new one, not only the next; one refused on that too isn't tried again and again.
+async function refusedPass() {
+  const refuse = new Set(["old"]);
+  const asked = []; // the pass on each CONNECT
+  const server = tls.createServer({ key: readFileSync(key), cert: readFileSync(cert) }, (s) => {
+    s.on("error", () => {});
+    let buf = Buffer.alloc(0);
+    const onData = (d) => {
+      buf = Buffer.concat([buf, d]);
+      const i = buf.indexOf("\r\n\r\n");
+      if (i < 0) return;
+      s.removeListener("data", onData);
+      const head = buf.toString("latin1", 0, i);
+      const token = head.match(/Proxy-Authorization: Bearer (\S+)/)[1];
+      asked.push(token);
+      if (refuse.has(token)) return void s.end("HTTP/1.1 401 Bad Request (JWT)\r\nx-fastly-proxy-auth-failed: expired_token\r\n\r\ntoken expired\n");
+      const t = net.connect(Number(head.match(/^CONNECT 127\.0\.0\.1:(\d+)/)[1]), "127.0.0.1", () => {
+        s.write("HTTP/1.1 200 OK\r\n\r\n");
+        s.pipe(t);
+        t.pipe(s);
+      });
+    };
+    s.on("data", onData);
+  });
+  const upstreamPort = await listen(server);
+  // Connection's currentPass, as far as this goes: a new pass once the one in hand is refused
+  let minted = 0;
+  let pass = { token: "old", notBefore: 0, expires: 2 ** 31 };
+  const conn = {
+    server: { hostname: "127.0.0.1", port: upstreamPort },
+    async currentPass() {
+      if (shouldRotate(pass)) pass = { token: `new${++minted}`, notBefore: 0, expires: 2 ** 31 };
+      return pass;
+    },
+  };
+  const handle = await startProxy(conn, "127.0.0.1", 0);
+  await roundTrip(handle.port);
+  assert.deepEqual(asked, ["old", "new1"], "refused on the old pass, then through on a new one");
+  await roundTrip(handle.port);
+  assert.deepEqual(asked.slice(2), ["new1"], "the next one on the new pass straight away");
+
+  refuse.add("new1").add("new2");
+  asked.length = 0;
+  const c = net.connect(handle.port, "127.0.0.1");
+  c.on("error", () => {});
+  await write(c, `CONNECT 127.0.0.1:${targetPort} HTTP/1.1\r\n\r\n`);
+  assert.match((await read(c)).toString(), /^HTTP\/1\.1 502 /, "refused on the new pass too: the connection fails");
+  c.destroy();
+  assert.deepEqual(asked, ["new1", "new2"], "after one new pass, not again and again");
+  await handle.close();
+  server.close();
+  console.log("ok - a connection whose pass the VPN's server refuses goes through on a new one, once");
+}
+
+await refusedPass();
 await scenario("SOCKS5 bridge tunnels TCP through an authenticated upstream CONNECT", 0);
 await ready();
 await login();

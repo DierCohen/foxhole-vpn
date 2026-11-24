@@ -191,9 +191,9 @@ function connectThrough(up: tls.TLSSocket, passToken: string, target: Target): P
       const statusLine = head.split("\r\n", 1)[0].trim();
       const code = Number(statusLine.split(" ")[1]);
       if (code !== 200) {
-        const pass = /^x-fastly-proxy-auth-failed:/im.test(head);
-        if (pass) passRefused(passToken);
-        fail(new UpstreamStatusError(code, statusLine, /^proxy-status:.*destination_ip_prohibited/im.test(head), pass));
+        const pass = /^x-fastly-proxy-auth-failed:[ \t]*(.*)$/im.exec(head);
+        if (pass) passRefused(passToken, pass[1].trim());
+        fail(new UpstreamStatusError(code, statusLine, /^proxy-status:.*destination_ip_prohibited/im.test(head), !!pass));
         return;
       }
       settled = true;
@@ -344,22 +344,26 @@ async function dial(conn: Connection, target: Target): Promise<tls.TLSSocket | n
   // back through the tun. Dialing again would loop, a new connection each turn.
   if (target.host === server.ip) return null;
   if (await isGithubSsh(target)) target = GITHUB_SSH;
-  let pass;
-  try {
-    pass = await conn.currentPass();
-  } catch (err) {
-    warn(`cannot get a VPN pass: ${(err as Error).message}`);
-    dialed(false); // offline, maybe, as a new pass was due
-    return null;
-  }
-  try {
-    const up = await openUpstreamWithRetry(server, pass.token, target);
-    dialed(true);
-    return up;
-  } catch (err) {
-    warn(`upstream connect failed for ${target.host}:${target.port}: ${describe(err)}`);
-    if (!(err instanceof UpstreamStatusError)) dialed(false); // its server answered: the network's fine
-    return null;
+  for (let again = true; ; again = false) {
+    let pass;
+    try {
+      pass = await conn.currentPass();
+    } catch (err) {
+      warn(`cannot get a VPN pass: ${(err as Error).message}`);
+      dialed(false); // offline, maybe, as a new pass was due
+      return null;
+    }
+    try {
+      const up = await openUpstreamWithRetry(server, pass.token, target);
+      dialed(true);
+      return up;
+    } catch (err) {
+      // the pass refused (passRefused): this connection once more, on the new one currentPass gets, not only the next
+      if (again && err instanceof UpstreamStatusError && err.pass) continue;
+      warn(`upstream connect failed for ${target.host}:${target.port}: ${describe(err)}`);
+      if (!(err instanceof UpstreamStatusError)) dialed(false); // its server answered: the network's fine
+      return null;
+    }
   }
 }
 
@@ -378,9 +382,11 @@ function ownTunnel(conn: Connection, target: Target): Promise<tls.TLSSocket | nu
  * "Firefox VPN: …" and has no status, which is the site's answer alone.
  */
 export async function vpnTunnel(conn: Pick<Connection, "anyServer" | "currentPass">, target: Target): Promise<tls.TLSSocket> {
+  const open = async () =>
+    openUpstreamWithRetry(conn.anyServer, (await conn.currentPass()).token, target, (s, token, t) => connectTls(s).then((up) => connectThrough(up, token, t)));
   try {
-    const pass = await conn.currentPass();
-    return await openUpstreamWithRetry(conn.anyServer, pass.token, target, (s, token, t) => connectTls(s).then((up) => connectThrough(up, token, t)));
+    // the pass refused (passRefused): once more, on the new one currentPass gets
+    return await open().catch((err) => (err instanceof UpstreamStatusError && err.pass ? open() : Promise.reject(err)));
   } catch (err) {
     throw new Error(`Firefox VPN: ${describe(err)}`);
   }

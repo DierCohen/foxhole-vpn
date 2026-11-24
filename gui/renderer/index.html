@@ -172,12 +172,13 @@
         <div><div class="label">Everything else</div><div class="hint" id="split-default-hint"></div></div>
         <div class="seg small" id="split-default" data-v="0"><span class="thumb"></span><button data-via="vpn">VPN</button><button data-via="direct">Direct</button></div>
       </div>
+      <!-- a country's sites direct (smart.ts): none, Iran's or Russia's; save data with Iran's (with Russia's, greyed: why not) -->
       <div class="smart" id="split-smart">
         <div class="row-line">
-          <span class="flag code">IR</span>
-          <div><b>Iranian sites direct</b><span id="smart-hint"></span></div>
-          <button class="switch" id="smart" role="switch" aria-checked="false" aria-label="Iranian sites direct"></button>
+          <span class="lead" id="smart-lead"></span>
+          <div><b>Your country's sites direct</b><span id="smart-hint"></span></div>
         </div>
+        <div class="seg small three" id="smart" role="radiogroup" aria-label="Your country's sites direct" data-v="0"><span class="thumb"></span><button type="button" role="radio" data-smart="">Off</button><button type="button" role="radio" data-smart="ir">Iran</button><button type="button" role="radio" data-smart="ru">Russia</button></div>
         <div class="row-line" id="probe-row">
           <span class="dot"><svg class="i"><use href="#i-spark"/></svg></span>
           <div><b>Save data</b><span id="probe-hint"></span></div>

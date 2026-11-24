@@ -146,8 +146,9 @@ const ONLINE_HOW = t`Turn on Wi-Fi, or plug in a cable.`;
 const SHARE_FOXHOLE = false;
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-// The countries with a picture in flags/ (<code>.svg; pictures, as Windows draws no flag emoji); the rest show their code
-const FLAGS = new Set("AR AT AU BE BG BR CA CL CO DE DK ES FI FR GB GH IE IR IT JP KR MX MY NL NO NZ PE PH PT SE SG TH US ZA".split(" "));
+// The countries with a picture in flags/ (<code>.svg; pictures, as Windows draws no flag emoji); the rest show their code.
+// Russia's is Split tunneling's (its sites direct), not a location's.
+const FLAGS = new Set("AR AT AU BE BG BR CA CL CO DE DK ES FI FR GB GH IE IR IT JP KR MX MY NL NO NZ PE PH PT RU SE SG TH US ZA".split(" "));
 const flagSrc = (code) => `flags/${code.toLowerCase()}.svg`;
 const RELAY = "RELAY"; // the Relay "location" (controller.js): the web through the user's own Apps Script
 const flag = (code) =>
@@ -707,17 +708,30 @@ function renderSplit() {
     const note = $("#split-note");
     note.dataset.tone = S.splitNote?.tone ?? "";
     note.textContent = S.splitNote?.text ?? "";
-    // smart (smart.ts) only decides with everything else through the VPN
+    // smart (smart.ts) only decides with everything else through the VPN: a country's sites direct (sp.smart: "ir",
+    // "ru" or null), its flag leading; save data is Iran's
     $("#split-smart").hidden = sp.default !== "vpn";
-    for (const [id, on] of [["smart", sp.smart], ["probe", sp.probe]]) {
-      $(`#${id}`).classList.toggle("on", on);
-      $(`#${id}`).setAttribute("aria-checked", String(on));
+    const country = sp.smart ?? "";
+    $("#smart").dataset.v = String(["", "ir", "ru"].indexOf(country));
+    for (const b of $("#smart").querySelectorAll("button")) b.setAttribute("aria-checked", String(b.dataset.smart === country));
+    const lead = $("#smart-lead");
+    if (lead.dataset.c !== country) {
+      lead.dataset.c = country;
+      lead.innerHTML = country ? flag(country.toUpperCase()) : `<span class="dot">${icon("globe")}</span>`;
     }
-    $("#probe-row").hidden = !sp.smart;
+    $("#probe").classList.toggle("on", sp.probe);
+    $("#probe").setAttribute("aria-checked", String(sp.probe));
+    // with Russia's, greyed and without its switch, saying why: Russia slows sites down, which a try can't see (smart.ts)
+    const ru = country === "ru";
+    $("#probe-row").hidden = !country;
+    $("#probe-row").classList.toggle("off", ru);
+    $("#probe").hidden = ru;
     // macOS's whole-system mode routes a direct address around the tun for every app: nothing's tried there (proxy.ts)
     const macGlobal = fh.platform === "darwin" && S.globalOn;
-    $("#probe-hint").dataset.tone = sp.probe && macGlobal ? "warn" : "";
-    $("#probe-hint").textContent = sp.probe && macGlobal
+    $("#probe-hint").dataset.tone = !ru && sp.probe && macGlobal ? "warn" : "";
+    $("#probe-hint").textContent = ru
+      ? t`Iran only: Russia slows sites down more than it blocks them, and a direct try can't catch that.`
+      : sp.probe && macGlobal
       ? t`On a Mac, other sites are tried directly in Proxy only mode. In Whole system mode they use the VPN.`
       : t`Other sites go direct too where they open; blocked ones use the VPN. Your internet provider sees which sites you visit.`;
     $("#split-count").textContent = sp.rules.length ? `(${sp.rules.length})` : "";
@@ -734,7 +748,11 @@ function renderSplit() {
       : t`<div class="empty"><b>No ${what} yet</b>Everything goes ${sp.default === "vpn" ? t`through the VPN` : t`direct`}.</div>`;
   });
   // the counts climb as sites load: just the numbers, the rows stay put
-  $("#smart-hint").textContent = t`Iran's banks, shops and other sites skip the VPN, on Iran's cheaper data.${S.split.smart && S.split.smartHits ? t` · ${S.split.smartHits} matched` : ""}`;
+  const matched = S.split.smart && S.split.smartHits ? t` · ${S.split.smartHits} matched` : "";
+  $("#smart-hint").textContent =
+    S.split.smart === "ir" ? t`Iran's banks, shops and other sites skip the VPN, on Iran's cheaper data.${matched}`
+    : S.split.smart === "ru" ? t`Russia's banks, Gosuslugi and other sites skip the VPN: many turn foreign IPs away.${matched}`
+    : t`Pick your country: its banks, shops and other sites skip the VPN.`;
   for (const r of S.split.rules) {
     const el = document.querySelector(`.rule[data-match="${CSS.escape(r.match)}"] .hits`);
     if (el) el.textContent = r.hits ? t`${r.hits} matched` : "";
@@ -1968,6 +1986,7 @@ document.addEventListener("click", async (e) => {
   }
   if (btn.dataset.mode) return (btn.dataset.mode === "global") !== globalMode() && act("toggleGlobal");
   if (btn.dataset.via) return act("setSplitDefault", btn.dataset.via);
+  if (btn.dataset.smart !== undefined) return act("setSmart", btn.dataset.smart || null); // Split tunneling's country
   if (btn.dataset.list) return act("setBlockList", btn.dataset.list, btn.getAttribute("aria-checked") !== "true");
   if (btn.hasAttribute("data-youtube")) return act("setYoutubeAds", !S.shield.youtube);
   if (btn.hasAttribute("data-yt-trust")) return act("setYoutubeAds", true); // asks for the certificate again
@@ -2010,8 +2029,7 @@ document.addEventListener("click", async (e) => {
     case "share": return act("setShare", !S.settings.share);
     case "smart-dns": return act("setSmartDns", !S.settings.smartDns);
     case "autostart": return drawAutostart(await act("autostart", !btn.classList.contains("on")));
-    case "smart": return act("setSmart", !S.split.smart);
-    case "probe": return act("setSmart", true, !S.split.probe);
+    case "probe": return act("setSmart", "ir", !S.split.probe); // save data: Iran's
     case "reveal": {
       const pw = $("#password");
       pw.type = pw.type === "password" ? "text" : "password";
@@ -2304,7 +2322,6 @@ window.addEventListener("focus", () => document.body.classList.remove("idle"));
     $("#up-restart").textContent = t`Install`;
   }
   $("#c-loc .s").textContent = t`Click to change`; // a narrow window's Location card (style.css)
-  $("#split-smart .flag").outerHTML = flag("IR");
 }
 
 let blockedSeen = 0; // the controller's count of times vpn.mozilla.org was found blocked, as far as the window said so

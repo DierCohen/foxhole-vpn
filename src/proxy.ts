@@ -5,7 +5,7 @@ import { lookup } from "node:dns/promises";
 import type { Connection } from "./connection.js";
 import { red, verbose } from "./ui.js";
 import { log, logCounted } from "./log.js";
-import { route, splitOn, appsOn, probeOn, type Via } from "./split.js";
+import { route, splitOn, appsOn, probeOn, countryOf, currentSplit, type Via } from "./split.js";
 import { blocked, blockerOn } from "./blocker.js";
 import { serveYoutube, takesOver, youtubeHere, TAKEN_OVER } from "./youtube.js";
 import { track, save as saveTraffic } from "./traffic.js";
@@ -612,7 +612,7 @@ async function open(conn: Connection, target: Target, name?: string, app?: strin
   if (via === "probe") return probe(conn, target, site, hello);
   // Direct where it can be. macOS global mode: a direct site goes around the tun by its DNS answer (relay.ts), but some
   // connections come through it (an app's own with apps in the rules, the relay's held back for apps listed for the
-  // VPN, an Iranian address smart found by its range), so the address is routed out the uplink first.
+  // VPN, an Iranian or Russian address smart found by its range), so the address is routed out the uplink first.
   // ponytail: macOS routes by address, not app: from then on every app's connections to that address go around the
   // tun too, till global mode ends. Per-app routing without that needs a Network Extension.
   const direct = via === "direct" && (directOk || (!!ip && !!pinDirect && !!(await pastTun(ip))));
@@ -765,7 +765,7 @@ async function tryVpn(conn: Connection, name: string): Promise<Try> {
 /** `name` tried directly and (`conn`: connected) through the VPN; null for a way it can't be tried. */
 export async function checkSite(conn: Connection | null, name: string): Promise<{ direct: Try | null; vpn: Try | null }> {
   // the sanctioned list meanwhile, for the sites that turn Iran away at sign-in, past a page that opens
-  const lists = Promise.race([refreshLists(), new Promise((r) => setTimeout(r, CHECK_MS))]);
+  const lists = Promise.race([refreshLists(countryOf(currentSplit())), new Promise((r) => setTimeout(r, CHECK_MS))]);
   const [direct, vpn] = await Promise.all([tryDirect(name), conn ? tryVpn(conn, name) : null, lists]);
   return { direct, vpn };
 }

@@ -116,7 +116,7 @@ data class Settings(
 data class Split(
   val default: String, // "vpn" or "direct"
   val defaultHits: Int,
-  val smart: Boolean,
+  val smart: String?, // whose sites go direct: "ir" (Iran's), "ru" (Russia's) or null (none)
   val probe: Boolean,
   val smartHits: Int,
   val rules: List<Rule>,
@@ -318,7 +318,7 @@ data class State(
         fwHint = o.optJSONArray("fwHint")?.strings(),
         settingsNote = Note.of(o.obj("settingsNote")),
         split = Split(
-          sp.optString("default", "vpn"), sp.optInt("defaultHits"), sp.optBoolean("smart"), sp.optBoolean("probe"), sp.optInt("smartHits"),
+          sp.optString("default", "vpn"), sp.optInt("defaultHits"), sp.str("smart"), sp.optBoolean("probe"), sp.optInt("smartHits"),
           sp.optJSONArray("rules").map { r -> Rule(r.optString("match"), r.optString("via"), r.optInt("hits"), r.str("app")) },
           sp.optJSONArray("recent").strings(),
           if (sp.isNull("apps")) null else sp.optJSONArray("apps").map { a -> App(a.optString("id"), a.optString("name")) },

@@ -34,6 +34,7 @@ val FLAGS: Map<String, Int> = mapOf(
   "PE" to R.drawable.flag_pe,
   "PH" to R.drawable.flag_ph,
   "PT" to R.drawable.flag_pt,
+  "RU" to R.drawable.flag_ru,
   "SE" to R.drawable.flag_se,
   "SG" to R.drawable.flag_sg,
   "TH" to R.drawable.flag_th,

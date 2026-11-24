@@ -22,8 +22,8 @@ routing**, on Linux, macOS, Windows and Android (phones and TVs). A desktop app,
 - 🛡️ **Whole-system mode** (TUN) with DNS over HTTPS inside the tunnel and IPv6/QUIC leak protection
 - 📞 **Calls** through it: UDP to the ports the VPN takes (WebRTC's), in whole-system mode
 - ✂️ **Split tunneling**: pick the sites and apps that skip the VPN, or the only ones that use it (apps: on computers, and on Android in whole-system mode)
-- 🇮🇷 **Iranian sites direct** in one switch, and **Save data**: other sites go direct too where they open, blocked ones through the VPN
-- 🔎 **Blocked or sanctioned?** Split tunneling's **Check** tries a site directly and through the VPN: Iran's filter, sanctions, or open (then it can skip the VPN). And when Iran cuts the international internet off, Foxhole says so
+- 🇮🇷 🇷🇺 **Iranian or Russian sites direct**, picked in one tap, and with Iran's **Save data**: other sites go direct too where they open, blocked ones through the VPN
+- 🔎 **Blocked or sanctioned?** Split tunneling's **Check** tries a site directly and through the VPN: Iran's filter (or Russia's, with Russia's sites picked), sanctions, or open (then it can skip the VPN). And when Iran cuts the international internet off, Foxhole says so
 - 📊 **Data by site**: which sites spend the VPN's monthly data, when it runs out at this rate, and one click to send a big one direct; hide the sites you'd rather not list
 - ✈️ **Telegram in one tap**: the proxy card's button sets Telegram on this device; with sharing on, a QR code sets your phone's
 - 📱 **Share with your phone** on the same Wi-Fi
@@ -101,7 +101,7 @@ foxhole restore             # undo whole-system routing if foxhole was killed
 In the TUI: pick a country and press **Enter** to connect (it starts disconnected).
 **`g`** ticks or unticks **Global TUN**: ticked, the default, connecting goes on to
 whole-system mode (asks for your password in-app), and your choice is kept for next
-time. **`t`** split tunneling (**`i`** Iranian sites direct, **`s`** save data, **`?`** checks a site as you type it), **`m`** data by site (**`h`** hides a site from it, **`a`** shows the hidden), **`b`** Shield, **`a`** accounts, **`l`** logs, **`s`** settings
+time. **`t`** split tunneling (**`i`** Iranian or **`r`** Russian sites direct, the same key again for neither; **`s`** save data, with Iran's; **`?`** checks a site as you type it), **`m`** data by site (**`h`** hides a site from it, **`a`** shows the hidden), **`b`** Shield, **`a`** accounts, **`l`** logs, **`s`** settings
 (**Use in Telegram** shows its QR code).
 On Windows, whole-system mode asks for administrator rights in Windows' own
 prompt, once: allow **Windows PowerShell**. With it Foxhole sets up its network helper,
@@ -182,11 +182,16 @@ in the terminal UI, **Settings → Sign in a TV or phone** takes the code and se
 the relay out), and a TV or phone waiting for a relay alone gets just the relay. On a TV the relay only reaches Mozilla: a TV's apps don't trust relay mode's certificate, so it has
 no **Relay** location.
 
-**Split tunneling → Iranian sites direct** sends Iran's sites around the VPN: by
-name (`.ir`, and 57,000 more from [iran-hosted-domains](https://github.com/bootmortis/iran-hosted-domains))
+**Split tunneling → Your country's sites direct** sends them around the VPN: pick **Iran** or **Russia**
+(or **Off**). Iran's go by name (`.ir`, and 57,000 more from [iran-hosted-domains](https://github.com/bootmortis/iran-hosted-domains))
 and by address ([Iran's ranges](https://github.com/ipverse/country-ip-blocks)), refreshed weekly through the VPN.
 Banks and payment pages work, and that traffic costs Iran's cheaper rate instead of the VPN's data.
-**Save data** goes further: every other site is tried directly first, and one that's blocked
+Russia's go by name (`.ru`, `.su`, `.рф` and Russia's other domains, and about 870 more from v2fly's
+[category-ru](https://github.com/v2fly/domain-list-community/blob/master/data/category-ru)) and by address
+([Russia's ranges](https://github.com/ipverse/country-ip-blocks)), refreshed weekly the same way (the names from
+[MetaCubeX's build](https://github.com/MetaCubeX/meta-rules-dat) of v2fly's list): Gosuslugi, banks and the many
+Russian sites that turn foreign addresses away work.
+**Save data**, with Iran's, goes further: every other site is tried directly first, and one that's blocked
 (the filter's DNS answer, a reset, silence) goes through the VPN and is remembered for 3 days.
 Your provider then sees which sites you visit. Sites that refuse Iranian addresses
 ([sanctioned](https://github.com/Chocolate4U/Iran-v2ray-rules)) always use the VPN.
@@ -294,5 +299,6 @@ the apps into a draft release.
 ## License
 
 [MIT](LICENSE) © Dier Cohen. The Iranian sites list in `assets/lists` is
-bootmortis/iran-hosted-domains' (MIT, [its license](assets/lists/LICENSE-iran-hosted-domains)); Iran's
+bootmortis/iran-hosted-domains' (MIT, [its license](assets/lists/LICENSE-iran-hosted-domains)), and the Russian
+one v2fly/domain-list-community's (MIT, [its license](assets/lists/LICENSE-domain-list-community)); both countries'
 address ranges are ipverse/country-ip-blocks' (CC0).

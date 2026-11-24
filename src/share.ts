@@ -69,8 +69,8 @@ export function sharedWhat(sh: Shared, mine: Settings = DEFAULTS): string[] {
     const fresh = t.rules.filter((r) => !own.rules.some((x) => x.match === r.match && x.via === r.via)).length;
     const parts = [
       ...(t.default !== own.default ? [t.default === "direct" ? "only the sites listed use the VPN" : "every other site through the VPN"] : []),
-      ...(t.smart ? ["Iranian sites direct"] : []),
-      ...(t.probe ? ["Save data"] : []),
+      ...(t.smart === "ru" ? ["Russian sites direct"] : t.smart ? ["Iranian sites direct"] : []),
+      ...(t.probe && (t.smart ?? own.smart) !== "ru" ? ["Save data"] : []), // Iran's: with Russia's it's only kept
       ...(t.rules.length ? [`${t.rules.length} site${t.rules.length === 1 ? "" : "s"}${fresh < t.rules.length ? ` (${fresh} new)` : ""}`] : []),
     ];
     what.push(`Split tunneling: ${parts.join(", ") || "as yours is"}`);
@@ -79,15 +79,16 @@ export function sharedWhat(sh: Shared, mine: Settings = DEFAULTS): string[] {
 }
 
 /**
- * `mine` with `sh` imported: its relay in place of mine, its sites with my rules (its own win), its default, and its
- * switches turned on (not mine off); and what that does, said. Pure.
+ * `mine` with `sh` imported: its relay in place of mine, its sites with my rules (its own win), its default, its
+ * country's sites direct in place of mine (none there: mine), and its save data turned on (not mine off); and what that
+ * does, said. Pure.
  */
 export function importPlan(mine: Settings, sh: Shared): { split?: Split; relay?: Shared["relay"]; what: string[] } {
   const t = sh.split, own = mine.split;
   const split: Split | undefined = t && {
     default: t.default,
     rules: [...own.rules.filter((r) => !t.rules.some((x) => x.match === r.match)), ...t.rules],
-    ...((own.smart || t.smart) && { smart: true }),
+    ...((t.smart ?? own.smart) && { smart: t.smart ?? own.smart }),
     ...((own.probe || t.probe) && { probe: true }),
   };
   return { ...(split && { split }), ...(sh.relay && { relay: sh.relay }), what: sharedWhat(sh, mine) };

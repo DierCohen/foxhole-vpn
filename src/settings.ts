@@ -72,8 +72,14 @@ function parseSplit(v: unknown): Split {
     const match = typeof r?.match === "string" ? (appOf(r.match) !== null ? parseApp(r.match) : parseSite(r.match)) : null;
     if (match && isVia(r.via) && !rules.some((x) => x.match === match)) rules.push({ match, via: r.via });
   }
-  // smart and probe only when on, to keep the file clean
-  return { default: isVia(o.default) ? o.default : NO_SPLIT.default, rules, ...(o.smart === true && { smart: true }), ...(o.probe === true && { probe: true }) };
+  // smart (true: Iran's sites, "ru": Russia's) and probe only when on, to keep the file clean
+  return {
+    default: isVia(o.default) ? o.default : NO_SPLIT.default,
+    rules,
+    ...(o.smart === true && { smart: true }),
+    ...(o.smart === "ru" && { smart: "ru" as const }),
+    ...(o.probe === true && { probe: true }),
+  };
 }
 
 /** The relay a file holds, if both parts are non-empty strings; else undefined. Pure. */

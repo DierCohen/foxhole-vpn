@@ -24,7 +24,7 @@ import { startProxy, onProxyWarning, checkSite, checkVpn, netState, onNetState, 
 import { startSmartDns, smartDnsHost, smartDnsProblem } from "./dist/smartdns.js";
 import { startGateway } from "./dist/gateway.js";
 import { log, logLines, onLog } from "./dist/log.js";
-import { useSplit, splitSummary, parseRule, parseSite, appOf, wayOf, hits, recentSites, SMART } from "./dist/split.js";
+import { useSplit, splitSummary, parseRule, parseSite, appOf, wayOf, hits, recentSites, countryOf, withCountry, smartHits } from "./dist/split.js";
 import { useBlocker, blockerOf, refreshBlocker, onBlockerChange, listState, LIST_IDS } from "./dist/blocker.js";
 import { useYoutube, onYoutubeNotice, forgetRefusers } from "./dist/youtube.js";
 import { traffic, runsOut, sizeOf } from "./dist/traffic.js";
@@ -1859,8 +1859,8 @@ export class Controller extends EventEmitter {
       direct: all.some((x) => x.direct) ? sizeOf(all.reduce((n, x) => n + x.direct, 0)) : "",
       canSend: sp.default === "vpn", // "send direct" adds a rule, the other way from everything else
       hidden: used.filter((x) => hidden.has(x.site)).length, // this month's hidden ones: the sheet's "show hidden" switch
-      // stuck: blocked here (save data found it so) or refusing Iran, so it'd stop working direct
-      sites: sites.slice(0, 15).map((x) => ({ site: x.site, vpn: x.vpn, size: sizeOf(x.vpn), rule: rules.get(x.site) ?? null, stuck: knownBlocked(x.site) || sanctioned(x.site), hidden: hidden.has(x.site) })),
+      // stuck: blocked here (save data found it so) or refusing Iran (not with Russia's sites picked), so it'd stop working direct
+      sites: sites.slice(0, 15).map((x) => ({ site: x.site, vpn: x.vpn, size: sizeOf(x.vpn), rule: rules.get(x.site) ?? null, stuck: knownBlocked(x.site) || sanctioned(x.site, countryOf(sp)), hidden: hidden.has(x.site) })),
     };
   }
 
@@ -1873,10 +1873,13 @@ export class Controller extends EventEmitter {
     if (via === "vpn" || via === "direct") this.#saveSplit({ ...this.#settings.split, default: via });
   }
 
-  /** Iranian sites direct (smart.ts), and save data: the rest tried directly first. Save data is kept for the next time smart's on. */
-  setSmart(smart, probe = !!this.#settings.split.probe) {
-    const { smart: _, probe: __, ...sp } = this.#settings.split;
-    this.#saveSplit({ ...sp, ...(smart === true && { smart: true }), ...(probe === true && { probe: true }) });
+  /**
+   * A country's sites direct (smart.ts): Iran's ("ir"), Russia's ("ru") or none (null); and save data, Iran's: the rest
+   * tried directly first. Save data is kept as it is while Russia's or none are picked, for Iran's next time.
+   */
+  setSmart(country, probe = !!this.#settings.split.probe) {
+    const { probe: _, ...sp } = withCountry(this.#settings.split, country === "ir" || country === "ru" ? country : null);
+    this.#saveSplit({ ...sp, ...(probe === true && { probe: true }) });
   }
 
   toggleRule(match) {
@@ -1931,8 +1934,9 @@ export class Controller extends EventEmitter {
       return null;
     }
     const { direct, vpn } = await checkSite(this.#active && this.#active !== RELAY_ROW ? this.#conn : null, site);
-    const verdict = verdictOf(site, direct, vpn);
-    const [title, more] = verdictText(verdict, direct, vpn);
+    const country = countryOf(this.#settings.split); // Russia's picked: Russia's filter, and no Iranian sanctions
+    const verdict = verdictOf(site, direct, vpn, country);
+    const [title, more] = verdictText(verdict, direct, vpn, country);
     const now = wayOf(site);
     const want = wantOf(verdict);
     return {
@@ -2248,9 +2252,9 @@ export class Controller extends EventEmitter {
       split: {
         default: sp.default,
         defaultHits: hits.get("") ?? 0,
-        smart: !!sp.smart,
+        smart: countryOf(sp), // "ir", "ru" or null: whose sites go direct
         probe: !!sp.probe,
-        smartHits: hits.get(SMART) ?? 0,
+        smartHits: smartHits(sp),
         rules: sp.rules.map((r) => ({ ...r, hits: hits.get(r.match) ?? 0, app: appOf(r.match) !== null ? this.#appName(appOf(r.match)) : null })),
         recent: recentSites.filter((s) => !listed.has(s)).slice(0, 30),
         apps: this.#apps.filter((a) => !listed.has(`app:${a.id}`)),

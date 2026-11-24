@@ -58,6 +58,21 @@ assert.deepEqual(importPlan(DEFAULTS, { split: { default: "direct", rules: [{ ma
 assert.deepEqual(sharedWhat({ split: { ...split, rules: [split.rules[0]] } }), ["Split tunneling: Iranian sites direct, 1 site"], "the sharer's own view");
 assert.deepEqual(sharedWhat({ split: { default: "vpn", rules: [split.rules[0]] } }, mine), ["Split tunneling: 1 site (0 new)"]);
 
+// Russia's sites direct: there and back, said, and in place of Iran's (a link with neither leaves mine); save data
+// kept for Iran's, unsaid while Russia's are picked
+const ru = { default: "vpn", rules: [{ match: "vk.com", via: "direct" }], smart: "ru" };
+assert.deepEqual(parseShared(shareLink(shareData({ ...DEFAULTS, split: ru }, false))), { split: ru }, "Russia's there and back");
+assert.deepEqual(parseShared(shareLink(shareData({ ...DEFAULTS, split: { default: "vpn", rules: [], smart: "ru" } }, false))), { split: { default: "vpn", rules: [], smart: "ru" } }, "Russia's alone is worth a link");
+assert.equal(parseShared(z({ split: { default: "vpn", rules: [], smart: "xx" } })), null, "no other country: nothing in it");
+assert.deepEqual(sharedWhat({ split: ru }), ["Split tunneling: Russian sites direct, 1 site"]);
+assert.deepEqual(sharedWhat({ split: { ...ru, probe: true } }), ["Split tunneling: Russian sites direct, 1 site"], "save data isn't Russia's");
+assert.deepEqual(importPlan(mine, { split: ru }).split, { default: "vpn", rules: [...split.rules, ru.rules[0]], smart: "ru" }, "Russia's in place of my Iran's");
+assert.deepEqual(importPlan(mine, { split: ru }).what, ["Split tunneling: Russian sites direct, 1 site"]);
+const mineRu = { ...DEFAULTS, split: ru };
+assert.deepEqual(importPlan(mineRu, { split: { default: "vpn", rules: [], probe: true } }).split, { default: "vpn", rules: ru.rules, smart: "ru", probe: true }, "a link without a country: mine stays");
+assert.deepEqual(importPlan(mineRu, { split: { default: "vpn", rules: [], probe: true } }).what, ["Split tunneling: as yours is"], "its save data kept, unsaid with Russia's here");
+assert.deepEqual(importPlan(mineRu, { split: { default: "vpn", rules: [], smart: true } }).split, { default: "vpn", rules: ru.rules, smart: true }, "Iran's in place of my Russia's");
+
 // the page, and the APK
 const dir = mkdtempSync(join(tmpdir(), "foxhole-share-"));
 const apk = join(dir, "base.apk");

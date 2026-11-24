@@ -1,6 +1,6 @@
-// Smart split tunneling: which sites are Iranian (the shipped lists), smart's routes, and save data's try of the
-// direct way through the proxy: an answer keeps it direct, a reset, silence or the filter's page sends it through the
-// VPN and teaches it's blocked. Local only, in a throwaway HOME.
+// Smart split tunneling: which sites are Iranian or Russian (the shipped lists), smart's routes, and save data's try of
+// the direct way through the proxy: an answer keeps it direct, a reset, silence or the filter's page sends it through
+// the VPN and teaches it's blocked. Local only, in a throwaway HOME.
 process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0"; // self-signed localhost cert for the fake upstream
 
 import net from "node:net";
@@ -10,11 +10,14 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
 
 // The shipped lists, read in a HOME that has none of its own
 const bare = mkdtempSync(path.join(os.tmpdir(), "foxhole-smart-"));
 const shipped = execFileSync(process.execPath, ["--input-type=module", "-e", `const m = await import(${JSON.stringify(new URL("../dist/smart.js", import.meta.url).href)}); console.log(m.iranian("www.digikala.com") && m.iranian("aparat.com") && m.iranian(undefined, "5.22.0.1") && !m.iranian("www.google.com"))`], { env: { ...process.env, HOME: bare, USERPROFILE: bare } });
 assert.equal(shipped.toString().trim(), "true", "the shipped lists, till new ones come");
+const shippedRu = execFileSync(process.execPath, ["--input-type=module", "-e", `const m = await import(${JSON.stringify(new URL("../dist/smart.js", import.meta.url).href)}); console.log(m.local("ru", "gosuslugi.ru") && m.local("ru", "vk.com") && m.local("ru", "browser.yandex") && m.local("ru", undefined, "77.88.8.8") && !m.local("ru", "www.google.com") && !m.local("ru", "www.digikala.com") && !m.local("ir", "vk.com"))`], { env: { ...process.env, HOME: bare, USERPROFILE: bare } });
+assert.equal(shippedRu.toString().trim(), "true", "Russia's shipped lists too, each country's its own");
 
 // Here, lists got lately (fresh, so nothing is downloaded): small ones, a sanctioned site among them
 const home = mkdtempSync(path.join(os.tmpdir(), "foxhole-smart-"));
@@ -25,9 +28,12 @@ mkdirSync(lists, { recursive: true });
 writeFileSync(path.join(lists, "iran-domains.txt"), "digikala.com\n");
 writeFileSync(path.join(lists, "iran-ips.txt"), "5.22.0.0/17\n2a01:5ec0::/29\n");
 writeFileSync(path.join(lists, "sanctioned.txt"), "sanctioned.example\n");
+writeFileSync(path.join(lists, "russia-domains.txt"), "vk.com\nyandex\n");
+writeFileSync(path.join(lists, "russia-ips.txt"), "77.88.0.0/18\n2a02:6b8::/32\n");
 
-const { listLines, rangesOf, under, iranian, sanctioned, filterAddress, siteOf, knownBlocked, learnBlocked, verdictOf, verdictText, tryText, wantOf } = await import("../dist/smart.js");
-const { useSplit, route, viaOf, wayOf, hits, splitOn, splitSummary, probeOn, SMART } = await import("../dist/split.js");
+const { listLines, rangesOf, under, iranian, local, sanctioned, filterAddress, siteOf, knownBlocked, learnBlocked, verdictOf, verdictText, tryText, wantOf } = await import("../dist/smart.js");
+const { useSplit, route, viaOf, wayOf, hits, splitOn, splitSummary, probeOn, smartKey, smartHits, countryOf, withCountry } = await import("../dist/split.js");
+const SMART = smartKey("ir"); // Iran's count
 const { parseSettings } = await import("../dist/settings.js");
 const { startProxy, netState, onNetState, NET_CUT, NET_OFF } = await import("../dist/proxy.js");
 const { traffic, keyOf, runsOut, count, save } = await import("../dist/traffic.js");
@@ -50,6 +56,52 @@ assert.ok(filterAddress("10.10.34.35") && !filterAddress("10.10.3.4"), "the filt
 assert.ok(filterAddress("2001:4188:2:600:10:10:34:36") && !filterAddress("2001:db8::10:10:3:4"), "and its IPv6 one");
 assert.deepEqual(["rr3---sn-4g5e.googlevideo.com", "www.bbc.co.uk", "x.com", "news.google.de", "localhost"].map(siteOf), ["googlevideo.com", "bbc.co.uk", "x.com", "google.de", "localhost"], "a name's site");
 console.log("ok - smart lists: shipped or got lately, Iranian by name and address, sanctioned, the filter's address, a name's site");
+
+// ── Russia's: by its domains (.ru, .su, .рф…), its list, and its addresses; Iran's sanctions aren't Russia's
+assert.deepEqual(listLines("+.yandex.ru\nfull:vk.com\n# x\n"), ["yandex.ru", "vk.com"], "Clash's +. dropped too");
+assert.ok(local("ru", "www.gosuslugi.ru") && local("ru", "forum.example.su") && local("ru", "xn--80ajghhoc2aj1c8b.xn--p1ai") && local("ru", "RU"), "its domains, .рф as punycode");
+assert.ok(local("ru", "m.vk.com") && local("ru", "browser.yandex") && !local("ru", "notvk.com"), "its list: a name and its subdomains");
+assert.ok(local("ru", undefined, "77.88.8.8") && local("ru", "2a02:6b8::1") && local("ru", undefined, "::ffff:77.88.8.8"), "its addresses, IPv4 mapped into IPv6 too");
+assert.ok(!local("ru", "www.google.com") && !local("ru", undefined, "8.8.8.8") && !local("ru", "shop.example.ir") && !local("ru", undefined, "5.22.0.1"), "not Russia's: Iran's neither");
+assert.ok(!local("ir", "m.vk.com") && !local("ir", "gosuslugi.ru") && !local("ir", undefined, "77.88.8.8"), "nor Iran's Russia's");
+assert.ok(sanctioned("dl.sanctioned.example", null) && sanctioned("dl.sanctioned.example", "ir") && !sanctioned("dl.sanctioned.example", "ru"), "the sanctions list is Iran's alone");
+console.log("ok - Russia's sites: its domains, its list and addresses, apart from Iran's");
+
+// ── the address lookup gives a BlockList's answers: both countries' shipped lists, at their ranges' edges and between
+const v4s = (n) => [n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255].join(".");
+const v6s = (n) => Array.from({ length: 8 }, (_, i) => ((n >> BigInt(16 * (7 - i))) & 0xffffn).toString(16)).join(":");
+const v6n = (a) => {
+  const [h, t] = a.split("::");
+  const hs = h ? h.split(":") : [];
+  const ts = t === undefined ? [] : t ? t.split(":") : [];
+  return [...hs, ...Array(8 - hs.length - ts.length).fill("0"), ...ts].reduce((n, g) => (n << 16n) | BigInt(parseInt(g, 16)), 0n);
+};
+for (const [file, every] of [["iran-ips.txt", 1], ["russia-ips.txt.gz", 9]]) {
+  const raw = readFileSync(new URL(`../dist/assets/lists/${file}`, import.meta.url));
+  const lines = listLines((file.endsWith(".gz") ? gunzipSync(raw) : raw).toString("utf8"));
+  const fast = rangesOf(lines);
+  const slow = new net.BlockList();
+  const probes = [];
+  lines.forEach((l, i) => {
+    const [a, b] = l.split("/");
+    slow.addSubnet(a, Number(b), net.isIPv4(a) ? "ipv4" : "ipv6");
+    if (i % every) return; // a BlockList's own answers are slow: Russia's every 9th range's edges
+    if (net.isIPv4(a)) {
+      const first = a.split(".").reduce((n, o) => n * 256 + Number(o), 0);
+      const last = first + 2 ** (32 - b) - 1;
+      for (const x of [first - 1, first, last, last + 1]) if (x >= 0 && x < 2 ** 32) probes.push(v4s(x), `::ffff:${v4s(x)}`);
+    } else {
+      const first = v6n(a);
+      const last = first + (1n << BigInt(128 - b)) - 1n;
+      for (const x of [first - 1n, first, last, last + 1n]) probes.push(v6s(x));
+    }
+  });
+  for (let i = 0; i < 3000; i++) probes.push(v4s(Math.floor(Math.random() * 2 ** 32)));
+  const wrong = probes.filter((a) => fast.check(a) !== slow.check(a, net.isIPv4(a) ? "ipv4" : "ipv6"));
+  assert.deepEqual(wrong.slice(0, 5), [], `${file}: as a BlockList answers (${probes.length} addresses)`);
+}
+assert.ok(!rangesOf(["1.2.3.0/33", "::/129", "1.2.3.4/8/9", "x/1"]).check("1.2.3.4"), "bad ranges skipped, not thrown on");
+console.log("ok - the address lookup: as a BlockList's, on Iran's and Russia's lists");
 
 // ── data by site, and when the month's data runs out at its rate
 assert.deepEqual(["rr3---sn-4g5e.googlevideo.com", "WWW.BBC.CO.UK.", "1.2.3.4", undefined].map(keyOf), ["googlevideo.com", "bbc.co.uk", "1.2.3.4", "(unnamed)"]);
@@ -90,11 +142,43 @@ assert.ok(knownBlocked("cdn.blocked.example"), "a blocked name's whole site is l
 assert.equal(route("img.blocked.example"), "vpn", "and isn't tried again");
 const s = parseSettings(JSON.stringify({ split: { default: "vpn", rules: [], smart: true, probe: "yes" } })).split;
 assert.deepEqual(s, { default: "vpn", rules: [], smart: true }, "settings keep smart and probe only when true");
+assert.deepEqual(parseSettings(JSON.stringify({ split: { default: "vpn", rules: [], smart: "ru", probe: true } })).split, { default: "vpn", rules: [], smart: "ru", probe: true }, "and Russia's");
+assert.deepEqual(parseSettings(JSON.stringify({ split: { default: "vpn", rules: [], smart: "xx" } })).split, { default: "vpn", rules: [] }, "no other country");
 assert.equal(wayOf("www.google.com"), "probe", "the check's way now: save data's try");
 const counted = hits.get("");
 assert.equal(wayOf("www.example.com"), "probe");
 assert.equal(hits.get(""), counted, "uncounted: a check isn't a connection");
 console.log("ok - smart routes: Iranian direct, rules first, save data tries the rest, blocked sites learned");
+
+// ── Russia's sites direct: the same, without save data, which stays as it was for Iran's next time
+assert.deepEqual([countryOf({ smart: true }), countryOf({ smart: "ru" }), countryOf({}), countryOf({ smart: "xx" })], ["ir", "ru", null, null], "the country picked");
+const both = { default: "vpn", rules: [], smart: true, probe: true };
+assert.deepEqual(withCountry(both, "ru"), { default: "vpn", rules: [], smart: "ru", probe: true }, "Russia's in place of Iran's, save data kept");
+assert.deepEqual(withCountry(both, null), { default: "vpn", rules: [], probe: true }, "none");
+assert.deepEqual(withCountry(withCountry(both, "ru"), "ir"), both, "and back");
+rules = { default: "vpn", rules: [{ match: "bank.example.ru", via: "vpn" }], smart: "ru", probe: true };
+const ruBefore = hits.get(smartKey("ru")) ?? 0;
+const irBefore = hits.get(SMART);
+assert.ok(splitOn() && !probeOn(), "Russia's need each site's name; save data is Iran's: nothing's tried");
+assert.equal(route("m.vk.com"), "direct", "a Russian site: direct");
+assert.equal(route("www.gosuslugi.ru"), "direct", "by its domain");
+assert.equal(route(undefined, "77.88.8.8"), "direct", "a Russian address, unnamed");
+assert.equal(route("bank.example.ru"), "vpn", "a rule wins over smart");
+assert.equal(route("www.digikala.com"), "vpn", "Iran's sites aren't Russia's");
+assert.equal(route("www.google.com"), "vpn", "the rest: the VPN, untried");
+assert.equal(viaOf("m.vk.com"), "direct", "a Russian site's lookup: direct too");
+assert.equal(viaOf("www.digikala.com"), "vpn");
+assert.equal(wayOf("www.example.com"), "vpn", "the check's way: no save data");
+assert.equal(hits.get(smartKey("ru")) - ruBefore, 3, "counted as Russia's");
+assert.equal(hits.get(SMART), irBefore, "not Iran's");
+assert.equal(smartHits(rules), hits.get(smartKey("ru")), "the count shown: the country picked's");
+assert.equal(splitSummary(rules), "Russian sites direct", "the main screen says so");
+assert.equal(splitSummary({ ...rules, rules: [{ match: "x.example", via: "direct" }] }), "Russian sites direct, 1 site direct");
+rules = { default: "direct", rules: [], smart: "ru" };
+assert.equal(route("m.vk.com"), "direct", "everything direct: smart decides nothing");
+assert.equal(hits.get(smartKey("ru")) - ruBefore, 3);
+assert.equal(splitSummary(rules), "all direct");
+console.log("ok - Russia's sites direct: by its lists, rules first, no save data, counted apart");
 
 // ── blocked or sanctioned? A site's tries, directly and through the VPN (null: not tried)
 const ok = { status: 200 };
@@ -126,6 +210,16 @@ assert.deepEqual([wantOf("blocked"), wantOf("sanctioned"), wantOf("partly"), wan
 assert.deepEqual([tryText(ok), tryText(no), tryText({ fail: "cut" }), tryText(null)], ["opens", "refused (403)", "cut off", "not tried"]);
 assert.match(verdictText("unknown", ok, null)[1], /Connect/, "unconnected: why it can't tell");
 assert.match(verdictText("down", null, { fail: "silent" })[1], /^Not through/, "untried directly: says only the VPN");
+// with Russia's sites picked: Russia's filter and sanctions, and Iran's list says nothing
+const vr = (direct, vpn, site = "some.example") => verdictOf(site, direct, vpn, "ru");
+assert.equal(vr(ok, ok, "chat.sanctioned.example"), "open", "Iran's sanctions list isn't Russia's");
+assert.equal(vr(null, null, "x.sanctioned.example"), "unknown");
+assert.equal(vr({ fail: "silent" }, no, "www.sanctioned.example"), "blocked", "dropped directly, answered through the VPN");
+assert.equal(vr(no, ok), "sanctioned", "refused directly, let in through the VPN");
+assert.deepEqual(verdictText("blocked", { fail: "cut" }, ok, "ru"), ["Blocked in Russia", "It opens only through the VPN."]);
+assert.deepEqual(verdictText("sanctioned", no, ok, "ru"), ["Refuses Russia (sanctions)", "It turns Russian addresses away: it needs the VPN."]);
+assert.match(verdictText("open", ok, ok, "ru")[1], /slows some sites down/, "an open site may still be slowed down");
+assert.deepEqual(verdictText("blocked", { fail: "cut" }, ok), ["Blocked by Iran's filter", "It opens only through the VPN."], "Iran's, or none picked: as before");
 console.log("ok - blocked or sanctioned: the filter, sanctions, open, down, and what can't be told");
 
 // ── save data through the proxy: a fake VPN upstream that counts its tunnels, and "sites" on 127.0.0.1:443 that

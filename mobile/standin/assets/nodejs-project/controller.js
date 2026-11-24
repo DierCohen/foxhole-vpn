@@ -83,7 +83,7 @@ function base() {
     fwHint: null,
     settingsNote: null,
     split: {
-      default: "vpn", defaultHits: 0, smart: true, probe: false, smartHits: 0,
+      default: "vpn", defaultHits: 0, smart: "ir", probe: false, smartHits: 0, // smart: "ir", "ru" or null
       rules: [
         { match: "bank.example.ir", via: "direct", hits: 12, app: null },
         { match: "*.example.com", via: "vpn", hits: 3, app: null },
@@ -251,13 +251,13 @@ function stamp(msg) {
   return logLines[logLines.length - 1];
 }
 
-/** src/split.ts splitSummary: "3 sites direct", "Iranian sites direct, 1 site direct", or null when nothing is split. */
+/** src/split.ts splitSummary: "3 sites direct", "Iranian sites direct, 1 site direct", "Russian sites direct", or null when nothing is split. */
 function splitSummary(sp) {
   const off = sp.rules.filter((r) => r.via !== sp.default);
   const apps = off.filter((r) => r.app).length;
   const count = (n, what) => (n ? `${n} ${what}${n === 1 ? "" : "s"}` : "");
   const sites = [count(off.length - apps, "site"), count(apps, "app")].filter(Boolean).join(", ");
-  if (sp.smart) return [sp.probe ? "smart, saving data" : "Iranian sites direct", sites && `${sites} direct`].filter(Boolean).join(", ");
+  if (sp.smart && sp.default === "vpn") return [sp.smart === "ru" ? "Russian sites direct" : sp.probe ? "smart, saving data" : "Iranian sites direct", sites && `${sites} direct`].filter(Boolean).join(", ");
   if (sp.default === "vpn") return sites ? `${sites} direct` : null;
   return sites ? `only ${sites} via VPN` : "all direct";
 }
@@ -394,8 +394,8 @@ export class Controller extends EventEmitter {
   async setSplitDefault(v) {
     this.#set({ split: { default: v } });
   }
-  async setSmart(smart, probe = this.#s.split.probe) {
-    this.#set({ split: { smart, probe: smart && probe } });
+  async setSmart(country, probe = this.#s.split.probe) {
+    this.#set({ split: { smart: country === "ir" || country === "ru" ? country : null, probe } });
   }
 
   // Split tunneling's rules, as controller.js addRule (roughly: an app by its name or id, else a site)

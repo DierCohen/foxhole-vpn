@@ -666,14 +666,25 @@ code { padding: 1px 6px; border-radius: 6px; background: rgba(255, 255, 255, 0.0
 }
 .rule .m.app .app-ico { margin-inline-end: 8px; vertical-align: -4px; }
 .chip-btn:hover { background: rgba(255, 255, 255, 0.1); color: var(--ink); transform: translateY(-1px); }
-/* Smart: Iranian sites direct, and save data */
+/* Smart: a country's sites direct (none, Iran's or Russia's), and save data with Iran's */
 .smart { display: flex; flex-direction: column; gap: 14px; margin-top: 14px; padding: 14px 16px; border-radius: 18px;
   background: linear-gradient(135deg, rgba(255, 194, 71, 0.1), rgba(255, 122, 26, 0.06)); box-shadow: inset 0 0 0 1px rgba(255, 194, 71, 0.2), 0 16px 40px -26px var(--amber); }
 .smart .row-line { gap: 14px; }
 .smart .row-line > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 12.5px; color: var(--ink-3); }
 .smart b { color: var(--ink); font-size: 13.5px; }
 .smart .dot { flex: none; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; color: var(--amber); background: rgba(255, 194, 71, 0.12); }
+.smart .lead { flex: none; display: grid; }
+.smart .lead > * { animation: pop 0.5s var(--spring); }
 .smart [data-tone="warn"] { color: var(--amber); }
+/* the picker under its words, the box's whole width, its options shared out alike; none's thumb a quiet grey, a
+   country's the box's amber */
+.smart .seg { display: grid; align-self: stretch; margin-top: -4px; }
+#smart[data-v="0"] .thumb { background: rgba(255, 255, 255, 0.1); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12); }
+#smart[data-v="0"] button:nth-of-type(1) { color: var(--ink); }
+/* save data with Russia's: greyed, its words still readable */
+.smart .row-line.off .dot { color: var(--ink-3); background: rgba(255, 255, 255, 0.06); }
+.smart .row-line.off b { color: var(--ink-2); }
+#smart[data-v="2"] .thumb { background: linear-gradient(135deg, var(--amber), var(--fox)); box-shadow: 0 6px 18px -6px var(--fox), inset 0 1px 0 rgba(255, 255, 255, 0.4); }
 /* Shield: block lists, laid out as Windscribe's R.O.B.E.R.T. */
 .shield-info { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; border-radius: 16px; font-size: 12.5px; line-height: 1.5; color: var(--ink-2);
   background: rgba(255, 255, 255, 0.035); box-shadow: inset 0 0 0 1px var(--line); }

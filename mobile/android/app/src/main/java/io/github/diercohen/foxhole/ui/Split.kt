@@ -66,8 +66,8 @@ import kotlinx.coroutines.delay
 import org.json.JSONObject
 
 // Split tunneling (index.html #sheet-split; app.js renderSplit, drawRecent, checkTyped, drawCheck): the way of
-// everything else, Iranian sites direct and saving data, adding a site or app (its check, the sites seen lately, the
-// apps), and the rules; and the app picker (#apps-modal; app.js openPicker, drawPicker).
+// everything else, a country's sites direct (none, Iran's or Russia's) and saving data, adding a site or app (its
+// check, the sites seen lately, the apps), and the rules; and the app picker (#apps-modal; app.js openPicker, drawPicker).
 
 /** What the sheet holds while it's open: what's typed, and the typed site's check. */
 class SplitDraft {
@@ -225,13 +225,20 @@ fun ColumnScope.Split(s: State, nav: Nav) {
   }
 }
 
-/** Iranian sites direct, and saving data (index.html #split-smart; style.css .smart). */
+/** Smart's countries, as the core names them: none, Iran's sites direct, Russia's (controller.js setSmart). */
+private val COUNTRIES = listOf(null, "ir", "ru")
+
+/**
+ * A country's sites direct, picked of none, Iran's and Russia's, its flag leading; and saving data, with Iran's
+ * (index.html #split-smart; style.css .smart).
+ */
 @Composable
 private fun Smart(s: State, modifier: Modifier) {
   val p = LocalPalette.current
   val w = LocalWords.current
   val sp = s.split
   val shape = RoundedCornerShape(18.dp)
+  val dot = Modifier.size(36.dp).background(p.amber.copy(alpha = 0.12f), CircleShape)
   Column(
     modifier.fillMaxWidth().boxShadow(shape, 16.dp, 40.dp, (-26).dp, p.amber)
       .background(linear(135f, p.amber.copy(alpha = 0.1f), Color(0xFFFF7A1A).copy(alpha = 0.06f)), shape)
@@ -239,36 +246,80 @@ private fun Smart(s: State, modifier: Modifier) {
       .padding(horizontal = 16.dp, vertical = 14.dp),
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
-    SmartRow(
-      { Flag("IR", 36.dp) }, w.t("Iranian sites direct"),
-      w.t("Iran's banks, shops and other sites skip the VPN, on Iran's cheaper data.{}", if (sp.smart && sp.smartHits > 0) w.t(" · {} matched", sp.smartHits) else ""),
-      null, sp.smart,
-    ) { Client.fire("setSmart", !sp.smart) }
-    if (sp.smart) {
+    val matched = if (sp.smart != null && sp.smartHits > 0) w.t(" · {} matched", sp.smartHits) else ""
+    // the picker under its words, 10 dp below them as the window's (style.css .smart .seg)
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
       SmartRow(
         {
-          Box(Modifier.size(36.dp).background(p.amber.copy(alpha = 0.12f), CircleShape), contentAlignment = Alignment.Center) {
-            Ico(R.drawable.ic_spark, tint = p.amber)
+          // the country's flag, or a globe for none, popping in as it changes (style.css .smart .lead)
+          val pop = remember(sp.smart) { Animatable(0f) }
+          LaunchedEffect(sp.smart) { pop.animateTo(1f, tween(500, easing = Spring)) }
+          Box(
+            Modifier.graphicsLayer {
+              alpha = pop.value.coerceIn(0f, 1f)
+              translationY = (1f - pop.value) * -8.dp.toPx()
+              val k = 0.96f + 0.04f * pop.value
+              scaleX = k
+              scaleY = k
+            },
+          ) {
+            val c = sp.smart
+            if (c != null) Flag(c.uppercase(), 36.dp)
+            else Box(dot, contentAlignment = Alignment.Center) { Ico(R.drawable.ic_globe, tint = p.amber) }
           }
         },
+        w.t("Your country's sites direct"),
+        when (sp.smart) {
+          "ir" -> w.t("Iran's banks, shops and other sites skip the VPN, on Iran's cheaper data.{}", matched)
+          "ru" -> w.t("Russia's banks, Gosuslugi and other sites skip the VPN: many turn foreign IPs away.{}", matched)
+          else -> w.t("Pick your country: its banks, shops and other sites skip the VPN.")
+        },
+        null,
+      )
+      // the box's whole width, its options shared out alike; none's thumb a quiet grey, a country's the box's amber
+      val picked = COUNTRIES.indexOf(sp.smart).coerceAtLeast(0)
+      Seg(
+        listOf(null to w.t("Off"), null to w.t("Iran"), null to w.t("Russia")), picked, { Client.fire("setSmart", COUNTRIES[it]) },
+        Modifier.fillMaxWidth(),
+        dim = picked == 0, padX = 16.dp, padY = 7.dp, size = 12.5f, fill = true,
+        thumb = linear(135f, p.amber, p.fox), thumbGlow = p.fox, pickedInk = Color(0xFF08100D), glowY = 6.dp, glowBlur = 18.dp,
+      )
+    }
+    if (sp.smart == "ir") {
+      SmartRow(
+        { Box(dot, contentAlignment = Alignment.Center) { Ico(R.drawable.ic_spark, tint = p.amber) } },
         w.t("Save data"),
         w.t("Other sites go direct too where they open; blocked ones use the VPN. Your internet provider sees which sites you visit."),
         null, sp.probe,
-      ) { Client.fire("setSmart", true, !sp.probe) }
+      ) { Client.fire("setSmart", "ir", !sp.probe) }
+    } else if (sp.smart == "ru") {
+      // with Russia's, greyed and without its switch, saying why: Russia slows sites down, which a try can't see (smart.ts)
+      SmartRow(
+        {
+          Box(Modifier.size(36.dp).background(Color.White.copy(alpha = 0.06f), CircleShape), contentAlignment = Alignment.Center) {
+            Ico(R.drawable.ic_spark, tint = p.ink3)
+          }
+        },
+        w.t("Save data"),
+        w.t("Iran only: Russia slows sites down more than it blocks them, and a direct try can't catch that."),
+        null,
+        off = true,
+      )
     }
   }
 }
 
+/** A row of the smart box: its lead, its words (`off`: its title greyed), and (`on`) its switch. */
 @Composable
-private fun SmartRow(lead: @Composable () -> Unit, title: String, hint: String, tone: Color?, on: Boolean, onClick: () -> Unit) {
+private fun SmartRow(lead: @Composable () -> Unit, title: String, hint: String, tone: Color?, on: Boolean? = null, off: Boolean = false, onClick: () -> Unit = {}) {
   val p = LocalPalette.current
   Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
     lead()
     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-      CssText(title, style = baseText().css(13.5f, 700, p.ink))
+      CssText(title, style = baseText().css(13.5f, 700, if (off) p.ink2 else p.ink))
       CssText(hint, style = baseText().css(12.5f, 400, tone ?: p.ink3))
     }
-    Switch(on, title, onClick = onClick)
+    if (on != null) Switch(on, title, onClick = onClick)
   }
 }
 

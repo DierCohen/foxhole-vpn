@@ -12,7 +12,7 @@ import { loadSettings, saveSettings, proxyHost, validPort, loginFor, telegramLin
 import { qrLines } from "./qr.js";
 import { SHARE_PORT, serveShare, shareData, shareLink, parseShared, sharedWhat, importPlan, type ShareServer } from "./share.js";
 import { traffic, runsOut, sizeOf } from "./traffic.js";
-import { knownBlocked, sanctioned, verdictOf, verdictText, tryText, wantOf } from "./smart.js";
+import { knownBlocked, sanctioned, verdictOf, verdictText, tryText, wantOf, type Country as SmartCountry } from "./smart.js";
 import { forgetToken } from "./tokenserver.js";
 import { AlreadySignedIn, FIREFOX, LOW_DATA, authFor, loadAccounts, peekFirefox, saveAccounts, signOut, takeSent, withFirefox, withOwn, withSent, without, type Accounts } from "./accounts.js";
 import { desktopApp, signInWindow, type FxaLogin } from "./fxalogin.js";
@@ -21,7 +21,7 @@ import { fetchUsage, type Usage } from "./guardian.js";
 import { startProxy, onProxyWarning, checkSite, checkVpn, netState, onNetState, reach, watchReach, NET_CUT, type ProxyHandle, type Reach } from "./proxy.js";
 import { startSmartDns, smartDnsHost, smartDnsProblem, type SmartDns } from "./smartdns.js";
 import { log, logLines, onLog } from "./log.js";
-import { useSplit, splitOn, splitSummary, parseRule, parseSite, appOf, wayOf, hits, recentSites, SMART, type Split, type Via } from "./split.js";
+import { useSplit, splitOn, splitSummary, parseRule, parseSite, appOf, wayOf, hits, recentSites, countryOf, withCountry, smartKey, type Split, type Via } from "./split.js";
 import { useBlocker, blockerOf, refreshBlocker, onBlockerChange, listState, LIST_IDS, type Blocker, type ListId } from "./blocker.js";
 import { useYoutube, onYoutubeNotice, forgetRefusers } from "./youtube.js";
 import { listApps } from "./apps.js";
@@ -2036,14 +2036,16 @@ export class Tui {
       case "backspace":
         if (sel >= 1 && sel <= n) return this.#saveSplit({ ...sp, rules: sp.rules.filter((_, i) => i !== sel - 1) });
         break;
-      case "i": {
-        // smart: Iranian sites direct (smart.ts); its save data stays as it was for the next time
+      case "i":
+      case "r": {
+        // smart: Iran's (i) or Russia's (r) sites direct (smart.ts), the one picked's key again for none; save data
+        // stays as it was for Iran's next time
         if (sp.default !== "vpn") break;
-        const { smart, ...rest } = sp;
-        return this.#saveSplit(smart ? rest : { ...rest, smart: true });
+        const c: SmartCountry = key.name === "i" ? "ir" : "ru";
+        return this.#saveSplit(withCountry(sp, countryOf(sp) === c ? null : c));
       }
       case "s": {
-        if (sp.default !== "vpn" || !sp.smart) break;
+        if (sp.default !== "vpn" || countryOf(sp) !== "ir") break;
         const { probe, ...rest } = sp;
         this.#saveSplit(probe ? rest : { ...rest, probe: true });
         if (!probe) this.#splitNote = dim("Other sites are tried directly first: your provider sees which.");
@@ -2123,8 +2125,9 @@ export class Tui {
     this.#render();
     const got = await checkSite(vpn ? this.#conn : null, site);
     if (this.#splitEdit === null || parseSite(this.#splitEdit) !== site) return; // typed over meanwhile
-    const verdict = verdictOf(site, got.direct, got.vpn);
-    const [title, more] = verdictText(verdict, got.direct, got.vpn);
+    const country = countryOf(this.#settings.split); // Russia's picked: Russia's filter, and no Iranian sanctions
+    const verdict = verdictOf(site, got.direct, got.vpn, country);
+    const [title, more] = verdictText(verdict, got.direct, got.vpn, country);
     const want = wantOf(verdict);
     const now = wayOf(site);
     this.#checked = want && now !== "probe" && now !== want ? { site, via: want } : null;
@@ -2481,7 +2484,7 @@ export class Tui {
       if (sp.default !== "vpn") this.#dataNote = yellow("Everything not listed goes direct already: see Split tunneling.");
       else if (sp.rules.some((r) => r.match === site)) this.#dataNote = yellow(`${site} has a rule already: see Split tunneling.`);
       // blocked here (save data found it so), or refusing Iran: direct, it would stop working
-      else if (knownBlocked(site) || sanctioned(site)) this.#dataNote = yellow(`${site} doesn't open direct here: it stays on the VPN.`);
+      else if (knownBlocked(site) || sanctioned(site, countryOf(sp))) this.#dataNote = yellow(`${site} doesn't open direct here: it stays on the VPN.`);
       else {
         this.#saveSplit({ ...sp, rules: [...sp.rules, { match: site, via: "direct" }] });
         this.#dataNote = green(`✓ ${site} goes direct now`) + dim(": new connections skip the VPN.");
@@ -2839,7 +2842,9 @@ export class Tui {
       ...sp.rules.map((r) => ({ label: r.match, way: way(r.via), took: took(r.match) })),
       { label: e !== null ? (e.length > 33 ? `…${e.slice(-32)}` : e) + cyan("▏") : dim("+ add a site or app"), way: "", took: "" }, // typing: its end shows
     ];
-    const room = Math.max(3, frameHeight - 13); // what fits beside the popup's other lines
+    // smart's line, with save data's under it for Iran's, or why there's none for Russia's
+    const country = sp.default === "vpn" && e === null ? countryOf(sp) : null;
+    const room = Math.max(3, frameHeight - 13 - (country ? 1 : 0)); // what fits beside the popup's other lines
     const { start, slice } = window(this.#splitSel, all.length, room);
     this.#splitStart = start;
     this.#splitShown = slice.length;
@@ -2861,10 +2866,20 @@ export class Tui {
               ? [dim("A site covers its subdomains; the most specific rule wins."), dim("Direct sites see your real IP. Applies to new connections.")]
               : [dim(`A new site or app goes ${sp.default === "vpn" ? "direct" : "through the VPN"}: unlike the rest.`), ""];
     const tick = (on: boolean | undefined, what: string, key: string) => `${on ? green("✓") : dim("○")} ${what} ${dim(`(${under(key)})`)}`;
-    // smart (smart.ts) only decides with everything else through the VPN
+    const pick = (on: boolean, what: string, key: string) => `${on ? green("●") : dim("○")} ${what} ${dim(`(${under(key)})`)}`;
+    // smart (smart.ts) only decides with everything else through the VPN: a country's sites direct, one at most; save
+    // data under Iran's, as its own; with Russia's, why there's none
+    const lead = "Your country's sites direct  ";
     const smart =
       sp.default === "vpn" && e === null
-        ? [`${tick(sp.smart, "Iranian sites direct", "i")}${sp.smart ? `   ${tick(sp.probe, "Save data", "s")}   ${took(SMART)}` : ""}`]
+        ? [
+            `${lead}${pick(country === "ir", "Iran", "i")}  ${pick(country === "ru", "Russia", "r")}${country ? `  ${took(smartKey(country))}` : ""}`,
+            ...(country === "ir"
+              ? [" ".repeat(lead.length) + tick(sp.probe, "Save data", "s")]
+              : country === "ru"
+                ? [dim("No save data for Russia: it slows sites, which a try can't catch.")]
+                : []),
+          ]
         : [];
     return box(
       ["", ...rows, "", ...smart, ...help, this.#splitNote, "", dim("↑↓ select · enter VPN/direct · a add · p apps · x del · esc close")],

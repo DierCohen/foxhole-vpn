@@ -1,5 +1,18 @@
 package io.github.diercohen.foxhole.ui
 
+import android.content.Context
+import androidx.compose.runtime.MutableState
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalContext
+import kotlin.math.roundToInt
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -144,12 +157,15 @@ fun Home(s: State, nav: Nav) {
   var focused by remember { mutableStateOf(false) }
   // whether a TV's remote is in the home screen (not in a sheet, nor nowhere)
   val remote = Modifier.onFocusChanged { focused = it.hasFocus }.focusGroup()
+  // a phone's Update button (only an arrow), in the window, and whether a toast is up: for its popover (UpdateTip)
+  val pill = remember { mutableStateOf<Rect?>(null) }
+  val toasting = remember { mutableStateOf(false) }
   if (screen.phone) {
     // a phone's: one column that scrolls, the title bar on top of it, glass once the page is under it
     Box(Modifier.fillMaxSize().then(remote)) {
       Column(Modifier.fillMaxSize().scrolls(scroll).windowInsetsPadding(WindowInsets.safeDrawing)) {
         Spacer(Modifier.height(60.dp))
-        Box(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 14.dp)) { Hero(s, nav, orbFocus) }
+        Box(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 14.dp)) { Hero(s, nav, orbFocus, toasting) }
       }
       val d = LocalDensity.current.density
       Column(Modifier.fillMaxWidth()) {
@@ -157,8 +173,9 @@ fun Home(s: State, nav: Nav) {
         Box(
           Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
             .drawBehind { drawRect(BAR, alpha = (scroll.value / (40f * d)).coerceIn(0f, 1f)) },
-        ) { TitleBar(s, nav) }
+        ) { TitleBar(s, nav, pill) }
       }
+      UpdateTip(s, nav, pill.value, toasting.value)
     }
   } else {
     // a TV's: the title bar, and under it a column that scrolls
@@ -191,7 +208,7 @@ fun Home(s: State, nav: Nav) {
  * way whole, in turn (app.js fitBar): the wordmark, the data's words, the logo.
  */
 @Composable
-private fun TitleBar(s: State, nav: Nav) {
+private fun TitleBar(s: State, nav: Nav, pill: MutableState<Rect?>? = null) {
   val screen = LocalScreen.current
   val phone = screen.phone
   val height = if (phone) 60.dp else 68.dp
@@ -205,14 +222,17 @@ private fun TitleBar(s: State, nav: Nav) {
       if (need <= c.maxWidth) break
       level++
     }
-    val row = subcompose("bar") { BarItems(s, nav, level, measuring = false) }.map { it.measure(c.copy(minWidth = c.maxWidth)) }
+    val row = subcompose("bar") { BarItems(s, nav, level, measuring = false, pill) }.map { it.measure(c.copy(minWidth = c.maxWidth)) }
     layout(c.maxWidth, c.maxHeight) { row.forEach { it.place(0, (c.maxHeight - it.height) / 2) } }
   }
 }
 
-/** The bar's items at a fit `level` (0: all; 1: no wordmark; 2: no data words; 3: no logo). Measuring: in a row of their own sizes. */
+/**
+ * The bar's items at a fit `level` (0: all; 1: no wordmark; 2: no data words; 3: no logo). Measuring: in a row of their
+ * own sizes. `pill` is told where the Update button is.
+ */
 @Composable
-private fun BarItems(s: State, nav: Nav, level: Int, measuring: Boolean) {
+private fun BarItems(s: State, nav: Nav, level: Int, measuring: Boolean, pill: MutableState<Rect?>? = null) {
   val screen = LocalScreen.current
   val phone = screen.phone
   val gap = if (phone) 6.dp else 10.dp
@@ -223,7 +243,7 @@ private fun BarItems(s: State, nav: Nav, level: Int, measuring: Boolean) {
   ) {
     if (level < 3) Brand(phone, word = level < 1)
     if (!measuring) Spacer(Modifier.weight(1f))
-    s.update?.let { UpdatePill(it, phone, nav) }
+    s.update?.let { UpdatePill(it, phone, nav, if (pill != null) Modifier.onGloballyPositioned { c -> pill.value = c.boundsInRoot() } else Modifier) }
     DataChip(s, phone, words = level < 2, nav)
     AccountChip(s, phone, nav)
     val w = LocalWords.current
@@ -320,22 +340,15 @@ private fun AccountChip(s: State, phone: Boolean, nav: Nav) {
 
 /** The title bar's Update button (style.css .pill.update): it fills as the update downloads. */
 @Composable
-private fun UpdatePill(up: Update, phone: Boolean, nav: Nav) {
+private fun UpdatePill(up: Update, phone: Boolean, nav: Nav, modifier: Modifier = Modifier) {
   val p = LocalPalette.current
   val w = LocalWords.current
   val clock = LocalClock.current
   val shape = RoundedCornerShape(if (phone) 13.dp else 14.dp)
-  val text = when {
-    up.phase == "downloading" -> w.t("Downloading {}%", up.progress ?: 0)
-    up.phase == "installing" -> w.t("Installing…")
-    up.error != null && up.file != null -> w.t("Install update")
-    up.error != null -> w.t("Update failed · retry")
-    up.ready -> w.t("Install update")
-    else -> w.t("Update to {}", up.version)
-  }
+  val text = updateWords(up, w, w.t("Update to {}", up.version))
   val rtl = LocalType.current.rtl
   Row(
-    Modifier.height(if (phone) 38.dp else 40.dp).then(if (phone) Modifier.width(38.dp) else Modifier)
+    modifier.height(if (phone) 38.dp else 40.dp).then(if (phone) Modifier.width(38.dp) else Modifier)
       .tap(13.dp, label = text) { nav.update(up) }
       .dropShadow(shape) {
         // its glow, pulsing softly (not while it works: style.css glowPulse)
@@ -363,10 +376,166 @@ private fun UpdatePill(up: Update, phone: Boolean, nav: Nav) {
   }
 }
 
+/** What the Update button does now (app.js "update"'s words): downloading, installing, failed; else `get`. */
+private fun updateWords(up: Update, w: Words, get: String): String = when {
+  up.phase == "downloading" -> w.t("Downloading {}%", up.progress ?: 0)
+  up.phase == "installing" -> w.t("Installing…")
+  up.error != null && up.file != null -> w.t("Install update")
+  up.error != null -> w.t("Update failed · retry")
+  up.ready -> w.t("Install update")
+  else -> get
+}
+
+// ── The Update button's popover ─────────────────────────────────────────────────────────────
+
+/** The version whose popover was closed (Foxhole's preferences): a newer one's shows again. */
+private const val TIP_CLOSED = "updateTipClosed"
+
+/** The popover's ground, the arrow's too: solid, so where they meet doesn't show. */
+private val TIP_BG = Color(0xFF120E1D)
+
+/** Its corners' radius: the arrow keeps clear of them (Radix's arrowPadding). */
+private val TIP_RADIUS = 16.dp
+
+/** Its arrow (style.css .popover-arrow): wide and high, and how far below the button its tip is (Radix's sideOffset). */
+private val ARROW_W = 20.dp
+private val ARROW_H = 9.dp
+private val TIP_GAP = 6.dp
+
+/**
+ * While there's an update, a popover under a phone's Update button says so, the button being only an arrow there (a
+ * TV's and a tablet's have its words, and no popover, as a wide window's: app.js renderUpdateTip), as Radix's Popover lays one out: below
+ * it, centered on it, kept 12 dp inside the screen, its arrow on the button's middle wherever the box had to go. A tap
+ * on it does what the button does; its × hides it till a newer version. It comes a moment after the home screen, and
+ * steps aside while something's over it or a toast is up.
+ */
+@Composable
+private fun UpdateTip(s: State, nav: Nav, pill: Rect?, toasting: Boolean) {
+  val p = LocalPalette.current
+  val w = LocalWords.current
+  val context = LocalContext.current
+  val prefs = remember { context.getSharedPreferences("foxhole", Context.MODE_PRIVATE) }
+  var closed by remember { mutableStateOf(prefs.getString(TIP_CLOSED, null)) }
+  var settled by remember { mutableStateOf(false) }
+  LaunchedEffect(Unit) {
+    delay(1200) // the hero's risen in
+    settled = true
+  }
+  val now = s.update
+  val on = settled && now != null && pill != null && now.version != closed && s.signedIn && nav.top == null && !toasting
+  // Radix's slideUpAndFade: 400 ms on (0.16, 1, 0.3, 1), from the arrow; out quicker
+  val k by animateFloatAsState(if (on) 1f else 0f, tween(if (on) 400 else 150, easing = Out), label = "tip")
+  // what it says as it goes (the update gone, it fades out with the last one)
+  val last = remember { arrayOfNulls<Update>(1) }
+  if (now != null) last[0] = now
+  val up = last[0] ?: return
+  if (pill == null || (k <= 0.001f && !on)) return
+  val title = w.t("Foxhole {} is out", up.version)
+  val action = updateWords(up, w, w.t("Update now"))
+  var origin by remember { mutableStateOf(Offset.Zero) }
+  Layout(
+    content = {
+      val shape = RoundedCornerShape(TIP_RADIUS)
+      Row(
+        Modifier.boxShadow(shape, 18.dp, 40.dp, (-18).dp, Color.Black.copy(alpha = 0.9f))
+          .boxShadow(shape, 0.dp, 30.dp, (-14).dp, p.fox2.copy(alpha = 0.7f))
+          .background(TIP_BG, shape)
+          .insetShadow(shape, 0.dp, 0.dp, 1.dp, tipEdge(p))
+          .tap(TIP_RADIUS, enabled = on, label = "$title. $action") { nav.update(up) }
+          .padding(start = 10.dp, end = 4.dp, top = 9.dp, bottom = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        val badge = RoundedCornerShape(11.dp)
+        Box(
+          Modifier.size(34.dp).boxShadow(badge, 6.dp, 16.dp, (-6).dp, p.fox2).background(linear(135f, p.fox, p.fox2), badge)
+            .insetShadow(badge, 1.dp, 0.dp, 0.dp, Color.White.copy(alpha = 0.3f)),
+          contentAlignment = Alignment.Center,
+        ) { Ico(R.drawable.ic_up, size = 17.dp, tint = Color.White) }
+        Column(Modifier.weight(1f, fill = false)) {
+          CssText(title, style = baseText().css(13.5f, 700, p.ink, lineHeight = 1.3f))
+          CssText(action, style = baseText().css(12.5f, 650, Color(0xFFFFB27A), lineHeight = 1.3f).merge(TextStyle(fontFeatureSettings = "tnum")), maxLines = 1)
+        }
+        Box(
+          Modifier.size(36.dp).tap(12.dp, enabled = on, label = w.t("Close")) {
+            closed = up.version
+            prefs.edit().putString(TIP_CLOSED, up.version).apply()
+          },
+          contentAlignment = Alignment.Center,
+        ) { Ico(R.drawable.ic_close, size = 15.dp, tint = p.ink3) }
+      }
+      val edge = tipEdge(p)
+      Canvas(Modifier.size(ARROW_W, ARROW_H)) { tipArrow(edge) }
+    },
+    modifier = Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInRoot() },
+  ) { ms, c ->
+    val pad = 12.dp.roundToPx() // Radix's collisionPadding
+    val box = ms[0].measure(Constraints(maxWidth = minOf(c.maxWidth - 2 * pad, 320.dp.roundToPx())))
+    val arrow = ms[1].measure(Constraints())
+    val r = pill.translate(-origin)
+    // under the button, centered on it, shifted to stay on screen
+    val mid = r.center.x
+    val x = (mid - box.width / 2f).roundToInt().coerceIn(pad, maxOf(pad, c.maxWidth - pad - box.width))
+    val y = (r.bottom + TIP_GAP.toPx() + ARROW_H.toPx()).roundToInt()
+    // the arrow on the button's middle, clear of the corners; its base over the box's top edge
+    val inset = TIP_RADIUS.roundToPx()
+    val ax = (mid - arrow.width / 2f).roundToInt().coerceIn(x + inset, maxOf(x + inset, x + box.width - inset - arrow.width))
+    val ay = y - arrow.height + 1.dp.roundToPx()
+    val from = TransformOrigin((ax + arrow.width / 2f - x) / box.width, 0f)
+    layout(c.maxWidth, c.maxHeight) {
+      // place, not placeRelative: x is the window's, in Persian too
+      box.placeWithLayer(x, y) {
+        val f = k.coerceIn(0f, 1f)
+        alpha = f
+        scaleX = 0.96f + 0.04f * f
+        scaleY = scaleX
+        translationY = (1f - f) * 4.dp.toPx()
+        transformOrigin = from
+      }
+      arrow.placeWithLayer(ax, ay) {
+        val f = k.coerceIn(0f, 1f)
+        alpha = f
+        scaleX = 0.96f + 0.04f * f
+        scaleY = scaleX
+        translationY = (1f - f) * 4.dp.toPx()
+        transformOrigin = TransformOrigin(0.5f, 1f)
+      }
+    }
+  }
+}
+
+/** The popover's edge (style.css .popover's border): the fox's color, faint. */
+private fun tipEdge(p: Palette) = mix(p.fox, 0.4f, TIP_BG)
+
+/**
+ * The popover's arrow (style.css .popover-arrow, the same path): a triangle up to a rounded tip, its sides curving into the
+ * box's top edge. Its bottom lies over that edge, which it hides there; its sides carry the edge on.
+ */
+private fun DrawScope.tipArrow(edge: Color) {
+  val u = size.width / 20f // the path's units: 20 by 9
+  val side = Path().apply {
+    moveTo(0f, 8.5f * u)
+    quadraticTo(2f * u, 8.5f * u, 3.17f * u, 7.41f * u)
+    lineTo(7.81f * u, 3.05f * u)
+    quadraticTo(10f * u, 1f * u, 12.19f * u, 3.05f * u)
+    lineTo(16.83f * u, 7.41f * u)
+    quadraticTo(18f * u, 8.5f * u, 20f * u, 8.5f * u)
+  }
+  // down past the edge's last, partly lit pixel (the canvas doesn't clip it)
+  val fill = Path().apply {
+    addPath(side)
+    lineTo(20f * u, 10.5f * u)
+    lineTo(0f, 10.5f * u)
+    close()
+  }
+  drawPath(fill, TIP_BG)
+  drawPath(side, edge, style = Stroke(1.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+}
+
 // ── The hero: the orb, what's on, the mode switch, the cards ─────────────────────────────────
 
 @Composable
-private fun Hero(s: State, nav: Nav, orbFocus: FocusRequester) {
+private fun Hero(s: State, nav: Nav, orbFocus: FocusRequester, toasting: MutableState<Boolean>? = null) {
   val screen = LocalScreen.current
   val p = LocalPalette.current
   val w = LocalWords.current
@@ -409,7 +578,7 @@ private fun Hero(s: State, nav: Nav, orbFocus: FocusRequester) {
       }
       Cards(s, c, nav, m)
     }
-    Toast(s, nav, Modifier.align(Alignment.TopCenter).padding(top = m.toastTop, start = m.toastSide, end = m.toastSide))
+    Toast(s, nav, Modifier.align(Alignment.TopCenter).padding(top = m.toastTop, start = m.toastSide, end = m.toastSide), toasting)
   }
 }
 
@@ -616,7 +785,7 @@ private fun BoxScope.CardBadge(word: String?) {
  * away, the rest go after 6 s. A tap on one that's cut short opens the Logs at its line.
  */
 @Composable
-private fun Toast(s: State, nav: Nav, modifier: Modifier) {
+private fun Toast(s: State, nav: Nav, modifier: Modifier, toasting: MutableState<Boolean>? = null) {
   val p = LocalPalette.current
   val m = s.message
   val busy = s.phase == Phase.BUSY
@@ -635,6 +804,7 @@ private fun Toast(s: State, nav: Nav, modifier: Modifier) {
       on = false
     }
   }
+  LaunchedEffect(on) { toasting?.value = on }
   val k by animateFloatAsState(if (on) 1f else 0f, tween(if (on) 550 else 350, easing = if (on) Spring else Out), label = "toast")
   val msg = shown ?: return
   if (k <= 0.001f && !on) return

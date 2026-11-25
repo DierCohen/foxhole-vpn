@@ -217,6 +217,7 @@ function render() {
   document.body.toggleAttribute("data-relay", S.relayOn); // purple, where Firefox VPN is mint and pink
   document.body.toggleAttribute("data-lost", !!S.lost && ph !== "busy"); // amber, the fox searching: connected, with no internet
   renderHeader();
+  renderUpdateTip();
   renderHero(ph);
   renderCards();
   renderBadges();
@@ -283,13 +284,7 @@ function renderHeader() {
     pill.title = !up ? "" : up.error ? t`Couldn't update: ${up.error}`
       : up.ready ? (WIN ? t`Foxhole ${up.version} is downloaded: install it to switch to it` : t`Foxhole ${up.version} is ready: restart to switch to it`)
       : up.phase === "downloading" && via ? t`Downloading Foxhole ${up.version} ${via}` : t`Foxhole ${up.version} is out`;
-    $("#update span").textContent = !up ? ""
-      : up.phase === "downloading" ? t`Downloading ${up.progress ?? 0}%`
-      : up.phase === "installing" ? t`Installing…`
-      : up.error && up.file ? t`Install update`
-      : up.error ? t`Update failed · retry`
-      : up.ready ? (WIN ? t`Install update` : t`Restart to update`)
-      : t`Update to ${up.version}`;
+    $("#update span").textContent = !up ? "" : updateWords(up, t`Update to ${up.version}`);
     const page = t`<span class="link" data-open="releases">download page</span>`;
     $("#about-update").innerHTML = !up
       ? t`Firefox's free VPN for your whole system. Unofficial, not affiliated with Mozilla.`
@@ -319,9 +314,72 @@ function fitBar() {
     const need = items.reduce((w, e) => w + e.getBoundingClientRect().width, parseFloat(s.paddingLeft) + parseFloat(s.paddingRight) + (items.length - 1) * parseFloat(s.columnGap));
     if (need > bar.getBoundingClientRect().width + 0.5) bar.classList.add(step);
   }
+  renderUpdateTip(); // the button moved with the rest, or lost or found its words
 }
-new ResizeObserver(fitBar).observe($(".titlebar")); // the window's width
+const barWatch = new ResizeObserver(fitBar);
+barWatch.observe($(".titlebar")); // the window's width
+barWatch.observe($("#update")); // its words hidden or shown (style.css's narrow window), or changed
 document.fonts.addEventListener("loadingdone", fitBar); // the words' widths
+
+/** What the Update button does now: downloading, installing, failed, ready to go in; else `get`. */
+const updateWords = (up, get) => up.phase === "downloading" ? t`Downloading ${up.progress ?? 0}%`
+  : up.phase === "installing" ? t`Installing…`
+  : up.error && up.file ? t`Install update`
+  : up.error ? t`Update failed · retry`
+  : up.ready ? (WIN ? t`Install update` : t`Restart to update`)
+  : get;
+
+// ── The Update button's popover ─────────────────────────────────────────────────────────────
+
+// While there's an update and the Update button is only an arrow (its words hidden: style.css's narrow window), a popover
+// under it says so, as Radix's Popover lays one out (style.css .popover). A click on it does what the button does; its × or
+// Escape hides it till a newer version. It comes a moment after the window, and steps aside while something's over it or
+// a toast is up.
+const TIP_CLOSED = "updateTipClosed"; // the version whose popover was closed (localStorage): a newer one's shows again
+let tipSettled = false;
+setTimeout(() => ((tipSettled = true), renderUpdateTip()), 1200); // the page has risen in
+
+function renderUpdateTip() {
+  if (!S) return;
+  const tip = $("#update-tip");
+  const up = S.update;
+  const covered = $("#scrim").classList.contains("on") || $("#toast").classList.contains("on") || !!document.querySelector(".modal.on, .overlay.on");
+  const bare = getComputedStyle($("#update span")).display === "none"; // the button without its words
+  const on = tipSettled && !!up && bare && S.auth.stage === "ready" && localStorage.getItem(TIP_CLOSED) !== up.version && !covered;
+  if (up) {
+    $("#update-tip-title").textContent = t`Foxhole ${up.version} is out`;
+    $("#update-tip-action").textContent = updateWords(up, t`Update now`);
+  }
+  if (on) placeTip();
+  if (tip.classList.contains("on") === on) return;
+  tip.classList.toggle("on", on);
+  tip.inert = !on;
+}
+
+/**
+ * Radix's placement: under the button by 6 px (sideOffset) and the arrow's 9, centered on it, 12 px inside the window
+ * (collisionPadding); the arrow on the button's middle, its 10 px half clear of the 16 px corners (arrowPadding).
+ */
+function placeTip() {
+  const tip = $("#update-tip");
+  const b = $("#update").getBoundingClientRect();
+  if (!b.width) return;
+  const mid = b.left + b.width / 2;
+  const w = tip.offsetWidth;
+  const x = Math.max(12, Math.min(mid - w / 2, innerWidth - 12 - w));
+  tip.style.left = `${x}px`;
+  tip.style.top = `${b.bottom + 6 + 9}px`;
+  tip.style.setProperty("--ax", `${Math.max(26, Math.min(mid - x, w - 26))}px`);
+}
+
+function closeTip() {
+  localStorage.setItem(TIP_CLOSED, S.update?.version ?? "");
+  renderUpdateTip();
+}
+
+// a sheet, a dialog, the sign-in screen or a toast coming or going: the popover steps aside, or comes back
+const tipWatch = new MutationObserver(renderUpdateTip);
+for (const el of [$("#scrim"), $("#toast"), ...document.querySelectorAll(".modal, .overlay")]) tipWatch.observe(el, { attributes: true, attributeFilter: ["class"] });
 
 // ── The orb and what's under it ────────────────────────────────────────────────────────────
 
@@ -2141,7 +2199,8 @@ document.addEventListener("click", async (e) => {
       $("#low-modal").classList.remove("on");
       return addAccount();
     case "open-repo": return fh.open("repo");
-    case "update": case "get-update": {
+    case "update-tip-close": return closeTip();
+    case "update": case "get-update": case "update-tip-go": {
       const up = S.update;
       if (!up) return fh.open("releases");
       if (up.phase) return;
@@ -2293,6 +2352,7 @@ document.addEventListener("keydown", (e) => {
     if ($("#low-modal").classList.contains("on")) return $("#low-modal").classList.remove("on");
     if (pickerOn()) return closePicker();
     if (openSheet) return closeSheet();
+    if ($("#update-tip").classList.contains("on") && document.activeElement !== $("#search")) return closeTip();
     if (document.activeElement === $("#search")) {
       $("#search").value = "";
       renderList();

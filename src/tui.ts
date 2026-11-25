@@ -11,7 +11,7 @@ import { network, publicIp, lanIp, firewallHint, WIFI_HIDDEN } from "./netinfo.j
 import { loadSettings, saveSettings, proxyHost, validPort, loginFor, telegramLink, onJoin, withHidden, type Settings } from "./settings.js";
 import { qrLines } from "./qr.js";
 import { SHARE_PORT, serveShare, shareData, shareLink, parseShared, sharedWhat, importPlan, type ShareServer } from "./share.js";
-import { traffic, runsOut, sizeOf } from "./traffic.js";
+import { traffic, runsOut, sizeOf, setCounting, forget as forgetTraffic } from "./traffic.js";
 import { knownBlocked, sanctioned, verdictOf, verdictText, tryText, wantOf, type Country as SmartCountry } from "./smart.js";
 import { forgetToken } from "./tokenserver.js";
 import { AlreadySignedIn, FIREFOX, LOW_DATA, authFor, loadAccounts, peekFirefox, saveAccounts, signOut, takeSent, withFirefox, withOwn, withSent, without, type Accounts } from "./accounts.js";
@@ -212,6 +212,8 @@ export class Tui {
   #dataSel = 0;
   #dataNote = "";
   #dataShowHidden = false; // the Data popup's "show hidden sites" switch: off each time it opens
+  #dataAsk = false; // c pressed: its question, turn off the usage monitor till Foxhole restarts or always
+  #countPaused = false; // Usage monitor, off till Foxhole restarts (settings' countSites: for good)
   #wizard: RelayWizard | null = null; // the relay's setup, over Settings
   #blocked = false; // the popup saying vpn.mozilla.org is blocked here, with the relay's setup a key away
   #blockedHost = GUARDIAN_HOST; // ...or another of Mozilla's (guardian.ts mozillaFetch): its account server, the server list
@@ -1057,7 +1059,7 @@ export class Tui {
           return this.#render();
         }
         if (key.name === "b") return void ((this.#shieldOpen = true), (this.#shieldNote = ""), this.#render());
-        if (key.name === "m") return void ((this.#dataOpen = true), (this.#dataSel = 0), (this.#dataNote = ""), (this.#dataShowHidden = false), this.#render());
+        if (key.name === "m") return void ((this.#dataOpen = true), (this.#dataSel = 0), (this.#dataNote = ""), (this.#dataShowHidden = false), (this.#dataAsk = false), this.#render());
         if (key.name === "t") {
           this.#splitOpen = true;
           this.#splitNote = "";
@@ -2451,19 +2453,55 @@ export class Tui {
     return box([...phone, "", dim("enter Telegram on this computer · esc back")], { title: bold(cyan("✈ Telegram")), width: 66 });
   }
 
-  /** The sites the Data popup lists: those that used the VPN this month, the biggest first; hidden ones only while shown. */
+  /** Usage monitor: on, "paused" till Foxhole restarts, or "off" for good. */
+  #counting(): "on" | "paused" | "off" {
+    return this.#settings.countSites === false ? "off" : this.#countPaused ? "paused" : "on";
+  }
+
+  /** Counts data by site again, or stops: till Foxhole restarts ("paused") or for good ("off", which forgets the month's list). */
+  #setCounting(how: "on" | "paused" | "off"): void {
+    if ((how === "off") !== (this.#settings.countSites === false)) {
+      const { countSites: _, ...rest } = this.#settings;
+      const next: Settings = how === "off" ? { ...rest, countSites: false } : rest;
+      try {
+        saveSettings(next);
+        this.#settings = next;
+      } catch (err) {
+        return void (this.#dataNote = red(`Couldn't save: ${(err as Error).message}`));
+      }
+    }
+    this.#countPaused = how === "paused";
+    setCounting(how === "on");
+    if (how === "off") forgetTraffic();
+    this.#dataSel = 0;
+    this.#dataNote = how === "on" ? green("✓ Usage monitor on") + dim(": sites show here as they load.") : "";
+  }
+
+  /** The sites the Data popup lists: those that used the VPN this month, the biggest first; hidden ones only while shown. None while not counted. */
   #dataRows() {
     const hidden = new Set(this.#settings.hiddenSites ?? []);
-    const used = traffic().sites.filter((x) => x.vpn > 0);
+    const used = this.#counting() === "on" ? traffic().sites.filter((x) => x.vpn > 0) : [];
     const rows = (this.#dataShowHidden ? used : used.filter((x) => !hidden.has(x.site))).slice(0, 12);
     return { rows, hidden, hiddenCount: used.filter((x) => hidden.has(x.site)).length };
   }
 
-  /** Keystrokes in the Data popup: ↑↓ pick a site, enter sends it direct (a rule), h hides it, a shows the hidden, esc or m closes. */
+  /**
+   * Keystrokes in the Data popup: ↑↓ pick a site, enter sends it direct (a rule), h hides it, a shows the hidden, c
+   * stops counting (asked: r till Foxhole restarts, a always) or counts again, esc or m closes.
+   */
   #dataKey(key: readline.Key): void {
     const { rows, hidden } = this.#dataRows();
     const sp = this.#settings.split;
+    if (this.#dataAsk) {
+      this.#dataAsk = false;
+      if (key.name === "r" || key.name === "a") this.#setCounting(key.name === "r" ? "paused" : "off");
+      return this.#render(); // anything else: it stays on
+    }
     if (key.name === "escape" || key.name === "m") this.#dataOpen = false;
+    else if (key.name === "c") {
+      if (this.#counting() === "on") (this.#dataAsk = true), (this.#dataNote = "");
+      else this.#setCounting("on");
+    }
     else if (key.name === "a") (this.#dataShowHidden = !this.#dataShowHidden), (this.#dataSel = 0);
     else if (key.name === "h" && rows[this.#dataSel]) {
       const site = rows[this.#dataSel].site;
@@ -2496,7 +2534,9 @@ export class Tui {
   /** The Data popup: the month's data left and when it runs out at its rate, then the sites that spent it. */
   #dataPopup(frameHeight: number): string[] {
     const u = this.#conn.usage;
-    const { since, sites } = traffic();
+    const counting = this.#counting();
+    const on = counting === "on";
+    const { since, sites } = on ? traffic() : { since: 0, sites: [] };
     const { rows, hidden, hiddenCount } = this.#dataRows();
     const top = rows[0]?.vpn || 1;
     const direct = sites.reduce((n, x) => n + x.direct, 0);
@@ -2504,27 +2544,36 @@ export class Tui {
     const left = !u ? dim("Data left: unknown till connected.") : u.unlimited ? green("Unlimited data.") : `${bold(gb(u.remaining))} of ${gb(u.max)} left${u.reset ? dim(` · resets ${shortDate(u.reset)}`) : ""}`;
     const pace = out ? yellow(`At this rate it runs out around ${shortDate(out)}.`) : u && !u.unlimited && u.reset ? dim("At this rate it lasts till it resets.") : "";
     const listed = new Set(this.#settings.split.rules.filter((r) => r.via === "direct").map((r) => r.match));
-    const room = Math.max(3, frameHeight - 16);
+    const room = Math.max(3, frameHeight - 18); // the rest of the popup, its question's line too
     const lines = rows.slice(0, room).map((x, i) => {
       const here = i === this.#dataSel;
       const bar = "█".repeat(Math.max(1, Math.round((x.vpn / top) * 16)));
       const off = hidden.has(x.site); // shown by "show hidden sites": grayed
       return `${here ? cyan("❯") : " "} ${(here ? bold : off ? dim : (t: string) => t)(fit(x.site, 28).padEnd(28))} ${(off ? dim : cyan)(bar.padEnd(16))} ${(off ? dim : (t: string) => t)(sizeOf(x.vpn).padStart(7))}${listed.has(x.site) ? (off ? dim : green)("  direct now") : ""}${off ? dim("  hidden") : ""}`;
     });
+    // Usage monitor: its switch (c), or its question; off, no list
+    const count = this.#dataAsk
+      ? [yellow("Turn off the usage monitor?") + dim("  any other key keeps it on"), `${bold("r")} till Foxhole restarts · ${bold("a")} always, and forget this month's list`]
+      : [`${on ? lit("[x]") : dim("[ ]")} Usage monitor ${dim("· c")}${counting === "paused" ? yellow("  paused till Foxhole restarts") : counting === "off" ? dim("  off: no list of sites is kept") : ""}`];
     return box(
       [
         "",
         left,
         pace,
         "",
-        rows.length ? `Through the VPN since ${shortDate(new Date(since))}, on this computer:` : dim("Nothing through the VPN yet this month on this computer."),
-        ...lines,
-        "",
-        direct ? dim(`Direct: ${sizeOf(direct)}, none of it the VPN's data.`) : "",
-        hiddenCount || this.#dataShowHidden ? `${this.#dataShowHidden ? lit("[x]") : dim("[ ]")} Show hidden sites ${dim(`(${hiddenCount}) · a`)}` : "",
+        ...(on
+          ? [
+              rows.length ? `Through the VPN since ${shortDate(new Date(since))}, on this computer:` : dim("Nothing through the VPN yet this month on this computer."),
+              ...lines,
+              "",
+              direct ? dim(`Direct: ${sizeOf(direct)}, none of it the VPN's data.`) : "",
+              hiddenCount || this.#dataShowHidden ? `${this.#dataShowHidden ? lit("[x]") : dim("[ ]")} Show hidden sites ${dim(`(${hiddenCount}) · a`)}` : "",
+            ]
+          : []),
+        ...count,
         this.#dataNote,
         "",
-        dim(`↑↓ select · enter send it direct · h ${rows[this.#dataSel] && hidden.has(rows[this.#dataSel].site) ? "unhide" : "hide"} · esc close`),
+        dim(on ? `↑↓ select · enter send it direct · h ${rows[this.#dataSel] && hidden.has(rows[this.#dataSel].site) ? "unhide" : "hide"} · esc close` : "c count again · esc close"),
       ],
       { title: bold(cyan("◔ Data this month")), width: 66 },
     );

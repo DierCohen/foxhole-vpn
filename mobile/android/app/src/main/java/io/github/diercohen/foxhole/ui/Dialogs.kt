@@ -117,6 +117,9 @@ enum class DialogId(val high: Boolean) {
 
   /** A relay's test, as it's brought here (index.html #relaytest-modal). */
   RELAY_TEST(false),
+
+  /** The Data sheet's Usage monitor turned off: till Foxhole restarts, or always (index.html #count-modal). */
+  COUNT(false),
   ;
 
   /** Back: closed, as its Cancel (the certificate's question, as its Not now: the core stops asking it). */
@@ -158,6 +161,7 @@ fun Dialogs(s: State, nav: Nav, high: Boolean) {
       DialogId.UNENTITLED -> Frame(d, nav) { UnentitledDialog(s, nav) }
       DialogId.LOW -> Frame(d, nav) { LowDialog(s, nav) }
       DialogId.RELAY_TEST -> remember { FocusRequester() }.let { f -> Frame(d, nav, first = f) { RelayTestDialog(s, f) } }
+      DialogId.COUNT -> Frame(d, nav) { CountDialog(nav) }
       DialogId.APPS -> Frame(d, nav, width = 460.dp, side = 32.dp, tall = 640.dp, pad = PaddingValues(start = 18.dp, end = 18.dp, top = 22.dp, bottom = 16.dp), gap = 10.dp) { Picker(s, nav) }
     }
   }
@@ -596,7 +600,7 @@ private fun ColumnScope.Blocked(s: State, nav: Nav) {
     if (tv) w.t("<li><span>Pick <b>Get it from your phone or computer</b>: this TV shows a QR code and a 6-character code. On the computer, or a phone that has the relay, open <b>Settings</b> → <b>VPN relay</b> → <b>Send to a TV or phone</b>, then scan the QR code or type the code.</span></li>")
     else w.t("<li><span>Tap <b>Get it from your computer</b>: this phone shows a 6-character code. On the computer, open <b>Settings</b> → <b>VPN relay</b> → <b>Send to a TV or phone</b>, and type it.</span></li>")
   Steps(parseHtml(steps).filterIsInstance<El>().map { li -> li.elements.firstOrNull { it.tag == "span" }?.inner ?: li.inner }, relay = true)
-  RelayActions(
+  WrapActions(
     { Btn(w.t("Not now"), it) { nav.hide(DialogId.BLOCKED) } },
     {
       Btn(getRelay(), it, icon = R.drawable.ic_relay, primary = true, relay = true) {
@@ -639,7 +643,7 @@ private fun ColumnScope.RelayIntro(nav: Nav) {
   Title(w.t("Relay: your own way through"), BlockLook.DIALOG)
   CssText(w.t("A free script on your own Google account fetches the web for you. Your internet provider sees only a visit to Google, so Relay gets through where Firefox VPN is blocked (e.g. Iran), and lets Foxhole reach Firefox VPN there too."), style = text)
   CssText(w.t("It carries web pages only, and sites can still see your IP. Make it on a computer, where Foxhole shows each click, then send it to this phone."), style = text)
-  RelayActions(
+  WrapActions(
     { Btn(w.t("Not now"), it) { nav.hide(DialogId.RELAY_INTRO) } },
     {
       Btn(getRelay(), it, icon = R.drawable.ic_spark, primary = true, relay = true) {
@@ -651,15 +655,16 @@ private fun ColumnScope.RelayIntro(nav: Nav) {
 }
 
 /**
- * The relay dialogs' two buttons (style.css :is(#blocked-modal, #relay-modal) .actions): side by side, each as wide as
- * its words and the room left shared; where they don't fit, one over the other, the relay's on top (wrap-reverse).
+ * A dialog's two buttons that may not fit side by side (style.css :is(#blocked-modal, #relay-modal, #count-modal)
+ * .actions): each as wide as its words and the room left shared; where they don't fit, one over the other, the second
+ * (the primary: the relay's) on top (wrap-reverse).
  */
 @Composable
-private fun RelayActions(later: @Composable (Modifier) -> Unit, relay: @Composable (Modifier) -> Unit) {
+fun WrapActions(first: @Composable (Modifier) -> Unit, second: @Composable (Modifier) -> Unit) {
   androidx.compose.ui.layout.Layout(
     content = {
-      later(Modifier)
-      relay(Modifier)
+      first(Modifier)
+      second(Modifier)
     },
     modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
   ) { m, c ->

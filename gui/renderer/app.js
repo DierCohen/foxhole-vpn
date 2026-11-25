@@ -681,9 +681,14 @@ async function drawData() {
   if (openSheet !== "data") return;
   const tf = await act("traffic", showHidden);
   const u = S.usage;
+  const on = tf.counting === "on"; // Usage monitor: not on, no list (controller.js traffic)
   $("#data-left").innerHTML = !u ? t`Not known yet <small>till connected</small>` : u.unlimited ? t`Unlimited` : t`${esc(u.left)} left <small>of ${esc(u.max)}${u.reset ? t` · resets ${esc(u.reset)}` : ""}</small>`;
   $("#data-pace").dataset.tone = u?.runsOut ? "warn" : "";
-  $("#data-pace").textContent = u?.runsOut ? t`At this rate it runs out around ${u.runsOut}: send big sites direct below.` : u?.reset ? t`At this rate it lasts till it resets.` : "";
+  $("#data-pace").textContent = u?.runsOut ? (on ? t`At this rate it runs out around ${u.runsOut}: send big sites direct below.` : t`At this rate it runs out around ${u.runsOut}.`) : u?.reset ? t`At this rate it lasts till it resets.` : "";
+  $("#data-count").classList.toggle("on", on);
+  $("#data-count").setAttribute("aria-checked", String(on));
+  $("#data-count-hint").textContent = on ? t`Which sites spend the VPN's data, kept on this computer for the month.` : tf.counting === "paused" ? t`Paused till Foxhole restarts.` : t`Off: Foxhole keeps no list of the sites.`;
+  $("#data-sites-group").hidden = $("#data-fine").hidden = !on; // the fine print's of the list
   $("#data-since").textContent = t`since ${tr(tf.since)}`;
   const top = tf.sites[0]?.vpn || 1;
   $("#data-sites").innerHTML = tf.sites.length
@@ -695,7 +700,7 @@ async function drawData() {
         <button class="icon-btn" type="button" data-hide="${esc(x.site)}" data-on="${x.hidden ? 1 : 0}" title="${x.hidden ? t`Show it in this list again` : t`Hide it from this list`}"><svg class="i"><use href="#i-${x.hidden ? "eye" : "eye-off"}"/></svg></button></div>`).join("")
     : t`<div class="empty"><b>Nothing through the VPN yet</b>Sites show here as they load.</div>`;
   $("#data-direct").textContent = tf.direct ? t`Direct this month: ${tf.direct}, none of it the VPN's data.` : "";
-  $("#data-hidden-group").hidden = !tf.hidden && !showHidden;
+  $("#data-hidden-group").hidden = !on || (!tf.hidden && !showHidden);
   $("#data-hidden-hint").textContent = t`Hidden: ${tf.hidden}`;
   $("#data-show-hidden").classList.toggle("on", showHidden);
   $("#data-show-hidden").setAttribute("aria-checked", String(showHidden));
@@ -2053,6 +2058,12 @@ document.addEventListener("click", async (e) => {
     case "split-check-btn": return checkTyped();
     case "data-chip": return showSheet("data");
     case "data-show-hidden": return void ((showHidden = !showHidden), drawData());
+    // Usage monitor: off asks till when (count-modal), on is at once
+    case "data-count": return btn.classList.contains("on") ? $("#count-modal").classList.add("on") : act("setCounting", "on").then(drawData);
+    case "count-pause": case "count-off":
+      $("#count-modal").classList.remove("on");
+      return act("setCounting", btn.id === "count-off" ? "off" : "paused").then(drawData);
+    case "count-cancel": return $("#count-modal").classList.remove("on");
     case "c-loc": return showSheet("locations");
     case "open-settings": case "account": return showSheet("settings");
     case "open-logs": return showSheet("logs");
@@ -2277,6 +2288,7 @@ document.addEventListener("keydown", (e) => {
     if ($("#tvwait-modal").classList.contains("on")) return tvModal(false);
     if ($("#unentitled-modal").classList.contains("on")) return $("#unentitled-modal").classList.remove("on");
     if ($("#logout-modal").classList.contains("on")) return $("#logout-modal").classList.remove("on");
+    if ($("#count-modal").classList.contains("on")) return $("#count-modal").classList.remove("on");
     if ($("#add-modal").classList.contains("on")) return $("#add-modal").classList.remove("on");
     if ($("#low-modal").classList.contains("on")) return $("#low-modal").classList.remove("on");
     if (pickerOn()) return closePicker();

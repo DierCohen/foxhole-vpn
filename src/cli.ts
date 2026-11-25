@@ -12,6 +12,7 @@ import { Connection, findCountry } from "./connection.js";
 import { fetchEntitlement, useRelay, GuardianBlocked } from "./guardian.js";
 import { loadRelay } from "./httprelay.js";
 import { startProxy } from "./proxy.js";
+import { setCounting } from "./traffic.js";
 import { firewallHint, lanIp } from "./netinfo.js";
 import { useSplit, splitSummary, type Split } from "./split.js";
 import { useBlocker, blockerOf, refreshBlocker } from "./blocker.js";
@@ -739,6 +740,7 @@ async function main() {
   }
   checkUpdate(); // fire while the command runs; shown afterwards
   useRelay(loadRelay(loadSettings())); // where vpn.mozilla.org is blocked, relay Guardian's control calls (httprelay.ts)
+  setCounting(loadSettings().countSites !== false); // Data's "Usage monitor", unless it's off for good
   const cmd = process.argv.slice(2).find((a) => a !== "--verbose") ?? "tui"; // --verbose can go anywhere
   if (cmd === "-v" || cmd === "--version" || cmd === "version") {
     await checkUpdate();

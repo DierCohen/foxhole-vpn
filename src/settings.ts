@@ -21,6 +21,7 @@ export interface Settings {
   networks?: Record<string, NetRule>; // what joining a network does, by its name as netinfo.ts network() gives it
   lang?: "en" | "fa" | "ru"; // the desktop and phone apps' language (Settings → Language): their window, tray and notification
   hiddenSites?: string[]; // sites left out of the Data list (TUI and app), till its "show hidden" switch is on
+  countSites?: false; // Data's "Usage monitor" turned off for good (traffic.ts setCounting); on, no key
   blocker?: Blocker; // Shield (blocker.ts): the block lists on, YouTube's ads, the user's own rules; none: its defaults
 }
 
@@ -112,6 +113,7 @@ export function parseSettings(json: string): Settings {
     ...(parseNetworks(o.networks) && { networks: parseNetworks(o.networks) }),
     ...(o.lang === "en" || o.lang === "fa" || o.lang === "ru" ? { lang: o.lang } : {}),
     ...(parseHidden(o.hiddenSites) && { hiddenSites: parseHidden(o.hiddenSites) }),
+    ...(o.countSites === false && { countSites: false as const }),
     ...(parseBlocker(o.blocker) && { blocker: parseBlocker(o.blocker) }),
   };
 }

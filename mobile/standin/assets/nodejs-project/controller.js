@@ -599,7 +599,9 @@ export class Controller extends EventEmitter {
     ["maps.example.com", 860e3],
   ];
   #hidden = new Set(["ads.example.com"]);
+  #counting = "on"; // Usage monitor: "on", "paused" (till restart) or "off" (always, which forgets the list)
   async traffic(showHidden = false) {
+    if (this.#counting !== "on") return { counting: this.#counting, since: "", direct: "", canSend: false, hidden: 0, sites: [] };
     for (const x of this.#sites.slice(0, 3)) x[1] += 1.5e6 * Math.random();
     const size = (n) => {
       const [v, unit] = n >= 1e9 ? [n / 1e9, "GB"] : n >= 1e6 ? [n / 1e6, "MB"] : [n / 1e3, "KB"];
@@ -610,6 +612,7 @@ export class Controller extends EventEmitter {
     const all = [...this.#sites].sort((a, b) => b[1] - a[1]);
     const sites = showHidden === true ? all : all.filter(([site]) => !this.#hidden.has(site));
     return {
+      counting: "on",
       since: "Nov 1",
       direct: size(1.27e9),
       canSend: sp.default === "vpn",
@@ -620,6 +623,11 @@ export class Controller extends EventEmitter {
   async hideSite(site, hide) {
     if (hide === true) this.#hidden.add(site);
     else this.#hidden.delete(site);
+  }
+  async setCounting(how) {
+    if (how !== "on" && how !== "paused" && how !== "off") return false;
+    this.#counting = how;
+    return true;
   }
   async openSettings() {}
   async openSplit() {}

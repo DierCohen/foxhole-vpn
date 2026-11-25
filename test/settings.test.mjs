@@ -76,6 +76,9 @@ console.log("ok - settings parsing and LAN address, Telegram's links, network ru
 // Hidden sites in the Data list
 assert.deepEqual(parseSettings(JSON.stringify({ hiddenSites: ["a.com", "a.com", 5, "", "b.com"] })).hiddenSites, ["a.com", "b.com"]);
 assert.equal(parseSettings("{}").hiddenSites, undefined, "none: no key");
+// Usage monitor off for good: false, or no key (on)
+assert.equal(parseSettings(JSON.stringify({ countSites: false })).countSites, false);
+for (const v of [true, 0, "false", null]) assert.ok(!("countSites" in parseSettings(JSON.stringify({ countSites: v }))), `countSites ${JSON.stringify(v)}: on, no key`);
 assert.deepEqual(withHidden(["a.com"], "b.com", true), ["a.com", "b.com"]);
 assert.deepEqual(withHidden(["a.com"], "a.com", true), ["a.com"], "hiding twice: once");
 assert.equal(withHidden(["a.com"], "a.com", false), undefined, "the last one shown: none");

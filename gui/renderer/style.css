@@ -807,9 +807,9 @@ code { padding: 1px 6px; border-radius: 6px; background: rgba(255, 255, 255, 0.0
 .modal .howto { width: min(240px, 70%); align-self: center; border-radius: 14px; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5); }
 #unentitled-modal p b { color: var(--ink); }
 .modal .actions .btn { flex: 1; }
-/* the buttons wrap where they don't fit side by side, the relay's on top */
-:is(#blocked-modal, #relay-modal) .actions { flex-wrap: wrap-reverse; }
-:is(#blocked-modal, #relay-modal) .actions .btn { flex: 1 1 auto; }
+/* the buttons wrap where they don't fit side by side, the primary (the relay's) on top */
+:is(#blocked-modal, #relay-modal, #count-modal) .actions { flex-wrap: wrap-reverse; }
+:is(#blocked-modal, #relay-modal, #count-modal) .actions .btn { flex: 1 1 auto; }
 /* The relay's setup: a wide modal over Settings, a step at a time */
 .wizard, .modal.backdrop { background: rgba(7, 6, 12, 0.55); opacity: 0; transition: opacity 0.35s; }
 .wizard.on, .modal.backdrop.on { opacity: 1; }

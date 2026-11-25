@@ -348,7 +348,7 @@
       <div class="data-left" id="data-left"></div>
       <div class="hint" id="data-pace"></div>
     </div>
-    <div class="group">
+    <div class="group" id="data-sites-group">
       <div class="label">Through the VPN <span class="count" id="data-since"></span></div>
       <div class="rules" id="data-sites"></div>
       <div class="hint" id="data-direct"></div>
@@ -357,6 +357,12 @@
       <div class="row-line">
         <div><div class="label"><svg class="i"><use href="#i-eye"/></svg>Show hidden sites</div><div class="hint" id="data-hidden-hint"></div></div>
         <button class="switch" id="data-show-hidden" role="switch" aria-checked="false" aria-label="Show hidden sites"></button>
+      </div>
+    </div>
+    <div class="group">
+      <div class="row-line">
+        <div><div class="label"><svg class="i"><use href="#i-chart"/></svg>Usage monitor</div><div class="hint" id="data-count-hint"></div></div>
+        <button class="switch" id="data-count" role="switch" aria-checked="false" aria-label="Usage monitor"></button>
       </div>
     </div>
     <p class="fine" id="data-fine">Counted by Foxhole on this computer, the sites' own data only. Your other devices on this account spend the same month's data.</p>
@@ -638,6 +644,21 @@
       <button class="btn" type="button" id="logout-cancel">Cancel</button>
       <button class="btn primary" type="button" id="logout-ok" data-act="removeAccount"><svg class="i"><use href="#i-logout"/></svg><span id="logout-label"></span></button>
     </div>
+  </div>
+</div>
+
+<!-- The Data sheet's Usage monitor turned off: till Foxhole restarts, or always (which forgets the month's list too) -->
+<div class="modal backdrop" id="count-modal" role="dialog" aria-modal="true" aria-labelledby="count-title">
+  <div class="box glass">
+    <div class="lock-orb"><svg class="i"><use href="#i-chart"/></svg></div>
+    <h2 id="count-title">Turn off the usage monitor?</h2>
+    <p>Foxhole stops counting which sites spend the VPN's data on this computer. Data left still shows: it's Mozilla's own count.</p>
+    <p>Always also forgets this month's list. You can turn it back on here any time.</p>
+    <div class="actions">
+      <button class="btn" type="button" id="count-pause">Till Foxhole restarts</button>
+      <button class="btn primary" type="button" id="count-off">Always</button>
+    </div>
+    <span class="link fine" id="count-cancel">Keep it on</span>
   </div>
 </div>
 

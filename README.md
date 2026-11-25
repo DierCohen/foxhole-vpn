@@ -24,7 +24,7 @@ routing**, on Linux, macOS, Windows and Android (phones and TVs). A desktop app,
 - ✂️ **Split tunneling**: pick the sites and apps that skip the VPN, or the only ones that use it (apps: on computers, and on Android in whole-system mode)
 - 🇮🇷 🇷🇺 **Iranian or Russian sites direct**, picked in one tap, and with Iran's **Save data**: other sites go direct too where they open, blocked ones through the VPN
 - 🔎 **Blocked or sanctioned?** Split tunneling's **Check** tries a site directly and through the VPN: Iran's filter (or Russia's, with Russia's sites picked), sanctions, or open (then it can skip the VPN). And when Iran cuts the international internet off, Foxhole says so
-- 📊 **Data by site**: which sites spend the VPN's monthly data, when it runs out at this rate, and one click to send a big one direct; hide the sites you'd rather not list
+- 📊 **Data by site**: which sites spend the VPN's monthly data, when it runs out at this rate, and one click to send a big one direct; hide the sites you'd rather not list, or turn the **Usage monitor** off, till Foxhole restarts or always (which forgets the month's list)
 - ✈️ **Telegram in one tap**: the proxy card's button sets Telegram on this device; with sharing on, a QR code sets your phone's
 - 📱 **Share with your phone** on the same Wi-Fi
 - 📲 **Foxhole on your phone**: the desktop app gives your Android phone or TV the app itself over the Wi-Fi, with no VPN needed there to get it, then signs it in with your relay ([Install](#install))
@@ -101,7 +101,7 @@ foxhole restore             # undo whole-system routing if foxhole was killed
 In the TUI: pick a country and press **Enter** to connect (it starts disconnected).
 **`g`** ticks or unticks **Global TUN**: ticked, the default, connecting goes on to
 whole-system mode (asks for your password in-app), and your choice is kept for next
-time. **`t`** split tunneling (**`i`** Iranian or **`r`** Russian sites direct, the same key again for neither; **`s`** save data, with Iran's; **`?`** checks a site as you type it), **`m`** data by site (**`h`** hides a site from it, **`a`** shows the hidden), **`b`** Shield, **`a`** accounts, **`l`** logs, **`s`** settings
+time. **`t`** split tunneling (**`i`** Iranian or **`r`** Russian sites direct, the same key again for neither; **`s`** save data, with Iran's; **`?`** checks a site as you type it), **`m`** data by site (**`h`** hides a site from it, **`a`** shows the hidden, **`c`** stops counting, till Foxhole restarts or always, or counts again), **`b`** Shield, **`a`** accounts, **`l`** logs, **`s`** settings
 (**Use in Telegram** shows its QR code).
 On Windows, whole-system mode asks for administrator rights in Windows' own
 prompt, once: allow **Windows PowerShell**. With it Foxhole sets up its network helper,

@@ -53,11 +53,17 @@ import org.json.JSONObject
 @Immutable
 data class SiteUse(val site: String, val vpn: Double, val size: String, val rule: String?, val stuck: Boolean, val hidden: Boolean)
 
-/** The core's answer: since when, what went direct, whether "Send direct" makes sense, how many are hidden, the sites. */
+/**
+ * The core's answer: Usage monitor ("on", "paused" till Foxhole restarts, "off" for good), since when, what went
+ * direct, whether "Send direct" makes sense, how many are hidden, the sites (none, not on).
+ */
 @Immutable
-data class Traffic(val since: String, val direct: String, val canSend: Boolean, val hidden: Int, val sites: List<SiteUse>) {
+data class Traffic(val counting: String, val since: String, val direct: String, val canSend: Boolean, val hidden: Int, val sites: List<SiteUse>) {
+  val on get() = counting == "on"
+
   companion object {
     fun of(o: JSONObject) = Traffic(
+      o.optString("counting", "on"),
       o.optString("since"),
       o.optString("direct"),
       o.optBoolean("canSend"),
@@ -77,11 +83,11 @@ fun ColumnScope.Data(s: State, nav: Nav) {
   val p = LocalPalette.current
   val w = LocalWords.current
   SheetHead(R.drawable.ic_chart, w.t("Data"), w.t("This month's VPN data, and the sites that spend it."), nav)
-  // the switch is off each time the sheet opens; `ask` asks again at once, after a change
+  // the switch is off each time the sheet opens; `ask` asks again at once, after a change (nav.counted: Count's dialog's)
   var showHidden by remember(nav.opened) { mutableStateOf(false) }
   var ask by remember { mutableIntStateOf(0) }
   var tf by remember(nav.opened) { mutableStateOf<Traffic?>(null) }
-  LaunchedEffect(nav.opened, showHidden, ask) {
+  LaunchedEffect(nav.opened, showHidden, ask, nav.counted) {
     while (true) {
       runCatching { (Client.act("traffic", showHidden) as? JSONObject)?.let { tf = Traffic.of(it) } }
       delay(2000)
@@ -104,6 +110,7 @@ fun ColumnScope.Data(s: State, nav: Nav) {
         },
       )
       val pace = when {
+        u?.runsOut != null && tf?.on == false -> w.t("At this rate it runs out around {}.", u.runsOut) // no list below
         u?.runsOut != null -> w.t("At this rate it runs out around {}: send big sites direct below.", u.runsOut)
         u?.reset != null -> w.t("At this rate it lasts till it resets.")
         else -> ""
@@ -111,8 +118,8 @@ fun ColumnScope.Data(s: State, nav: Nav) {
       // an empty hint is still there, as the window's empty div: the group's gap stays
       if (pace.isEmpty()) Spacer(Modifier) else CssText(pace, style = baseText().css(12.5f, 400, if (u?.runsOut != null) p.amber else p.ink3))
     }
-    // ── the sites
-    Group(1, key) {
+    // ── the sites, while they're counted
+    if (tf?.on != false) Group(1, key) {
       Label(w.t("Through the VPN"), tf?.let { w.t("since {}", w.tr(it.since) ?: it.since) } ?: "")
       val t = tf
       if (t != null) {
@@ -125,14 +132,28 @@ fun ColumnScope.Data(s: State, nav: Nav) {
       if (t == null || t.direct.isEmpty()) Spacer(Modifier) else Hint(w.t("Direct this month: {}, none of it the VPN's data.", t.direct))
     }
     // ── the hidden ones, when there are
-    if (tf != null && (tf!!.hidden > 0 || showHidden)) Group(2, key) {
+    if (tf?.on == true && (tf!!.hidden > 0 || showHidden)) Group(2, key) {
       SwitchLine(
         { IconLabel(R.drawable.ic_eye, w.t("Show hidden sites")) },
         w.t("Hidden: {}", tf!!.hidden), showHidden, w.t("Show hidden sites"),
       ) { showHidden = !showHidden }
     }
-    // .fine: under the groups, 16 px down
-    CssText(
+    // ── Usage monitor: off asks till when (CountDialog), on is at once
+    tf?.let { t ->
+      Group(3, key) {
+        SwitchLine(
+          { IconLabel(R.drawable.ic_chart, w.t("Usage monitor")) },
+          when (t.counting) {
+            "on" -> page("Which sites spend the VPN's data, kept on this computer for the month.")
+            "paused" -> w.t("Paused till Foxhole restarts.")
+            else -> w.t("Off: Foxhole keeps no list of the sites.")
+          },
+          t.on, w.t("Usage monitor"),
+        ) { if (t.on) nav.show(DialogId.COUNT) else then("setCounting", "on") }
+      }
+    }
+    // .fine: under the groups, 16 px down; the list's, so not while it's not counted
+    if (tf?.on != false) CssText(
       page("Counted by Foxhole on this computer, the sites' own data only. Your other devices on this account spend the same month's data."),
       Modifier.padding(top = 16.dp),
       style = baseText().css(12f, 400, p.ink3, lineHeight = 1.55f),
@@ -211,4 +232,30 @@ private fun SiteRow(x: SiteUse, top: Double, canSend: Boolean, direct: () -> Uni
 @Composable
 private fun Tag(text: String) {
   CssText(text, Modifier.padding(horizontal = 6.dp), style = baseText().css(12f, 400, LocalPalette.current.amber), maxLines = 1)
+}
+
+/**
+ * Usage monitor turned off (#count-modal): till Foxhole restarts, or always, which forgets the month's list too;
+ * Keep it on, as Back, leaves it on.
+ */
+@Composable
+fun ColumnScope.CountDialog(nav: Nav) {
+  val w = LocalWords.current
+  val text = blockText(BlockLook.DIALOG, null).copy(textAlign = TextAlign.Center)
+  fun off(how: String) {
+    nav.hide(DialogId.COUNT)
+    Client.scope.launchCatching {
+      Client.act("setCounting", how)
+      nav.counted++
+    }
+  }
+  LockOrb(R.drawable.ic_chart)
+  Title(w.t("Turn off the usage monitor?"), BlockLook.DIALOG)
+  CssText(page("Foxhole stops counting which sites spend the VPN's data on this computer. Data left still shows: it's Mozilla's own count."), style = text)
+  CssText(w.t("Always also forgets this month's list. You can turn it back on here any time."), style = text)
+  WrapActions(
+    { Btn(w.t("Till Foxhole restarts"), it) { off("paused") } },
+    { Btn(w.t("Always"), it, primary = true) { off("off") } },
+  )
+  LinkPill(w.t("Keep it on")) { nav.hide(DialogId.COUNT) }
 }

@@ -28,7 +28,7 @@ import { log, logLines, onLog } from "./dist/log.js";
 import { useSplit, splitSummary, parseRule, parseSite, appOf, wayOf, hits, recentSites, countryOf, withCountry, smartHits } from "./dist/split.js";
 import { useBlocker, blockerOf, refreshBlocker, onBlockerChange, listState, LIST_IDS } from "./dist/blocker.js";
 import { useYoutube, onYoutubeNotice, forgetRefusers } from "./dist/youtube.js";
-import { traffic, runsOut, sizeOf } from "./dist/traffic.js";
+import { traffic, runsOut, sizeOf, setCounting, forget as forgetTraffic } from "./dist/traffic.js";
 import { knownBlocked, sanctioned, verdictOf, verdictText, tryText, wantOf } from "./dist/smart.js";
 import { listApps } from "./dist/apps.js";
 import { GlobalSession, sudoPriv, adminPriv, isPrivileged, validateSudo, sudoUsesTouchId, touchIdSudo, ensureTun2socks, dialHost, otherVpn } from "./dist/global.js";
@@ -128,6 +128,7 @@ export class Controller extends EventEmitter {
   #settingsNote = null;
   #splitNote = null;
   #shieldNote = null;
+  #countPaused = false; // the Data sheet's Usage monitor, off till Foxhole restarts (its settings' countSites: for good)
   #apps = []; // split tunneling's apps to pick from: [{ id, name }] (on Android the id is its package)
   #appsLoading = false; // being looked up: the picker says so, not "no apps"
   #icons = new Map(); // their icons, by id: data: URLs (null: none), asked for by the window apart from the state (appIcons)
@@ -202,6 +203,7 @@ export class Controller extends EventEmitter {
   async start({ connect = false, global = false } = {}) {
     useRelay(this.#relay()); // where vpn.mozilla.org is blocked, relay Guardian's control calls (httprelay.ts)
     useSplit(() => this.#settings.split); // live: a change applies to the next connection
+    setCounting(this.#settings.countSites !== false); // the Data sheet's Usage monitor, unless it's off for good
     useBlocker(() => blockerOf(this.#settings.blocker)); // Shield's, live too
     onBlockerChange((written) => (written && this.#global?.blockerChanged?.(), this.#changed())); // macOS's DNS relay reads a new list
     void refreshBlocker(); // lists missing or old: directly till connected, then through the VPN
@@ -1847,8 +1849,14 @@ export class Controller extends EventEmitter {
     }
   }
 
-  /** This month's data by site through the VPN (traffic.ts), the biggest first: the Data sheet, which asks while open. Hidden sites only with `showHidden`. */
+  /**
+   * This month's data by site through the VPN (traffic.ts), the biggest first: the Data sheet, which asks while open.
+   * Hidden sites only with `showHidden`. `counting`: Usage monitor on, "paused" till Foxhole restarts, or "off"
+   * for good; not on, no sites.
+   */
   traffic(showHidden = false) {
+    const counting = this.#settings.countSites === false ? "off" : this.#countPaused ? "paused" : "on";
+    if (counting !== "on") return { counting, since: "", direct: "", canSend: false, hidden: 0, sites: [] };
     const { since, sites: all } = traffic();
     const sp = this.#settings.split;
     const rules = new Map(sp.rules.map((r) => [r.match, r.via]));
@@ -1856,6 +1864,7 @@ export class Controller extends EventEmitter {
     const used = all.filter((x) => x.vpn > 0);
     const sites = showHidden === true ? used : used.filter((x) => !hidden.has(x.site));
     return {
+      counting,
       since: shortDate(new Date(since)),
       direct: all.some((x) => x.direct) ? sizeOf(all.reduce((n, x) => n + x.direct, 0)) : "",
       canSend: sp.default === "vpn", // "send direct" adds a rule, the other way from everything else
@@ -1863,6 +1872,20 @@ export class Controller extends EventEmitter {
       // stuck: blocked here (save data found it so) or refusing Iran (not with Russia's sites picked), so it'd stop working direct
       sites: sites.slice(0, 15).map((x) => ({ site: x.site, vpn: x.vpn, size: sizeOf(x.vpn), rule: rules.get(x.site) ?? null, stuck: knownBlocked(x.site) || sanctioned(x.site, countryOf(sp)), hidden: hidden.has(x.site) })),
     };
+  }
+
+  /**
+   * The Data sheet's Usage monitor: "on"; "paused" till Foxhole restarts (it counts again the next time it starts);
+   * or "off" for good (settings' countSites), which forgets this month's list too. True once it's so.
+   */
+  async setCounting(how) {
+    if (how !== "on" && how !== "paused" && how !== "off") return false;
+    if ((how === "off") !== (this.#settings.countSites === false) && (await this.#changeSetting({ countSites: how === "off" ? false : undefined })) !== true) return false;
+    this.#countPaused = how === "paused";
+    setCounting(how === "on");
+    if (how === "off") forgetTraffic();
+    log(how === "on" ? "usage monitor on" : how === "paused" ? "usage monitor off till Foxhole restarts" : "usage monitor off; this month's list forgotten");
+    return true;
   }
 
   /** Hides a site from the Data list, or shows it there again. */

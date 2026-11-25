@@ -36,7 +36,7 @@ const { useSplit, route, viaOf, wayOf, hits, splitOn, splitSummary, probeOn, sma
 const SMART = smartKey("ir"); // Iran's count
 const { parseSettings } = await import("../dist/settings.js");
 const { startProxy, netState, onNetState, NET_CUT, NET_OFF } = await import("../dist/proxy.js");
-const { traffic, keyOf, runsOut, count, save } = await import("../dist/traffic.js");
+const { traffic, keyOf, runsOut, count, save, track, setCounting, counting, forget } = await import("../dist/traffic.js");
 
 setTimeout(() => {
   console.error("FAIL - test timed out");
@@ -113,6 +113,53 @@ assert.equal(runsOut(50n * GB, 25n * GB, reset, nov(11)).getDate(), 21, "half us
 assert.equal(runsOut(50n * GB, 40n * GB, reset, nov(11)), null, "a fifth in 10 days: lasts till it resets");
 assert.equal(runsOut(50n * GB, 49n * GB, reset, nov(1) + day / 2), null, "half a day in: too early to tell");
 assert.equal(runsOut(50n * GB, 25n * GB, null, nov(11)), null, "no reset date: nothing to say");
+
+// Usage monitor off: nothing's counted, an open connection's neither (counted up to then); on again, only what opens then
+{
+  const site = (s) => traffic().sites.find((x) => x.site === s);
+  const echo = net.createServer((sock) => sock.pipe(sock));
+  await new Promise((res) => echo.listen(0, "127.0.0.1", res));
+  const sock = net.connect(echo.address().port, "127.0.0.1");
+  await new Promise((res) => sock.once("connect", res));
+  const send = (n) => new Promise((res) => {
+    let back = 0;
+    const on = (d) => (back += d.length) >= n && (sock.off("data", on), res());
+    sock.on("data", on);
+    sock.write("x".repeat(n));
+  });
+  track(sock, "live.example", "vpn");
+  await send(1000);
+  assert.equal(site("live.example")?.vpn, 2000, "open: counted as it goes, both ways");
+  setCounting(false);
+  assert.equal(counting(), false);
+  count("off.example", "vpn", 500);
+  const late = net.connect(echo.address().port, "127.0.0.1");
+  await new Promise((res) => late.once("connect", res));
+  track(late, "late.example", "vpn");
+  late.write("y".repeat(300));
+  await send(700);
+  setCounting(true);
+  await send(100); // on again: this one's not counted anew
+  sock.destroy(), late.destroy();
+  await new Promise((res) => setTimeout(res, 50));
+  assert.ok(!site("off.example") && !site("late.example"), "off: nothing counted, nor tracked");
+  assert.equal(site("live.example")?.vpn, 2000, "what was open: up to then, not after, nor once it closed");
+  count("again.example", "vpn", 10);
+  assert.equal(site("again.example")?.vpn, 10, "on again: counted");
+  // off for good forgets the month's: its file too; counting again, it's since then
+  save();
+  const book = path.join(home, ".config", "foxhole-vpn", "traffic.json");
+  assert.ok(existsSync(book));
+  setCounting(false);
+  forget();
+  assert.ok(!existsSync(book), "the month's file gone");
+  assert.deepEqual(traffic().sites, [], "the month's forgotten");
+  await new Promise((res) => setTimeout(res, 5));
+  const at = Date.now();
+  setCounting(true);
+  assert.ok(traffic().since >= at, "counting again: since now");
+  echo.close();
+}
 console.log("ok - data by site, the VPN's and direct, and when the month's data runs out");
 
 // ── routes

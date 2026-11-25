@@ -212,6 +212,9 @@ class Nav {
   /** What's searched for in the app picker: what was typed in the sheet, as it opened. */
   var picker by mutableStateOf("")
 
+  /** Counts the Data sheet's Usage monitor changes from its dialog: the sheet asks the core again at each. */
+  var counted by mutableIntStateOf(0)
+
   /** Counts the openings: a sheet's opening work is done again at each. */
   var opened by mutableIntStateOf(0)
     private set

@@ -178,6 +178,8 @@ data class Update(
 data class State(
   val version: String,
   val news: String?,
+  /** The cards' badges (src/badges.ts), by card ("shield", "split"): "new" or "updated", till clicked 5 times or 2 weeks have gone by. */
+  val badges: Map<String, String>,
   val netRules: Map<String, String>,
   val update: Update?,
   val auth: Auth,
@@ -258,6 +260,7 @@ data class State(
       return State(
         version = o.optString("version"),
         news = o.str("news"),
+        badges = o.obj("badges")?.let { b -> b.keys().asSequence().associateWith { b.optString(it) } } ?: emptyMap(),
         netRules = o.obj("netRules")?.let { r -> r.keys().asSequence().associateWith { r.optString(it) } } ?: emptyMap(),
         update = o.obj("update")?.let { u ->
           Update(

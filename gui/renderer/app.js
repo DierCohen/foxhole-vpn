@@ -219,6 +219,7 @@ function render() {
   renderHeader();
   renderHero(ph);
   renderCards();
+  renderBadges();
   renderList();
   renderToast(ph);
   renderOffline();
@@ -400,6 +401,33 @@ function renderCards() {
     fill("#c-shield", lists.length ? esc(named) : t`Off`, lists.length ? (S.globalOn ? t`for the whole system` : t`for the proxy`) : t`Block ads, trackers and malware`, lists.length ? "" : "dim");
   });
 }
+
+// ── The cards' badges (badges.ts): New, Updated, till clicked 5 times or 2 weeks have gone by ──────────────────────
+
+const BADGE_WORDS = { new: () => t`New`, updated: () => t`Updated` };
+const badgesSent = new Set(); // the cards whose badge the core's been told is on screen
+
+function renderBadges() {
+  const b = S.badges ?? {};
+  section("badges", [b], () => {
+    for (const el of document.querySelectorAll("[data-badge]")) {
+      const word = BADGE_WORDS[b[el.dataset.badge]];
+      el.hidden = !word;
+      if (word) el.textContent = word();
+    }
+  });
+  badgesOnScreen();
+}
+
+/** The badges on screen (the window shown, signed in, the cards laid out): the core starts their two weeks. */
+function badgesOnScreen() {
+  if (!S || document.visibilityState !== "visible" || S.auth.stage !== "ready") return;
+  const cards = Object.keys(S.badges ?? {}).filter((c) => !badgesSent.has(c) && ($(`[data-badge="${c}"]`)?.checkVisibility() ?? false));
+  if (!cards.length) return;
+  for (const c of cards) badgesSent.add(c);
+  void act("badgesSeen", cards);
+}
+document.addEventListener("visibilitychange", badgesOnScreen);
 
 // ── Locations ──────────────────────────────────────────────────────────────────────────────
 
@@ -2017,8 +2045,11 @@ document.addEventListener("click", async (e) => {
     case "copy-proxy":
       act("copy", S.proxy?.addr ?? "");
       return flash(btn, icon("check"));
-    case "c-split": return showSheet("split");
-    case "c-shield": return showSheet("shield");
+    case "c-split": case "c-shield": {
+      const card = btn.id.slice(2);
+      if (S.badges?.[card]) void act("badgeClicked", card); // its fifth click, and the badge is gone
+      return showSheet(card);
+    }
     case "split-check-btn": return checkTyped();
     case "data-chip": return showSheet("data");
     case "data-show-hidden": return void ((showHidden = !showHidden), drawData());

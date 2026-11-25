@@ -238,7 +238,7 @@ fun Chip(label: String, start: Dp, end: Dp, onClick: () -> Unit, content: @Compo
 }
 
 /**
- * A badge (style.css .tier): free, on, the relay's, off, the Shield card's New; and a location's paid (struck through)
+ * A badge (style.css .tier): free, on, the relay's, off, a card's New or Updated (Home.kt CardBadge); and a location's paid (struck through)
  * and no servers (plain words), neither on a ground.
  */
 enum class TierKind { FREE, ON, RELAY, OFF, NEW, PAID, NONE }

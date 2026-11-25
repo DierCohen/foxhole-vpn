@@ -11,6 +11,7 @@ import { askAgain, askTv, findTvs, parseTvLink, sendToTv, waitForSignIn, TV_PORT
 import { qrSvgPath } from "./dist/qr.js";
 import { SHARE_PORT, serveShare, shareData, shareLink, parseShared, sharedWhat, importPlan } from "./dist/share.js";
 import { newNotice, noticeShown, onHot, refreshHot } from "./dist/hot.js";
+import { badgeClicked, badges, badgesSeen } from "./dist/badges.js";
 import { AlreadySignedIn, FIREFOX, LOW_DATA, authFor, loadAccounts, peekFirefox, saveAccounts, signOut, takeSent, withFirefox, withOwn, withSent, without } from "./dist/accounts.js";
 import { fetchEntitlement, fetchUsage } from "./dist/guardian.js";
 import { GuardianError, GuardianBlocked, GUARDIAN_HOST, useRelay } from "./dist/guardian.js";
@@ -2166,6 +2167,17 @@ export class Controller extends EventEmitter {
     this.#changed();
   }
 
+  /** The main screen showed these cards' badges (badges.ts): their days start. */
+  badgesSeen(cards) {
+    badgesSeen(cards);
+  }
+
+  /** A card with a badge was clicked: after its fifth click, it's gone. */
+  badgeClicked(card) {
+    badgeClicked(card);
+    this.#changed();
+  }
+
   /** A dialog with an OK; `kind` "relay": in the relay's colors, "signedOut": with sign-out's icon (the window's renderNotice). */
   #alert(text, title = "Already signed in", kind = "account") {
     this.#notice = { title, text, kind, id: (this.#notice?.id ?? 0) + 1 };
@@ -2203,6 +2215,7 @@ export class Controller extends EventEmitter {
     return {
       version: VERSION,
       news: newNotice(), // the hot config's notice, till the window has shown it (newsShown)
+      badges: badges(), // the cards' New and Updated (badges.ts), by card: till clicked 5 times or 2 weeks have gone by
       netRules: this.#settings.networks ?? {},
       update: this.#updates?.state() ?? null,
       platform: process.platform,

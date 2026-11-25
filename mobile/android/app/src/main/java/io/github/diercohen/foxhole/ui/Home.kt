@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -501,6 +502,14 @@ private fun Cards(s: State, c: Country?, nav: Nav, m: HomeSize) {
   val lists = s.shield.lists.filter { it.on }
   val names = listsShown()
   val forWhat = if (s.globalOn) w.t("for the whole system") else w.t("for the proxy")
+  // the badges on screen (signed in, nothing over the home screen): the core starts their two weeks (app.js badgesOnScreen)
+  val badged = s.badges.keys.sorted()
+  val onScreen = s.signedIn && nav.top == null
+  LaunchedEffect(badged, onScreen) { if (onScreen && badged.isNotEmpty()) Client.fire("badgesSeen", badged) }
+  /** A card with a badge tapped: after its fifth tap, the badge is gone. */
+  fun tapped(card: String) {
+    if (s.badges.containsKey(card)) Client.fire("badgeClicked", card)
+  }
   val location: @Composable (Modifier) -> Unit = { mod ->
     Card(
       { if (c != null) Flag(c.code, 40.dp) else CardIcon(R.drawable.ic_globe) },
@@ -518,20 +527,23 @@ private fun Cards(s: State, c: Country?, nav: Nav, m: HomeSize) {
         w.t("Shield"),
         { Line(if (lists.isNotEmpty()) named else w.t("Off"), if (lists.isNotEmpty()) v else v.merge(TextStyle(color = p.ink3))) },
         { Line(if (lists.isNotEmpty()) forWhat else w.t("Block ads, trackers and malware"), small) },
-        Modifier.fillMaxSize(), onClick = { nav.open(SheetId.SHIELD) }, end = { Chevron() },
+        Modifier.fillMaxSize(), onClick = { tapped("shield"); nav.open(SheetId.SHIELD) }, end = { Chevron() },
       )
-      Tier(w.t("New"), TierKind.NEW, Modifier.align(Alignment.TopEnd).padding(end = 14.dp).graphicsLayer { translationY = -7.dp.toPx() })
+      CardBadge(s.badges["shield"])
     }
   }
   val split: @Composable (Modifier) -> Unit = { mod ->
-    val sum = s.splitSummary
-    Card(
-      { CardIcon(R.drawable.ic_split) },
-      w.t("Split tunneling"),
-      { Line(sum ?: w.t("Off"), if (sum != null) v else v.merge(TextStyle(color = p.ink3))) },
-      { Line(if (sum != null) forWhat else w.t("everything through the {}", if (s.relayOn) w.t("relay") else "VPN"), small) },
-      mod, onClick = { nav.open(SheetId.SPLIT) }, end = { Chevron() },
-    )
+    Box(mod) {
+      val sum = s.splitSummary
+      Card(
+        { CardIcon(R.drawable.ic_split) },
+        w.t("Split tunneling"),
+        { Line(sum ?: w.t("Off"), if (sum != null) v else v.merge(TextStyle(color = p.ink3))) },
+        { Line(if (sum != null) forWhat else w.t("everything through the {}", if (s.relayOn) w.t("relay") else "VPN"), small) },
+        Modifier.fillMaxSize(), onClick = { tapped("split"); nav.open(SheetId.SPLIT) }, end = { Chevron() },
+      )
+      CardBadge(s.badges["split"])
+    }
   }
   val proxy: @Composable (Modifier) -> Unit = { mod ->
     val px = s.proxy
@@ -585,6 +597,17 @@ private fun Cards(s: State, c: Country?, nav: Nav, m: HomeSize) {
   }
 }
 
+/** A card's badge (src/badges.ts, style.css .tier.new): New or Updated at its top end, over its edge; none for another word. */
+@Composable
+private fun BoxScope.CardBadge(word: String?) {
+  val w = LocalWords.current
+  val text = when (word) {
+    "new" -> w.t("New")
+    "updated" -> w.t("Updated")
+    else -> return
+  }
+  Tier(text, TierKind.NEW, Modifier.align(Alignment.TopEnd).padding(end = 14.dp).graphicsLayer { translationY = -7.dp.toPx() })
+}
 
 // ── The toast ───────────────────────────────────────────────────────────────────────────────
 

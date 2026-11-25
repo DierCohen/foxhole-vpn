@@ -36,6 +36,7 @@ function base() {
   return {
     version: "9.9.9",
     news: null,
+    badges: { shield: "new", split: "updated" }, // src/badges.ts: till 5 taps (badgeClicked), here
     netRules: {},
     update: null,
     platform: "android",
@@ -575,6 +576,12 @@ export class Controller extends EventEmitter {
   }
   async newsShown() {
     this.#set({ news: null });
+  }
+  async badgesSeen() {}
+  #taps = {};
+  async badgeClicked(card) {
+    this.#taps[card] = (this.#taps[card] ?? 0) + 1;
+    if (this.#taps[card] >= 5) this.#set({ badges: Object.fromEntries(Object.entries(this.state().badges).filter(([c]) => c !== card)) });
   }
   async logs() {
     return logLines.slice();

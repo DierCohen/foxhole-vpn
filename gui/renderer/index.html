@@ -58,6 +58,7 @@
   <symbol id="i-relay" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.2"/><path d="M8.2 8.2a5.4 5.4 0 0 0 0 7.6M15.8 8.2a5.4 5.4 0 0 1 0 7.6"/><path d="M5.2 5.2a9.6 9.6 0 0 0 0 13.6M18.8 5.2a9.6 9.6 0 0 1 0 13.6"/></symbol>
   <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12.5" rx="2.5"/><path d="M8.5 20.5h7M12 16.5v4"/></symbol>
   <symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.8"/><path d="M11 18.5h2"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13.2 2.8 5.6 13.1h5.8l-.9 8.1 7.9-10.6h-5.9z"/></symbol>
   <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3.5 13.7 9 19 10.5 13.7 12.3 12 17.5 10.3 12.3 5 10.5 10.3 9z"/><path d="M18.5 16.5 19 18l1.5.5-1.5.5-.5 1.5-.5-1.5-1.5-.5 1.5-.5z"/></symbol>
   <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5.5M6 11.5l6-6 6 6"/></symbol>
   <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9.5 6 6 6-6 6"/></symbol>
@@ -115,7 +116,7 @@
 
 <main class="stage">
   <section class="hero glass spot rise" style="--d:1">
-    <div class="toast" id="toast" role="status"><i class="dot"></i><span id="toast-text"></span></div>
+    <div class="toast" id="toast" role="status"><i class="dot"></i><span id="toast-text"></span><button class="toast-go" type="button" id="toast-go" hidden></button></div>
 
     <div class="orb-wrap" id="orb-wrap">
       <div class="halo"></div>
@@ -144,7 +145,7 @@
 
     <div class="cards">
       <!-- a narrow window's: the Locations as a sheet, in place of a long list to scroll down to (style.css) -->
-      <button class="card link" id="c-loc"><span id="loc-flag"></span><div class="body"><div class="k">Location</div><div class="v"></div><div class="s">Tap to change</div></div><svg class="i chev"><use href="#i-chevron"/></svg></button>
+      <button class="card link" id="c-loc"><span id="loc-flag"></span><div class="body"><div class="k">Location</div><div class="v"></div><div class="s">Tap to change</div></div><svg class="i chev"><use href="#i-chevron"/></svg><span class="tier new" data-badge="locations" hidden></span></button>
       <div class="card" id="c-net"><span class="ico"><svg class="i"><use href="#i-wifi"/></svg></span><div class="body"><div class="k">Network</div><div class="v"></div><div class="s"></div></div></div>
       <div class="card" id="c-proxy"><span class="ico"><svg class="i"><use href="#i-plug"/></svg></span><div class="body"><div class="k">Proxy</div><div class="v"></div><div class="s"></div></div><button class="mini" id="tg-proxy" title="Use in Telegram: it asks to use this proxy" hidden><svg class="i"><use href="#i-telegram"/></svg></button><button class="mini copy" id="copy-proxy" title="Copy the address" hidden><svg class="i"><use href="#i-copy"/></svg></button></div>
       <button class="card link" id="c-split"><span class="ico"><svg class="i"><use href="#i-split"/></svg></span><div class="body"><div class="k">Split tunneling</div><div class="v"></div><div class="s" id="split-card-s">Choose sites and apps that skip the VPN</div></div><svg class="i chev"><use href="#i-chevron"/></svg><span class="tier new" data-badge="split" hidden></span></button>
@@ -156,8 +157,10 @@
   </section>
 
   <aside class="locations glass spot rise" id="sheet-locations" style="--d:2">
-    <div class="loc-head"><h2>Locations</h2><span id="loc-count"></span><button class="icon-btn close" data-close title="Close"><svg class="i"><use href="#i-close"/></svg></button></div>
+    <div class="loc-head"><h2>Locations<span class="tier new" data-badge="locations" hidden></span></h2><span class="loc-here"><span id="loc-count"></span><button class="mini" type="button" id="loc-check" title="Check which locations work on this network" aria-label="Check which locations work on this network" hidden><svg class="i"><use href="#i-refresh"/></svg></button></span><button class="icon-btn close" data-close title="Close"><svg class="i"><use href="#i-close"/></svg></button></div>
     <label class="search"><svg class="i"><use href="#i-search"/></svg><input id="search" dir="auto" placeholder="Search countries" spellcheck="false" autocomplete="off"></label>
+    <!-- how they're listed (controller.js setSort): Firefox's way, by name, or the quickest here first -->
+    <div class="seg small three" id="loc-sort" role="radiogroup" aria-label="Sort locations" data-v="2"><span class="thumb"></span><button type="button" role="radio" data-sort="free" title="Free locations first, then paid, each by name">Free first</button><button type="button" role="radio" data-sort="name" title="All locations by name">A–Z</button><button type="button" role="radio" data-sort="speed" title="Those that work on this network first, the quickest first">Fastest</button></div>
     <div class="list" id="list"></div>
     <!-- a wide window's Foxhole on your phone (the cards' has no room there): in place of the tip, while it's offered -->
     <div class="card promo" id="l-phone" hidden><span class="ico"><svg class="i"><use href="#i-phone"/></svg></span><div class="body"><div class="k">For your phone</div><div class="v">Foxhole on Android too</div><div class="s">On mobile data and away from home, with this computer off</div></div><button class="btn primary" type="button" id="l-phone-get">Get it</button><button class="mini" type="button" id="l-phone-close" title="Don't show this again" aria-label="Don't show this again"><svg class="i"><use href="#i-close"/></svg></button></div>

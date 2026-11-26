@@ -13,7 +13,7 @@ import { dirname, join } from "node:path";
 import { userHome } from "./profile.js";
 
 /** The cards that can have a badge, and its word: New or Updated. */
-export type BadgeCard = "shield" | "split";
+export type BadgeCard = "shield" | "split" | "locations";
 export type BadgeWord = "new" | "updated";
 export interface Badge {
   card: BadgeCard;
@@ -24,6 +24,8 @@ export interface Badge {
 export const BADGES: readonly Badge[] = [
   { card: "shield", word: "new", round: "2026-11-20" },
   { card: "split", word: "updated", round: "2026-11-24" },
+  // which locations work here, the quickest first, and "Fastest here": on the Location card, and a wide window's Locations
+  { card: "locations", word: "updated", round: "2026-11-25" },
 ];
 
 export const BADGE_DAYS = 14;

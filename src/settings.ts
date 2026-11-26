@@ -23,6 +23,7 @@ export interface Settings {
   hiddenSites?: string[]; // sites left out of the Data list (TUI and app), till its "show hidden" switch is on
   countSites?: false; // Data's "Usage monitor" turned off for good (traffic.ts setCounting); on, no key
   blocker?: Blocker; // Shield (blocker.ts): the block lists on, YouTube's ads, the user's own rules; none: its defaults
+  sort?: "free" | "name"; // how the Locations are listed (servercheck.ts sortLocations): Firefox's, free ones first, or by name; none: the quickest here first
 }
 
 /** A network's rule: connect on joining it; or pause there (disconnect, and connect again as before on leaving it). */
@@ -115,6 +116,7 @@ export function parseSettings(json: string): Settings {
     ...(parseHidden(o.hiddenSites) && { hiddenSites: parseHidden(o.hiddenSites) }),
     ...(o.countSites === false && { countSites: false as const }),
     ...(parseBlocker(o.blocker) && { blocker: parseBlocker(o.blocker) }),
+    ...(o.sort === "free" || o.sort === "name" ? { sort: o.sort } : {}),
   };
 }
 

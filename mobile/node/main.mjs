@@ -16,6 +16,8 @@ import { log } from "./dist/log.js";
 import "./fa.js"; // foxholeCountry, foxholeWords: for Settings → Language (prepare.mjs copies them from gui/renderer)
 import "./ru.js";
 
+const FASTEST = "FASTEST"; // "Fastest here" (servercheck.ts FASTEST_CODE): whichever answers here quickest, picked as it connects
+
 net.setDefaultAutoSelectFamilyAttemptTimeout(3000); // as cli.ts: far VPN servers take 600-900 ms to answer
 useFastlyFallback(); // where the network drops Fastly's addresses Mozilla's hosts get (dns.ts)
 
@@ -26,7 +28,7 @@ const ACTIONS = new Set([
   "state", "power", "connect", "disconnect", "toggleGlobal", "retryOffline", "cancelOffline", "connectAnyway",
   "setShare", "setLang", "setPort", "setLogin", "setRelay", "checkRelay", "closeRelayTest", "relaySetup", "openSettings", "openSplit", "appIcons", "traffic", "hideSite", "setCounting", "setSplitDefault", "setSmart", "checkSite", "shareOpen", "importCheck", "importSettings", "newsShown", "badgesSeen", "badgeClicked", "setNetRule", "addRule", "toggleRule", "removeRule",
   "setBlockList", "addBlockRule", "toggleBlockRule", "removeBlockRule", "setYoutubeAds",
-  "logs", "copy", "copyLogs", "reloadList",
+  "logs", "copy", "copyLogs", "reloadList", "checkServers", "setSort",
   "addAccount", "useAccount", "removeAccount", "refreshAccounts", "avatars", "dismissLow", "retrySignIn", "checkEntitled", "tvWait", "tvFind", "tvSend", "showWifiName",
   "trustCa", "untrustCa", "dismissTrust",
   "disguise", // the phone's own: Look like a calculator
@@ -219,13 +221,20 @@ function push() {
   }
   const t = foxholeWords(s.settings?.lang);
   // in the language Settings has (no Intl here for country names: fa.js and ru.js have them); the relay's row is "Relay"
-  const place = (code) => foxholeCountry(s.settings?.lang, code) || (s.countries.find((c) => c.code === code)?.name ?? "");
+  const place = (code) =>
+    code === FASTEST ? t`Fastest here` : foxholeCountry(s.settings?.lang, code) || (s.countries.find((c) => c.code === code)?.name ?? "");
+  // the location in use got blocked here (controller.js #serverTrouble): said, and the notification's button switches
+  // to the one its message offers
+  const a = s.message?.act;
+  const moved = s.active && a?.kind === "connect" && a.from === s.active && a.code !== s.active ? a.code : null;
   // with no internet: connected, it carries on by itself once it's back (s.lost); a connect waits for it (s.offline),
   // kept running meanwhile, its Resume a Try again and its Disconnect a Cancel
   const note = s.active
     ? JSON.stringify({
         title: `${s.globalOn ? t`Whole system` : t`Proxy`} · ${place(s.global ?? s.active)}`,
-        text: s.lost === "cut" ? t`International internet cut off · reconnects by itself once it's back` : s.lost ? t`Offline · reconnects by itself once you're back online` : s.proxy ? `${s.proxy.addr} · SOCKS5 + HTTP` : "",
+        text: s.lost === "cut" ? t`International internet cut off · reconnects by itself once it's back` : s.lost ? t`Offline · reconnects by itself once you're back online`
+          : moved ? t`Blocked on this network · ${place(moved)} works here` : s.proxy ? `${s.proxy.addr} · SOCKS5 + HTTP` : "",
+        ...(moved && { switchTo: moved, switchLabel: t`Switch to ${place(moved)}` }),
       })
     : s.offline
       ? JSON.stringify({
@@ -268,7 +277,8 @@ function push() {
 async function pause(net) {
   const s = controller.state();
   if (!s.active || s.busy) return;
-  const was = { code: s.active, global: s.globalOn, ...(net && { net }) };
+  // through "Fastest here": its Resume picks anew, as the network may block its pick by then
+  const was = { code: s.selected === FASTEST ? FASTEST : s.active, global: s.globalOn, ...(net && { net }) };
   await controller.disconnect();
   if (!controller.state().active) paused = was; // before push() runs: it would take the notification away
   controller.emit("change");
@@ -337,6 +347,8 @@ function handle(msg) {
         .then(() => (paused ? resume() : connect()))
         .catch((err) => log(`tile: ${err.message}`))
         .finally(() => ((told = ""), push())); // the tile shows "Connecting…" till it hears
+    case "switch": // the notification's Switch to…: the location in use got blocked here, and this one works
+      return void (typeof msg.code === "string" && connect(msg.code));
     case "disconnect": // paused, the notification just goes
       paused = null;
       controller.emit("change");

@@ -32,11 +32,18 @@ export class Controller extends EventEmitter {
   openSettings() {}
   #changed() { this.emit("change"); }
   // the stand-in's way into main.mjs's hooks for controller.js (#joined: a network's rule), e.g. "pause:Wi-Fi · Home"
-  checkSite(what) { const [hook, arg] = what.split(":"); return this.#android[hook](arg); }
+  // "blocked:US": the location in use got blocked here, the US works (controller.js #serverTrouble's message and its button)
+  checkSite(what) {
+    const [hook, arg] = what.split(":");
+    if (hook !== "blocked") return this.#android[hook](arg);
+    this.#message = { id: 1, tone: "warn", text: "Germany got blocked on this network", act: { kind: "connect", code: arg, from: this.#active } };
+    this.#changed();
+  }
+  #message = null;
   #stop = null;
   async connect(code = "DE") { // the location selected; "JP" hangs till it's cancelled
     if (this.#busy) return;
-    this.#busy = true; this.#connecting = code; this.#changed();
+    this.#busy = true; this.#connecting = code; this.#message = null; this.#changed();
     const stopped = await new Promise((r) => ((this.#stop = () => r(true)), code !== "JP" && moment().then(() => r(false))));
     this.#stop = null;
     if (!stopped) this.#active = code;
@@ -70,7 +77,7 @@ export class Controller extends EventEmitter {
   }
   state() {
     return { globalError: this.#globalError, auth: this.#auth, signed: this.#signed, active: this.#active, global: this.#global ? this.#active : null, globalOn: !!this.#global, busy: this.#busy, connecting: this.#connecting,
-      relayOn: false, proxy: this.#active ? { addr: "127.0.0.1:1080" } : null, countries: [{ code: "DE", name: "Germany" }, { code: "US", name: "United States" }] };
+      relayOn: false, proxy: this.#active ? { addr: "127.0.0.1:1080" } : null, countries: [{ code: "DE", name: "Germany" }, { code: "US", name: "United States" }], message: this.#message };
   }
 }`);
 
@@ -79,6 +86,7 @@ const app = core.stdio[3];
 const out = (m) => app.write(`${JSON.stringify(m)}\n`);
 const notes = []; // what the notification said, in order: its title (" [Resume]" when paused), or "off"
 const texts = []; // and its text
+const switches = []; // and its Switch to…'s location and words, or null for none
 const vpn = []; // Android's VPN asked up and down
 const allowed = []; // Android's question asked (vpnAllow), each before a start
 let vpnHangs = false; // vpnStart unanswered: Android's VPN never coming up (Phone.kt)
@@ -95,7 +103,7 @@ app.on("data", (chunk) => {
     if (m.t === "reply") replies.get(m.id)?.(m.v);
     if (m.t === "signIn") pages.push(m.open !== false);
     if (m.t !== "ask") continue;
-    if (m.cmd === "keepAlive") notes.push(m.args.off ? "off" : `${m.args.title}${m.args.paused ? " [Resume]" : ""}`), texts.push(m.args.text ?? "");
+    if (m.cmd === "keepAlive") notes.push(m.args.off ? "off" : `${m.args.title}${m.args.paused ? " [Resume]" : ""}`), texts.push(m.args.text ?? ""), switches.push(m.args.switchTo ? `${m.args.switchTo}: ${m.args.switchLabel}` : null);
     if (m.cmd === "vpnStart" || m.cmd === "vpnStop") vpn.push(m.cmd);
     if (m.cmd === "vpnAllow") allowed.push(vpn.length);
     if (m.cmd === "vpnStart" && vpnHangs) continue;
@@ -203,6 +211,21 @@ try {
   await settle();
   assert.equal(notes.at(-1), "off");
 
+  // the location in use got blocked here, another works (controller.js #serverTrouble): the notification says so, and
+  // its Switch to… connects there
+  await act("connect", "DE");
+  await act("checkSite", "blocked:US");
+  await settle();
+  assert.equal(texts.at(-1), "Blocked on this network · United States works here");
+  assert.equal(switches.at(-1), "US: Switch to United States");
+  out({ t: "switch", code: "US" });
+  await settle();
+  assert.equal(notes.at(-1), "Proxy · United States");
+  assert.equal(switches.at(-1), null, "there: nothing offered");
+  out({ t: "disconnect" });
+  await settle();
+  assert.equal(notes.at(-1), "off");
+
   // Settings → Look like a calculator: the app is told the code, and the state has it; null, Foxhole again
   assert.equal(await act("disguise", "2580"), true);
   assert.equal((await act("state")).disguise, "2580");
@@ -255,7 +278,7 @@ try {
   vpnHangs = false;
   await act("toggleGlobal");
   assert.equal((await act("state")).globalOn, true, "and the next goes on as ever");
-  console.log("main.mjs: a connect's Cancel, Pause and Resume, the tile, a network's pause, disguise mode, the sign-in page, and Android's VPN not answering ok");
+  console.log("main.mjs: a connect's Cancel, Pause and Resume, the tile, a network's pause, the location in use blocked and its Switch to…, disguise mode, the sign-in page, and Android's VPN not answering ok");
 } finally {
   core.kill();
   rmSync(dir, { recursive: true, force: true });

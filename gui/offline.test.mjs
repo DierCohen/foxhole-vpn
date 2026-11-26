@@ -60,7 +60,7 @@ assert.ok(await until(() => c.state().auth.net === "cut"), "Iran's sites only: c
 worldUp = true;
 assert.ok(await until(() => c.state().auth.stage === "ready"), "signed in by itself once it's back, not 20 s later");
 await c.reloadList();
-assert.deepEqual(c.state().countries.map((x) => x.code), ["DE"]);
+assert.deepEqual(c.state().countries.map((x) => x.code), ["FASTEST", "DE"], "\"Fastest here\", then the countries");
 
 // ── Connect offline: it waits, and connects by itself once the internet's back ────────────────────────────────────
 [iranUp, worldUp] = [false, false];

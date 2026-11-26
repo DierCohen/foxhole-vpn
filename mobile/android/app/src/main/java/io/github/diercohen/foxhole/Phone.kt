@@ -53,7 +53,11 @@ object Phone {
           Core.answer(id, null)
         }
         "keepAlive" -> {
-          FoxholeService.keep(ctx, if (args.optBoolean("off")) null else Triple(args.getString("title"), args.getString("text"), args.optBoolean("paused")))
+          FoxholeService.keep(
+            ctx,
+            if (args.optBoolean("off")) null
+            else Shade(args.getString("title"), args.getString("text"), args.optBoolean("paused"), args.optString("switchTo").ifEmpty { null }, args.optString("switchLabel").ifEmpty { null }),
+          )
           Core.answer(id, null)
         }
         "status" -> { // for the tile and the widget

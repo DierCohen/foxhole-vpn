@@ -21,7 +21,8 @@ import { network, publicIp, lanIp, firewallHint } from "./dist/netinfo.js";
 import { helperFor, helperInstalled, helperReady } from "./dist/helper.js";
 import { loadSettings, saveSettings, proxyHost, validPort, loginFor, telegramLink, onJoin, ruleable, withNetRule, withHidden } from "./dist/settings.js";
 import { startTokenReceiver, loadSavedToken, saveToken, forgetToken, tokenProblem } from "./dist/tokenserver.js";
-import { startProxy, onProxyWarning, checkSite, checkVpn, netState, onNetState, reach, watchReach, NET_CUT } from "./dist/proxy.js";
+import { startProxy, onProxyWarning, onServerTrouble, checkSite, checkVpn, VpnCheckError, netState, onNetState, reach, watchReach, NET_CUT } from "./dist/proxy.js";
+import { ServerCheck, sortLocations, FASTEST_CODE } from "./dist/servercheck.js";
 import { startSmartDns, smartDnsHost, smartDnsProblem } from "./dist/smartdns.js";
 import { startGateway } from "./dist/gateway.js";
 import { log, logLines, onLog } from "./dist/log.js";
@@ -45,6 +46,13 @@ const flip = (v) => (v === "vpn" ? "direct" : "vpn");
 const label = (c) => countryName(c.code, c.name);
 /** The Relay "location", first in the list once a relay is set up: the web through the user's own Apps Script (relaymode.ts). */
 const RELAY_ROW = { code: RELAY_CODE, name: "Relay", locked: false, available: true, servers: [] };
+/**
+ * "Fastest here", under the relay: whichever location answers here quickest, picked as it connects (servercheck.ts
+ * quickest), and again by itself if that one's blocked here later (#serverTrouble).
+ */
+const FASTEST_ROW = { code: FASTEST_CODE, name: "Fastest here", locked: false, available: true, servers: [] };
+/** A connect to "Fastest here" whose pick is blocked here tries the next quickest, this many in all. */
+const FASTEST_TRIES = 3;
 // Smart DNS (smartdns.ts) needs ports 53, 443 and 80, which a phone's apps can't have
 const SMART_DNS = ["darwin", "win32", "linux"].includes(process.platform);
 // ponytail: a Mac's until it's proven on a phone. Linux needs net.ipv4.ip_forward and FORWARD rules (ufw, Docker), Windows netsh forwarding and WIN_ALLOWED.
@@ -72,6 +80,8 @@ export class Controller extends EventEmitter {
   #port = this.#settings.port;
   #conn = null;
   #countries = [];
+  #servers = new ServerCheck(() => this.#changed()); // which of the countries' servers answer on this network (servercheck.ts)
+  #serversWhere; // the network they were looked at on: its name and this device's address on it
   #blocked = 0; // times vpn.mozilla.org was found blocked here: the window says so (with the relay's setup) as it goes up
   #blockedRegion = false; // the last time, it answered 451: Mozilla refuses this country
   #blockedHost = GUARDIAN_HOST; // the last time's: vpn.mozilla.org, or another of Mozilla's (its account server, the server list)
@@ -103,7 +113,11 @@ export class Controller extends EventEmitter {
   #lost = null; // connected, but the internet's gone ("offline") or abroad's cut off ("cut"): it carries on by itself once it's back
   #globalDown = false; // whole-system mode's session says the network's down
   #netWatch = null; // the looks at the network (proxy.ts watchReach) while something waits for it
-  #message = null; // { tone: info | ok | warn | error, text, id }
+  // { tone: info | ok | warn | error, text, line, id, act }; act, what its button does: { kind: "connect", code, from }
+  // (a location that works here, `from` the one blocked), { kind: "relay" } or { kind: "setupRelay" } (none works here)
+  #message = null;
+  #viaFastest = false; // connected through "Fastest here": blocked here later, it moves on by itself
+  #troubleRun = null; // a look at the server in use, its connections failing (#serverTrouble)
   #notice = null; // { text, id }: the window shows it as an alert (an account already on the list)
   #auth = { stage: "checking" };
   #email = null;
@@ -194,6 +208,9 @@ export class Controller extends EventEmitter {
     this.#android = android;
     this.#openSignIn = openSignIn ?? android?.openSignIn ?? null;
     this.#firefoxEmail = peekFirefox();
+    // the internet's there, but nothing gets through the server in use: here, not in start(), as it's only for a
+    // connection, and a connect needs no start
+    onServerTrouble(() => void this.#serverTrouble());
   }
 
   #network = () => (this.#android?.network ?? network)();
@@ -234,6 +251,10 @@ export class Controller extends EventEmitter {
         const was = lan;
         lan = lanIp();
         if (this.#net !== undefined && (n !== this.#net || lan !== was)) this.#refreshNet();
+        // another network blocks other servers, or none: what was heard of them was the last one's
+        const where = `${n} ${lan}`;
+        if (this.#serversWhere !== undefined && where !== this.#serversWhere) this.#servers.forget(), void this.#servers.look(this.#countries);
+        this.#serversWhere = where;
         const has = n !== null || lan !== null;
         if (has !== had) this.#netMoved(has);
         had = has;
@@ -1060,6 +1081,24 @@ export class Controller extends EventEmitter {
     return { email: this.#email, left: gb(u.remaining) };
   }
 
+  /**
+   * The Locations are on screen (the window shown, their sheet opened): which of their servers answer here, looked at
+   * again if the last look is older than 10 minutes (servercheck.ts STALE_MS); `force` (their head's button): at once.
+   */
+  checkServers(force) {
+    void this.#servers.look(this.#countries, force === true);
+  }
+
+  /**
+   * How the Locations are listed (servercheck.ts LocSort): "speed", the default, the quickest here first (their servers
+   * looked at now, unless that's been done in the last 10 minutes); "free" (Firefox's way, free ones first); or "name".
+   */
+  async setSort(by) {
+    if (by !== "free" && by !== "name" && by !== "speed") return;
+    await this.#changeSetting({ sort: by === "speed" ? undefined : by }); // the default: no key
+    if (by === "speed") this.checkServers();
+  }
+
   /** The locations, loaded again (one load at a time: the window's Try again, the internet back, a connect that needs them). */
   reloadList() {
     return (this.#listing ??= this.#loadList().finally(() => (this.#listing = null)));
@@ -1070,7 +1109,9 @@ export class Controller extends EventEmitter {
     this.#changed();
     try {
       this.#countries = order(await fetchServerList());
-      if (!this.#rows().some((c) => c.code === this.#selected)) this.#selected = this.#countries.find((c) => !c.locked && c.available)?.code ?? null;
+      // none picked yet (or one that's gone from the list): "Fastest here", which goes where it works
+      if (!this.#rows().some((c) => c.code === this.#selected)) this.#selected = this.#countries.length ? FASTEST_CODE : null;
+      void this.#servers.look(this.#countries); // which answer here, for the Locations to say
     } catch (err) {
       this.#saysBlocked(err); // with no relay set: the window offers one
       this.#listError = `server list failed: ${err.message}`;
@@ -1172,6 +1213,7 @@ export class Controller extends EventEmitter {
     let step = "looking at the internet"; // what it's waiting for: the log says, should it be stopped or fail there
     let country = null;
     let relay = null;
+    let fastest = false; // "Fastest here": `country` is its pick
     try {
       if (looked && !(await this.#online(code, again, quiet, signal))) return null;
       step = "getting the locations";
@@ -1179,9 +1221,18 @@ export class Controller extends EventEmitter {
       country = this.#rows().find((c) => c.code === (code ?? this.#selected));
       if (!country || !this.#conn) return null;
       relay = country === RELAY_ROW ? this.#relay() : null;
+      fastest = country === FASTEST_ROW;
       this.#connecting = this.#selected = country.code;
+      if (fastest) {
+        // the quickest that answers here, as last heard; none heard yet, the first a look hears
+        step = "finding the quickest location here";
+        this.#say("info", "finding the quickest location here…");
+        country = await unlessStopped(signal, this.#servers.quickest(this.#countries, [], signal));
+        if (!country) throw new VpnCheckError("none of Firefox VPN's locations answer on this network", false);
+        this.#connecting = country.code;
+      }
       this.#say("info", relay ? "connecting through your relay…" : `connecting to ${label(country)}…`);
-      log(`connect: ${relay ? "through your relay" : `to ${country.code}`}${this.#active ? ` (from ${this.#active.code})` : ""}…`);
+      log(`connect: ${relay ? "through your relay" : `to ${country.code}${fastest ? ", the quickest here" : ""}`}${this.#active ? ` (from ${this.#active.code})` : ""}…`);
       // between Firefox VPN and the relay: connections open now would go on the old way, so the proxy drops them
       const switching = !!this.#active && !!relay !== !!this.#conn.relay;
       // Global on: the new server's IP is pinned first, or the proxy's dial to it would loop through the tunnel. Once
@@ -1197,23 +1248,49 @@ export class Controller extends EventEmitter {
         // the internet through the server picked, before anything moves to it: a pass is no proof (a network that blocks
         // the VPN's servers), and the window would say connected with nothing getting through. Failing, the one in use stays.
         const conn = this.#conn;
-        await unlessStopped(
-          signal,
-          conn.selectServer(country.locked ? country : country.available ? country : null, async (s) => {
-            if (!signal.aborted) step = `checking the internet through ${s.hostname}`;
-            await session?.addServer(s);
-            await checkVpn(conn, s);
-            stopped();
-          }),
-        );
+        for (const tried = []; ; ) {
+          try {
+            await unlessStopped(
+              signal,
+              conn.selectServer(
+                country.locked ? country : country.available ? country : null,
+                async (s) => {
+                  if (!signal.aborted) step = `checking the internet through ${s.hostname}`;
+                  await session?.addServer(s);
+                  // what it found, the Locations say too: blocked here, or not
+                  await checkVpn(conn, s).then(
+                    () => this.#servers.heard(s, true),
+                    (err) => {
+                      if (err instanceof VpnCheckError) this.#servers.heard(s, err.answered);
+                      throw err;
+                    },
+                  );
+                  stopped();
+                },
+                (s) => this.#servers.answers(s), // of its servers, one that answers here
+              ),
+            );
+            break;
+          } catch (err) {
+            // "Fastest here"'s pick blocked here after all (the network changed its mind since the look): the next quickest
+            if (!fastest || !(err instanceof VpnCheckError) || err.answered || tried.push(country) >= FASTEST_TRIES) throw err;
+            const next = await unlessStopped(signal, this.#servers.quickest(this.#countries, tried, signal));
+            if (!next) throw err;
+            log(`connect: ${country.code} is blocked here; to ${next.code}, the next quickest…`);
+            country = next;
+            this.#connecting = country.code;
+            this.#say("info", `connecting to ${label(country)}…`);
+          }
+        }
       }
       step = "starting the proxy";
       if (!this.#proxy) this.#proxy = await this.#startProxy();
       else if (switching) this.#proxy.reset();
       stopped();
       this.#active = country;
+      this.#viaFastest = fastest;
       if (this.#global) this.#globalCountry = country;
-      saveLastCountry(country.code);
+      saveLastCountry(fastest ? FASTEST_CODE : country.code);
       this.#offline = this.#again = null; // a wait for the internet, made by another way meanwhile (the tray's)
       this.#followNet();
       log(`connect: connected in ${took()}`);
@@ -1229,7 +1306,7 @@ export class Controller extends EventEmitter {
       } else {
         log(`connect: failed after ${took()}, while ${step}`);
         const err = signal.aborted ? new Error(`no answer within ${this.#connectLimit / 1000} s, while ${step}`) : thrown;
-        const target = country?.code ?? code ?? this.#selected;
+        const target = fastest ? FASTEST_CODE : (country?.code ?? code ?? this.#selected);
         if (err.code === "EADDRINUSE") this.#say("error", `port ${this.#port} is in use by another app (a VPN or proxy?) — quit it, or pick another port in Settings`);
         else if (relay) this.#say("error", err.message);
         else if ((err instanceof GuardianError && err.status === 401) || (err instanceof FxaError && err.errno !== 110)) {
@@ -1251,8 +1328,18 @@ export class Controller extends EventEmitter {
           const blocked = this.#saysBlocked(err);
           // fetch's own message is just "fetch failed"; the network reason is in its cause
           const cause = err.cause;
-          const hint = this.#rows()[0] === RELAY_ROW ? " · or pick Relay, first in Locations" : "";
-          this.#say("error", `connect failed: ${err.message}${cause ? ` (${cause.code ?? cause.message})` : ""}${hint}`);
+          // its server blocked here: the toast's button goes to the quickest location that answers, else to the relay
+          const here = err instanceof VpnCheckError && !err.answered;
+          const on = this.#active && this.#active !== RELAY_ROW ? this.#active : null; // a server that answers here, in use
+          const works = here ? this.#servers.best(this.#countries, country, on) : null; // not the one it's on already
+          const hint = !works && this.#rows()[0] === RELAY_ROW ? " · or pick Relay, first in Locations" : "";
+          // short, so it's not cut off (the toast's two lines): why, in the log (checkVpn). Said blocked once another
+          // location's known to answer here (it isn't the network), the one in use too
+          const named = here && (works || on) && country && country !== RELAY_ROW && country !== FASTEST_ROW && (country.locked || country.available);
+          const go = works && { kind: "connect", code: works.code, ...(named && { from: country.code }) };
+          if (named) this.#say("error", `connect failed: ${label(country)} is blocked on this network`, go || null);
+          else if (here && !works && this.#noneAnswer()) this.#say("error", "connect failed: Firefox VPN is blocked on this network", this.#relayAct());
+          else this.#say("error", `connect failed: ${err.message}${cause ? ` (${cause.code ?? cause.message})` : ""}${hint}`, go || null);
           const id = this.#message.id;
           // why, when it's the network (nothing said since): a connect that looked first waits for it, as one found offline does
           if (!blocked)
@@ -1545,7 +1632,7 @@ export class Controller extends EventEmitter {
     log(`${n}: ${what} (Settings → On this network)`);
     if (a) return void a[what](n); // the phone's own, which its notification shows (mobile/node/main.mjs)
     if (what === "pause") {
-      const code = this.#active;
+      const code = this.#viaFastest ? FASTEST_CODE : this.#active?.code; // its code, for pick(): "Fastest here" picks anew
       return void this.disconnect().then(() => (this.#netPaused = code));
     }
     const code = this.#netPaused;
@@ -2084,7 +2171,40 @@ export class Controller extends EventEmitter {
    * mode's certificate (Android's own store, which apps leave out), so there the relay only reaches Mozilla.
    */
   #rows() {
-    return this.#relay() && !this.#android?.tv ? [RELAY_ROW, ...this.#countries] : this.#countries;
+    return [...this.#heads(), ...this.#countries];
+  }
+
+  /** The rows before the countries: the relay, once one's set up (not on a TV), and "Fastest here", once there are countries. */
+  #heads() {
+    return [...(this.#relay() && !this.#android?.tv ? [RELAY_ROW] : []), ...(this.#countries.length ? [FASTEST_ROW] : [])];
+  }
+
+  /**
+   * The Locations as shown (the window's, the phone's, the tray's): the relay first, then "Fastest here", then the
+   * countries in Settings' sort (servercheck.ts sortLocations), by their names in the app's language (fa.js and ru.js
+   * foxholeCountry).
+   */
+  #shownRows() {
+    const lang = this.#settings.lang ?? "en";
+    const name = (c) => globalThis.foxholeCountry?.(lang, c.code) ?? label(c);
+    return [...this.#heads(), ...sortLocations(this.#countries, this.#settings.sort ?? "speed", (c) => this.#servers.of(c), name, lang)];
+  }
+
+  /** Where "Fastest here" goes: the one it's connected to, else the quickest that answers here now (null: none heard yet). */
+  #fastestTo() {
+    return this.#viaFastest && this.#active ? this.#active : this.#servers.best(this.#countries);
+  }
+
+  /** A row as the window gets it (state's countries): `here`, whether it answers on this network; "Fastest here"'s, its pick's, and `to`, the pick. */
+  #rowView(c) {
+    const row = { code: c.code, name: label(c), locked: c.locked, available: c.available, here: null };
+    if (c === RELAY_ROW) return row;
+    if (c !== FASTEST_ROW) return { ...row, here: this.#servers.of(c) };
+    const to = this.#fastestTo();
+    const sv = this.#servers.summary(this.#countries);
+    // none picked yet: being looked at, or none answers here
+    const here = to ? this.#servers.of(to) : sv?.checking ? { s: "checking" } : sv?.looked ? { s: "blocked" } : null;
+    return { ...row, name: "Fastest here", here, to: to?.code ?? null };
   }
 
   /** Relay mode follows the relay's settings: through the new relay, or off without one. */
@@ -2207,15 +2327,62 @@ export class Controller extends EventEmitter {
     this.#changed();
   }
 
-  #say(tone, text) {
+  /** The toast's message; `act`, what its button does (#message), if it has one. */
+  #say(tone, text, act = null) {
     // an error or warning is in the Logs too (the toast cuts it at two lines): `line`, the one a tap on the toast opens at
     let line;
     if (tone === "error" || tone === "warn") {
       line = logLines.slice(-20).findLast((l) => l.slice(10) === text); // logged already (proxy.ts warn)
       if (!line) log(text), (line = logLines[logLines.length - 1]);
     }
-    this.#message = { tone, text, line, id: (this.#message?.id ?? 0) + 1 };
+    this.#message = { tone, text, line, id: (this.#message?.id ?? 0) + 1, ...(act && { act }) };
     this.#changed();
+  }
+
+  /** None of the locations answers here, as the last look heard (not one under way). */
+  #noneAnswer() {
+    const sv = this.#servers.summary(this.#countries);
+    return !!sv?.looked && !sv.checking && sv.ok === 0;
+  }
+
+  /** With Firefox VPN blocked here: the relay's button, its setup's if there's none yet; none on a TV (its apps don't trust relay mode). */
+  #relayAct() {
+    if (this.#android?.tv) return null;
+    return this.#relay() ? { kind: "relay" } : { kind: "setupRelay" };
+  }
+
+  /**
+   * The VPN's connections fail while the network's fine (proxy.ts onServerTrouble): the server in use is looked at, and
+   * if it's silent, all of them (servercheck.ts trouble). Another of the location's servers answers: connected to it.
+   * The location's blocked here now: "Fastest here" moves on to the quickest that answers by itself, else the toast
+   * says so, its button to that one, or to the relay when none answers. One look at a time.
+   */
+  async #serverTrouble() {
+    const country = this.#active;
+    const server = this.#conn?.server;
+    if (!country || country === RELAY_ROW || !server || this.#busy || this.#lost || this.#troubleRun) return;
+    this.#troubleRun = this.#servers.trouble(this.#countries, country, server);
+    let found;
+    try {
+      found = await this.#troubleRun;
+    } finally {
+      this.#troubleRun = null;
+    }
+    // moved meanwhile, or off: what was found is the Locations', not the toast's
+    if (!found || found.kind === "fine" || this.#active !== country || this.#busy || this.#conn?.server !== server) return;
+    const name = label(country);
+    if (found.kind === "server") {
+      log(`server: ${server.hostname} doesn't answer on this network now; another of ${country.code}'s does`);
+      return void this.connect(this.#viaFastest ? FASTEST_CODE : country.code);
+    }
+    if (found.to && this.#viaFastest) {
+      log(`server: ${country.code} got blocked on this network; to the quickest that answers`);
+      await this.connect(FASTEST_CODE);
+      if (this.#active && this.#active !== country) this.#say("ok", `${name} got blocked on this network · moved to ${label(this.#active)}`);
+      return;
+    }
+    if (found.to) this.#say("warn", `${name} got blocked on this network`, { kind: "connect", code: found.to.code, from: country.code });
+    else this.#say("error", `${name} got blocked on this network, as all of Firefox VPN's locations are`, this.#relayAct());
   }
 
   #note(where, tone, text) {
@@ -2244,7 +2411,10 @@ export class Controller extends EventEmitter {
       platform: process.platform,
       auth: this.#auth,
       email: this.#email,
-      countries: this.#rows().map((c) => ({ code: c.code, name: label(c), locked: c.locked, available: c.available })),
+      // here: whether its servers answer on this network (servercheck.ts Here), null for the relay and while not known
+      countries: this.#shownRows().map((c) => this.#rowView(c)),
+      servers: this.#servers.summary(this.#countries), // the Locations' head: a look under way, or how many answer
+
       listError: this.#listError,
       selected: this.#selected,
       active: this.#active?.code ?? null,

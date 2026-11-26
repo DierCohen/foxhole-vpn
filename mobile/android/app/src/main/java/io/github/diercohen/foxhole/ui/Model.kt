@@ -27,7 +27,14 @@ internal fun JSONArray?.strings(): List<String> = if (this == null) emptyList() 
   }
 }
 
-@Immutable data class Message(val id: Int, val tone: String, val text: String, val line: String?)
+/** The toast's message (controller.js #message); `act`, what its button does, if it has one. */
+@Immutable data class Message(val id: Int, val tone: String, val text: String, val line: String?, val act: Act? = null)
+
+/**
+ * A message's button (controller.js #message's act): "connect" to `code` (a location that works here, `from` the one
+ * blocked), "relay" (connect through it) or "setupRelay" (what it is, and its setup): none of Firefox VPN's answers here.
+ */
+@Immutable data class Act(val kind: String, val code: String?, val from: String?)
 
 @Immutable
 data class Usage(
@@ -46,7 +53,24 @@ data class Usage(
   }
 }
 
-@Immutable data class Country(val code: String, val name: String, val en: String, val locked: Boolean, val available: Boolean)
+/**
+ * A location; `here`: whether its servers answer on this network (src/servercheck.ts Here), null for the relay and
+ * while not known. "Fastest here" (FASTEST): `to`, where it goes now (its pick, or the one it's connected to), `here` its.
+ */
+@Immutable data class Country(val code: String, val name: String, val en: String, val locked: Boolean, val available: Boolean, val here: Here? = null, val to: String? = null)
+
+/** Whether a location's servers answer here: "ok" (`ms`: its quickest's, 0 when a connect heard it, not a look), "blocked", "checking". */
+@Immutable data class Here(val s: String, val ms: Int = 0) {
+  val ok: Boolean get() = s == "ok"
+  val blocked: Boolean get() = s == "blocked"
+  val checking: Boolean get() = s == "checking"
+}
+
+/**
+ * The Locations' head (src/servercheck.ts HereSummary): a look under way, `done` of its `total` servers heard so far;
+ * once one's ended (`looked`), how many of the `of` locations answer (`ok`), and when it ended (`at`, ms since 1970).
+ */
+@Immutable data class Servers(val checking: Boolean, val done: Int, val total: Int, val looked: Boolean, val ok: Int, val of: Int, val at: Long?)
 
 @Immutable
 data class Auth(
@@ -104,6 +128,7 @@ data class Settings(
   val password: String,
   val relay: Relay?,
   val lang: String?,
+  val sort: String = "speed", // how the Locations are listed (controller.js setSort): "speed" (the default), "free" or "name"
 )
 
 @Immutable data class ShareTg(val link: String, val qr: Qr?)
@@ -185,6 +210,7 @@ data class State(
   val auth: Auth,
   val email: String?,
   val countries: List<Country>,
+  val servers: Servers?, // which of the countries' servers answer here: the Locations' head
   val listError: String?,
   val selected: String?,
   val active: String?,
@@ -278,7 +304,13 @@ data class State(
         auth = Auth(auth.optString("stage", "checking"), auth.err("error"), auth.str("email"), auth.str("id"), auth.str("blocked"), auth.str("net")),
         email = o.str("email"),
         countries = o.optJSONArray("countries").map { c ->
-          Country(c.optString("code"), c.optString("name"), c.optString("name"), c.optBoolean("locked"), c.optBoolean("available"))
+          Country(
+            c.optString("code"), c.optString("name"), c.optString("name"), c.optBoolean("locked"), c.optBoolean("available"),
+            c.obj("here")?.let { h -> Here(h.optString("s"), h.optInt("ms")) }, c.str("to"),
+          )
+        },
+        servers = o.obj("servers")?.let {
+          Servers(it.optBoolean("checking"), it.optInt("done"), it.optInt("total"), it.optBoolean("looked"), it.optInt("ok"), it.optInt("of"), if (it.isNull("at")) null else it.optLong("at"))
         },
         listError = o.str("listError"),
         selected = o.str("selected"),
@@ -289,7 +321,9 @@ data class State(
         connecting = o.str("connecting"),
         offline = o.obj("offline")?.let { Offline(it.str("code"), it.str("why"), it.optInt("tries"), it.optBoolean("checking")) },
         lost = o.str("lost"),
-        message = o.obj("message")?.let { Message(it.optInt("id"), it.optString("tone"), it.optString("text"), it.str("line")) },
+        message = o.obj("message")?.let { m ->
+          Message(m.optInt("id"), m.optString("tone"), m.optString("text"), m.str("line"), m.obj("act")?.let { Act(it.optString("kind"), it.str("code"), it.str("from")) })
+        },
         usage = Usage.of(o.obj("usage")),
         accounts = o.optJSONArray("accounts").map { a ->
           Account(a.optString("id"), a.optBoolean("current"), a.optBoolean("firefox"), a.optBoolean("send"), a.str("email"), Usage.of(a.obj("usage")), a.err("error"))
@@ -314,7 +348,7 @@ data class State(
         wantGlobal = o.optBoolean("wantGlobal"),
         settings = Settings(
           st.optBoolean("share"), st.optInt("port", 1080), st.optString("username"), st.optString("password"),
-          st.obj("relay")?.let { Relay(it.optString("deploymentId"), it.optBoolean("set")) }, st.str("lang"),
+          st.obj("relay")?.let { Relay(it.optString("deploymentId"), it.optBoolean("set")) }, st.str("lang"), st.str("sort") ?: "speed",
         ),
         lanIp = o.str("lanIp"),
         shareTg = o.obj("shareTg")?.let { ShareTg(it.optString("link"), Qr.of(it.obj("qr"))) },

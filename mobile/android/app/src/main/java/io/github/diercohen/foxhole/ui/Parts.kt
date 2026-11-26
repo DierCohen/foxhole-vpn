@@ -6,6 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -167,6 +168,7 @@ fun Flag(code: String?, size: Dp = 36.dp, active: Boolean = false, modifier: Mod
       .background(
         when {
           code == RELAY -> linear(135f, Stop(Color(0xFFD9A0FF)), Stop(Color(0xFF9B4DFF), 0.55f), Stop(Color(0xFFFF5AD8)))
+          code == FASTEST -> linear(135f, p.mint, p.sky) // the Fastest sort's colors (Locations.kt SortSeg)
           res == null -> linear(135f, Color(0xFF2E2545), Color(0xFF171222))
           else -> androidx.compose.ui.graphics.SolidColor(Color(0xFF1C1628))
         },
@@ -175,6 +177,7 @@ fun Flag(code: String?, size: Dp = 36.dp, active: Boolean = false, modifier: Mod
   ) {
     when {
       code == RELAY -> Ico(R.drawable.ic_relay, size = size * 0.5f, tint = Color.White)
+      code == FASTEST -> Ico(R.drawable.ic_bolt, size = size * 0.53f, tint = Color(0xFF08100D))
       res == null -> CssText(code.orEmpty(), style = baseText().css(12f * size.value / 36f, 800, p.ink2, spacing = 0.04f))
       else -> {
         Image(painterResource(res), null, Modifier.fillMaxSize().graphicsLayer { scaleX = 1.04f; scaleY = 1.04f })
@@ -193,6 +196,9 @@ fun Flag(code: String?, size: Dp = 36.dp, active: Boolean = false, modifier: Mod
 }
 
 const val RELAY = "RELAY"
+
+/** "Fastest here" (src/servercheck.ts FASTEST_CODE): whichever location answers here quickest, picked as it connects. */
+const val FASTEST = "FASTEST"
 
 /** A small flag inside a line of text (style.css .flag-i), 1.2 of the text's height. */
 @Composable
@@ -312,6 +318,7 @@ fun Seg(
   val shape = RoundedCornerShape(999.dp)
   val at by animateFloatAsState(picked.coerceAtLeast(0).toFloat(), tween(600, easing = Spring), label = "thumb")
   val shown by animateFloatAsState(if (picked >= 0) 1f else 0f, tween(300), label = "thumb shown")
+  val each = remember(options.size) { List(options.size) { FocusRequester() } }
   Layout(
     content = {
       Box(
@@ -334,7 +341,7 @@ fun Seg(
           else -> p.ink3
         }
         Row(
-          Modifier.tap(999.dp, enabled = enabled, label = label, role = Role.RadioButton) { if (!on) onPick(i) }.padding(horizontal = padX, vertical = padY),
+          Modifier.focusRequester(each[i]).tap(999.dp, enabled = enabled, label = label, role = Role.RadioButton) { if (!on) onPick(i) }.padding(horizontal = padX, vertical = padY),
           horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
           verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -344,7 +351,9 @@ fun Seg(
         }
       }
     },
-    modifier = modifier.graphicsLayer { alpha = if (enabled) 1f else 0.6f }.background(Color.Black.copy(alpha = 0.22f), shape)
+    // a remote coming into it lands on the one picked, as a radio group's does (not on the nearest: OK there would change it)
+    modifier = modifier.focusProperties { onEnter = { if (picked in each.indices) runCatching { each[picked].requestFocus() } } }.focusGroup()
+      .graphicsLayer { alpha = if (enabled) 1f else 0.6f }.background(Color.Black.copy(alpha = 0.22f), shape)
       .insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line).insetShadow(shape, 2.dp, 6.dp, 0.dp, Color.Black.copy(alpha = 0.35f)).padding(4.dp),
   ) { all, c ->
     val opts = all.drop(1)

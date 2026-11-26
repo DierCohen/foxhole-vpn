@@ -83,8 +83,10 @@ const MARK = (() => {
 const ZERO_WIDTH = new RegExp(String.raw`\x1b\[[0-9;]*m|\x1b\]8;;[^\x1b]*\x1b\\|` + MARK, "gu");
 const COLUMN = new RegExp(String.raw`\x1b\[[0-9;]*m|\x1b\]8;;[^\x1b]*\x1b\\|[\u{1F1E6}-\u{1F1FF}]{2}|${MARK}|.`, "gsu");
 
-// visible width: ANSI codes and combining marks take no space; flags and emoji take 2 columns
-export const vw = (s: string) => [...s.replace(ZERO_WIDTH, "").replace(/[\u{1F1E6}-\u{1F1FF}]{2}|[\u{1F300}-\u{1FAFF}]/gu, "xx")].length;
+// visible width: ANSI codes and combining marks take no space; flags and emoji take 2 columns, those below U+1F300 too
+// that show as emoji by default (Unicode's Emoji_Presentation: ⚡, ✅, ⭐…), listed, as a \p{…} may not be there (MARK)
+const WIDE = /[\u{1F1E6}-\u{1F1FF}]{2}|[\u{1F300}-\u{1FAFF}⌚⌛⏩-⏬⏰⏳◽◾☔☕♈-♓♿⚓⚡⚪⚫⚽⚾⛄⛅⛎⛔⛪⛲⛳⛵⛺⛽✅✊✋✨❌❎❓-❕❗➕-➗➰➿⬛⬜⭐⭕]/gu;
+export const vw = (s: string) => [...s.replace(ZERO_WIDTH, "").replace(WIDE, "xx")].length;
 
 /** s cut to n visible columns with a trailing …, keeping its colors. */
 export function fit(s: string, n: number): string {

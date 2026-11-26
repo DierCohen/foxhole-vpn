@@ -578,7 +578,7 @@ private fun Hero(s: State, nav: Nav, orbFocus: FocusRequester, toasting: Mutable
       }
       Cards(s, c, nav, m)
     }
-    Toast(s, nav, Modifier.align(Alignment.TopCenter).padding(top = m.toastTop, start = m.toastSide, end = m.toastSide), toasting)
+    Toast(s, nav, Modifier.align(Alignment.TopCenter).padding(top = m.toastTop, start = m.toastSide, end = m.toastSide), toasting, orbFocus)
   }
 }
 
@@ -607,6 +607,8 @@ private fun heroWords(s: State, ph: Phase, c: Country?, tv: Boolean): Triple<Str
     ph == Phase.ON -> Triple(w.t("Connected"), w.t("{} · apps set to use the proxy", where), w.t("Disconnect"))
     s.paused != null -> Triple(w.t("Paused"), w.t("{} to resume · {}{}", tap, where, if (s.paused.global) w.t(" · whole system") else ""), w.t("Resume"))
     s.entitled == false -> Triple(w.t("VPN not turned on"), w.t("Turn it on in Firefox, for this account"), w.t("Connect"))
+    // the one picked is blocked here: said before it's tried (the list says so too), "Fastest here" never is
+    c?.here?.blocked == true && c.code != s.active && c.code != FASTEST -> Triple(w.t("Not connected"), w.t("{} is blocked on this network", where), w.t("Connect"))
     else -> Triple(w.t("Not connected"), if (c != null) w.t("{} to connect · {}", tap, where) else w.t("Pick a location to connect"), w.t("Connect"))
   }
 }
@@ -680,13 +682,28 @@ private fun Cards(s: State, c: Country?, nav: Nav, m: HomeSize) {
     if (s.badges.containsKey(card)) Client.fire("badgeClicked", card)
   }
   val location: @Composable (Modifier) -> Unit = { mod ->
-    Card(
-      { if (c != null) Flag(c.code, 40.dp) else CardIcon(R.drawable.ic_globe) },
-      w.t("Location"),
-      { Line(c?.name ?: w.t("Pick a location"), v) },
-      { Line(w.t("Tap to change"), small) },
-      mod, onClick = { nav.open(SheetId.LOCATIONS) }, end = { Chevron() },
-    )
+    Box(mod) {
+      rememberMinute() // "Fastest here"'s line says how long ago it was heard
+      // connected or connecting through "Fastest here" (its pick is the one shown): the card says so, as the Locations do
+      val fast = s.country(FASTEST)
+      val l = if (s.selected == FASTEST && fast != null && c != null && c.code == fast.to) fast else c
+      Card(
+        { if (l != null) Flag(l.code, 40.dp) else CardIcon(R.drawable.ic_globe) },
+        w.t("Location"),
+        { Line(l?.name ?: w.t("Pick a location"), v) },
+        // the one picked is blocked here (ServerCheck), said before it's tried: not once it's connected. "Fastest here":
+        // where it goes now (Locations.kt fastestLine)
+        {
+          when {
+            l?.code == FASTEST -> FlagText(fastestLine(l, s, w), small)
+            l?.here?.blocked == true && l.code != s.active -> Line(w.t("Blocked on this network"), small.copy(color = BlockedText))
+            else -> Line(w.t("Tap to change"), small)
+          }
+        },
+        Modifier.fillMaxSize(), onClick = { tapped("locations"); nav.open(SheetId.LOCATIONS) }, end = { Chevron() },
+      )
+      CardBadge(s.badges["locations"])
+    }
   }
   val shield: @Composable (Modifier) -> Unit = { mod ->
     Box(mod) {
@@ -785,8 +802,9 @@ private fun BoxScope.CardBadge(word: String?) {
  * away, the rest go after 6 s. A tap on one that's cut short opens the Logs at its line.
  */
 @Composable
-private fun Toast(s: State, nav: Nav, modifier: Modifier, toasting: MutableState<Boolean>? = null) {
+private fun Toast(s: State, nav: Nav, modifier: Modifier, toasting: MutableState<Boolean>? = null, orbFocus: FocusRequester? = null) {
   val p = LocalPalette.current
+  val w = LocalWords.current
   val m = s.message
   val busy = s.phase == Phase.BUSY
   var on by remember { mutableStateOf(false) }
@@ -815,8 +833,12 @@ private fun Toast(s: State, nav: Nav, modifier: Modifier, toasting: MutableState
     else -> p.sky
   }
   val shape = RoundedCornerShape(16.dp)
-  Row(
-    modifier.graphicsLayer {
+  // what it offers (controller.js #message's act): where it works, or the relay. On a TV the remote goes to its button,
+  // not to the toast round it: OK there does what it offers
+  val said = actLabel(msg.act, s, w)
+  val tv = LocalScreen.current.tv
+  Layout(
+    modifier = modifier.graphicsLayer {
       alpha = k.coerceIn(0f, 1f)
       translationY = (1f - k) * -14.dp.toPx()
       val sc = 0.96f + 0.04f * k
@@ -827,17 +849,77 @@ private fun Toast(s: State, nav: Nav, modifier: Modifier, toasting: MutableState
       .boxShadow(shape, 0.dp, 30.dp, (-14).dp, tone)
       .background(Color(0xF5100C1A), shape)
       .insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line2)
-      .tap(16.dp, enabled = on) {
+      .tap(16.dp, enabled = on && !(tv && said != null)) {
         on = false
         if (msg.line != null && cut) nav.open(SheetId.LOGS, msg.line)
       }
       .padding(start = 13.dp, end = 16.dp, top = 9.dp, bottom = 9.dp),
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(10.dp),
-  ) {
-    Box(
-      Modifier.size(8.dp).boxShadow(CircleShape, 0.dp, 12.dp, 0.dp, tone).boxShadow(CircleShape, 0.dp, 0.dp, 3.dp, tone.copy(alpha = 0.22f)).background(tone, CircleShape),
-    )
-    CssText(msg.text, style = baseText().css(13f, 550), maxLines = 2, overflow = TextOverflow.Ellipsis, onTextLayout = { cut = it.hasVisualOverflow })
+    content = {
+      Box(
+        Modifier.size(8.dp).boxShadow(CircleShape, 0.dp, 12.dp, 0.dp, tone).boxShadow(CircleShape, 0.dp, 0.dp, 3.dp, tone.copy(alpha = 0.22f)).background(tone, CircleShape),
+      )
+      CssText(msg.text, style = baseText().css(13f, 550), maxLines = 2, overflow = TextOverflow.Ellipsis, onTextLayout = { cut = it.hasVisualOverflow })
+      if (said != null) {
+        val relay = msg.act?.kind == "relay" || msg.act?.kind == "setupRelay"
+        val pill = RoundedCornerShape(11.dp)
+        Box(
+          Modifier.padding(start = 4.dp)
+            .boxShadow(pill, 6.dp, 16.dp, (-8).dp, if (relay) Color(0xFF9B4DFF) else p.mint)
+            .background(if (relay) linear(135f, Stop(Color(0xFFD9A0FF)), Stop(Color(0xFF9B4DFF), 0.55f), Stop(Color(0xFFFF5AD8))) else linear(135f, p.mint, p.sky), pill)
+            .tap(11.dp, enabled = on, pressed = 0.97f, label = said) {
+              on = false
+              doAct(msg.act, nav)
+              // a TV's remote back on the orb (a Cancel while it connects), not on whatever's next as the toast goes
+              if (tv) runCatching { orbFocus?.requestFocus() }
+            }
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        ) {
+          CssText(said, style = baseText().css(12f, 700, if (relay) Color.White else Color(0xFF08100D)), maxLines = 1, softWrap = false)
+        }
+      }
+    },
+  ) { parts, room ->
+    // the dot, the text, and its button (if any): the button beside the text when all of it fits on a line next to it,
+    // else under it at the end, the text then as wide as the toast (style.css .toast)
+    val gap = 10.dp.roundToPx()
+    val dot = parts[0].measure(Constraints())
+    val after = dot.width + gap
+    val go = parts.getOrNull(2)?.measure(Constraints(maxWidth = (room.maxWidth - after).coerceAtLeast(0)))
+    val next = room.maxWidth - after - (go?.let { gap + it.width } ?: 0) // the text's room beside it
+    val beside = go == null || parts[1].maxIntrinsicWidth(Constraints.Infinity) <= next
+    val text = parts[1].measure(Constraints(maxWidth = (if (beside) next else room.maxWidth - after).coerceAtLeast(0)))
+    if (beside) {
+      val h = maxOf(dot.height, text.height, go?.height ?: 0)
+      layout(after + text.width + (go?.let { gap + it.width } ?: 0), h) {
+        dot.placeRelative(0, (h - dot.height) / 2)
+        text.placeRelative(after, (h - text.height) / 2)
+        go?.placeRelative(after + text.width + gap, (h - go.height) / 2)
+      }
+    } else {
+      val down = 8.dp.roundToPx()
+      val across = maxOf(after + text.width, go!!.width)
+      layout(across, text.height + down + go.height) {
+        dot.placeRelative(0, (text.height - dot.height) / 2)
+        text.placeRelative(after, 0)
+        go.placeRelative(across - go.width, text.height + down)
+      }
+    }
+  }
+}
+
+/** A message's button (controller.js #message's act), in words; null for none (app.js actLabel). */
+private fun actLabel(a: Act?, s: State, w: Words): String? = when (a?.kind) {
+  "relay" -> w.t("Use Relay")
+  "setupRelay" -> w.t("Set up Relay")
+  "connect" -> s.country(a.code)?.let { if (s.active != null) w.t("Switch to {}", it.name) else w.t("Connect to {}", it.name) }
+  else -> null
+}
+
+/** Does what a message's button offers (app.js doAct): connects there, or to the relay, or opens the relay's setup. */
+private fun doAct(a: Act?, nav: Nav) {
+  when (a?.kind) {
+    "setupRelay" -> nav.show(DialogId.RELAY_INTRO)
+    "relay" -> Client.fire("connect", RELAY)
+    "connect" -> a.code?.let { Client.fire("connect", it) }
   }
 }

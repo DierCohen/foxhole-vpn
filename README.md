@@ -18,6 +18,9 @@ routing**, on Linux, macOS, Windows and Android (phones and TVs). A desktop app,
 ## Features
 
 - 🌍 **Free VPN servers**: US, Germany, Japan, Australia, Argentina, South Africa
+- 🚦 **Which locations work here**: Foxhole tries each location's server in the background, the way a connect does (a TLS handshake: no data counted), and Locations marks the ones this network blocks, with how quickly the others answer and how long ago it looked. **Sorted** the fastest here first, or free first (Firefox's way), or A–Z. A connect to a blocked one offers one that works, a click away (in the tray too, and in a notification when the window's behind); when none works here, it offers Relay. In the app, on Android and in the terminal (`c` checks again, `f` sorts, `n` takes what's offered)
+- ⚡ **Fastest here**: first in Locations (after Relay, once that's set up), it connects to whichever location answers quickest on this network, and to the next if that one's blocked by then. New installs start on it; on the command line, `--country fastest`
+- 🚧 **Blocked while you're on it**: when this network starts blocking the location in use, Foxhole looks again and says so, with **Switch to** one that works (on Android, in its notification too); through Fastest here, it moves on by itself
 - 🧦 **SOCKS5 and HTTP proxy on one port** (`127.0.0.1:1080`) for any app
 - 🛡️ **Whole-system mode** (TUN) with DNS over HTTPS inside the tunnel and IPv6/QUIC leak protection
 - 📞 **Calls** through it: UDP to the ports the VPN takes (WebRTC's), in whole-system mode
@@ -98,7 +101,11 @@ foxhole doctor              # check login, server list, entitlement
 foxhole restore             # undo whole-system routing if foxhole was killed
 ```
 
-In the TUI: pick a country and press **Enter** to connect (it starts disconnected).
+In the TUI: pick a location and press **Enter** to connect (it starts disconnected; **⚡ Fastest here**,
+the default, goes to the quickest that answers on this network).
+**`c`** checks again which locations work on this network, **`f`** sorts them another way
+(the fastest here first, the default; free first; or A–Z), and **`n`** takes what the status line
+offers: a location that works here when the one picked, or in use, is blocked; or the relay.
 **`g`** ticks or unticks **Global TUN**: ticked, the default, connecting goes on to
 whole-system mode (asks for your password in-app), and your choice is kept for next
 time. **`t`** split tunneling (**`i`** Iranian or **`r`** Russian sites direct, the same key again for neither; **`s`** save data, with Iran's; **`?`** checks a site as you type it), **`m`** data by site (**`h`** hides a site from it, **`a`** shows the hidden, **`c`** stops counting, till Foxhole restarts or always, or counts again), **`b`** Shield, **`a`** accounts, **`l`** logs, **`s`** settings

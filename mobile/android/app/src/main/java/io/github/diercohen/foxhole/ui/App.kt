@@ -256,6 +256,7 @@ class Nav {
     opened++
     if (id == SheetId.SETTINGS) Client.fire("openSettings")
     if (id == SheetId.SPLIT) Client.fire("openSplit")
+    if (id == SheetId.LOCATIONS) Client.fire("checkServers") // which of them answer here, if not looked at lately
   }
 
   fun close() {

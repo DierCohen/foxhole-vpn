@@ -20,6 +20,16 @@ const COUNTRIES = [
   ["AR", "Argentina"], ["CL", "Chile"], ["CO", "Colombia"], ["PE", "Peru"], ["GH", "Ghana"],
 ].map(([code, name], i) => ({ code, name, locked: false, available: i !== 6 }));
 const RELAY_ROW = { code: "RELAY", name: "Relay", locked: false, available: true };
+// "Fastest here" (controller.js FASTEST_ROW): put after the relay by state(), its pick (`to`) and its pick's `here`
+const FASTEST = "FASTEST";
+// when the look the states have ended: 4 minutes before the stand-in started (the Locations say "4 min ago")
+const LOOKED = Date.now() - 4 * 60_000;
+// which locations answer on this network (src/servercheck.ts), as one evening in Iran had it: these four, in ms; the rest blocked
+const HEARD = { NL: 124, ES: 166, BG: 167, IT: 186 };
+const heard = (checking) => COUNTRIES.map((c, i) => ({
+  ...c,
+  here: !c.available ? null : HEARD[c.code] ? { s: "ok", ms: HEARD[c.code] } : checking && i % 3 ? { s: "checking" } : { s: "blocked" },
+}));
 // a TV's link as tvpair.ts makes it, in a QR code as the core's qr.ts draws it (a phone's camera reads it off the screen)
 const TV_QR = {"size":41,"path":"M4,4h1v1h-1zM5,4h1v1h-1zM6,4h1v1h-1zM7,4h1v1h-1zM8,4h1v1h-1zM9,4h1v1h-1zM10,4h1v1h-1zM17,4h1v1h-1zM19,4h1v1h-1zM20,4h1v1h-1zM23,4h1v1h-1zM26,4h1v1h-1zM27,4h1v1h-1zM28,4h1v1h-1zM30,4h1v1h-1zM31,4h1v1h-1zM32,4h1v1h-1zM33,4h1v1h-1zM34,4h1v1h-1zM35,4h1v1h-1zM36,4h1v1h-1zM4,5h1v1h-1zM10,5h1v1h-1zM17,5h1v1h-1zM18,5h1v1h-1zM19,5h1v1h-1zM25,5h1v1h-1zM28,5h1v1h-1zM30,5h1v1h-1zM36,5h1v1h-1zM4,6h1v1h-1zM6,6h1v1h-1zM7,6h1v1h-1zM8,6h1v1h-1zM10,6h1v1h-1zM12,6h1v1h-1zM13,6h1v1h-1zM14,6h1v1h-1zM15,6h1v1h-1zM17,6h1v1h-1zM19,6h1v1h-1zM24,6h1v1h-1zM25,6h1v1h-1zM27,6h1v1h-1zM30,6h1v1h-1zM32,6h1v1h-1zM33,6h1v1h-1zM34,6h1v1h-1zM36,6h1v1h-1zM4,7h1v1h-1zM6,7h1v1h-1zM7,7h1v1h-1zM8,7h1v1h-1zM10,7h1v1h-1zM12,7h1v1h-1zM14,7h1v1h-1zM15,7h1v1h-1zM16,7h1v1h-1zM18,7h1v1h-1zM21,7h1v1h-1zM22,7h1v1h-1zM26,7h1v1h-1zM28,7h1v1h-1zM30,7h1v1h-1zM32,7h1v1h-1zM33,7h1v1h-1zM34,7h1v1h-1zM36,7h1v1h-1zM4,8h1v1h-1zM6,8h1v1h-1zM7,8h1v1h-1zM8,8h1v1h-1zM10,8h1v1h-1zM12,8h1v1h-1zM13,8h1v1h-1zM14,8h1v1h-1zM16,8h1v1h-1zM17,8h1v1h-1zM19,8h1v1h-1zM23,8h1v1h-1zM24,8h1v1h-1zM30,8h1v1h-1zM32,8h1v1h-1zM33,8h1v1h-1zM34,8h1v1h-1zM36,8h1v1h-1zM4,9h1v1h-1zM10,9h1v1h-1zM12,9h1v1h-1zM13,9h1v1h-1zM16,9h1v1h-1zM18,9h1v1h-1zM19,9h1v1h-1zM21,9h1v1h-1zM24,9h1v1h-1zM25,9h1v1h-1zM28,9h1v1h-1zM30,9h1v1h-1zM36,9h1v1h-1zM4,10h1v1h-1zM5,10h1v1h-1zM6,10h1v1h-1zM7,10h1v1h-1zM8,10h1v1h-1zM9,10h1v1h-1zM10,10h1v1h-1zM12,10h1v1h-1zM14,10h1v1h-1zM16,10h1v1h-1zM18,10h1v1h-1zM20,10h1v1h-1zM22,10h1v1h-1zM24,10h1v1h-1zM26,10h1v1h-1zM28,10h1v1h-1zM30,10h1v1h-1zM31,10h1v1h-1zM32,10h1v1h-1zM33,10h1v1h-1zM34,10h1v1h-1zM35,10h1v1h-1zM36,10h1v1h-1zM12,11h1v1h-1zM14,11h1v1h-1zM16,11h1v1h-1zM20,11h1v1h-1zM24,11h1v1h-1zM25,11h1v1h-1zM27,11h1v1h-1zM4,12h1v1h-1zM6,12h1v1h-1zM7,12h1v1h-1zM8,12h1v1h-1zM9,12h1v1h-1zM10,12h1v1h-1zM13,12h1v1h-1zM17,12h1v1h-1zM18,12h1v1h-1zM19,12h1v1h-1zM20,12h1v1h-1zM21,12h1v1h-1zM22,12h1v1h-1zM24,12h1v1h-1zM27,12h1v1h-1zM30,12h1v1h-1zM31,12h1v1h-1zM32,12h1v1h-1zM33,12h1v1h-1zM34,12h1v1h-1zM4,13h1v1h-1zM8,13h1v1h-1zM16,13h1v1h-1zM18,13h1v1h-1zM23,13h1v1h-1zM25,13h1v1h-1zM27,13h1v1h-1zM28,13h1v1h-1zM29,13h1v1h-1zM30,13h1v1h-1zM31,13h1v1h-1zM33,13h1v1h-1zM34,13h1v1h-1zM35,13h1v1h-1zM36,13h1v1h-1zM6,14h1v1h-1zM7,14h1v1h-1zM8,14h1v1h-1zM10,14h1v1h-1zM11,14h1v1h-1zM14,14h1v1h-1zM16,14h1v1h-1zM19,14h1v1h-1zM20,14h1v1h-1zM22,14h1v1h-1zM29,14h1v1h-1zM30,14h1v1h-1zM32,14h1v1h-1zM34,14h1v1h-1zM35,14h1v1h-1zM6,15h1v1h-1zM7,15h1v1h-1zM9,15h1v1h-1zM11,15h1v1h-1zM14,15h1v1h-1zM16,15h1v1h-1zM18,15h1v1h-1zM19,15h1v1h-1zM23,15h1v1h-1zM25,15h1v1h-1zM26,15h1v1h-1zM28,15h1v1h-1zM29,15h1v1h-1zM32,15h1v1h-1zM33,15h1v1h-1zM34,15h1v1h-1zM35,15h1v1h-1zM36,15h1v1h-1zM5,16h1v1h-1zM7,16h1v1h-1zM8,16h1v1h-1zM10,16h1v1h-1zM11,16h1v1h-1zM12,16h1v1h-1zM13,16h1v1h-1zM15,16h1v1h-1zM16,16h1v1h-1zM19,16h1v1h-1zM21,16h1v1h-1zM23,16h1v1h-1zM24,16h1v1h-1zM28,16h1v1h-1zM29,16h1v1h-1zM31,16h1v1h-1zM32,16h1v1h-1zM33,16h1v1h-1zM4,17h1v1h-1zM6,17h1v1h-1zM7,17h1v1h-1zM8,17h1v1h-1zM9,17h1v1h-1zM12,17h1v1h-1zM13,17h1v1h-1zM17,17h1v1h-1zM18,17h1v1h-1zM20,17h1v1h-1zM24,17h1v1h-1zM26,17h1v1h-1zM27,17h1v1h-1zM28,17h1v1h-1zM29,17h1v1h-1zM33,17h1v1h-1zM34,17h1v1h-1zM35,17h1v1h-1zM36,17h1v1h-1zM4,18h1v1h-1zM5,18h1v1h-1zM7,18h1v1h-1zM10,18h1v1h-1zM11,18h1v1h-1zM14,18h1v1h-1zM18,18h1v1h-1zM19,18h1v1h-1zM24,18h1v1h-1zM26,18h1v1h-1zM28,18h1v1h-1zM31,18h1v1h-1zM32,18h1v1h-1zM35,18h1v1h-1zM4,19h1v1h-1zM5,19h1v1h-1zM6,19h1v1h-1zM7,19h1v1h-1zM8,19h1v1h-1zM14,19h1v1h-1zM18,19h1v1h-1zM19,19h1v1h-1zM20,19h1v1h-1zM25,19h1v1h-1zM27,19h1v1h-1zM28,19h1v1h-1zM29,19h1v1h-1zM31,19h1v1h-1zM34,19h1v1h-1zM4,20h1v1h-1zM6,20h1v1h-1zM8,20h1v1h-1zM10,20h1v1h-1zM11,20h1v1h-1zM17,20h1v1h-1zM19,20h1v1h-1zM20,20h1v1h-1zM21,20h1v1h-1zM22,20h1v1h-1zM23,20h1v1h-1zM24,20h1v1h-1zM27,20h1v1h-1zM31,20h1v1h-1zM32,20h1v1h-1zM33,20h1v1h-1zM36,20h1v1h-1zM6,21h1v1h-1zM7,21h1v1h-1zM8,21h1v1h-1zM9,21h1v1h-1zM12,21h1v1h-1zM13,21h1v1h-1zM14,21h1v1h-1zM16,21h1v1h-1zM18,21h1v1h-1zM20,21h1v1h-1zM23,21h1v1h-1zM25,21h1v1h-1zM26,21h1v1h-1zM27,21h1v1h-1zM28,21h1v1h-1zM29,21h1v1h-1zM30,21h1v1h-1zM31,21h1v1h-1zM33,21h1v1h-1zM34,21h1v1h-1zM35,21h1v1h-1zM36,21h1v1h-1zM5,22h1v1h-1zM7,22h1v1h-1zM10,22h1v1h-1zM14,22h1v1h-1zM15,22h1v1h-1zM17,22h1v1h-1zM19,22h1v1h-1zM20,22h1v1h-1zM21,22h1v1h-1zM22,22h1v1h-1zM26,22h1v1h-1zM28,22h1v1h-1zM29,22h1v1h-1zM32,22h1v1h-1zM34,22h1v1h-1zM4,23h1v1h-1zM5,23h1v1h-1zM6,23h1v1h-1zM7,23h1v1h-1zM9,23h1v1h-1zM14,23h1v1h-1zM18,23h1v1h-1zM25,23h1v1h-1zM26,23h1v1h-1zM27,23h1v1h-1zM32,23h1v1h-1zM33,23h1v1h-1zM34,23h1v1h-1zM35,23h1v1h-1zM36,23h1v1h-1zM4,24h1v1h-1zM5,24h1v1h-1zM7,24h1v1h-1zM9,24h1v1h-1zM10,24h1v1h-1zM12,24h1v1h-1zM14,24h1v1h-1zM17,24h1v1h-1zM19,24h1v1h-1zM24,24h1v1h-1zM26,24h1v1h-1zM27,24h1v1h-1zM32,24h1v1h-1zM33,24h1v1h-1zM35,24h1v1h-1zM4,25h1v1h-1zM5,25h1v1h-1zM6,25h1v1h-1zM13,25h1v1h-1zM14,25h1v1h-1zM15,25h1v1h-1zM19,25h1v1h-1zM20,25h1v1h-1zM22,25h1v1h-1zM23,25h1v1h-1zM24,25h1v1h-1zM25,25h1v1h-1zM29,25h1v1h-1zM30,25h1v1h-1zM31,25h1v1h-1zM36,25h1v1h-1zM4,26h1v1h-1zM7,26h1v1h-1zM8,26h1v1h-1zM9,26h1v1h-1zM10,26h1v1h-1zM15,26h1v1h-1zM17,26h1v1h-1zM18,26h1v1h-1zM19,26h1v1h-1zM20,26h1v1h-1zM21,26h1v1h-1zM22,26h1v1h-1zM25,26h1v1h-1zM28,26h1v1h-1zM30,26h1v1h-1zM32,26h1v1h-1zM33,26h1v1h-1zM34,26h1v1h-1zM35,26h1v1h-1zM4,27h1v1h-1zM9,27h1v1h-1zM12,27h1v1h-1zM14,27h1v1h-1zM18,27h1v1h-1zM19,27h1v1h-1zM24,27h1v1h-1zM25,27h1v1h-1zM26,27h1v1h-1zM28,27h1v1h-1zM29,27h1v1h-1zM31,27h1v1h-1zM32,27h1v1h-1zM33,27h1v1h-1zM34,27h1v1h-1zM4,28h1v1h-1zM6,28h1v1h-1zM7,28h1v1h-1zM8,28h1v1h-1zM10,28h1v1h-1zM12,28h1v1h-1zM13,28h1v1h-1zM15,28h1v1h-1zM17,28h1v1h-1zM18,28h1v1h-1zM19,28h1v1h-1zM21,28h1v1h-1zM22,28h1v1h-1zM24,28h1v1h-1zM28,28h1v1h-1zM29,28h1v1h-1zM30,28h1v1h-1zM31,28h1v1h-1zM32,28h1v1h-1zM33,28h1v1h-1zM34,28h1v1h-1zM35,28h1v1h-1zM36,28h1v1h-1zM12,29h1v1h-1zM17,29h1v1h-1zM21,29h1v1h-1zM23,29h1v1h-1zM28,29h1v1h-1zM32,29h1v1h-1zM34,29h1v1h-1zM35,29h1v1h-1zM4,30h1v1h-1zM5,30h1v1h-1zM6,30h1v1h-1zM7,30h1v1h-1zM8,30h1v1h-1zM9,30h1v1h-1zM10,30h1v1h-1zM14,30h1v1h-1zM18,30h1v1h-1zM19,30h1v1h-1zM20,30h1v1h-1zM21,30h1v1h-1zM22,30h1v1h-1zM26,30h1v1h-1zM27,30h1v1h-1zM28,30h1v1h-1zM30,30h1v1h-1zM32,30h1v1h-1zM34,30h1v1h-1zM35,30h1v1h-1zM4,31h1v1h-1zM10,31h1v1h-1zM12,31h1v1h-1zM14,31h1v1h-1zM15,31h1v1h-1zM16,31h1v1h-1zM17,31h1v1h-1zM18,31h1v1h-1zM20,31h1v1h-1zM22,31h1v1h-1zM24,31h1v1h-1zM25,31h1v1h-1zM28,31h1v1h-1zM32,31h1v1h-1zM34,31h1v1h-1zM4,32h1v1h-1zM6,32h1v1h-1zM7,32h1v1h-1zM8,32h1v1h-1zM10,32h1v1h-1zM12,32h1v1h-1zM13,32h1v1h-1zM15,32h1v1h-1zM16,32h1v1h-1zM17,32h1v1h-1zM18,32h1v1h-1zM21,32h1v1h-1zM22,32h1v1h-1zM24,32h1v1h-1zM25,32h1v1h-1zM26,32h1v1h-1zM28,32h1v1h-1zM29,32h1v1h-1zM30,32h1v1h-1zM31,32h1v1h-1zM32,32h1v1h-1zM33,32h1v1h-1zM36,32h1v1h-1zM4,33h1v1h-1zM6,33h1v1h-1zM7,33h1v1h-1zM8,33h1v1h-1zM10,33h1v1h-1zM12,33h1v1h-1zM13,33h1v1h-1zM15,33h1v1h-1zM18,33h1v1h-1zM20,33h1v1h-1zM23,33h1v1h-1zM31,33h1v1h-1zM32,33h1v1h-1zM34,33h1v1h-1zM35,33h1v1h-1zM36,33h1v1h-1zM4,34h1v1h-1zM6,34h1v1h-1zM7,34h1v1h-1zM8,34h1v1h-1zM10,34h1v1h-1zM12,34h1v1h-1zM13,34h1v1h-1zM14,34h1v1h-1zM17,34h1v1h-1zM19,34h1v1h-1zM21,34h1v1h-1zM22,34h1v1h-1zM26,34h1v1h-1zM28,34h1v1h-1zM29,34h1v1h-1zM30,34h1v1h-1zM31,34h1v1h-1zM4,35h1v1h-1zM10,35h1v1h-1zM18,35h1v1h-1zM20,35h1v1h-1zM23,35h1v1h-1zM25,35h1v1h-1zM27,35h1v1h-1zM31,35h1v1h-1zM32,35h1v1h-1zM33,35h1v1h-1zM34,35h1v1h-1zM4,36h1v1h-1zM5,36h1v1h-1zM6,36h1v1h-1zM7,36h1v1h-1zM8,36h1v1h-1zM9,36h1v1h-1zM10,36h1v1h-1zM12,36h1v1h-1zM19,36h1v1h-1zM21,36h1v1h-1zM22,36h1v1h-1zM24,36h1v1h-1zM27,36h1v1h-1zM28,36h1v1h-1zM31,36h1v1h-1zM32,36h1v1h-1zM35,36h1v1h-1z"};
 /** What a device waiting for a sign-in (or a relay) from another device shows: its code, its address, the QR code. */
@@ -36,7 +46,7 @@ function base() {
   return {
     version: "9.9.9",
     news: null,
-    badges: { shield: "new", split: "updated" }, // src/badges.ts: till 5 taps (badgeClicked), here
+    badges: { shield: "new", split: "updated", locations: "updated" }, // src/badges.ts: till 5 taps (badgeClicked), here
     netRules: {},
     update: null,
     platform: "android",
@@ -173,6 +183,28 @@ const STATES = {
   },
   updatefail: { update: { version: "10.0.0", auto: true, kind: "apk", phase: null, progress: null, via: null, ready: true, error: "Android's installer was cancelled", file: "/apk/foxhole.apk", notes: null } },
   news: { news: "Mozilla's servers in Germany are slow this week: Netherlands is faster for now." },
+  // the Locations once their servers are looked at, and while a look is under way (its head's count, and each row)
+  here: { countries: heard(false), servers: { checking: false, done: 33, total: 33, looked: true, ok: 4, of: 33, at: LOOKED } },
+  herechecking: { countries: heard(true), servers: { checking: true, done: 12, total: 33, looked: false, ok: 4, of: 33, at: null } },
+  // a connect to a blocked one, as the core says it (controller.js: its button goes to the quickest that answers)
+  hereblocked: {
+    countries: heard(false), servers: { checking: false, done: 33, total: 33, looked: true, ok: 4, of: 33, at: LOOKED },
+    message: { tone: "error", id: 8, text: "connect failed: Germany is blocked on this network", act: { kind: "connect", code: "NL", from: "DE" } },
+  },
+  // "Fastest here" picked (a new install's), off: where it goes now; and connected through it
+  fastest: { countries: heard(false), servers: { checking: false, done: 33, total: 33, looked: true, ok: 4, of: 33, at: LOOKED }, selected: FASTEST },
+  fastestconnected: { countries: heard(false), servers: { checking: false, done: 33, total: 33, looked: true, ok: 4, of: 33, at: LOOKED }, selected: FASTEST, active: "NL", viaFastest: true, proxy },
+  // the location in use got blocked while connected (controller.js #serverTrouble): its toast's button switches
+  gotblocked: {
+    countries: heard(false), servers: { checking: false, done: 33, total: 33, looked: true, ok: 4, of: 33, at: LOOKED }, active: "DE", selected: "DE", proxy,
+    message: { tone: "warn", id: 9, text: "Germany got blocked on this network", act: { kind: "connect", code: "NL", from: "DE" } },
+  },
+  // none of Firefox VPN's answers here: the Locations' note, and a connect's toast, offer the relay (its setup: none yet)
+  nonework: {
+    countries: COUNTRIES.map((c) => ({ ...c, here: c.available ? { s: "blocked" } : null })),
+    servers: { checking: false, done: 33, total: 33, looked: true, ok: 0, of: 33, at: LOOKED },
+    message: { tone: "error", id: 10, text: "connect failed: Firefox VPN is blocked on this network", act: { kind: "setupRelay" } },
+  },
   relaynotice: { notice: { title: "Got the VPN relay", text: "Your VPN relay came from Fox's laptop. It's on now.", kind: "relay", id: 4 } },
   relaytest: {
     relayTest: {
@@ -242,6 +274,17 @@ function lay(s, over) {
     s[k] = v && typeof v === "object" && !Array.isArray(v) && was && typeof was === "object" && !Array.isArray(was) && ["settings", "split", "shield"].includes(k) ? { ...was, ...v } : v;
   }
   return s;
+}
+
+/**
+ * The list in Settings' sort, as the core's (controller.js #shownRows, servercheck.ts sortLocations): the relay first;
+ * the quickest here first (the default), or by name. Firefox's way is the order the states have, as are a speed's ties.
+ */
+function sortedAs(list, by = "speed") {
+  if (by !== "name" && by !== "speed") return list;
+  const speed = (c) => (!c.available ? 4 : c.here?.s === "ok" ? (c.here.ms ?? 1e6) / 1e7 : c.here?.s === "blocked" ? 3 : 2);
+  const rest = list.filter((c) => c.code !== "RELAY").sort((a, b) => (by === "speed" ? speed(a) - speed(b) : a.name.localeCompare(b.name)));
+  return [...list.filter((c) => c.code === "RELAY"), ...rest];
 }
 
 /** The log, as src/log.ts keeps it: "HH:MM:SS  text", its last 1000 lines. */
@@ -334,6 +377,14 @@ export class Controller extends EventEmitter {
   state() {
     const s = structuredClone(this.#s);
     s.splitSummary = splitSummary(s.split);
+    s.countries = sortedAs(s.countries, s.settings?.sort);
+    // "Fastest here" after the relay (controller.js #heads, #rowView): the one connected through it, else the quickest heard
+    const quickest = s.countries.filter((c) => c.here?.s === "ok").sort((a, b) => a.here.ms - b.here.ms)[0];
+    const to = s.viaFastest && s.active ? s.countries.find((c) => c.code === s.active) : quickest;
+    const here = to ? to.here : s.servers?.checking ? { s: "checking" } : s.servers?.looked ? { s: "blocked" } : null;
+    const at = s.countries[0]?.code === "RELAY" ? 1 : 0;
+    s.countries.splice(at, 0, { code: FASTEST, name: "Fastest here", locked: false, available: true, here, to: to?.code ?? null });
+    delete s.viaFastest;
     return s;
   }
 
@@ -348,9 +399,12 @@ export class Controller extends EventEmitter {
 
   // ── the actions, as a core would answer them ──
   async connect(code = this.#s.selected) {
-    this.#set({ busy: true, connecting: code, selected: code });
+    // "Fastest here": the quickest heard (Netherlands, as the states have it), it staying the one picked
+    const fastest = code === FASTEST;
+    const to = fastest ? "NL" : code;
+    this.#set({ busy: true, connecting: to, selected: code, message: null });
     await new Promise((r) => setTimeout(r, 1200));
-    this.#set({ busy: false, connecting: null, active: code, proxy });
+    this.#set({ busy: false, connecting: null, active: to, viaFastest: fastest, proxy });
   }
   async power() {
     return this.#s.active ? this.disconnect() : this.connect();
@@ -633,6 +687,10 @@ export class Controller extends EventEmitter {
   async openSplit() {}
   async refreshAccounts() {}
   async reloadList() {}
+  async checkServers() {}
+  async setSort(by) {
+    this.#set({ settings: { sort: by === "free" || by === "name" ? by : undefined } });
+  }
   async copy() {}
   async copyLogs() {
     return logLines.length > 0; // the core's: copied, or nothing to copy yet

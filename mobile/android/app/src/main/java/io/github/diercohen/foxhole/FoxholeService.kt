@@ -17,6 +17,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import hev.htproxy.TProxyService
 import java.io.File
+import org.json.JSONObject
 import kotlin.concurrent.thread
 
 /**
@@ -25,6 +26,13 @@ import kotlin.concurrent.thread
  * holds Android's VPN in whole-system mode: every app's connections go into a tunnel (hev-socks5-tunnel) that hands
  * them to the proxy, by name (its DNS answers with stand-in addresses), but this app's own, the proxy's way out.
  */
+/**
+ * The notification's words, as the core says them (node/main.mjs push): its title and text, whether it's paused
+ * (Resume in place of Pause), and when the location in use got blocked here, a button to the one that works
+ * (`switchTo`, its code, and its words).
+ */
+data class Shade(val title: String, val text: String, val paused: Boolean, val switchTo: String? = null, val switchLabel: String? = null)
+
 class FoxholeService : VpnService() {
   private var tun: ParcelFileDescriptor? = null
 
@@ -39,6 +47,7 @@ class FoxholeService : VpnService() {
         thread { tunnelOn(id, port, skip, only) }
       }
       PAUSE, RESUME, DISCONNECT -> Core.send("""{"t":"$action"}""") // the notification's buttons: the core does them
+      SWITCH -> intent.getStringExtra("code")?.let { Core.send(JSONObject().put("t", "switch").put("code", it).toString()) }
     }
     if (intent?.action != VPN_ON) idle()
     return START_NOT_STICKY
@@ -141,8 +150,13 @@ class FoxholeService : VpnService() {
     // its name in Android's settings, in Foxhole's language (made again, it's renamed)
     getSystemService(NotificationManager::class.java)
       .createNotificationChannel(NotificationChannel(CHANNEL, w.getString(R.string.channel), NotificationManager.IMPORTANCE_LOW))
-    val (title, text, paused) = note ?: Triple("Foxhole", w.getString(R.string.starting), false)
+    val n = note ?: Shade("Foxhole", w.getString(R.string.starting), false)
     val button = { action: String -> PendingIntent.getService(this, 1, Intent(this, FoxholeService::class.java).setAction(action), PendingIntent.FLAG_IMMUTABLE) }
+    // the location in use got blocked here: a button to the one that works (its own request code, as its intent has the code)
+    val switch = n.switchTo?.let {
+      PendingIntent.getService(this, 2, Intent(this, FoxholeService::class.java).setAction(SWITCH).putExtra("code", it), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    }
+    val (title, text, paused) = Triple(n.title, n.text, n.paused)
     return NotificationCompat.Builder(this, CHANNEL)
       .setSmallIcon(R.drawable.ic_notify)
       .setColor(0xFFFF7A1A.toInt())
@@ -151,6 +165,7 @@ class FoxholeService : VpnService() {
       .setOngoing(true)
       .setShowWhen(false)
       .setContentIntent(openApp())
+      .apply { if (switch != null) addAction(0, n.switchLabel ?: n.switchTo, switch) }
       .addAction(0, w.getString(if (paused) R.string.resume else R.string.pause), button(if (paused) RESUME else PAUSE))
       .addAction(0, w.getString(R.string.disconnect), button(DISCONNECT))
       .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
@@ -164,13 +179,14 @@ class FoxholeService : VpnService() {
     private const val DISCONNECT = "disconnect"
     private const val PAUSE = "pause"
     private const val RESUME = "resume"
+    private const val SWITCH = "switch"
 
     @Volatile private var running: FoxholeService? = null
     /** The notification's title, text and whether it's paused (Resume in place of Pause); null when not connected or paused. */
-    @Volatile private var note: Triple<String, String, Boolean>? = null
+    @Volatile private var note: Shade? = null
 
-    /** Connected or paused (`what`: the notification's title, text and whether paused), or neither. */
-    fun keep(ctx: Context, what: Triple<String, String, Boolean>?) {
+    /** Connected or paused (`what`: the notification, Shade), or neither. */
+    fun keep(ctx: Context, what: Shade?) {
       note = what
       val service = running
       when {

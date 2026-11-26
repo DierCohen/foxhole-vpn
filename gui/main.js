@@ -42,7 +42,7 @@ const ACTIONS = new Set([
   "state", "power", "connect", "disconnect", "toggleGlobal", "submitPassword", "cancelPassword", "retryOffline", "cancelOffline", "connectAnyway",
   "setShare", "setLang", "setSmartDns", "allowRouter", "setPort", "setLogin", "setRelay", "checkRelay", "closeRelayTest", "relaySetup", "openSettings", "openSplit", "appIcons", "traffic", "hideSite", "setCounting", "setSplitDefault", "setSmart", "checkSite", "shareOpen", "importCheck", "importSettings", "newsShown", "badgesSeen", "badgeClicked", "setNetRule", "addRule", "toggleRule", "removeRule",
   "setBlockList", "addBlockRule", "toggleBlockRule", "removeBlockRule", "setYoutubeAds",
-  "logs", "copy", "copyLogs", "openFirefox", "copySnippet", "reloadList",
+  "logs", "copy", "copyLogs", "openFirefox", "copySnippet", "reloadList", "checkServers", "setSort",
   "addAccount", "useAccount", "removeAccount", "refreshAccounts", "avatars", "dismissLow", "retrySignIn", "checkEntitled", "tvWait", "tvFind", "tvSend", "showWifiName", "phoneOpen",
   "trustCa", "untrustCa", "dismissTrust", "copyEnv",
 ]);
@@ -121,6 +121,25 @@ function show() {
   win.focus();
 }
 
+/**
+ * The notification for a message's button (controller.js #message's act), in Settings' language: what's blocked here,
+ * and what a click on it does (as the toast's button).
+ */
+function offerNote(s, a) {
+  const lang = s.settings.lang;
+  const t = foxholeWords(lang);
+  const name = (code) => foxholeCountry(lang, code) || (s.countries.find((c) => c.code === code)?.name ?? code);
+  if (a.kind === "connect") {
+    const to = name(a.code);
+    if (!a.from) return { title: t`Connect failed`, body: t`Click to connect to ${to}, which works here` };
+    return s.active === a.from
+      ? { title: t`${name(a.from)} got blocked on this network`, body: t`Click to switch to ${to}, which works here` }
+      : { title: t`${name(a.from)} is blocked on this network`, body: t`Click to connect to ${to}, which works here` };
+  }
+  if (a.kind !== "relay" && a.kind !== "setupRelay") return null;
+  return { title: t`Firefox VPN is blocked on this network`, body: a.kind === "relay" ? t`Click to use Relay, which goes through Google` : t`Click to set up Relay, which goes through Google` };
+}
+
 app.on("second-instance", (_e, argv) => argv.includes(AUTOSTART_FLAG) || show());
 app.on("activate", show); // macOS: a click on the Dock icon
 
@@ -164,6 +183,8 @@ app.whenReady().then(() => {
   });
   void win.loadFile(here("renderer/index.html"));
 
+  // Firefox VPN blocked here, no relay yet: what Relay is, and its setup (the Locations' "What's Relay?")
+  const setupRelay = () => (show(), void win?.webContents.executeJavaScript('document.getElementById("relay-modal").classList.add("on")'));
   const tray = createTray(
     controller,
     {
@@ -178,6 +199,7 @@ app.whenReady().then(() => {
       getUpdate: () => (show(), void win?.webContents.executeJavaScript('document.getElementById("update").click()')),
       // Settings' Foxhole on your phone: its dialog, over the main screen
       phone: () => (show(), void win?.webContents.executeJavaScript('document.getElementById("phone-open").click()')),
+      setupRelay,
       releases: () => shell.openExternal(LINKS.releases),
       quit: () => app.quit(),
     },
@@ -189,6 +211,8 @@ app.whenReady().then(() => {
   let timer = null;
   let offlineShown = 0; // the connect waiting for the internet the window was brought up for: once, not on each state
   let asked = null; // the sign-in or password popup it was brought up for, the same way
+  let offered = 0; // the last message with a button (blocked here) a notification was shown for: once each
+  let offeredNote = null; // and that notification, held: one collected as garbage loses its click (Windows)
   controller.on("change", () => {
     timer ??= setTimeout(() => {
       timer = null;
@@ -208,6 +232,18 @@ app.whenReady().then(() => {
       if (off && !off.quiet && off.id !== offlineShown) {
         offlineShown = off.id;
         if (!win.isVisible()) show();
+      }
+      // A location blocked here, said while the window isn't in front (a connect from the tray, or the one in use got
+      // blocked meanwhile): a notification, whose click does what the toast's button would. Once each.
+      const m = state.message;
+      if (m?.act && m.id !== offered && !win.isFocused() && Notification.isSupported()) {
+        offered = m.id;
+        const note = offerNote(state, m.act);
+        if (note) {
+          const n = (offeredNote = new Notification({ ...note, icon: here("build/icon.png") }));
+          n.on("click", () => (m.act.kind === "setupRelay" ? setupRelay() : controller.pick(m.act.kind === "relay" ? "RELAY" : m.act.code)));
+          n.show();
+        }
       }
       // signed in with the sign-in window's session: it's done
       if (state.auth.stage === "ready") closeSignIn();

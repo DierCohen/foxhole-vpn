@@ -18,7 +18,8 @@ import { AlreadySignedIn, FIREFOX, LOW_DATA, authFor, loadAccounts, peekFirefox,
 import { desktopApp, signInWindow, type FxaLogin } from "./fxalogin.js";
 import { deviceLines, deviceName, waitProblem } from "./devicelogin.js";
 import { fetchUsage, type Usage } from "./guardian.js";
-import { startProxy, onProxyWarning, checkSite, checkVpn, netState, onNetState, reach, watchReach, NET_CUT, type ProxyHandle, type Reach } from "./proxy.js";
+import { startProxy, onProxyWarning, onServerTrouble, checkSite, checkVpn, VpnCheckError, netState, onNetState, reach, watchReach, NET_CUT, type ProxyHandle, type Reach } from "./proxy.js";
+import { ServerCheck, sortLocations, FASTEST_CODE, type LocSort } from "./servercheck.js";
 import { startSmartDns, smartDnsHost, smartDnsProblem, type SmartDns } from "./smartdns.js";
 import { log, logLines, onLog } from "./log.js";
 import { useSplit, splitOn, splitSummary, parseRule, parseSite, appOf, wayOf, hits, recentSites, countryOf, withCountry, smartKey, type Split, type Via } from "./split.js";
@@ -64,6 +65,8 @@ const flip = (v: Via): Via => (v === "vpn" ? "direct" : "vpn");
 const LEFT_W = 53;
 const TABLE_W = 44;
 const SIDE_W = LEFT_W + 4 + 1 + TABLE_W + 1;
+/** The Locations' sorts, in F's turn (servercheck.ts LocSort; the window's #loc-sort). */
+const SORTS: LocSort[] = ["free", "name", "speed"];
 
 /** Share Foxhole (Share settings, Import settings): hidden for now; true shows them again (the window's: app.js SHARE_FOXHOLE). */
 const SHARE_FOXHOLE: boolean = false;
@@ -97,6 +100,15 @@ const RELAY_AT = SETTINGS.findIndex((it) => it.key.startsWith("relay"));
 const RELAY_ROW: Country = { code: RELAY_CODE, name: "Relay", locked: false, available: true, servers: [] };
 /** Its row before one is set up, dimmed: Enter says what it is (#relayIntro), with the setup a key away. */
 const RELAY_SETUP: Country = { code: "RELAY-SETUP", name: "Relay", locked: false, available: false, servers: [] };
+/**
+ * "Fastest here", under the relay: whichever location answers here quickest, picked as it connects (servercheck.ts
+ * quickest), and again by itself if that one's blocked here later (#serverTrouble). The window's and the phone's too.
+ */
+const FASTEST_ROW: Country = { code: FASTEST_CODE, name: "Fastest here", locked: false, available: true, servers: [] };
+/** A connect to "Fastest here" whose pick is blocked here tries the next quickest, this many in all (controller.js's). */
+const FASTEST_TRIES = 3;
+/** What the status line offers on n (controller.js #message's act): a location that works here, the relay, or its setup. */
+type Offer = { kind: "connect"; code: string } | { kind: "relay" } | { kind: "setupRelay" };
 
 /** Shield's lists' names (blocker.ts), as the window has them. */
 const LIST_NAMES: Record<ListId, string> = {
@@ -230,11 +242,18 @@ export class Tui {
   #proxyStale = false; // the running proxy still has the old address (changed during global mode)
   #proxyAt = ""; // the address the running proxy was started on
   #list: Country[] = []; // the server list's countries
-  #countries: Country[] = []; // the Locations shown: the relay first (RELAY_SETUP until one is set up), then #list
+  #servers = new ServerCheck(() => this.#renderSoon()); // which of their servers answer on this network (servercheck.ts)
+  #countries: Country[] = []; // the Locations shown: the relay first (RELAY_SETUP until one is set up), "Fastest here", then #list
   #sel = 0;
+  // the cursor put on the top by itself (no location picked before, or a sort just chosen): it stays on the top as the
+  // countries move (sorted by speed, as they're heard), till it's moved; else it stays on its country
+  #selTop = false;
   #proxy: ProxyHandle | null = null;
   #active: Country | null = null;
   #message = "";
+  #offer: (Offer & { for: string }) | null = null; // what n does while the status line is `for` (#say)
+  #viaFastest = false; // connected through "Fastest here": blocked here later, it moves on by itself
+  #troubleRun = false; // a look at the server in use, its connections failing (#serverTrouble)
   #busy = false;
   #connectStop: AbortController | null = null; // a connect under way: its stop (d or esc, its time up)
   #connectRun: Promise<void> | null = null; // and its promise, settled once it's over
@@ -363,6 +382,7 @@ export class Tui {
       if (!said && this.#lost) return this.#back();
       if (said || !this.#active) (this.#message = said ? red(said) : green("the internet is back")), this.#render();
     });
+    onServerTrouble(() => void this.#serverTrouble()); // the internet's there, but nothing gets through the server in use
     // A closed terminal fails every write and read (EIO): that must not crash the quit that
     // puts global mode's routes back (it comes as SIGHUP, with nothing left to draw on).
     process.stdout.on("error", () => {});
@@ -380,11 +400,16 @@ export class Tui {
     // LAN address catches switches the name can't show (when macOS hides it).
     let lan = lanIp();
     let had = true; // a network, at the last look
+    let serversWhere: string | undefined; // the network the servers were looked at on: its name and this computer's address on it
     setInterval(() => {
       void network().then((n) => {
         const was = lan;
         lan = lanIp();
         if (this.#net !== undefined && (n !== this.#net || lan !== was)) this.#refreshNet();
+        // another network blocks other servers, or none: what was heard of them was the last one's
+        const where = `${n} ${lan}`;
+        if (serversWhere !== undefined && where !== serversWhere) this.#servers.forget(), void this.#servers.look(this.#list);
+        serversWhere = where;
         // gone while connected: a look says whether the internet is too; back while waiting: a look at once
         const has = n !== null || lan !== null;
         if (has && !had) this.#netWatch?.now();
@@ -401,6 +426,7 @@ export class Tui {
   async #loadList(): Promise<void> {
     try {
       this.#setList(order(await fetchServerList()));
+      void this.#servers.look(this.#list); // which answer here, for the table to say
       if (this.#loading || this.#listOffline) this.#message = "";
       this.#listOffline = false;
       this.#followNet();
@@ -484,6 +510,7 @@ export class Tui {
     const i = this.#countries.findIndex((c) => c.code === country.code);
     if (i < 0 || this.#busy) return this.#render();
     this.#sel = i;
+    this.#selTop = false;
     this.#skipLook = true;
     await this.#connectInMode();
   }
@@ -1046,6 +1073,7 @@ export class Tui {
         if (this.#splitOpen) return this.#splitKey(s, key);
         if (this.#shieldOpen) return this.#shieldKey(key);
         if (this.#dataOpen) return this.#dataKey(key);
+        void this.#servers.look(this.#list); // someone's at the table: its servers looked at again, if not lately
         if (key.name === "q") return void quit();
         if (key.name === "l") return void ((this.#logsOpen = true), (this.#logsNote = ""), this.#render());
         // connecting: d or esc stops it (the window's orb is a Cancel meanwhile), a connection there was carrying on
@@ -1070,10 +1098,12 @@ export class Tui {
           case "up":
           case "k":
             this.#sel = (this.#sel - 1 + this.#countries.length) % this.#countries.length;
+            this.#selTop = false;
             break;
           case "down":
           case "j":
             this.#sel = (this.#sel + 1) % this.#countries.length;
+            this.#selTop = false;
             break;
           case "return":
             void this.#connectInMode();
@@ -1088,8 +1118,21 @@ export class Tui {
             // the relay, from anywhere in the list
             if (this.#countries[0] !== RELAY_ROW) break;
             this.#sel = 0;
+            this.#selTop = false;
             void this.#connectInMode();
             return;
+          case "c":
+            // which locations answer on this network, looked at again now
+            void this.#servers.look(this.#list, true);
+            break;
+          case "n":
+            // what the status line offers: a location that works here (its server blocked), or the relay
+            this.#doOffer();
+            break;
+          case "f":
+            // how they're listed, in turn: Firefox's way, by name, the quickest here first (the window's #loc-sort)
+            this.#sortBy(SORTS[(SORTS.indexOf(this.#settings.sort ?? "speed") + 1) % SORTS.length]);
+            break;
           case "u":
             // what's new first: its Enter updates
             if (!canUpdate()) break;
@@ -1141,9 +1184,10 @@ export class Tui {
     const k = fy - h.rowsTop;
     if (k >= 0 && k < h.rows && k !== h.sep && fx >= h.rowsLeft && fx < h.rowsLeft + h.width) {
       if (this.#busy) return;
-      const i = h.start + k - (h.sep >= 0 && k > h.sep ? 1 : 0); // the line under the relay takes a row
+      const i = h.start + k - (h.sep >= 0 && k > h.sep ? 1 : 0); // the line under the relay and "Fastest here" takes a row
       if (i === this.#sel) return press("return");
       this.#sel = i;
+      this.#selTop = false;
       return this.#render();
     }
     if (fy === h.buttonsY) {
@@ -1201,11 +1245,21 @@ export class Tui {
     };
     let step = "looking at the internet"; // what it's waiting for: the log says, should it be stopped or fail there
     let again = false;
+    const fastest = country === FASTEST_ROW; // "Fastest here": `country` becomes its pick
     try {
       if (look && !(await this.#online(country, signal))) return false; // no internet: the popup waits for it, then connects (#goOnline)
+      if (fastest) {
+        // the quickest that answers here, as last heard; none heard yet, the first a look hears
+        step = "finding the quickest location here";
+        this.#message = dim("finding the quickest location here…");
+        this.#render();
+        const pick = await unlessStopped(signal, this.#servers.quickest(this.#list, [], signal));
+        if (!pick) throw new VpnCheckError("none of Firefox VPN's locations answer on this network", false);
+        country = pick;
+      }
       this.#message = dim(relay ? "connecting through your relay…" : `connecting to ${countryName(country.code, country.name)}…`);
       this.#render();
-      log(`connect: ${relay ? "through your relay" : `to ${country.code}`}${this.#active ? ` (from ${this.#active.code})` : ""}…`);
+      log(`connect: ${relay ? "through your relay" : `to ${country.code}${fastest ? ", the quickest here" : ""}`}${this.#active ? ` (from ${this.#active.code})` : ""}…`);
       // between Firefox VPN and the relay: connections open now would go on the old way, so the proxy drops them
       const switching = !!this.#active && !!relay !== !!this.#conn.relay;
       // Global on: the new server's IP is pinned first, or the proxy's dial to it would loop through the tunnel. Once
@@ -1221,23 +1275,50 @@ export class Tui {
         // the internet through the server picked, before anything moves to it: a pass is no proof (a network that blocks
         // the VPN's servers), and it would say connected with nothing getting through. Failing, the one in use stays.
         const conn = this.#conn;
-        await unlessStopped(
-          signal,
-          conn.selectServer(country.locked ? country : country.available ? country : null, async (s) => {
-            if (!signal.aborted) step = `checking the internet through ${s.hostname}`;
-            await session?.addServer(s);
-            await checkVpn(conn, s);
-            stopped();
-          }),
-        );
+        for (const tried: Country[] = []; ; ) {
+          const to: Country = country;
+          try {
+            await unlessStopped(
+              signal,
+              conn.selectServer(
+                to.locked ? to : to.available ? to : null,
+                async (s) => {
+                  if (!signal.aborted) step = `checking the internet through ${s.hostname}`;
+                  await session?.addServer(s);
+                  // what it found, the table says too: blocked here, or not
+                  await checkVpn(conn, s).then(
+                    () => this.#servers.heard(s, true),
+                    (err) => {
+                      if (err instanceof VpnCheckError) this.#servers.heard(s, err.answered);
+                      throw err;
+                    },
+                  );
+                  stopped();
+                },
+                (s) => this.#servers.answers(s), // of its servers, one that answers here
+              ),
+            );
+            break;
+          } catch (err) {
+            // "Fastest here"'s pick blocked here after all (the network changed its mind since the look): the next quickest
+            if (!fastest || !(err instanceof VpnCheckError) || err.answered || tried.push(to) >= FASTEST_TRIES) throw err;
+            const next = await unlessStopped(signal, this.#servers.quickest(this.#list, tried, signal));
+            if (!next) throw err;
+            log(`connect: ${to.code} is blocked here; to ${next.code}, the next quickest…`);
+            country = next;
+            this.#message = dim(`connecting to ${countryName(next.code, next.name)}…`);
+            this.#render();
+          }
+        }
       }
       step = "starting the proxy";
       if (!this.#proxy) this.#proxy = await this.#startProxy();
       else if (switching) this.#proxy.reset();
       stopped();
       this.#active = country;
+      this.#viaFastest = fastest;
       if (this.#global) this.#globalCountry = country;
-      saveLastCountry(country.code);
+      saveLastCountry(fastest ? FASTEST_CODE : country.code);
       log(`connect: connected in ${took()}`);
       this.#message = relay ? purple("connected through your relay") : green("connected");
       void refreshBlocker(); // a list that didn't come directly comes through the VPN now
@@ -1274,7 +1355,19 @@ export class Tui {
           // fetch's own message is just "fetch failed"; the network reason is in its cause
           const cause = (err as Error).cause as { code?: string; message?: string } | undefined;
           const ended = (err as { errno?: number }).errno === 110; // the sign-in's gone (onSignInEnded)
-          this.#message = red(`connect failed: ${(err as Error).message}${cause ? ` (${cause.code ?? cause.message})` : ""}`) + (ended ? dim(" · a: Accounts, to sign in again") : this.#relayHint());
+          // its server blocked here: n goes to the quickest location that answers, else to the relay (the window's button)
+          const here = err instanceof VpnCheckError && !err.answered;
+          const on = this.#active && this.#active !== RELAY_ROW ? this.#active : null; // a server that answers here, in use
+          const works = here ? this.#servers.best(this.#list, country, on) : null; // not the one it's on already
+          // said blocked once another location's known to answer here (it isn't the network), the one in use too
+          const named = here && (works || on) && country !== FASTEST_ROW && (country.locked || country.available);
+          const none = here && !works && this.#noneAnswer();
+          // what n does goes on a line of its own (#offerLine), the status line being too short for both
+          const hint = ended ? dim(" · a: Accounts, to sign in again") : works || none ? "" : this.#relayHint();
+          this.#say(
+            red(named ? `connect failed: ${countryName(country.code, country.name)} is blocked on this network` : none ? "connect failed: Firefox VPN is blocked on this network" : `connect failed: ${(err as Error).message}${cause ? ` (${cause.code ?? cause.message})` : ""}`) + hint,
+            works ? { kind: "connect", code: works.code } : none ? this.#relayAct() : null,
+          );
           const failed = this.#message;
           // why, when it's the network (nothing said since): after a look first, it waits for it, as one found offline does
           if (!blocked)
@@ -1326,11 +1419,11 @@ export class Tui {
     if (!what || this.#busy) return;
     this.#message = dim(`${n}: ${what === "pause" ? "paused here, on again when you leave it" : what === "resume" ? "left the network that paused it" : "connecting"} (Settings → On this network)`);
     if (what === "pause") {
-      const was = this.#active;
+      const was = this.#viaFastest ? FASTEST_ROW : this.#active; // "Fastest here" picks anew, as the network may block its pick by then
       return void this.#disconnect().then(() => (this.#netPaused = was));
     }
     const back = this.#netPaused;
-    if (back && this.#countries.includes(back)) this.#sel = this.#countries.indexOf(back);
+    if (back && this.#countries.includes(back)) (this.#sel = this.#countries.indexOf(back)), (this.#selTop = false);
     void this.#connectInMode();
   }
 
@@ -2642,6 +2735,8 @@ export class Tui {
     const wide = cols >= SIDE_W;
     // A long value (e.g. a --verbose proxy error) would widen the box past the terminal, or its panel, and wrap.
     const room4value = (wide ? LEFT_W : cols - 6) - 9; // border 4, slack 2; label and gap 9
+    const offer = this.#offerLine(); // what n does, on a line of its own under the status: one more line meanwhile
+    const extra = offer ? 1 : 0;
     const headLines = [
       ["account", account],
       ["data", data],
@@ -2650,19 +2745,22 @@ export class Tui {
       ["route", route],
       ["status", status],
     ].map(([label, value]) => `${dim(label.padEnd(8))} ${fit(value, room4value)}`);
+    if (offer) headLines.push(`${bold(cyan("n".padEnd(8)))} ${fit(offer, room4value)}`);
 
     const version = [...newsLines(Math.min(cols - 4, 76)), ...versionLines(true)];
     // A short window drops the tips, then the fox, before the buttons (they name the keys) get cut off.
     const foot = 4 + version.length; // a blank line, the buttons, a blank line, the version, the link
-    const foxOn = wide ? rows - foot >= FOX_H + 9 : rows - 18 - version.length - (FOX_H + 1) >= 5;
+    const foxOn = wide ? rows - foot >= FOX_H + 9 + extra : rows - 18 - extra - version.length - (FOX_H + 1) >= 5;
     const tips = wide
-      ? rows - foot - 3 >= (foxOn ? FOX_H + 9 : 9)
-      : rows - 21 - version.length - (foxOn ? FOX_H + 1 : 0) >= 6; // not at the cost of the list (6: its header, 5 countries)
+      ? rows - foot - 3 >= (foxOn ? FOX_H + 9 + extra : 9 + extra)
+      : rows - 21 - extra - version.length - (foxOn ? FOX_H + 1 : 0) >= 6; // not at the cost of the list (6: its header, 5 countries)
     // the repo's link goes too before the list gets shorter than that
-    const link = wide || rows - (tips ? 21 : 18) - version.length - (foxOn ? FOX_H + 1 : 0) >= 6;
+    const link = wide || rows - (tips ? 21 : 18) - extra - version.length - (foxOn ? FOX_H + 1 : 0) >= 6;
     const room = Math.max(3, wide
       ? rows - foot - (tips ? 3 : 0) - 6 // beside the details: the window's height
-      : rows - (tips ? 21 : 18) - version.length - (foxOn ? FOX_H + 1 : 0) + (link ? 0 : 1));
+      : rows - (tips ? 21 : 18) - extra - version.length - (foxOn ? FOX_H + 1 : 0) + (link ? 0 : 1));
+    this.#arrange(); // as now heard, sorted by speed
+    const by = this.#settings.sort ?? "speed";
     const { start, slice } = window(this.#sel, this.#countries.length, room - 1); // a line goes under the relay
     const label = (c: Country) => flagged(c.code, countryName(c.code, c.name));
     const body: (string[] | null)[] = slice.map((i) => {
@@ -2676,20 +2774,54 @@ export class Tui {
         const name = emoji("🟣 ") + "Relay · via Google";
         return [`${here ? cyan("❯") : " "} ${this.#active === c ? purple("●") : dim("○")}`, "", purple("relay"), here ? bold(purple(name)) : purple(name)];
       }
-      const mark = !c.available ? red("×") : this.#active?.code === c.code ? green("●") : dim("○");
+      if (c === FASTEST_ROW) {
+        // where it goes now: the one it's connected to, else the quickest that answers here; or it's looking, or none answers
+        const to = this.#fastestTo();
+        const heard = to && this.#servers.of(to);
+        const sv = this.#servers.summary(this.#list);
+        const lit = this.#viaFastest && !!this.#active;
+        const name = emoji("⚡ ") + "Fastest here" + (to ? ` · ${countryName(to.code, to.name)}` : "");
+        const speed = heard?.s === "ok" ? green(heard.ms ? `${heard.ms} ms` : "ok") : sv?.checking ? dim("…") : sv?.looked ? red("none") : dim("—");
+        return [`${here ? cyan("❯") : " "} ${lit ? green("●") : to ? green("○") : dim("○")}`, "", speed, here ? bold(cyan(name)) : name];
+      }
+      // whether its servers answer on this network (servercheck.ts): blocked here, it's dimmed and says so in place of its tier
+      const heard = this.#servers.of(c);
+      const active = this.#active?.code === c.code;
+      const blocked = heard?.s === "blocked" && !active;
+      const mark = !c.available || blocked ? red("×") : active ? green("●") : heard?.s === "ok" ? green("○") : heard?.s === "checking" ? dim("◌") : dim("○");
+      // sorted by speed, its column says how quickly it answers here, in place of its tier
+      const speed = !c.available ? dim("—")
+        : heard?.s === "ok" ? green(heard.ms ? `${heard.ms} ms` : "ok")
+        : blocked ? red("blocked") : heard?.s === "checking" ? dim("…") : dim("—");
       return [
         `${here ? cyan("❯") : " "} ${mark}`,
         here ? bold(c.code) : dim(c.code),
-        c.locked ? `${dim(strike("paid"))} ${green("free")}` : green("free"),
-        here ? bold(cyan(label(c))) : label(c),
+        by === "speed" ? speed : blocked ? red("blocked") : c.locked ? `${dim(strike("paid"))} ${green("free")}` : green("free"),
+        here ? bold(cyan(label(c))) : blocked ? dim(label(c)) : label(c),
       ];
     });
     if (!this.#list.length) body.push(["   ", "", "", dim("loading…")]);
-    const sep = start === 0 && body.length > 1 ? 1 : -1; // a line between the relay and the countries (grid's null)
-    if (sep > 0) body.splice(sep, 0, null);
+    // a line between the relay and "Fastest here" and the countries (grid's null), under the last of those shown: `sep`,
+    // its line in the table (#mouse), -1 for none
+    const heads = this.#countries.filter((c) => c === RELAY_ROW || c === RELAY_SETUP || c === FASTEST_ROW).length;
+    const last = heads - 1 - start;
+    let sep = -1;
+    if (last >= 0 && last < body.length - 1) body.splice((sep = last + 1), 0, null);
+    // once their servers are looked at, how many answer here; c looks again
+    const sv = this.#servers.summary(this.#list);
+    const heard = !sv ? ""
+      : sv.checking ? `checking ${sv.done}/${sv.total}…`
+      : !sv.looked ? ""
+      : sv.ok === sv.of ? green(`all ${sv.of} work here`) : !sv.ok ? red("none work here") : `${sv.ok} of ${sv.of} work here`;
+    // and when that was, once it's a minute or more ago (not scrolled: the range takes its room)
+    const min = sv?.looked && !sv.checking && sv.at ? Math.floor((Date.now() - sv.at) / 60_000) : 0;
+    const age = min < 1 ? "" : dim(` · ${min < 60 ? `${min} min` : `${Math.floor(min / 60)} h`} ago`);
+    // its key said too, scrolled or not (the range shorter beside what's heard, so the table needn't widen)
+    const check = dim(`[Check ${under("C")}]`);
+    const at = `${start + 1}–${start + slice.length}`;
     const range = this.#countries.length > room
-      ? `${start + 1}–${start + slice.length} of ${this.#countries.length}`
-      : this.#list.length ? `${this.#list.length} countries` : ""; // none yet: the list says loading…
+      ? `${heard ? `${at}/${this.#countries.length} · ${heard}` : `${at} of ${this.#countries.length}`}  ${check}`
+      : this.#list.length ? `${heard ? heard + age : `${this.#list.length} countries`}  ${check}` : ""; // none yet: the list says loading…
 
     const title = bold(cyan(emoji("🦊 ") + "foxhole-vpn"));
     const key = (k: string, rest: string) => `[${under(k)}${rest}]`;
@@ -2701,7 +2833,7 @@ export class Tui {
     const sel = this.#countries[this.#sel];
     const connectBtn = this.#connectRun
       ? bold(yellow("[esc Cancel]")) // a connect under way: it stops (#cancelConnect)
-      : this.#active && sel?.code === this.#active.code
+      : this.#active && (sel?.code === this.#active.code || (sel === FASTEST_ROW && this.#viaFastest))
       ? ["[", under("D"), "isconnect]"].map(on).join("")
       : sel === RELAY_SETUP ? bold(purple("[⏎ What's Relay?]")) : bold((sel === RELAY_ROW ? purple : cyan)("[⏎ Connect]"));
     // Lit while any site is split off, like a switch that's on
@@ -2710,7 +2842,9 @@ export class Tui {
     const full = [connectBtn, globalBtn(" TUN"), splitBtn("unnel"), ...rest].join("  ");
     // An 80-column terminal: shorter labels, single spaces
     const buttons = wide || vw(full) <= 78 ? full : [connectBtn, globalBtn(""), splitBtn(""), ...rest].join(" ");
-    const table = (minWidth: number) => grid(["", "Code", "Tier", "Country"], body, { caption: bold("Locations"), captionRight: dim(range), minWidth });
+    // the sorted column's heading says so (F sorts another way): Firefox's tiers, the names, or how quickly they answer
+    const titles = ["", "Code", by === "speed" ? "Speed ↓" : by === "free" ? "Tier ↓" : "Tier", `Country${by === "name" ? " ↓" : ""}  ${dim(`[Sort ${under("F")}]`)}`];
+    const table = (minWidth: number) => grid(titles, body, { caption: bold("Locations"), captionRight: dim(range), minWidth });
     // Under a popup, its shape alone: the backdrop's colors go, which would leave half of each two-color cell
     const covered = this.#restoring || this.#pwMode || this.#settingsOpen || this.#splitOpen || this.#shieldOpen || this.#logsOpen || this.#dataOpen;
     const foxLines = foxOn ? fox(this.#mood(), Date.now(), covered, relayOn) : [];
@@ -2719,7 +2853,7 @@ export class Tui {
     let tableX = 0, tableY: number, tableW: number; // and the table's first country
     if (wide) {
       // the panel and the table as tall as each other: the window's height, or the fox's
-      const height = Math.max(foxOn ? FOX_H + 9 : 8, 6 + body.length);
+      const height = Math.max(foxOn ? FOX_H + 9 + extra : 8 + extra, 6 + body.length);
       while (body.length < height - 6) body.push(["", "", "", ""]);
       // the fox above the details, the two in the middle of the panel
       const group = [...foxLines.map((l) => centerIn(l, LEFT_W)), ...(foxOn ? [""] : []), ...headLines];
@@ -2958,13 +3092,53 @@ export class Tui {
     this.#render();
   }
 
-  /** The Locations: the relay first (dimmed until one is set up), then the countries. The selection stays on its row. */
+  /**
+   * The Locations: the relay first (dimmed until one is set up), then "Fastest here" (once there are countries), then
+   * the countries. The selection stays on its row; none picked before, it's on "Fastest here", which goes where it works.
+   */
   #setList(list: Country[]): void {
     const at = this.#countries[this.#sel]?.code ?? loadLastCountry();
     this.#list = list;
-    this.#countries = [loadRelay(this.#settings) ? RELAY_ROW : RELAY_SETUP, ...list];
+    this.#countries = [...this.#heads(), ...this.#sorted()];
     const i = this.#countries.findIndex((c) => c.code === at);
     this.#sel = i >= 0 ? i : this.#countries[0] === RELAY_SETUP && list.length ? 1 : 0; // else the first to connect to
+    if (i < 0) this.#selTop = true;
+  }
+
+  /** The rows before the countries: the relay (its setup's, till one's set up), and "Fastest here" once there are countries. */
+  #heads(): Country[] {
+    return [loadRelay(this.#settings) ? RELAY_ROW : RELAY_SETUP, ...(this.#list.length ? [FASTEST_ROW] : [])];
+  }
+
+  /** The countries in Settings' sort (servercheck.ts sortLocations), by their names as the list shows them. */
+  #sorted(): Country[] {
+    return sortLocations(this.#list, this.#settings.sort ?? "speed", (c) => this.#servers.of(c), (c) => countryName(c.code, c.name));
+  }
+
+  /** The countries put in their sort again (the quickest's change as their servers are heard): the selection stays on its row. */
+  #arrange(): void {
+    const heads = this.#countries.filter((c) => c === RELAY_ROW || c === RELAY_SETUP || c === FASTEST_ROW);
+    const sorted = this.#sorted();
+    if (sorted.every((c, i) => this.#countries[i + heads.length] === c)) return;
+    const at = this.#countries[this.#sel];
+    this.#countries = [...heads, ...sorted];
+    if (!this.#selTop) this.#sel = Math.max(0, this.#countries.indexOf(at)); // put on the top by itself: there it stays
+  }
+
+  /** Another sort (F): kept in settings.json, the window's too; the cursor on the first country, where it puts what's asked for. */
+  #sortBy(by: LocSort): void {
+    const next = { ...this.#settings, sort: by === "speed" ? undefined : by }; // the default: no key
+    try {
+      saveSettings(next);
+    } catch {
+      // only for next time: it's sorted so now all the same
+    }
+    this.#settings = next;
+    if (by === "speed") void this.#servers.look(this.#list); // unless that's been done in the last 10 minutes
+    this.#arrange();
+    // on the first country, under the relay and "Fastest here"
+    if (this.#list.length) (this.#sel = this.#countries.indexOf(FASTEST_ROW) + 1), (this.#selTop = true);
+    this.#render();
   }
 
   /** Connected through the relay (relaymode.ts), not Firefox VPN. */
@@ -3013,6 +3187,94 @@ export class Tui {
   /** After a failure Firefox VPN can't get past: where a relay is set up, how to browse through it instead. */
   #relayHint(): string {
     return this.#countries[0] === RELAY_ROW && !this.#relayOn() ? dim(" · R: browse through your relay") : "";
+  }
+
+  /** The status line, and what n does while it's on screen (Offer): the window's toast and its button. */
+  #say(text: string, offer: Offer | null = null): void {
+    this.#message = text;
+    this.#offer = offer && { ...offer, for: text };
+    this.#render();
+  }
+
+  /** What n does now: the status line's offer, while it's still the one on screen; none while connecting. */
+  #doOffer(): void {
+    const o = this.#offer;
+    if (!o || o.for !== this.#message || this.#busy) return;
+    this.#offer = null;
+    if (o.kind === "setupRelay") return void ((this.#relayIntro = true), this.#render());
+    const to = o.kind === "relay" ? this.#countries.find((c) => c === RELAY_ROW) : this.#list.find((c) => c.code === o.code);
+    if (!to) return;
+    this.#netPaused = null; // the user's choice from now on
+    void this.#connect(to);
+  }
+
+  /** None of the locations answers here, as the last look heard (not one under way). */
+  #noneAnswer(): boolean {
+    const sv = this.#servers.summary(this.#list);
+    return !!sv?.looked && !sv.checking && sv.ok === 0;
+  }
+
+  /** With Firefox VPN blocked here: n's offer, the relay, or its setup when there's none yet. */
+  #relayAct(): Offer {
+    return loadRelay(this.#settings) ? { kind: "relay" } : { kind: "setupRelay" };
+  }
+
+  /**
+   * What n does now, in words for the line under the status (its label "n"): while the status line it came with is on
+   * screen, and nothing's under way; null for none.
+   */
+  #offerLine(): string | null {
+    const o = this.#offer;
+    if (!o || o.for !== this.#message || this.#busy) return null;
+    if (o.kind === "relay") return purple("browse through your relay");
+    if (o.kind === "setupRelay") return purple("set up Relay, through Google");
+    const to = this.#list.find((c) => c.code === o.code);
+    return to ? cyan(`${this.#active ? "switch" : "connect"} to ${flagged(to.code, countryName(to.code, to.name))}`) : null;
+  }
+
+  /** Where "Fastest here" goes: the one it's connected to, else the quickest that answers here now (null: none heard yet). */
+  #fastestTo(): Country | null {
+    return this.#viaFastest && this.#active ? this.#active : this.#servers.best(this.#list);
+  }
+
+  /**
+   * The VPN's connections fail while the network's fine (proxy.ts onServerTrouble): the server in use is looked at, and
+   * if it's silent, all of them (servercheck.ts trouble), as the window's and the phone's (controller.js #serverTrouble).
+   * Another of the location's servers answers: connected to it. Blocked here now: "Fastest here" moves on by itself,
+   * else the status line says so, n going to the quickest that answers, or to the relay when none does.
+   */
+  async #serverTrouble(): Promise<void> {
+    const country = this.#active;
+    const server = this.#conn.server;
+    if (!country || country === RELAY_ROW || !server || this.#busy || this.#lost || this.#troubleRun) return;
+    this.#troubleRun = true;
+    let found;
+    try {
+      found = await this.#servers.trouble(this.#list, country, server);
+    } finally {
+      this.#troubleRun = false;
+    }
+    // moved meanwhile, or off: what was found is the table's, not the status line's
+    if (!found || found.kind === "fine" || this.#active !== country || this.#busy || this.#conn.server !== server) return;
+    const name = countryName(country.code, country.name);
+    if (found.kind === "server") {
+      log(`server: ${server.hostname} doesn't answer on this network now; another of ${country.code}'s does`);
+      return void this.#connect(this.#viaFastest ? FASTEST_ROW : country);
+    }
+    if (found.to && this.#viaFastest) {
+      log(`server: ${country.code} got blocked on this network; to the quickest that answers`);
+      await this.#connect(FASTEST_ROW);
+      if (this.#active && this.#active !== country) this.#say(green(`${name} got blocked on this network · moved to ${countryName(this.#active.code, this.#active.name)}`));
+      return;
+    }
+    if (found.to) {
+      const to = countryName(found.to.code, found.to.name);
+      log(`${name} got blocked on this network`);
+      log(`${name} got blocked on this network; ${to} works here`);
+      return this.#say(yellow(`${name} got blocked on this network`), { kind: "connect", code: found.to.code });
+    }
+    log(`${name} got blocked on this network, as all of Firefox VPN's locations are`);
+    this.#say(red(`${name} got blocked on this network, as all of Firefox VPN's locations are`), this.#relayAct());
   }
 
   /** After connecting to the relay: asks to trust foxhole's certificate, if this computer doesn't yet (sites won't open). */

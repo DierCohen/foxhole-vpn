@@ -1,6 +1,7 @@
 import net from "node:net";
 import tls from "node:tls";
 import { createHash, timingSafeEqual } from "node:crypto";
+import dns from "node:dns";
 import { lookup } from "node:dns/promises";
 import type { Connection } from "./connection.js";
 import { red, verbose } from "./ui.js";
@@ -14,9 +15,9 @@ import { appFor } from "./apps.js";
 import { answers } from "./restore.js";
 import { nameOf, DOH_HOST } from "./dns.js";
 import { IP_HOST, TRACE_HOST } from "./netinfo.js";
-import { relayServe, fakeName, realIp, setDirectTo, setDirectDial, setAroundTun } from "./relaymode.js";
+import { relayServe, fakeName, realIp, setDirectTo, setDirectDial, setAroundTun, type AroundTun } from "./relaymode.js";
 import { udpAssociate, closeUdp } from "./udp.js";
-import { dialFirst, passRefused, useTunnel, tunnelInUse } from "./guardian.js";
+import { passRefused, useTunnel, tunnelInUse } from "./guardian.js";
 
 // Throttled stderr: a browser opens many connections, so don't repeat the same
 // failure more than once every few seconds.
@@ -145,25 +146,108 @@ interface Upstream {
 // download crawled at 4-17 KB/s and timed out while the others ran at 0.9-2.5 MB/s. So ROUTES are dialled at once and
 // the first to connect, on the quickest route, is kept: with half the routes slow, 1 in 16 is slow, not 1 in 2.
 const ROUTES = 4;
+// A route whose TLS hello isn't answered within this, though its connection was taken: the next route connected tries
+// its own too, and the first handshake done wins. A filter can take a connection itself and let nothing through (Iran's
+// did for one of vpn.mozilla.org's addresses, 2026-11-17: guardian.ts dialFirst), and the first route to connect would
+// otherwise be the one tried till the connection's time ran out. A hello is one round trip: 0.7 s at Iran's slowest.
+const HELLO_MS = 2000;
 
-/** A new TLS connection to the VPN server: its pinned IP in global mode, else looked up; SNI and certificate by name. */
-async function connectTls(server: Upstream): Promise<tls.TLSSocket> {
-  const start = Date.now();
-  const socket = await dialFirst(server.ip ?? server.hostname, server.port, undefined, UPSTREAM_TIMEOUT_MS, ROUTES);
+type SocketOpts = { localAddress?: string; family?: number };
+
+/** A TLS connection to a VPN server (dialServer), and how long it took: `tcp`, its TCP connection; `hello`, its TLS hello's round trip, undefined where it can't be timed. */
+interface Dialled {
+  up: tls.TLSSocket;
+  tcp: number;
+  hello?: number;
+}
+
+/** `host`'s addresses, as dialFirst looks them up (dns.ts's fallbacks with them), within `ms`; an address, as it is. */
+function addressesOf(host: string, family: number, ms: number): Promise<string[]> {
+  if (net.isIP(host)) return Promise.resolve([host]);
   return new Promise((resolve, reject) => {
-    const fail = (err: Error) => {
+    const timer = setTimeout(() => reject(new Error("timed out")), ms);
+    dns.lookup(host, { all: true, family }, (err, found) => {
       clearTimeout(timer);
-      up.destroy();
-      reject(err);
-    };
-    const timer = setTimeout(() => fail(new Error("timed out")), UPSTREAM_TIMEOUT_MS - (Date.now() - start));
-    const up = tls.connect({ socket, servername: server.hostname, ALPNProtocols: ["http/1.1"] }, () => {
-      clearTimeout(timer);
-      up.removeListener("error", fail);
-      resolve(up);
+      if (err) reject(err);
+      else resolve([...new Set(found.map((a) => a.address))]);
     });
-    up.once("error", fail);
   });
+}
+
+/**
+ * A TLS connection to the VPN server, made the same way for each of the proxy's connections (connectTls) and for a
+ * look at whether it answers here (knockServer), so the two can't disagree: each of its addresses (its pinned one in
+ * global mode), ROUTES connections to each, all dialled at once; the handshake on the first to connect, the quickest
+ * route, and if that one's hello isn't answered within HELLO_MS, on the next connected too, and so on; the first done
+ * wins, the rest are closed. Within `ms`, its lookup too. `local`: the sockets' own options (a look's way around global
+ * mode's tun). SNI and the certificate by its name. `timed`: the server's hello timed too (a look's), from the
+ * handshake's start to TLS's first secret, which comes with it: the round trip, not the certificate's download.
+ */
+async function dialServer(server: Upstream, ms: number, local: SocketOpts = {}, timed = false): Promise<Dialled> {
+  const start = Date.now();
+  const addresses = await addressesOf(server.ip ?? server.hostname, local.family ?? 0, ms);
+  return new Promise<Dialled>((resolve, reject) => {
+    type Route = { raw: net.Socket; up?: tls.TLSSocket; tcp?: number; hello?: number; dead?: boolean; fail?: (err: Error) => void };
+    const routes: Route[] = [];
+    const ready: Route[] = []; // connected, their handshake not begun
+    let shaking = 0; // handshakes under way
+    let hurry = false; // the one under way has had HELLO_MS: the next connected begins its own at once
+    let settled = false;
+    let stall: NodeJS.Timeout | undefined;
+    const end = (win: Route | null, err?: Error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      clearTimeout(stall);
+      for (const r of routes) if (r !== win) (r.up ?? r.raw).destroy();
+      if (!win?.up) return reject(err ?? new Error("connection failed"));
+      win.up.removeListener("error", win.fail!); // the caller's own, from here on
+      resolve({ up: win.up, tcp: win.tcp!, hello: win.hello });
+    };
+    const timer = setTimeout(() => end(null, new Error("timed out")), Math.max(0, ms - (Date.now() - start)));
+    // a route that failed, its connection or its handshake: the next one's turn; all of them, and it fails as the first said
+    let first: Error | undefined;
+    const gone = (r: Route, err: Error) => {
+      if (r.dead || settled) return;
+      r.dead = true;
+      first ??= err;
+      if (r.up) shaking--;
+      if (routes.every((x) => x.dead)) end(null, first);
+      else next();
+    };
+    const next = () => {
+      if (settled || !ready.length || (shaking > 0 && !hurry)) return;
+      const r = ready.shift()!;
+      hurry = false;
+      shaking++;
+      const sent = Date.now();
+      const up = tls.connect({ socket: r.raw, servername: server.hostname, ALPNProtocols: ["http/1.1"] });
+      r.up = up;
+      // its first keys (TLS 1.3's, from the server's hello): the server's own round trip, whatever else is on the line
+      if (timed) up.once("keylog", () => (r.hello ??= Date.now() - sent));
+      up.once("secureConnect", () => end(r));
+      up.on("error", (r.fail = (err) => gone(r, err)));
+      clearTimeout(stall);
+      stall = setTimeout(() => ((hurry = true), next()), HELLO_MS);
+    };
+    for (const host of addresses)
+      for (let i = 0; i < ROUTES; i++) {
+        const t0 = Date.now();
+        const r: Route = { raw: net.connect({ host, port: server.port, ...local }) };
+        routes.push(r);
+        r.raw.once("connect", () => {
+          r.tcp = Date.now() - t0;
+          ready.push(r);
+          next();
+        });
+        r.raw.on("error", (err) => !r.up && gone(r, err)); // once its handshake's begun, that says it
+      }
+  });
+}
+
+/** A new TLS connection to the VPN server (dialServer): its pinned IP in global mode, else looked up. */
+async function connectTls(server: Upstream): Promise<tls.TLSSocket> {
+  return (await dialServer(server, UPSTREAM_TIMEOUT_MS)).up;
 }
 
 /** Issues HTTP CONNECT for `target` with the proxy pass on the TLS connection `up`, which is the tunnel once it's up. */
@@ -466,6 +550,40 @@ export async function checkVpn(conn: Pick<Connection, "currentPass">, server: Up
         : new VpnCheckError(`Firefox VPN's server doesn't answer on this network (${tried[0].code ?? tried[0].message}): it seems blocked here`, false);
     log(`vpn check: ${server.hostname}${server.ip ? ` (${server.ip})` : ""}:${server.port}: ${why.message}`);
     throw why;
+  }
+}
+
+// ── Which servers answer here (servercheck.ts): each one's TLS handshake, made as a connect makes it (dialServer), with
+// no pass and nothing sent through it. On this network's own internet, as a relay check goes (wayAround): through the
+// tun, every server would answer through the one in use.
+const KNOCK_MS = 8000;
+
+/**
+ * How many ms `server` takes to answer here: its TLS hello's round trip, which only the server itself can answer (a
+ * filter on the way can take the TCP connection quicker than the server would: guardian.ts dialFirst), and which isn't
+ * its certificate's download, slowed by the other looks at once; on the quickest route of those a connect takes. Null
+ * when no handshake's done within `ms`, or every route's refused; undefined when that can't be told now (global mode's
+ * tun going up or down, or no way around it).
+ */
+export async function knockServer(server: Upstream, ms = KNOCK_MS): Promise<number | null | undefined> {
+  let target = server;
+  let around: AroundTun = { local: {}, done: async () => {} };
+  if (tunUp()) {
+    // around the tun by its address, as global mode pins a server's (global.ts addServer): an IPv4 one
+    const ip = server.ip ?? (await lookup(server.hostname, { family: 4 }).then((a) => a.address, () => undefined));
+    if (!ip) return null; // no address: as a connect, it can't be reached
+    const way = await wayAround(ip).catch(() => null);
+    if (!way) return undefined;
+    [target, around] = [{ ...server, ip }, way];
+  }
+  try {
+    const { up, tcp, hello } = await dialServer(target, ms, around.local, true);
+    up.destroy();
+    return Math.max(1, hello ?? tcp); // an older TLS, its keys after the certificate: the connection's own time
+  } catch {
+    return null;
+  } finally {
+    await around.done().catch(() => {});
   }
 }
 
@@ -871,16 +989,30 @@ export function onNetState(fn: (said: string | null) => void): void {
   netSink = fn;
 }
 
+let troubleSink: (() => void) | null = null;
+
+/**
+ * Tells `fn` when the VPN's connections fail while the network's fine, or it can't be told (global mode): the server in
+ * use may be blocked here now, as Iran's filter does to some of them in the evening (controller.js and tui.ts look at
+ * it: servercheck.ts trouble). Twice a minute at most, as the network's looked at.
+ */
+export function onServerTrouble(fn: () => void): void {
+  troubleSink = fn;
+}
+
 /** A dial's outcome: failures look at the network, twice a minute at most (a page fails many at once). */
 function dialed(ok: boolean): void {
   if (ok) {
     if (netSaid) netSink?.((netSaid = null));
     return;
   }
-  if (!netSink || Date.now() - netAt < 30_000) return;
+  if ((!netSink && !troubleSink) || Date.now() - netAt < 30_000) return;
   netAt = Date.now();
   const was = netSaid; // a look sets it to what it finds
-  void netState().then((said) => said !== was && netSink?.((netSaid = said)));
+  void netState().then((said) => {
+    if (said !== was) netSink?.((netSaid = said));
+    if (!said) troubleSink?.(); // the internet's there: the server, then
+  });
 }
 
 /**
@@ -927,14 +1059,19 @@ setDirectDial((conn, host, port) => relayDirect(conn, { host, port }, host)); //
 // A check of the relay (relaymode.ts checking) reaches Google's front around global mode's tun, not through Firefox
 // VPN: from the uplink's address, as direct sites do; on macOS by a route for the front's address, only while the check
 // runs, since every app's connections there take it too. Held, or where direct sites can't get past the tun: through it.
-setAroundTun(
-  () => !!(directFrom || lendDirect) || !directOk,
-  async (ip) => {
-    if (lendDirect) return { local: {}, done: await lendDirect(ip) };
-    if (!directOk || !directFrom) return null;
-    return { local: { localAddress: directFrom, family: 4 }, done: async () => {} };
-  },
-);
+setAroundTun(tunUp, wayAround);
+
+/** Global mode's tun is up (or going up or down): a check of this network's own internet must find its way around it. */
+function tunUp(): boolean {
+  return !!(directFrom || lendDirect) || !directOk;
+}
+
+/** The way around global mode's tun to `ip`: the socket's options, and what to call after (macOS: its route back); null: none now. */
+async function wayAround(ip: string): Promise<AroundTun | null> {
+  if (lendDirect) return { local: {}, done: await lendDirect(ip) };
+  if (!directOk || !directFrom) return null;
+  return { local: { localAddress: directFrom, family: 4 }, done: async () => {} };
+}
 
 /** Relay mode: a connection the client opened (after its reply), web traffic to the relay, the rest direct. `early`: bytes it already sent. */
 async function relayOpen(conn: Connection, socket: net.Socket, target: Target, early: Buffer): Promise<void> {

@@ -127,13 +127,14 @@ export class Connection {
   }
 
   /**
-   * Chooses the upstream server for a country (or null = recommended/anycast). `prepare` runs
-   * before the proxy can use it (global mode pins its IP), so a failure keeps the current one.
+   * Chooses the upstream server for a country (or null = recommended/anycast), one that answers on this network where
+   * `answers` knows (pickServer). `prepare` runs before the proxy can use it (global mode pins its IP), so a failure
+   * keeps the current one.
    */
-  async selectServer(country: Country | null, prepare?: (server: Server) => Promise<void>): Promise<Server> {
+  async selectServer(country: Country | null, prepare?: (server: Server) => Promise<void>, answers?: (s: Server) => boolean | undefined): Promise<Server> {
     let server: Server | null = null;
     if (country) {
-      server = pickServer(country);
+      server = pickServer(country, answers);
       if (!server) throw new Error(`No usable server in ${country.name}`);
     } else server = anycast();
     await prepare?.(server);

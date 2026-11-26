@@ -9,6 +9,7 @@ import { FIREFOX, authFor, loadAccounts, peekFirefox, saveAccounts, withFirefox,
 import { desktopApp, signInWindow } from "./fxalogin.js";
 import { deviceLogin } from "./devicelogin.js";
 import { Connection, findCountry } from "./connection.js";
+import { ServerCheck, FASTEST_CODE } from "./servercheck.js";
 import { fetchEntitlement, useRelay, GuardianBlocked } from "./guardian.js";
 import { loadRelay } from "./httprelay.js";
 import { startProxy } from "./proxy.js";
@@ -542,6 +543,22 @@ async function fromDevice(): Promise<boolean> {
   }
 }
 
+/**
+ * `--country`'s location: its code, or "fastest" (the apps' "Fastest here"): the quickest of them that answers on this
+ * network, looked at now (servercheck.ts). None answering, that's said, and it ends.
+ */
+async function pickCountry(code: string): Promise<Awaited<ReturnType<typeof findCountry>>> {
+  if (code.toUpperCase() !== FASTEST_CODE) return findCountry(code);
+  console.error(dim("finding the quickest location here…"));
+  const pick = await new ServerCheck(() => {}).quickest(await fetchServerList());
+  if (!pick) {
+    console.error(red("none of Firefox VPN's locations answer on this network") + dim(" · a relay gets through: run foxhole, then s for Settings → VPN relay"));
+    process.exit(1);
+  }
+  console.error(dim(`the quickest here: ${countryName(pick.code, pick.name)}`));
+  return pick;
+}
+
 async function cmdProxy() {
   const portArg = arg("port");
   if (portArg !== undefined && !(/^\d+$/.test(portArg) && Number(portArg) >= 1 && Number(portArg) <= 65535)) {
@@ -551,7 +568,7 @@ async function cmdProxy() {
   const auth = await ensureAuth();
   const conn = new Connection(auth);
   const code = arg("country");
-  const country = code ? await findCountry(code) : null;
+  const country = code ? await pickCountry(code) : null;
   if (code && !country) {
     console.error(red(`Unknown country code: ${code}`));
     process.exit(1);
@@ -610,7 +627,7 @@ async function cmdGlobal() {
   }
   const conn = new Connection(await ensureAuth());
   const code = arg("country");
-  const country = code ? await findCountry(code) : null;
+  const country = code ? await pickCountry(code) : null;
   if (code && !country) {
     console.error(red(`Unknown country code: ${code}`));
     process.exit(1);
@@ -700,6 +717,7 @@ ${bold("Commands:")}
   login                Sign in to the Firefox browser (its VPN needs it)
   proxy [--country XX] [--port N] [--host H]
                        Run a local SOCKS5 + HTTP proxy through the VPN
+                       (--country fastest: the quickest that answers on this network)
   global [--country XX] [--force]
                        Route ALL system traffic through the VPN
                        (${WIN ? "Administrator" : "asks for your password once, for the network helper"})

@@ -151,8 +151,10 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(
 const FLAGS = new Set("AR AT AU BE BG BR CA CL CO DE DK ES FI FR GB GH IE IR IT JP KR MX MY NL NO NZ PE PH PT RU SE SG TH US ZA".split(" "));
 const flagSrc = (code) => `flags/${code.toLowerCase()}.svg`;
 const RELAY = "RELAY"; // the Relay "location" (controller.js): the web through the user's own Apps Script
+const FASTEST = "FASTEST"; // "Fastest here" (servercheck.ts FASTEST_CODE): whichever answers here quickest, picked as it connects
 const flag = (code) =>
   code === RELAY ? `<span class="flag relay">${icon("relay")}</span>`
+  : code === FASTEST ? `<span class="flag fastest">${icon("bolt")}</span>`
   : FLAGS.has(code) ? `<span class="flag"><img src="${flagSrc(code)}" alt=""></span>` : `<span class="flag code">${esc(code)}</span>`;
 /** A small flag inside a line of text, or nothing. */
 const flagInline = (code) => (FLAGS.has(code) ? `<img class="flag-i" src="${flagSrc(code)}" alt="">` : "");
@@ -386,10 +388,22 @@ for (const el of [$("#scrim"), $("#toast"), ...document.querySelectorAll(".modal
 function renderHero(ph) {
   const c = country(S.connecting ?? S.global ?? S.active ?? S.selected);
   const where = c ? `${flagInline(c.code)}${esc(c.name)}` : ""; // HTML: the subtitle shows the flag
-  // a narrow window's Location card (style.css): its flag drawn again only when it changes
-  section("loc", [c], () => {
-    $("#loc-flag").innerHTML = c ? flag(c.code) : `<span class="ico">${icon("globe")}</span>`;
-    $("#c-loc .v").textContent = c?.name ?? t`Pick a location`;
+  // a narrow window's Location card (style.css): its flag drawn again only when it changes. Connected or connecting
+  // through "Fastest here" (its pick is the one shown), it says so, as the Locations do
+  const quick = country(FASTEST);
+  const l = S.selected === FASTEST && quick && c && c.code === quick.to ? quick : c;
+  section("loc", [l?.code, l?.name], () => {
+    $("#loc-flag").innerHTML = l ? flag(l.code) : `<span class="ico">${icon("globe")}</span>`;
+    $("#c-loc .v").textContent = l?.name ?? t`Pick a location`;
+  });
+  // the one picked is blocked here (controller.js ServerCheck), said before it's tried: not once it's connected.
+  // "Fastest here": where it goes now, or that it's looking, or that none answers
+  const fast = l?.code === FASTEST;
+  const blocked = l?.here?.s === "blocked" && l.code !== S.active;
+  const line = fast ? fastestLine(l) : blocked ? t`Blocked on this network` : t`Click to change`;
+  section("loc-here", [line, blocked], () => {
+    $("#c-loc .s").innerHTML = fast ? line : esc(line);
+    $("#c-loc .s").classList.toggle("no", blocked);
   });
   let title, sub, label;
   if (S.restoring) [title, sub, label] = [t`Restoring…`, t`Putting your routes and DNS back`, t`Wait`];
@@ -410,6 +424,8 @@ function renderHero(ph) {
   else if (ph === "global") [title, sub, label] = [t`Fully protected`, t`${where} · all of this ${DEVICE}'s traffic`, t`Disconnect`];
   else if (ph === "on") [title, sub, label] = [t`Connected`, t`${where} · apps set to use the proxy`, t`Disconnect`];
   else if (S.entitled === false) [title, sub, label] = [t`VPN not turned on`, t`Turn it on in Firefox, for this account`, t`Connect`];
+  // the one picked is blocked here: said before it's tried (the list says so too), "Fastest here" never is
+  else if (blocked && !fast) [title, sub, label] = [t`Not connected`, t`${where} is blocked on this network`, t`Connect`];
   else [title, sub, label] = [t`Not connected`, c ? t`${t`Tap`} to connect · ${where}` : t`Pick a location to connect`, t`Connect`];
   const st = $("#status-title");
   if (st.textContent !== title) {
@@ -480,26 +496,47 @@ function renderBadges() {
 /** The badges on screen (the window shown, signed in, the cards laid out): the core starts their two weeks. */
 function badgesOnScreen() {
   if (!S || document.visibilityState !== "visible" || S.auth.stage !== "ready") return;
-  const cards = Object.keys(S.badges ?? {}).filter((c) => !badgesSent.has(c) && ($(`[data-badge="${c}"]`)?.checkVisibility() ?? false));
+  // the Locations' is on their card in a narrow window, beside their title in a wide one
+  const shown = (c) => [...document.querySelectorAll(`[data-badge="${c}"]`)].some((el) => el.checkVisibility());
+  const cards = Object.keys(S.badges ?? {}).filter((c) => !badgesSent.has(c) && shown(c));
   if (!cards.length) return;
   for (const c of cards) badgesSent.add(c);
   void act("badgesSeen", cards);
 }
 document.addEventListener("visibilitychange", badgesOnScreen);
 
+/** A click in a wide window's Locations (a row, the sort): one on their card, which a narrow window has, for its badge. */
+function locationsClicked() {
+  if (S.badges?.locations && !$("#c-loc").checkVisibility()) void act("badgeClicked", "locations");
+}
+// the list in view again (a wide window's is always beside the orb): which of its servers answer here, if not looked at lately
+const serversOnScreen = () => S && document.visibilityState === "visible" && !locationsSheet() && act("checkServers");
+document.addEventListener("visibilitychange", serversOnScreen);
+addEventListener("focus", serversOnScreen);
+
 // ── Locations ──────────────────────────────────────────────────────────────────────────────
 
 let listShown = false; // the rows rise in once, on the first fill
 
+const SORTS = ["free", "name", "speed"]; // index.html #loc-sort's, in its order (controller.js setSort)
+
 function renderList() {
   const q = $("#search").value.trim().toLowerCase();
-  section("list", [S.countries, S.active, S.connecting, S.listError, q, S.auth.stage === "ready"], () => {
+  // how they're listed: the core sends them in that order (controller.js #shownRows), the relay first
+  const by = S.settings?.sort ?? "speed"; // the quickest here first, unless another's picked
+  section("loc-sort", [by], () => {
+    $("#loc-sort").dataset.v = String(SORTS.indexOf(by));
+    for (const b of $("#loc-sort").querySelectorAll("button")) b.setAttribute("aria-checked", String(b.dataset.sort === by));
+  });
+  const age = ago(S.servers?.at); // "Fastest here"'s line says it: drawn again as the minutes go by
+  section("list", [S.countries, S.active, S.connecting, S.selected, S.listError, q, S.auth.stage === "ready", S.servers, age, !!S.settings?.relay], () => {
     const list = $("#list");
-    // Relay first, set up or not (then dimmed: a click says what it is), a line between it and the countries
+    // Relay first, set up or not (then dimmed: a click says what it is), then "Fastest here", a line between them and the countries
     const relay = S.countries.find((c) => c.code === RELAY) ?? { code: RELAY, name: t`Relay`, locked: false, available: false, intro: true };
-    const count = S.countries.length - (relay && !relay.intro ? 1 : 0);
-    const shown = [relay, ...S.countries.filter((c) => c !== relay)].filter((c) => c && (!q || c.name.toLowerCase().includes(q) || c.en?.toLowerCase().includes(q) || c.code.toLowerCase() === q));
-    $("#loc-count").textContent = count ? t`${count} countries` : "";
+    const heads = [relay, ...S.countries.filter((c) => c.code === FASTEST)];
+    const count = S.countries.filter((c) => c.code !== RELAY && c.code !== FASTEST).length;
+    const shown = [...heads, ...S.countries.filter((c) => !heads.includes(c))].filter((c) => c && (!q || c.name.toLowerCase().includes(q) || c.en?.toLowerCase().includes(q) || c.code.toLowerCase() === q));
+    locCount(count);
     if (S.listError) {
       // the relay still goes: it's for when Mozilla can't be reached
       list.innerHTML = t`${relay ? rowHtml(relay, 0, false) : ""}<div class="empty"><b>Couldn't load the locations</b>${esc(S.listError)}<br><button class="btn" data-act="reloadList">${icon("refresh")}Try again</button></div>`;
@@ -515,23 +552,94 @@ function renderList() {
     }
     const rise = !listShown;
     listShown = true;
-    const sep = relay && shown[0] === relay && shown.length > 1 ? `<div class="sep${rise ? " rise" : ""}" style="--d:2"></div>` : "";
-    list.innerHTML = shown.map((c, i) => rowHtml(c, i, rise) + (i === 0 ? sep : "")).join("");
+    // under the last of the relay and "Fastest here" shown, when countries follow
+    const last = shown.findLastIndex((c) => heads.includes(c));
+    const sep = last >= 0 && last < shown.length - 1 ? `<div class="sep${rise ? " rise" : ""}" style="--d:2"></div>` : "";
+    list.innerHTML = noneNote() + shown.map((c, i) => rowHtml(c, i, rise) + (i === last ? sep : "")).join("");
   });
   reveal();
 }
 
+/**
+ * None of Firefox VPN's locations answers here, as the last look heard (servercheck.ts): a note over the list, its
+ * button to the relay, or to its setup.
+ */
+function noneNote() {
+  const sv = S.servers;
+  if (!sv?.looked || sv.checking || sv.ok || !sv.of || S.tv) return "";
+  const set = !!S.settings?.relay;
+  return t`<div class="loc-note"><div><b>Firefox VPN is blocked on this network</b>None of its locations answer here. Relay goes through Google instead.</div><button class="btn" data-go="${set ? "relay" : "setupRelay"}">${set ? t`Use Relay` : t`Set up Relay`}</button></div>`;
+}
+
+/** How long ago a look ended (`at`, ms since 1970), in words: nothing under a minute. */
+function ago(at) {
+  const min = at ? Math.floor((Date.now() - at) / 60_000) : 0;
+  return min < 1 ? "" : min < 60 ? t`${min} min ago` : t`${Math.floor(min / 60)} h ago`;
+}
+
+/**
+ * "Fastest here"'s line (HTML; the Locations' row and the Location card): where it goes now, how quickly that answers
+ * and when that was heard; or that it's looking, or that none answers.
+ */
+function fastestLine(c) {
+  const to = c.to && country(c.to);
+  if (!to) return esc(c.here?.s === "checking" ? t`checking…` : c.here?.s === "blocked" ? t`None work here` : t`The quickest location here`);
+  const ms = c.here?.s === "ok" && c.here.ms ? ` · ${t`${c.here.ms} ms`}` : "";
+  const age = ago(S.servers?.at);
+  return `<span class="to">${flagInline(to.code)}${esc(to.name)}${ms}${age ? ` · ${esc(age)}` : ""}</span>`;
+}
+
+/**
+ * The Locations' count, and once their servers are looked at (servercheck.ts), how many answer here; the look's button
+ * beside it turns while it runs.
+ */
+function locCount(count) {
+  const sv = S.servers;
+  const el = $("#loc-count");
+  el.textContent = !count ? ""
+    : sv?.checking ? t`Checking ${sv.done}/${sv.total}…`
+    : sv?.looked ? (sv.ok === sv.of ? t`All ${sv.of} work here` : !sv.ok ? t`None work here` : t`${sv.ok} of ${sv.of} work here`)
+    : t`${count} countries`;
+  el.classList.toggle("none", !!sv?.looked && !sv.checking && !sv.ok && !!count);
+  const age = sv?.looked && !sv.checking ? ago(sv.at) : "";
+  el.title = age ? t`Checked ${age}` : "";
+  const btn = $("#loc-check");
+  btn.hidden = !count;
+  btn.classList.toggle("checking", !!sv?.checking);
+  btn.disabled = !!sv?.checking;
+}
+
 /** A location's row: a country, or the relay (`intro`: not set up, dimmed, and a click says what it is). */
 function rowHtml(c, i, rise) {
-  const cls = [c.code === S.active && "active", c.code === S.connecting && "connecting", !c.available && !c.locked && "off", rise && "rise"].filter(Boolean).join(" ");
+  if (c.code === FASTEST) return fastestRow(c, i, rise);
   const relay = c.code === RELAY;
+  const h = relay ? null : c.here; // whether its servers answer on this network (servercheck.ts), once looked at
+  const blocked = h?.s === "blocked" && c.code !== S.active;
+  const cls = [c.code === S.active && "active", c.code === S.connecting && "connecting", !c.available && !c.locked && "off", blocked && "blocked", rise && "rise"].filter(Boolean).join(" ");
   const tiers = relay ? t`<span class="tier relay">relay</span>`
     : !c.available && !c.locked ? t`<span class="tier none">no servers</span>`
     : c.locked ? t`<span class="tier paid">paid</span><span class="tier free">free</span>` : t`<span class="tier free">free</span>`;
-  const title = c.code === S.active ? t`Connected` : c.intro ? t`What's Relay? Set it up` : relay ? t`Browse through your own relay` : t`Connect to ${esc(c.name)}`;
+  const title = c.code === S.active ? t`Connected` : c.intro ? t`What's Relay? Set it up` : relay ? t`Browse through your own relay`
+    : blocked ? t`${esc(c.name)} is blocked on this network · try it anyway`
+    : h?.s === "ok" && h.ms ? t`Connect to ${esc(c.name)} · it answers here in ${h.ms} ms`
+    : t`Connect to ${esc(c.name)}`;
+  const here = h?.s === "ok" ? (h.ms ? `<span class="here ok">${t`${h.ms} ms`}</span>` : "")
+    : blocked ? `<span class="here no">${t`blocked here`}</span>`
+    : h?.s === "checking" ? `<span class="here wait">${t`checking…`}</span>` : "";
   return `<button class="row ${cls}" ${c.intro ? 'id="relay-intro"' : `data-code="${esc(c.code)}"`} style="--i:${i}" title="${title}">
-    ${flag(c.code)}<span><div class="nm">${esc(c.name)}</div><div class="cd">${c.intro ? t`Not set up yet` : relay ? t`via Google · your Apps Script` : esc(c.code)}</div></span>
+    ${flag(c.code)}<span><div class="nm">${esc(c.name)}</div><div class="cd">${c.intro ? t`Not set up yet` : relay ? t`via Google · your Apps Script` : esc(c.code) + here}</div></span>
     <span class="tiers">${tiers}</span><span class="state-dot"></span></button>`;
+}
+
+/** "Fastest here"'s row: lit while it's what's connected, its line where it goes (fastestLine). */
+function fastestRow(c, i, rise) {
+  const picked = S.selected === FASTEST;
+  const cls = ["fastest", picked && S.active && "active", picked && S.busy && S.connecting && "connecting", rise && "rise"].filter(Boolean).join(" ");
+  const to = c.to && country(c.to);
+  const title = picked && S.active ? t`Connected` : to ? t`Connect to the quickest location here, now ${esc(to.name)}` : t`Connect to the quickest location here`;
+  return `<button class="row ${cls}" data-code="${FASTEST}" style="--i:${i}" title="${title}">
+    ${flag(FASTEST)}<span><div class="nm">${esc(c.name)}</div><div class="cd">${fastestLine(c)}</div></span>
+    <span class="tiers"></span><span class="state-dot"></span></button>`;
 }
 
 let revealed = null; // the country last brought into view
@@ -664,9 +772,33 @@ function renderToast(ph) {
     el.dataset.tone = m.tone;
     el.title = m.text;
     $("#toast-text").textContent = m.text;
+    // what it offers (controller.js #message's act): where it works, or the relay
+    const go = $("#toast-go");
+    const said = actLabel(m.act);
+    go.hidden = !said;
+    go.textContent = said ?? "";
+    go.classList.toggle("relay", m.act?.kind === "relay" || m.act?.kind === "setupRelay");
     replay(el, "on");
     if (m.tone === "ok" || m.tone === "info") toastTimer = setTimeout(() => el.classList.remove("on"), 6000);
   });
+}
+
+/** A message's button (controller.js #message's act), in words; null for none. */
+function actLabel(a) {
+  if (a?.kind === "relay") return t`Use Relay`;
+  if (a?.kind === "setupRelay") return t`Set up Relay`;
+  const to = a?.kind === "connect" && country(a.code);
+  if (!to) return null;
+  return S.active ? t`Switch to ${to.name}` : t`Connect to ${to.name}`;
+}
+
+/** Does what a message's button (or the none-answer note's) offers: connects there, or to the relay, or opens the relay's setup. */
+function doAct(a) {
+  if (a?.kind === "setupRelay") return $("#relay-modal").classList.add("on");
+  const code = a?.kind === "relay" ? RELAY : a?.kind === "connect" ? a.code : null;
+  if (!code) return;
+  closeSheet(); // a narrow window's Locations sheet: the orb behind it shows the connecting
+  return act("connect", code);
 }
 
 // ── No internet: a connect waits for it (controller.js #wait), and connects by itself once it's back ───────────────
@@ -1841,6 +1973,7 @@ function showSheet(name, line) {
   if (name === "settings") act("openSettings");
   if (name === "settings") void act("autostart").then(drawAutostart);
   if (name === "split") act("openSplit");
+  if (name === "locations") act("checkServers"); // which of them answer here, if not looked at lately
   if (name === "logs") void act("logs").then((lines) => ((logBuf = lines.slice(-1000)), drawLogs(true, [], line)));
   if (name === "data") void ((showHidden = false), drawData());
 }
@@ -2055,6 +2188,11 @@ document.addEventListener("click", async (e) => {
   if (btn.dataset.netRule !== undefined) return act("setNetRule", S.net, btn.dataset.netRule || null);
   if (btn.dataset.netForget !== undefined) return act("setNetRule", btn.dataset.netForget, null);
   if (btn.id === "logout-ok") $("#logout-modal").classList.remove("on");
+  if (btn.id === "toast-go") {
+    $("#toast").classList.remove("on");
+    return doAct(S.message?.act);
+  }
+  if (btn.dataset.go) return doAct({ kind: btn.dataset.go }); // the note over the Locations: none answers here
   if (btn.id === "toast") {
     btn.classList.remove("on");
     // cut short (two lines at most, style.css): all of it, in the Logs
@@ -2072,12 +2210,19 @@ document.addEventListener("click", async (e) => {
     return flash(btn, icon("check"));
   }
   if (btn.dataset.code) {
+    locationsClicked();
     closeSheet(); // a narrow window's Locations sheet: the orb behind it shows the connecting
     return act("connect", btn.dataset.code);
   }
   if (btn.dataset.mode) return (btn.dataset.mode === "global") !== globalMode() && act("toggleGlobal");
   if (btn.dataset.via) return act("setSplitDefault", btn.dataset.via);
   if (btn.dataset.smart !== undefined) return act("setSmart", btn.dataset.smart || null); // Split tunneling's country
+  if (btn.dataset.sort) {
+    locationsClicked();
+    // the list from its top, where the sort puts what's asked for first
+    if (btn.getAttribute("aria-checked") !== "true") $("#list").scrollTo({ top: 0, behavior: "smooth" });
+    return act("setSort", btn.dataset.sort);
+  }
   if (btn.dataset.list) return act("setBlockList", btn.dataset.list, btn.getAttribute("aria-checked") !== "true");
   if (btn.hasAttribute("data-youtube")) return act("setYoutubeAds", !S.shield.youtube);
   if (btn.hasAttribute("data-yt-trust")) return act("setYoutubeAds", true); // asks for the certificate again
@@ -2122,7 +2267,10 @@ document.addEventListener("click", async (e) => {
       $("#count-modal").classList.remove("on");
       return act("setCounting", btn.id === "count-off" ? "off" : "paused").then(drawData);
     case "count-cancel": return $("#count-modal").classList.remove("on");
-    case "c-loc": return showSheet("locations");
+    case "c-loc":
+      if (S.badges?.locations) void act("badgeClicked", "locations"); // its fifth click, and the badge is gone
+      return showSheet("locations");
+    case "loc-check": return locationsClicked(), act("checkServers", true); // the Locations' head: which answer here, looked at again now
     case "open-settings": case "account": return showSheet("settings");
     case "open-logs": return showSheet("logs");
     case "copy-logs": return (await act("copyLogs")) && flash(btn, t`${icon("check")}Copied`);
@@ -2424,7 +2572,6 @@ window.addEventListener("focus", () => document.body.classList.remove("idle"));
     $("#update-modal p").textContent = t`Foxhole closes and its installer opens. Once it's in, Foxhole starts again, connected if it was.`;
     $("#up-restart").textContent = t`Install`;
   }
-  $("#c-loc .s").textContent = t`Click to change`; // a narrow window's Location card (style.css)
 }
 
 let blockedSeen = 0; // the controller's count of times vpn.mozilla.org was found blocked, as far as the window said so

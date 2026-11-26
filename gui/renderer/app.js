@@ -220,6 +220,7 @@ function render() {
   document.body.toggleAttribute("data-lost", !!S.lost && ph !== "busy"); // amber, the fox searching: connected, with no internet
   renderHeader();
   renderUpdateTip();
+  renderVerTip();
   renderHero(ph);
   renderCards();
   renderBadges();
@@ -317,6 +318,7 @@ function fitBar() {
     if (need > bar.getBoundingClientRect().width + 0.5) bar.classList.add(step);
   }
   renderUpdateTip(); // the button moved with the rest, or lost or found its words
+  renderVerTip(); // the version hidden or shown, the brand moved
 }
 const barWatch = new ResizeObserver(fitBar);
 barWatch.observe($(".titlebar")); // the window's width
@@ -336,7 +338,7 @@ const updateWords = (up, get) => up.phase === "downloading" ? t`Downloading ${up
 // While there's an update and the Update button is only an arrow (its words hidden: style.css's narrow window), a popover
 // under it says so, as Radix's Popover lays one out (style.css .popover). A click on it does what the button does; its × or
 // Escape hides it till a newer version. It comes a moment after the window, and steps aside while something's over it or
-// a toast is up.
+// a toast is up, or the brand's popover is open.
 const TIP_CLOSED = "updateTipClosed"; // the version whose popover was closed (localStorage): a newer one's shows again
 let tipSettled = false;
 setTimeout(() => ((tipSettled = true), renderUpdateTip()), 1200); // the page has risen in
@@ -345,26 +347,27 @@ function renderUpdateTip() {
   if (!S) return;
   const tip = $("#update-tip");
   const up = S.update;
-  const covered = $("#scrim").classList.contains("on") || $("#toast").classList.contains("on") || !!document.querySelector(".modal.on, .overlay.on");
+  const covered = $("#scrim").classList.contains("on") || $("#toast").classList.contains("on") || !!document.querySelector(".modal.on, .overlay.on")
+    || $("#ver-tip").classList.contains("on"); // the two would meet in a narrow window
   const bare = getComputedStyle($("#update span")).display === "none"; // the button without its words
   const on = tipSettled && !!up && bare && S.auth.stage === "ready" && localStorage.getItem(TIP_CLOSED) !== up.version && !covered;
   if (up) {
     $("#update-tip-title").textContent = t`Foxhole ${up.version} is out`;
     $("#update-tip-action").textContent = updateWords(up, t`Update now`);
   }
-  if (on) placeTip();
+  if (on) placeTip(tip, $("#update"));
   if (tip.classList.contains("on") === on) return;
   tip.classList.toggle("on", on);
   tip.inert = !on;
 }
 
 /**
- * Radix's placement: under the button by 6 px (sideOffset) and the arrow's 9, centered on it, 12 px inside the window
- * (collisionPadding); the arrow on the button's middle, its 10 px half clear of the 16 px corners (arrowPadding).
+ * Radix's placement of popover `tip`: under `anchor` by 6 px (sideOffset) and the arrow's 9, centered on it, 12 px
+ * inside the window (collisionPadding); the arrow on its middle, the arrow's 10 px half clear of the 16 px corners
+ * (arrowPadding).
  */
-function placeTip() {
-  const tip = $("#update-tip");
-  const b = $("#update").getBoundingClientRect();
+function placeTip(tip, anchor) {
+  const b = anchor.getBoundingClientRect();
   if (!b.width) return;
   const mid = b.left + b.width / 2;
   const w = tip.offsetWidth;
@@ -379,8 +382,42 @@ function closeTip() {
   renderUpdateTip();
 }
 
-// a sheet, a dialog, the sign-in screen or a toast coming or going: the popover steps aside, or comes back
-const tipWatch = new MutationObserver(renderUpdateTip);
+// ── The brand's popover ────────────────────────────────────────────────────────────────────
+
+// Where the bar hides the version (style.css's narrow window, or fitBar's tight bar), a click on the brand (the logo
+// or the wordmark: one button) opens a popover under it that says it, laid out as the Update button's (placeTip). A
+// click on it again, or anywhere but the popover, or Escape closes it, as Radix's Popover; so does a sheet, a dialog or
+// the sign-in screen coming up, or the version showing again. Where the version shows, the brand is the bar's, to drag
+// the window by.
+let verOpen = false;
+
+function renderVerTip() {
+  if (!S) return;
+  const tip = $("#ver-tip");
+  const brand = $("#brand-btn");
+  const bare = getComputedStyle($("#ver")).display === "none" && brand.getClientRects().length > 0; // the brand without it
+  const covered = $("#scrim").classList.contains("on") || !!document.querySelector(".modal.on, .overlay.on");
+  if (!bare || covered) verOpen = false;
+  brand.disabled = !bare;
+  brand.setAttribute("aria-expanded", verOpen);
+  $("#ver-tip-ver").textContent = t`Version ${S.version}`;
+  if (verOpen) placeTip(tip, brand);
+  if (tip.classList.contains("on") === verOpen) return;
+  tip.classList.toggle("on", verOpen);
+  tip.inert = !verOpen;
+  renderUpdateTip(); // it steps aside while this is open, and comes back
+}
+
+function toggleVer(open) {
+  verOpen = open;
+  renderVerTip();
+}
+
+// a press anywhere but the popover and the brand closes it (before the click, which still goes where it was)
+document.addEventListener("pointerdown", (e) => verOpen && !e.target.closest("#ver-tip, #brand-btn") && toggleVer(false), true);
+
+// a sheet, a dialog, the sign-in screen or a toast coming or going: the popovers step aside, or come back
+const tipWatch = new MutationObserver(() => (renderVerTip(), renderUpdateTip()));
 for (const el of [$("#scrim"), $("#toast"), ...document.querySelectorAll(".modal, .overlay")]) tipWatch.observe(el, { attributes: true, attributeFilter: ["class"] });
 
 // ── The orb and what's under it ────────────────────────────────────────────────────────────
@@ -2348,6 +2385,7 @@ document.addEventListener("click", async (e) => {
       return addAccount();
     case "open-repo": return fh.open("repo");
     case "update-tip-close": return closeTip();
+    case "brand-btn": return toggleVer(!verOpen);
     case "update": case "get-update": case "update-tip-go": {
       const up = S.update;
       if (!up) return fh.open("releases");
@@ -2500,6 +2538,7 @@ document.addEventListener("keydown", (e) => {
     if ($("#low-modal").classList.contains("on")) return $("#low-modal").classList.remove("on");
     if (pickerOn()) return closePicker();
     if (openSheet) return closeSheet();
+    if (verOpen) return toggleVer(false);
     if ($("#update-tip").classList.contains("on") && document.activeElement !== $("#search")) return closeTip();
     if (document.activeElement === $("#search")) {
       $("#search").value = "";

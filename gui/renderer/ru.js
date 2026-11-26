@@ -18,6 +18,8 @@ globalThis.RU = {
   "Couldn't update: {}": "Не удалось обновить: {}",
   "Foxhole {} is ready: restart to switch to it": "Foxhole {} готов: перезапустите, чтобы перейти на него",
   "Foxhole {} is downloaded: install it to switch to it": "Foxhole {} загружен: установите его, чтобы перейти на него",
+  "Version": "Версия",
+  "Version {}": "Версия {}",
   "Foxhole {} is out": "Вышел Foxhole {}",
   "Downloading {}%": "Загрузка {}%",
   "Installing…": "Установка…",

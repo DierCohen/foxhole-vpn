@@ -19,6 +19,8 @@ globalThis.FA = {
   "Couldn't update: {}": "به‌روزرسانی نشد: {}",
   "Foxhole {} is ready: restart to switch to it": "Foxhole {} آماده است: برای رفتن به آن، دوباره راه‌اندازی کنید",
   "Foxhole {} is downloaded: install it to switch to it": "Foxhole {} دانلود شد: برای رفتن به آن، نصبش کنید",
+  "Version": "نسخه",
+  "Version {}": "نسخهٔ {}",
   "Foxhole {} is out": "Foxhole {} منتشر شد",
   "Downloading {}%": "در حال دانلود {}%",
   "Installing…": "در حال نصب…",

@@ -88,8 +88,9 @@
 
 <header class="titlebar">
   <div class="brand">
-    <svg class="logo"><use href="#fox"/></svg>
-    <span class="word">Foxhole</span>
+    <!-- the logo and the wordmark, one button: where the version's hidden (a narrow window: style.css), a click on
+         either says it (app.js renderVerTip) -->
+    <button class="brand-btn" type="button" id="brand-btn" aria-label="Version" aria-controls="ver-tip" aria-expanded="false" disabled><svg class="logo"><use href="#fox"/></svg><span class="word">Foxhole</span></button>
     <span class="ver" id="ver"></span>
   </div>
   <div class="grow"></div>
@@ -112,6 +113,12 @@
   <svg class="popover-arrow" viewBox="0 0 20 9" aria-hidden="true"><path class="fill" d="M0 8.5Q2 8.5 3.17 7.41L7.81 3.05Q10 1 12.19 3.05L16.83 7.41Q18 8.5 20 8.5L20 10.5L0 10.5Z"/><path class="edge" d="M0 8.5Q2 8.5 3.17 7.41L7.81 3.05Q10 1 12.19 3.05L16.83 7.41Q18 8.5 20 8.5"/></svg>
   <button class="popover-go" type="button" id="update-tip-go"><span class="ico"><svg class="i"><use href="#i-up"/></svg></span><span class="words"><b id="update-tip-title"></b><span id="update-tip-action"></span></span></button>
   <button class="mini" type="button" id="update-tip-close" title="Close" aria-label="Close"><svg class="i"><use href="#i-close"/></svg></button>
+</div>
+
+<!-- The brand's popover: the version, where the bar hides it (app.js renderVerTip) -->
+<div class="popover" id="ver-tip" role="dialog" aria-labelledby="ver-tip-title" inert>
+  <svg class="popover-arrow" viewBox="0 0 20 9" aria-hidden="true"><path class="fill" d="M0 8.5Q2 8.5 3.17 7.41L7.81 3.05Q10 1 12.19 3.05L16.83 7.41Q18 8.5 20 8.5L20 10.5L0 10.5Z"/><path class="edge" d="M0 8.5Q2 8.5 3.17 7.41L7.81 3.05Q10 1 12.19 3.05L16.83 7.41Q18 8.5 20 8.5"/></svg>
+  <span class="words"><b id="ver-tip-title">Foxhole</b><span id="ver-tip-ver"></span></span>
 </div>
 
 <main class="stage">

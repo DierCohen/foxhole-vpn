@@ -198,6 +198,12 @@ body.mac .titlebar { padding-left: 96px; }
 .grow { flex: 1; min-width: 0; }
 .brand { display: flex; align-items: center; gap: 10px; }
 .brand .logo { width: 30px; height: 30px; filter: drop-shadow(0 4px 14px rgba(255, 122, 26, 0.55)); animation: bob 6s ease-in-out infinite; }
+/* the logo and the wordmark, one button: only where the version's hidden (app.js renderVerTip), a click on either says
+   it; else they're the bar's, to drag the window by. Pressed, the two shrink as one. */
+.brand-btn { display: flex; align-items: center; gap: inherit; padding: 0; border: 0; border-radius: 10px; background: none;
+  color: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: scale 0.45s var(--spring); }
+.brand-btn:disabled { cursor: default; -webkit-app-region: drag; }
+.brand-btn:active:not(:disabled) { scale: 0.95; transition-duration: 0.12s; }
 @keyframes bob { 50% { transform: translateY(-2px) rotate(-3deg); } }
 .brand .word { font-size: 19px; font-weight: 750; letter-spacing: -0.02em;
   background: linear-gradient(90deg, #fff, #ffd2b0 55%, #ff9f6b); -webkit-background-clip: text; background-clip: text; color: transparent; }
@@ -470,7 +476,8 @@ body.idle .zzz i { animation-play-state: paused; }
    Radix's Popover: under the button, centered on it and kept 12 px inside the window; its arrow (an SVG, 20 by 9, a
    rounded tip, its sides curving into the edge) on the button's middle, clear of the corners (--ax: from the box's
    left). Solid, so where the arrow meets the box doesn't show: the arrow's bottom covers the box's border there, its
-   sides carry it on. It comes in from the arrow (slideUpAndFade: 400 ms on --out), and goes quicker. */
+   sides carry it on. It comes in from the arrow (slideUpAndFade: 400 ms on --out), and goes quicker. The brand's
+   (#ver-tip, app.js renderVerTip) is the same box, under the logo and the wordmark, with the version in it. */
 .popover { --ax: 50%; --edge: color-mix(in oklab, var(--fox) 40%, #120e1d); position: fixed; z-index: 35; top: 0; left: 0;
   display: flex; align-items: center; gap: 2px; max-width: min(320px, calc(100vw - 24px)); padding: 4px;
   border: 1px solid var(--edge); border-radius: 16px; background: #120e1d;
@@ -487,13 +494,15 @@ body.idle .zzz i { animation-play-state: paused; }
 .popover-go .ico { flex: none; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 11px; color: #fff;
   background: linear-gradient(135deg, var(--fox), var(--fox-2)); box-shadow: 0 6px 16px -6px var(--fox-2), inset 0 1px 0 rgba(255, 255, 255, 0.3); }
 .popover-go .ico .i { width: 17px; height: 17px; }
-.popover-go .words { min-width: 0; }
-.popover-go b { display: block; font-size: 13.5px; font-weight: 700; line-height: 1.3; }
-.popover-go .words span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 650;
+.popover .words { min-width: 0; }
+.popover b { display: block; font-size: 13.5px; font-weight: 700; line-height: 1.3; }
+.popover .words span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 650;
   line-height: 1.3; color: #ffb27a; font-variant-numeric: tabular-nums; }
 .popover .mini { width: 36px; height: 36px; color: var(--ink-3); background: none; box-shadow: none; }
 .popover .mini:hover { background: rgba(255, 255, 255, 0.07); color: var(--ink); }
 .popover .mini .i { width: 15px; height: 15px; }
+.popover > .words { padding: 5px 10px; }
+#ver-tip .words span { color: var(--ink-2); }
 
 /* ── Locations ────────────────────────────────────────────────────────────────────────────── */
 

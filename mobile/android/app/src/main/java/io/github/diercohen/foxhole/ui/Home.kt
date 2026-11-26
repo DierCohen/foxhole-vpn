@@ -1,6 +1,13 @@
 package io.github.diercohen.foxhole.ui
 
 import android.content.Context
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Path
@@ -160,9 +167,24 @@ fun Home(s: State, nav: Nav) {
   // a phone's Update button (only an arrow), in the window, and whether a toast is up: for its popover (UpdateTip)
   val pill = remember { mutableStateOf<Rect?>(null) }
   val toasting = remember { mutableStateOf(false) }
+  // a phone's brand (the logo and the wordmark), in the window, whether its popover's open, and where that is (VersionTip)
+  val brand = remember { mutableStateOf<Rect?>(null) }
+  val verOpen = remember { mutableStateOf(false) }
+  val verBox = remember { mutableStateOf<Rect?>(null) }
   if (screen.phone) {
     // a phone's: one column that scrolls, the title bar on top of it, glass once the page is under it
-    Box(Modifier.fillMaxSize().then(remote)) {
+    var at by remember { mutableStateOf(Offset.Zero) }
+    Box(
+      Modifier.fillMaxSize().then(remote).onGloballyPositioned { at = it.positionInRoot() }
+        // a press anywhere but the brand's popover and the brand closes it, as Radix's, and still goes where it was
+        .pointerInput(verOpen.value) {
+          if (!verOpen.value) return@pointerInput
+          awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial).position + at
+            if (listOfNotNull(brand.value, verBox.value).none { it.contains(down) }) verOpen.value = false
+          }
+        },
+    ) {
       Column(Modifier.fillMaxSize().scrolls(scroll).windowInsetsPadding(WindowInsets.safeDrawing)) {
         Spacer(Modifier.height(60.dp))
         Box(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 14.dp)) { Hero(s, nav, orbFocus, toasting) }
@@ -173,9 +195,10 @@ fun Home(s: State, nav: Nav) {
         Box(
           Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
             .drawBehind { drawRect(BAR, alpha = (scroll.value / (40f * d)).coerceIn(0f, 1f)) },
-        ) { TitleBar(s, nav, pill) }
+        ) { TitleBar(s, nav, pill, brand) { verOpen.value = !verOpen.value } }
       }
-      UpdateTip(s, nav, pill.value, toasting.value)
+      UpdateTip(s, nav, pill.value, toasting.value, aside = verOpen.value)
+      VersionTip(s, nav, brand.value, verOpen, verBox)
     }
   } else {
     // a TV's: the title bar, and under it a column that scrolls
@@ -208,7 +231,7 @@ fun Home(s: State, nav: Nav) {
  * way whole, in turn (app.js fitBar): the wordmark, the data's words, the logo.
  */
 @Composable
-private fun TitleBar(s: State, nav: Nav, pill: MutableState<Rect?>? = null) {
+private fun TitleBar(s: State, nav: Nav, pill: MutableState<Rect?>? = null, brand: MutableState<Rect?>? = null, onBrand: (() -> Unit)? = null) {
   val screen = LocalScreen.current
   val phone = screen.phone
   val height = if (phone) 60.dp else 68.dp
@@ -222,17 +245,25 @@ private fun TitleBar(s: State, nav: Nav, pill: MutableState<Rect?>? = null) {
       if (need <= c.maxWidth) break
       level++
     }
-    val row = subcompose("bar") { BarItems(s, nav, level, measuring = false, pill) }.map { it.measure(c.copy(minWidth = c.maxWidth)) }
+    val row = subcompose("bar") { BarItems(s, nav, level, measuring = false, pill, brand, onBrand) }.map { it.measure(c.copy(minWidth = c.maxWidth)) }
     layout(c.maxWidth, c.maxHeight) { row.forEach { it.place(0, (c.maxHeight - it.height) / 2) } }
   }
 }
 
 /**
  * The bar's items at a fit `level` (0: all; 1: no wordmark; 2: no data words; 3: no logo). Measuring: in a row of their
- * own sizes. `pill` is told where the Update button is.
+ * own sizes. `pill` is told where the Update button is, `brand` where the brand is (a tap on it: `onBrand`).
  */
 @Composable
-private fun BarItems(s: State, nav: Nav, level: Int, measuring: Boolean, pill: MutableState<Rect?>? = null) {
+private fun BarItems(
+  s: State,
+  nav: Nav,
+  level: Int,
+  measuring: Boolean,
+  pill: MutableState<Rect?>? = null,
+  brand: MutableState<Rect?>? = null,
+  onBrand: (() -> Unit)? = null,
+) {
   val screen = LocalScreen.current
   val phone = screen.phone
   val gap = if (phone) 6.dp else 10.dp
@@ -241,7 +272,7 @@ private fun BarItems(s: State, nav: Nav, level: Int, measuring: Boolean, pill: M
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(gap),
   ) {
-    if (level < 3) Brand(phone, word = level < 1)
+    if (level < 3) Brand(phone, word = level < 1, brand, onBrand)
     if (!measuring) Spacer(Modifier.weight(1f))
     s.update?.let { UpdatePill(it, phone, nav, if (pill != null) Modifier.onGloballyPositioned { c -> pill.value = c.boundsInRoot() } else Modifier) }
     DataChip(s, phone, words = level < 2, nav)
@@ -252,10 +283,20 @@ private fun BarItems(s: State, nav: Nav, level: Int, measuring: Boolean, pill: M
   }
 }
 
+/**
+ * The logo and the wordmark. A phone's, tapped (either: they're one button, and shrink as one), says the version
+ * (VersionTip): `bounds` is told where they are.
+ */
 @Composable
-private fun Brand(phone: Boolean, word: Boolean) {
+private fun Brand(phone: Boolean, word: Boolean, bounds: MutableState<Rect?>? = null, onTap: (() -> Unit)? = null) {
   val clock = LocalClock.current
-  Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (phone) 8.dp else 10.dp)) {
+  val w = LocalWords.current
+  var m: Modifier = Modifier
+  if (bounds != null && onTap != null) {
+    DisposableEffect(bounds) { onDispose { bounds.value = null } } // the bar too narrow for it: no popover
+    m = m.onGloballyPositioned { bounds.value = it.boundsInRoot() }.tap(10.dp, pressed = 0.95f, label = w.t("Version"), onClick = onTap)
+  }
+  Row(m, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (phone) 8.dp else 10.dp)) {
     // the logo, bobbing
     Image(
       painterResource(R.drawable.fox), null,
@@ -410,7 +451,7 @@ private val TIP_GAP = 6.dp
  * steps aside while something's over it or a toast is up.
  */
 @Composable
-private fun UpdateTip(s: State, nav: Nav, pill: Rect?, toasting: Boolean) {
+private fun UpdateTip(s: State, nav: Nav, pill: Rect?, toasting: Boolean, aside: Boolean) {
   val p = LocalPalette.current
   val w = LocalWords.current
   val context = LocalContext.current
@@ -422,16 +463,86 @@ private fun UpdateTip(s: State, nav: Nav, pill: Rect?, toasting: Boolean) {
     settled = true
   }
   val now = s.update
-  val on = settled && now != null && pill != null && now.version != closed && s.signedIn && nav.top == null && !toasting
-  // Radix's slideUpAndFade: 400 ms on (0.16, 1, 0.3, 1), from the arrow; out quicker
-  val k by animateFloatAsState(if (on) 1f else 0f, tween(if (on) 400 else 150, easing = Out), label = "tip")
+  // aside: the brand's popover is open (the two would meet)
+  val on = settled && now != null && pill != null && now.version != closed && s.signedIn && nav.top == null && !toasting && !aside
+  val k = popIn(on)
   // what it says as it goes (the update gone, it fades out with the last one)
   val last = remember { arrayOfNulls<Update>(1) }
   if (now != null) last[0] = now
   val up = last[0] ?: return
-  if (pill == null || (k <= 0.001f && !on)) return
   val title = w.t("Foxhole {} is out", up.version)
   val action = updateWords(up, w, w.t("Update now"))
+  Popover(
+    pill, on, k,
+    Modifier.tap(TIP_RADIUS, enabled = on, label = "$title. $action") { nav.update(up) }
+      .padding(start = 10.dp, end = 4.dp, top = 9.dp, bottom = 9.dp),
+  ) {
+    val badge = RoundedCornerShape(11.dp)
+    Box(
+      Modifier.size(34.dp).boxShadow(badge, 6.dp, 16.dp, (-6).dp, p.fox2).background(linear(135f, p.fox, p.fox2), badge)
+        .insetShadow(badge, 1.dp, 0.dp, 0.dp, Color.White.copy(alpha = 0.3f)),
+      contentAlignment = Alignment.Center,
+    ) { Ico(R.drawable.ic_up, size = 17.dp, tint = Color.White) }
+    Column(Modifier.weight(1f, fill = false)) {
+      CssText(title, style = baseText().css(13.5f, 700, p.ink, lineHeight = 1.3f))
+      CssText(action, style = baseText().css(12.5f, 650, Color(0xFFFFB27A), lineHeight = 1.3f).merge(TextStyle(fontFeatureSettings = "tnum")), maxLines = 1)
+    }
+    Box(
+      Modifier.size(36.dp).tap(12.dp, enabled = on, label = w.t("Close")) {
+        closed = up.version
+        prefs.edit().putString(TIP_CLOSED, up.version).apply()
+      },
+      contentAlignment = Alignment.Center,
+    ) { Ico(R.drawable.ic_close, size = 15.dp, tint = p.ink3) }
+  }
+}
+
+// ── The brand's popover ──────────────────────────────────────────────────────────────────────
+
+/**
+ * A phone's bar has no version (a TV's neither; a wide window's has it by the wordmark, a narrow one's not: app.js
+ * renderVerTip): a tap on the brand (the logo or the wordmark) opens a popover under it that says it, laid out as the
+ * Update button's. A tap on the brand again, or anywhere but the popover (Home), or Back closes it, as Radix's Popover;
+ * so does a sheet, a dialog or the sign-in screen coming up. `box` is told where it is.
+ */
+@Composable
+private fun VersionTip(s: State, nav: Nav, brand: Rect?, open: MutableState<Boolean>, box: MutableState<Rect?>) {
+  val p = LocalPalette.current
+  val w = LocalWords.current
+  val covered = nav.top != null
+  LaunchedEffect(covered, brand == null) { if (covered || brand == null) open.value = false }
+  val on = open.value && brand != null && !covered
+  if (on) BackHandler { open.value = false } // composed as it opens: before the app's own Back
+  val k = popIn(on)
+  Popover(
+    brand, on, k,
+    Modifier.onGloballyPositioned { box.value = it.boundsInRoot() }
+      // a tap on it stays on it: it's what's touched, not the card under it
+      .pointerInput(Unit) { awaitEachGesture { awaitFirstDown() } }
+      .padding(horizontal = 14.dp, vertical = 9.dp),
+  ) {
+    Column {
+      CssText("Foxhole", style = baseText().css(13.5f, 700, p.ink, lineHeight = 1.3f))
+      CssText(w.t("Version {}", s.version), style = baseText().css(12.5f, 650, p.ink2, lineHeight = 1.3f).merge(TextStyle(fontFeatureSettings = "tnum")), maxLines = 1)
+    }
+  }
+}
+
+// ── Popovers ─────────────────────────────────────────────────────────────────────────────────
+
+/** How far in a popover is, 0 to 1: Radix's slideUpAndFade, 400 ms on (0.16, 1, 0.3, 1), from the arrow; out quicker. */
+@Composable
+private fun popIn(on: Boolean): Float = animateFloatAsState(if (on) 1f else 0f, tween(if (on) 400 else 150, easing = Out), label = "popover").value
+
+/**
+ * A popover under `anchor` (in the window), as Radix's Popover lays one out (style.css .popover, app.js placeTip):
+ * below it, centered on it, kept 12 dp inside the screen, its arrow on the anchor's middle wherever the box had to go.
+ * `k`: how far in it is (popIn). `inner`: the box's own (a tap on it, its padding); `content`: what's in it, in a row.
+ */
+@Composable
+private fun Popover(anchor: Rect?, on: Boolean, k: Float, inner: Modifier, content: @Composable RowScope.() -> Unit) {
+  if (anchor == null || (k <= 0.001f && !on)) return
+  val p = LocalPalette.current
   var origin by remember { mutableStateOf(Offset.Zero) }
   Layout(
     content = {
@@ -441,29 +552,11 @@ private fun UpdateTip(s: State, nav: Nav, pill: Rect?, toasting: Boolean) {
           .boxShadow(shape, 0.dp, 30.dp, (-14).dp, p.fox2.copy(alpha = 0.7f))
           .background(TIP_BG, shape)
           .insetShadow(shape, 0.dp, 0.dp, 1.dp, tipEdge(p))
-          .tap(TIP_RADIUS, enabled = on, label = "$title. $action") { nav.update(up) }
-          .padding(start = 10.dp, end = 4.dp, top = 9.dp, bottom = 9.dp),
+          .then(inner),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
-      ) {
-        val badge = RoundedCornerShape(11.dp)
-        Box(
-          Modifier.size(34.dp).boxShadow(badge, 6.dp, 16.dp, (-6).dp, p.fox2).background(linear(135f, p.fox, p.fox2), badge)
-            .insetShadow(badge, 1.dp, 0.dp, 0.dp, Color.White.copy(alpha = 0.3f)),
-          contentAlignment = Alignment.Center,
-        ) { Ico(R.drawable.ic_up, size = 17.dp, tint = Color.White) }
-        Column(Modifier.weight(1f, fill = false)) {
-          CssText(title, style = baseText().css(13.5f, 700, p.ink, lineHeight = 1.3f))
-          CssText(action, style = baseText().css(12.5f, 650, Color(0xFFFFB27A), lineHeight = 1.3f).merge(TextStyle(fontFeatureSettings = "tnum")), maxLines = 1)
-        }
-        Box(
-          Modifier.size(36.dp).tap(12.dp, enabled = on, label = w.t("Close")) {
-            closed = up.version
-            prefs.edit().putString(TIP_CLOSED, up.version).apply()
-          },
-          contentAlignment = Alignment.Center,
-        ) { Ico(R.drawable.ic_close, size = 15.dp, tint = p.ink3) }
-      }
+        content = content,
+      )
       val edge = tipEdge(p)
       Canvas(Modifier.size(ARROW_W, ARROW_H)) { tipArrow(edge) }
     },
@@ -472,12 +565,12 @@ private fun UpdateTip(s: State, nav: Nav, pill: Rect?, toasting: Boolean) {
     val pad = 12.dp.roundToPx() // Radix's collisionPadding
     val box = ms[0].measure(Constraints(maxWidth = minOf(c.maxWidth - 2 * pad, 320.dp.roundToPx())))
     val arrow = ms[1].measure(Constraints())
-    val r = pill.translate(-origin)
-    // under the button, centered on it, shifted to stay on screen
+    val r = anchor.translate(-origin)
+    // under the anchor, centered on it, shifted to stay on screen
     val mid = r.center.x
     val x = (mid - box.width / 2f).roundToInt().coerceIn(pad, maxOf(pad, c.maxWidth - pad - box.width))
     val y = (r.bottom + TIP_GAP.toPx() + ARROW_H.toPx()).roundToInt()
-    // the arrow on the button's middle, clear of the corners; its base over the box's top edge
+    // the arrow on the anchor's middle, clear of the corners; its base over the box's top edge
     val inset = TIP_RADIUS.roundToPx()
     val ax = (mid - arrow.width / 2f).roundToInt().coerceIn(x + inset, maxOf(x + inset, x + box.width - inset - arrow.width))
     val ay = y - arrow.height + 1.dp.roundToPx()

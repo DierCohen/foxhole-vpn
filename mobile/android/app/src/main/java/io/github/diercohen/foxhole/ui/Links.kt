@@ -14,6 +14,7 @@ object Links {
     "firefox" to "https://www.mozilla.org/firefox/new/",
     "relay" to "$REPO#where-vpnmozillaorg-is-blocked-eg-iran",
     "gas" to "https://script.google.com/home",
+    "telegram" to "https://t.me/FoxKnocks", // Foxhole's channel: its news and new versions
   )
   private val TELEGRAM = Regex("""^tg://socks\?server=127\.0\.0\.1&port=\d{1,5}$""")
 

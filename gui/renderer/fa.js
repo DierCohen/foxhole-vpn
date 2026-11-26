@@ -20,6 +20,8 @@ globalThis.FA = {
   "Foxhole {} is ready: restart to switch to it": "Foxhole {} آماده است: برای رفتن به آن، دوباره راه‌اندازی کنید",
   "Foxhole {} is downloaded: install it to switch to it": "Foxhole {} دانلود شد: برای رفتن به آن، نصبش کنید",
   "Version": "نسخه",
+  "Foxhole's news and new versions": "خبرهای Foxhole و هر نسخهٔ تازه",
+  "Foxhole's news on Telegram: <span class=\"link\" data-open=\"telegram\">Fox Knocks</span>": "خبرهای Foxhole در تلگرام: <span class=\"link\" data-open=\"telegram\">Fox Knocks</span>",
   "Version {}": "نسخهٔ {}",
   "Foxhole {} is out": "Foxhole {} منتشر شد",
   "Downloading {}%": "در حال دانلود {}%",

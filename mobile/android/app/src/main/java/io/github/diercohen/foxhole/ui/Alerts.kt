@@ -150,6 +150,13 @@ fun ColumnScope.NotesDialog(s: State, nav: Nav, first: FocusRequester) {
   val notes = up.notes.orEmpty()
   if (notes.any { it.blocks.isNotEmpty() }) Notes(notes)
   else Rich(w.t("""<p>See what's new on the <span class="link" data-open="releases">download page</span>.</p>"""), Modifier.fillMaxWidth(), style = blockText(BlockLook.DIALOG, null), onTap = { t -> t.open?.let(Client::open) })
+  // Foxhole's Telegram channel (.notes-tg): a .fine line, centered
+  Rich(
+    w.t("""Foxhole's news on Telegram: <span class="link" data-open="telegram">Fox Knocks</span>"""),
+    Modifier.fillMaxWidth().padding(top = 2.dp),
+    style = baseText().css(12f, 400, LocalPalette.current.ink3, lineHeight = 1.55f).copy(textAlign = TextAlign.Center),
+    onTap = { t -> t.open?.let(Client::open) },
+  )
   Actions { m ->
     Btn(w.t("Later"), m) { nav.hide(DialogId.NOTES) }
     Btn(if (up.auto) w.t("Update now") else w.t("Download"), m.focusRequester(first), primary = true) {

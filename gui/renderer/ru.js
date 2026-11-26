@@ -19,6 +19,8 @@ globalThis.RU = {
   "Foxhole {} is ready: restart to switch to it": "Foxhole {} готов: перезапустите, чтобы перейти на него",
   "Foxhole {} is downloaded: install it to switch to it": "Foxhole {} загружен: установите его, чтобы перейти на него",
   "Version": "Версия",
+  "Foxhole's news and new versions": "Новости и новые версии Foxhole",
+  "Foxhole's news on Telegram: <span class=\"link\" data-open=\"telegram\">Fox Knocks</span>": "Новости Foxhole в Telegram: <span class=\"link\" data-open=\"telegram\">Fox Knocks</span>",
   "Version {}": "Версия {}",
   "Foxhole {} is out": "Вышел Foxhole {}",
   "Downloading {}%": "Загрузка {}%",

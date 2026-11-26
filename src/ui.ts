@@ -194,14 +194,18 @@ export function grid(titles: string[], rows: (string[] | null)[], { caption = ""
 }
 
 export const REPO_URL = "https://github.com/Diercohen/foxhole-vpn";
+export const CHANNEL_URL = "https://t.me/FoxKnocks"; // Foxhole's Telegram channel: its news and new versions
 // OSC 8 makes the text a link in terminals that support it; clicks we receive ourselves are handled by linkAt()
-export const repoLink = `\x1b]8;;${REPO_URL}\x1b\\${REPO_URL}\x1b]8;;\x1b\\`;
+const osc8 = (url: string) => `\x1b]8;;${url}\x1b\\${url}\x1b]8;;\x1b\\`;
+export const repoLink = osc8(REPO_URL);
+export const channelLink = osc8(CHANNEL_URL);
+const LINK = /\x1b\]8;;([^\x1b]*)\x1b\\(.*?)\x1b\]8;;\x1b\\/g;
 
-let link: { y: number; x: number } | null = null; // where draw() last put the repo link
+let links: { y: number; x: number; w: number; url: string }[] = []; // where draw() last put the links
 
-/** True if the 0-based screen cell (x, y) is on the repo link drawn last. */
+/** The link the 0-based screen cell (x, y) is on, as drawn last, if any. */
 export const linkAt = (x: number, y: number) =>
-  !!link && y === link.y && x >= link.x && x < link.x + REPO_URL.length;
+  links.find((l) => y === l.y && x >= l.x && x < l.x + l.w)?.url ?? null;
 
 /** Opens a URL in the default browser. */
 export const openUrl = (url: string) =>
@@ -257,8 +261,7 @@ export function draw(lines: string[]): { top: number; left: number } {
   const left = " ".repeat(Math.max(0, Math.floor((cols - Math.max(...lines.map(vw))) / 2)));
   const top = Math.max(0, Math.floor((rows - lines.length) / 2));
   const screen = [...Array<string>(top).fill(""), ...lines.map((l) => left + l)].slice(0, rows);
-  const i = screen.findIndex((l) => l.includes(REPO_URL));
-  link = i < 0 ? null : { y: i, x: vw(screen[i].slice(0, screen[i].indexOf("\x1b]8;;"))) };
+  links = screen.flatMap((l, y) => [...l.matchAll(LINK)].map((m) => ({ y, x: vw(l.slice(0, m.index)), w: vw(m[2]), url: m[1] })));
   process.stdout.write("\x1b[H" + screen.map((l) => paint(l, cols)).join("\n") + "\x1b[J");
   return { top, left: left.length };
 }

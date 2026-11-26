@@ -165,6 +165,7 @@ fun ColumnScope.Settings(s: State, nav: Nav) {
     }
     NoteLine(s.settingsNote)
     Group(i++, key) { Accounts(s, nav, d) }
+    Group(i++, key) { Channel() }
     Group(i, key, line = false) { About(s, nav) }
   }
 }
@@ -673,6 +674,23 @@ private fun ColumnScope.Accounts(s: State, nav: Nav, d: SettingsDraft) {
     Btn(w.t("Add account"), icon = R.drawable.ic_plus) { nav.show(if (tv) DialogId.TV_WAIT else DialogId.ADD) }
     Btn(w.t("Sign in a TV or phone"), icon = R.drawable.ic_tv) { nav.sendOpen(null) }
   }
+}
+
+/** Telegram's blue (style.css .tg-card), whichever the phase. */
+private val TG = Color(0xFF2AABEE)
+
+/** Foxhole's Telegram channel (index.html .tg-card): a card as the home screen's, Telegram's logo its tile. */
+@Composable
+private fun Channel() {
+  val w = LocalWords.current
+  val p = LocalPalette.current
+  Card(
+    { Image(painterResource(R.drawable.ic_telegram_logo), null, Modifier.size(40.dp).boxShadow(CircleShape, 10.dp, 24.dp, (-12).dp, TG)) },
+    "Telegram",
+    { Line("Fox Knocks", baseText().css(15f, 680)) },
+    { Line(w.t("Foxhole's news and new versions"), baseText().css(12f, 400, p.ink3)) },
+    Modifier.fillMaxWidth(), onClick = { Client.open("telegram") }, end = { Chevron() },
+  )
 }
 
 /** About (.about): the fox, the version and whether there's a newer one, and the repo. */

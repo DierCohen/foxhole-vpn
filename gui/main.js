@@ -31,6 +31,7 @@ useFastlyFallback(); // where the network drops Fastly's addresses Mozilla's hos
 const TELEGRAM = /^tg:\/\/socks\?server=127\.0\.0\.1&port=\d{1,5}$/;
 const LINKS = {
   repo: REPO_URL, releases: `${REPO_URL}/releases`, firefox: "https://www.mozilla.org/firefox/new/",
+  telegram: "https://t.me/FoxKnocks", // Foxhole's channel: its news and new versions
   relay: `${REPO_URL}#where-vpnmozillaorg-is-blocked-eg-iran`,
   gas: "https://script.google.com/home", // Google Apps Script, for the relay's setup
   fda: FULL_DISK_ACCESS, // macOS: where the app is allowed to read Firefox's profile

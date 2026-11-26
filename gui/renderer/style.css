@@ -863,6 +863,9 @@ code { padding: 1px 6px; border-radius: 6px; background: rgba(255, 255, 255, 0.0
 .choice > span { display: flex; flex-direction: column; gap: 3px; }
 .choice b { font-size: 14.5px; font-weight: 700; }
 .choice span span { font-size: 12.5px; color: var(--ink-3); line-height: 1.45; }
+.tg-card { --a1: #2aabee; --a2: #229ed9; } /* Telegram's blue, whichever the phase */
+.tg-card .ico { border-radius: 50%; background: none; box-shadow: 0 10px 24px -12px var(--a1); } /* the logo is the tile */
+.tg-card .ico .i { width: 40px; height: 40px; }
 .about .logo { width: 40px; height: 40px; filter: drop-shadow(0 6px 16px rgba(255, 122, 26, 0.5)); }
 
 .logs { flex: 1; overflow: auto; padding: 14px 22px 22px; font-family: var(--mono); font-size: 12px; line-height: 1.7; user-select: text; }
@@ -947,6 +950,7 @@ code { padding: 1px 6px; border-radius: 6px; background: rgba(255, 255, 255, 0.0
 #notes-modal .box { width: min(480px, calc(100% - 40px)); }
 .notes { max-height: min(340px, 50dvh); overflow-y: auto; text-align: left; font-size: 13.5px; color: var(--ink-2); line-height: 1.55; padding-right: 6px; }
 .notes > * { margin: 0; }
+.notes-tg { margin: 12px 0 0; text-align: center; }
 .notes > * + * { margin-top: 6px; }
 .notes h3 { font-size: 13px; font-weight: 700; color: var(--ink); }
 .notes > * + h3 { margin-top: 14px; }

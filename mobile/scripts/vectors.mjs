@@ -68,7 +68,25 @@ function pathOf({ tag, attrs: a }) {
   return null;
 }
 
-/** The box a path's points (its ends and control points: a little wide around curves) fall in: [x, y, w, h]. */
+/** An arc's ellipse, from SVG's arc between two points: [cx, cy, rx, ry] (the radii grown as SVG grows them); null for none. */
+function arcEllipse(x1, y1, rx, ry, phi, large, sweep, x2, y2) {
+  const c = Math.cos((phi * Math.PI) / 180), s = Math.sin((phi * Math.PI) / 180);
+  const dx = (x1 - x2) / 2, dy = (y1 - y2) / 2;
+  if ((!dx && !dy) || !rx || !ry) return null;
+  const px = c * dx + s * dy, py = -s * dx + c * dy;
+  rx = Math.abs(rx);
+  ry = Math.abs(ry);
+  const l = (px * px) / (rx * rx) + (py * py) / (ry * ry);
+  if (l > 1) [rx, ry] = [rx * Math.sqrt(l), ry * Math.sqrt(l)];
+  const k = (large !== sweep ? 1 : -1) * Math.sqrt(Math.max(0, (rx * rx * ry * ry - rx * rx * py * py - ry * ry * px * px) / (rx * rx * py * py + ry * ry * px * px)));
+  const qx = (k * rx * py) / ry, qy = (-k * ry * px) / rx;
+  return [c * qx - s * qy + (x1 + x2) / 2, s * qx + c * qy + (y1 + y2) / 2, rx, ry];
+}
+
+/**
+ * The box a path's points (its ends and control points: a little wide around curves; an arc's whole ellipse: right for
+ * a circle, wide for a part of one) fall in: [x, y, w, h].
+ */
 function box(d) {
   const tokens = d.match(/[a-zA-Z]|-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/g);
   const xs = [], ys = [];
@@ -87,7 +105,12 @@ function box(d) {
     const ox = rel ? x : 0, oy = rel ? y : 0;
     if (up === "H") x = ox + v[0];
     else if (up === "V") y = oy + v[0];
-    else if (up === "A") [x, y] = [ox + v[5], oy + v[6]];
+    else if (up === "A") {
+      const e = arcEllipse(x, y, v[0], v[1], v[2], v[3], v[4], ox + v[5], oy + v[6]);
+      const [ex, ey] = !e ? [0, 0] : v[2] ? [Math.max(e[2], e[3]), Math.max(e[2], e[3])] : [e[2], e[3]]; // turned: its circle's
+      if (e) at(e[0] - ex, e[1] - ey), at(e[0] + ex, e[1] + ey);
+      [x, y] = [ox + v[5], oy + v[6]];
+    }
     else {
       for (let k = 0; k + 1 < v.length; k += 2) at(ox + v[k], oy + v[k + 1]);
       [x, y] = [ox + v.at(-2), oy + v.at(-1)];

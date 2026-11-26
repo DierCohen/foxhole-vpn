@@ -31,7 +31,7 @@ import { GlobalSession, sudoPriv, adminPriv, isPrivileged, validateSudo, sudoUse
 import { hot, onHot } from "./hot.js";
 import { checkUpdate, canUpdate, canDownload, downloadUpdate, runUpdate, restart, versionLines, latestVersion, fetchNotes, updateHint, UPDATE_COMMAND, VERSION, type Notes, type Block, type Span } from "./update.js";
 import { updateWays, wayName, triedText, type Way } from "./ways.js";
-import { bold, dim, under, italic, strike, green, red, yellow, cyan, lit, unlit, purple, litPurple, flag, EMOJI, emoji, countryName, gb, shortDate, vw, fit, box, grid, centerIn, draw, overlay, repoLink, REPO_URL, linkAt, openUrl, copyText } from "./ui.js";
+import { bold, dim, under, italic, strike, green, red, yellow, cyan, lit, unlit, purple, litPurple, flag, EMOJI, emoji, countryName, gb, shortDate, vw, fit, box, grid, centerIn, draw, overlay, repoLink, channelLink, REPO_URL, linkAt, openUrl, copyText } from "./ui.js";
 import { fox, FOX_W, FOX_H, type Mood } from "./fox.js";
 import { loadRelay, type RelayConfig } from "./httprelay.js";
 import { newAuthKey } from "./relaysetup.js";
@@ -1180,7 +1180,8 @@ export class Tui {
       this.#splitSel = this.#splitStart + i;
       return press("return");
     }
-    if (linkAt(x, y)) return openUrl(REPO_URL);
+    const url = linkAt(x, y); // the repo's, or the channel's
+    if (url) return openUrl(url);
     const k = fy - h.rowsTop;
     if (k >= 0 && k < h.rows && k !== h.sep && fx >= h.rowsLeft && fx < h.rowsLeft + h.width) {
       if (this.#busy) return;
@@ -2887,7 +2888,7 @@ export class Tui {
       centerIn(buttons, width),
       "",
       ...version.map((l) => centerIn(l, width)),
-      ...(link ? [centerIn(dim(repoLink), width)] : []),
+      ...(link ? [centerIn(dim(repoLink) + dim(" · Telegram: ") + dim(channelLink), width)] : []),
     ];
     const popup = this.#restoring
       ? this.#restoringPopup()

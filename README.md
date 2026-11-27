@@ -9,7 +9,7 @@ Use **Firefox's built-in VPN** (the free "IP Protection" proxy) outside the
 browser: a **local SOCKS5 + HTTP proxy** for any app, or **whole-system VPN
 routing**, on Linux, macOS, Windows and Android (phones and TVs). A desktop app, an Android app or a terminal app.
 
-![Foxhole desktop app: connecting the proxy, then whole-system mode](docs/demo.gif)
+![Foxhole desktop app: Fastest here, connecting the whole system, then Proxy only](docs/demo.gif)
 
 > Unofficial. Not affiliated with Mozilla. Routing all your system traffic
 > through Firefox's VPN is probably outside Mozilla's intended use; your account

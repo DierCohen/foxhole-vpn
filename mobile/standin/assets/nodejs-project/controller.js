@@ -738,6 +738,7 @@ export class Controller extends EventEmitter {
     return true;
   }
   async openSettings() {}
+  backInView() {}
   async openSplit() {}
   async refreshAccounts() {}
   async reloadList() {}

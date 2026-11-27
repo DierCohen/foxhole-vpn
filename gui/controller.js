@@ -54,6 +54,8 @@ const RELAY_ROW = { code: RELAY_CODE, name: "Relay", locked: false, available: t
 const FASTEST_ROW = { code: FASTEST_CODE, name: "Fastest here", locked: false, available: true, servers: [] };
 /** A connect to "Fastest here" whose pick is blocked here tries the next quickest, this many in all. */
 const FASTEST_TRIES = 3;
+/** Whether the account's turned on Firefox's VPN since, asked as the window's come back to (backInView): this far apart at least. */
+const ENTITLED_GAP_MS = 15_000;
 // Smart DNS (smartdns.ts) needs ports 53, 443 and 80, which a phone's apps can't have
 const SMART_DNS = ["darwin", "win32", "linux"].includes(process.platform);
 // ponytail: a Mac's until it's proven on a phone. Linux needs net.ipv4.ip_forward and FORWARD rules (ufw, Docker), Windows netsh forwarding and WIN_ALLOWED.
@@ -159,6 +161,7 @@ export class Controller extends EventEmitter {
   #afterToken = null; // a connect Mozilla's refusal of the VPN's token stopped: asked for again once a new one's in (#signIn)
   #tokenRetry = false; // that connect, under way: refused again, it's said rather than tried again
   #entitled = null; // whether the account in use may use the VPN (null: not known yet)
+  #entitledAt = 0; // when Mozilla was last asked (backInView: not again so soon)
   #switchTo = null; // an account picked (useAccount), until it's signed in with
   #switched = 0; // counts the switches done: the window closes Settings on each
   #unentitledAsk = 0; // counts the times it's found not to: each shows the window's how-to again
@@ -609,9 +612,12 @@ export class Controller extends EventEmitter {
   /**
    * Whether the account in use may use the VPN: Mozilla answers 403 until it's turned on once, in Firefox signed in to
    * it (the VPN button in the toolbar, then Get started). Not: the window shows how (`tell`: again, if it's put away).
+   * Turned on since, it's found out by the how-to's Check again, a look every 3 minutes, one as the window's come back
+   * to (backInView), and a connect (#connect: Mozilla's pass says so).
    */
   async #checkEntitled(tell = true) {
     const auth = this.#tokenSource, gen = this.#gen;
+    this.#entitledAt = Date.now();
     let ok;
     try {
       ok = !!(await fetchEntitlement(await auth.getAccessToken(AbortSignal.timeout(15_000)), AbortSignal.timeout(15_000)));
@@ -632,6 +638,16 @@ export class Controller extends EventEmitter {
   async checkEntitled() {
     await this.#checkEntitled(false);
     this.#say(this.#entitled === false ? "error" : "ok", this.#entitled === false ? "the VPN isn't turned on for this account yet" : this.#entitled ? "the VPN is turned on for this account" : "couldn't check: try again in a moment");
+  }
+
+  /**
+   * The window's come back to (focused, shown; the phone's app on screen again): an account that hadn't turned the VPN
+   * on is looked at now, as that's done in Firefox, away from here: the window's back to its colors by itself, not at
+   * the next look 3 minutes on. Not within ENTITLED_GAP_MS of the last one (a window manager that focuses what the
+   * pointer's over).
+   */
+  backInView() {
+    if (this.#entitled === false && Date.now() - this.#entitledAt >= ENTITLED_GAP_MS) void this.#checkEntitled(false);
   }
 
   // ── A sign-in from another device (tvpair.ts): a TV's way in, and a phone's or computer's other one ──────────
@@ -1253,7 +1269,11 @@ export class Controller extends EventEmitter {
         await unlessStopped(signal, this.#conn.selectRelay(relay, async (s) => (await session?.addServer(s), stopped())));
       } else {
         step = "getting a VPN pass from Mozilla";
+        const gen = this.#gen;
         await unlessStopped(signal, this.#conn.currentPass()); // warm the pass; surfaces auth/quota errors now, while the relay (if on) still works
+        // Mozilla gave one: the VPN's turned on for this account, whatever the last look said (turned on in Firefox
+        // since). The window's back to its colors as it connects, where it stayed red, connected too, till the next look
+        if (this.#entitled !== true && gen === this.#gen) this.#setEntitled(true, false);
         // the internet through the server picked, before anything moves to it: a pass is no proof (a network that blocks
         // the VPN's servers), and the window would say connected with nothing getting through. Failing, the one in use stays.
         const conn = this.#conn;

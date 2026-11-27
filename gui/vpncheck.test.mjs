@@ -5,7 +5,8 @@
 // got anew, and the connect goes on by itself, once. "Fastest here": its pick, the next quickest when that's blocked by
 // then, and none answering said with the relay's button. The location in use blocked while connected: said with a
 // button to one that answers, or the relay's; through "Fastest here", moved by itself. Another VPN on (Windscribe's
-// routes): whole-system mode says which before a password's asked. Android's VPN stands in for whole-system mode (no root here);
+// routes): whole-system mode says which before a password's asked. An account that hasn't turned on Firefox's VPN, turned on
+// since: the window's back to its colors as it's come back to, and as a connect gets its pass. Android's VPN stands in for whole-system mode (no root here);
 // Mozilla's account server, the server list and Guardian are stand-ins, the VPN's server a TLS one; `ip` and `ps` too.
 process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0"; // the stand-in server's own certificate
 import assert from "node:assert/strict";
@@ -85,19 +86,23 @@ globalThis.fetch = async (url) => {
   return new Response("not here", { status: 503 });
 };
 // Guardian: a pass (always due again: it's near its end), or the token refused once the sign-in's ended, or for the
-// next `refusals` passes (a token it won't take, though the account server gives one)
+// next `refusals` passes (a token it won't take, though the account server gives one); 403 while the account hasn't
+// turned on Firefox's VPN (`turnedOn`). `looks`: the times it's asked whether it has
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
 let refusals = 0;
+let turnedOn = true;
+let looks = 0;
 const realRequest = https.request;
 https.request = (o, cb) => {
   if (o?.servername !== "vpn.mozilla.org") return realRequest(o, cb);
   const req = Object.assign(new EventEmitter(), { destroy() {} });
   req.end = () =>
     setImmediate(() => {
+      if (o.path === "/api/v1/fpn/status") looks++;
       const ok = signedIn && !(o.path === "/api/v1/fpn/token" && o.method === "GET" && refusals > 0 && refusals--);
-      const res = Object.assign(new EventEmitter(), { statusCode: ok ? 200 : 401, rawHeaders: [] });
+      const res = Object.assign(new EventEmitter(), { statusCode: !ok ? 401 : turnedOn ? 200 : 403, rawHeaders: [] });
       cb(res);
-      if (ok && o.method === "GET") res.emit("data", Buffer.from(JSON.stringify({ token: `${b64({})}.${b64({ nbf: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + 60 })}.x` })));
+      if (ok && turnedOn && o.method === "GET") res.emit("data", Buffer.from(JSON.stringify({ token: `${b64({})}.${b64({ nbf: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + 60 })}.x` })));
       res.emit("end");
     });
   return req;
@@ -332,6 +337,59 @@ assert.equal(c.state().selected, "FASTEST", "still \"Fastest here\"");
 await c.disconnect();
 cut.clear();
 
+// ── the account hasn't turned on Firefox's VPN (Guardian answers 403): a connect says so, the window in red with how
+// to. Turned on in Firefox since, the window's back to its colors while a connect's still under way (Mozilla's pass says
+// so), where it stayed red, connected too, till the next look; and by itself as the window's come back to ────────────
+assert.equal(c.state().entitled, true, "turned on, so far");
+const asks = c.state().unentitledAsk;
+turnedOn = false;
+await c.connect("DE");
+assert.equal(c.state().active, null);
+assert.equal(text(), "this account hasn't turned on Firefox's VPN yet");
+assert.equal(c.state().entitled, false, "the window's in red");
+assert.equal(c.state().unentitledAsk, asks + 1, "with how to turn it on");
+// the window come back to, the VPN still not turned on: looked at, the how-to not put up again; not at each focus
+skew += 16_000;
+looks = 0;
+c.backInView();
+assert.ok(await until(() => looks === 1), "looked at as the window's come back to");
+await sleep(100);
+assert.equal(c.state().entitled, false, "still not");
+assert.equal(c.state().unentitledAsk, asks + 1, "the how-to isn't put up again");
+turnedOn = true; // in Firefox: the VPN button, Get started
+c.backInView();
+await sleep(200);
+assert.equal(looks, 1, "not looked at again so soon");
+assert.equal(c.state().entitled, false, "nothing's found it out yet");
+// the orb: connecting, held at its look through the server, the window's back to its colors already
+vpn = "silent";
+const heldBefore = held;
+moving = c.connect("DE");
+assert.ok(await until(() => c.state().busy && c.state().connecting === "DE" && held > heldBefore), "connecting, at its look");
+assert.equal(c.state().entitled, true, "back to its colors while connecting: Mozilla gave a pass");
+assert.equal(looks, 1, "its pass says so, with no look for it");
+vpn = "ok";
+await c.power(); // Cancel
+await moving;
+assert.equal(c.state().entitled, true, "and stays so");
+await c.connect("DE");
+assert.equal(c.state().active, "DE", text());
+assert.equal(c.state().entitled, true, "connected, in its colors");
+await c.disconnect();
+// turned off again, then on in Firefox with no connect: the window come back to finds out at once
+turnedOn = false;
+await c.connect("DE");
+assert.equal(c.state().entitled, false);
+assert.equal(c.state().unentitledAsk, asks + 2, "the how-to again");
+turnedOn = true;
+skew += 16_000;
+c.backInView();
+assert.ok(await until(() => c.state().entitled === true), "back to its colors as the window's come back to");
+assert.equal(c.state().unentitledAsk, asks + 2);
+c.backInView();
+await sleep(100);
+assert.equal(looks, 2, "turned on: not looked at any more");
+
 // ── the sign-in ends while connected: disconnected, and the window asks to sign in again ──────────────────────────
 await c.connect("DE");
 assert.equal(c.state().active, "DE");
@@ -365,5 +423,5 @@ https.request = realRequest;
 server.close();
 server2.close();
 door.close();
-console.log("ok - vpn check: connected only once the internet opens through the server (a move to one that doesn't keeps the one there was); whole-system mode with none through it goes, the proxy staying if the VPN carries, else disconnected; an ended sign-in disconnects and asks to sign in again; a refused token at a connect, got anew and connected by itself, once; a connect that hangs, cancelled at once (a move's, the connection there was staying), ended by Disconnect, or given up on in its time; \"Fastest here\" picks the quickest, the next when that's blocked, and says none answers with the relay's button; the location in use blocked: said with a button, or moved by itself through \"Fastest here\"; another VPN on, whole-system mode says which before a password");
+console.log("ok - vpn check: connected only once the internet opens through the server (a move to one that doesn't keeps the one there was); whole-system mode with none through it goes, the proxy staying if the VPN carries, else disconnected; an ended sign-in disconnects and asks to sign in again; a refused token at a connect, got anew and connected by itself, once; a connect that hangs, cancelled at once (a move's, the connection there was staying), ended by Disconnect, or given up on in its time; \"Fastest here\" picks the quickest, the next when that's blocked, and says none answers with the relay's button; the location in use blocked: said with a button, or moved by itself through \"Fastest here\"; Firefox's VPN turned on for the account since it was found not to be: back to its colors while a connect's under way, and as the window's come back to; another VPN on, whole-system mode says which before a password");
 process.exit(0);

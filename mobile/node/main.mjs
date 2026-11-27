@@ -382,6 +382,7 @@ function handle(msg) {
     case "ui": // the app came to the screen or left it
       shown = !!msg.on;
       if (shown) controller.openSettings(); // e.g. back from Settings, where the certificate was installed
+      if (shown) controller.backInView(); // or from Firefox, where the VPN's turned on for the account
       return;
   }
 }

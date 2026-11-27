@@ -184,6 +184,8 @@ app.whenReady().then(() => {
     const t = foxholeWords(controller.state().settings.lang);
     new Notification({ title: t`Foxhole is still running`, body: t`It's in the tray: open it or quit it from there.`, icon: here("build/icon.png") }).show();
   });
+  // come back to (from Firefox, where the VPN's turned on for the account): whether it has been, looked at now
+  for (const back of ["focus", "show"]) win.on(back, () => controller.backInView());
   void win.loadFile(here("renderer/index.html"));
 
   // Firefox VPN blocked here, no relay yet: what Relay is, and its setup (the Locations' "What's Relay?")

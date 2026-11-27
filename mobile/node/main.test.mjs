@@ -44,6 +44,7 @@ export class Controller extends EventEmitter {
   async start() {}
   updateWays() { return [{ via: "direct" }]; }
   openSettings() {}
+  backInView() {}
   #changed() { this.emit("change"); }
   // the stand-in's way into main.mjs's hooks for controller.js (#joined: a network's rule), e.g. "pause:Wi-Fi · Home"
   // "blocked:US": the location in use got blocked here, the US works (controller.js #serverTrouble's message and its button)

@@ -60,7 +60,9 @@ through `FoxholeModule.kt` today, straight to the Kotlin client after this.
 3. **Its own look, no Material.**
    - Compose's foundation, with a few components of our own: pill button, switch, segmented control, card, sheet,
      dialog, and an inline pill.
-   - Colors and sizes come from `style.css`'s Android look, which already has no blur and no 3D fox.
+   - Colors and sizes come from `style.css`'s Android look, which already has no blur.
+   - The orb's 3D fox is `fox3d.js` ported to OpenGL ES 2 (`ui/Fox.kt`, on a TextureView of its own): the same model,
+     shaders and moods, so a change to one goes in the other too. It looks toward a finger as the window's does the pointer.
    - The background and the orb's dial, ripples and embers are drawn on a Canvas, with the animations the window shows
      on Android.
    - Fonts: TTF builds of Golos Text and Vazirmatn, since Android can't read the window's `.woff2`.

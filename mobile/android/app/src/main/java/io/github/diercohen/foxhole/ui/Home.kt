@@ -142,7 +142,7 @@ fun Modifier.glass(p: Palette, radius: Dp = 28.dp): Modifier {
 /** The home screen's measures, as style.css has them for a phone and for a TV (and a window 761 to 999 px wide). */
 private class HomeSize(screen: Screen) {
   val phone = screen.phone
-  val orb = if (phone) OrbSize(176.dp, 56.dp, 30.dp, 10f) else OrbSize(168.dp, 54.dp, 28.dp, 9.5f)
+  val orb = if (phone) OrbSize(176.dp, 56.dp, 30.dp, 10f, 10.dp) else OrbSize(168.dp, 54.dp, 28.dp, 9.5f, 9.dp)
   val orbTop = if (phone) 46.dp else if (screen.h > 880.dp) 40.dp else 34.dp
   val orbBottom = if (phone) 36.dp else if (screen.h > 880.dp) 30.dp else 26.dp
   val heroTop = if (phone) 18.dp else 16.dp

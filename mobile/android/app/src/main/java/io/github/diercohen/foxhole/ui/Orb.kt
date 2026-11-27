@@ -4,11 +4,20 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -35,11 +44,12 @@ import kotlin.math.sin
 // The power button (style.css .orb-wrap): a glass orb in the phase's colors, its halo breathing, ripples going out
 // while connected, a dial of 72 ticks that sweeps like a radar while busy (and slowly while the internet's gone), the
 // comet circling it while busy, and a shock ring at each tap. Android's look: no blurred glows, no inner swirl.
+// On it, the fox in 3D (Fox.kt), the orb gone to dark glass behind it; where OpenGL can't start, the power sign.
 
 private val POWER = listOf(PathParser().parsePathString("M12 3v8.5").toPath(), PathParser().parsePathString("M6.3 6.8a8 8 0 1 0 11.4 0").toPath())
 
-/** The orb's measures: a phone's, or a TV's and a short window's (style.css @media max-height 730px). */
-data class OrbSize(val d: Dp, val power: Dp, val labelBottom: Dp, val label: Float)
+/** The orb's measures: a phone's, or a TV's and a short window's (style.css @media max-height 730px); `labelFox`: the label's bottom under the fox. */
+data class OrbSize(val d: Dp, val power: Dp, val labelBottom: Dp, val label: Float, val labelFox: Dp)
 
 @Composable
 fun Orb(
@@ -56,6 +66,9 @@ fun Orb(
   val off = phase == Phase.OFF
   val busy = phase == Phase.BUSY
   val shocks = remember { mutableStateListOf<Float>() }
+  // the fox, unless OpenGL couldn't start (style.css .has-fox)
+  var foxless by remember { mutableStateOf(false) }
+  val fox = !foxless
   Box(Modifier.size(size.d), contentAlignment = Alignment.Center) {
     // around it: the halo, the ripples, the dial, the comet, the shocks
     Canvas(Modifier.fillMaxSize()) {
@@ -156,7 +169,11 @@ fun Orb(
         }
         .drawBehind {
           val d = this.size.width
-          if (off) {
+          if (fox && !(off && unentitled)) {
+            drawCircle(linear(160f, Color(0xFF261C3B), Color(0xFF0C0915)))
+            drawCircle(radialFar(0.5f, 1.18f, d, Stop(mix(p.a1, 0.6f)), Stop(Color.Transparent, 0.64f)))
+            drawCircle(radialFar(0.32f, 0.22f, d, Stop(Color.White.copy(alpha = 0.2f)), Stop(Color.White.copy(alpha = 0.03f), 0.28f), Stop(Color.Transparent, 0.52f)))
+          } else if (off) {
             drawCircle(linear(150f, if (unentitled) Color(0xFF3A1219) else Color(0xFF2A2140), if (unentitled) Color(0xFF12060A) else Color(0xFF0F0C19)))
             drawCircle(radialFar(0.5f, 1.25f, d, Stop(if (unentitled) Color(0x73C0182F) else Color(0x738B5CFF)), Stop(Color.Transparent, 0.62f)))
             drawCircle(radialFar(0.32f, 0.24f, d, Stop(Color.White.copy(alpha = if (unentitled) 0.2f else 0.24f)), Stop(Color.White.copy(alpha = 0.04f), 0.28f), Stop(Color.Transparent, 0.52f)))
@@ -172,7 +189,7 @@ fun Orb(
       contentAlignment = Alignment.Center,
     ) {
       // the power sign: throbbing while busy
-      Canvas(
+      if (!fox) Canvas(
         Modifier.size(size.power).graphicsLayer {
           if (busy) {
             val f = cycle(clock.value, 0.55f, alternate = true) { EaseInOut.transform(it) }
@@ -190,8 +207,48 @@ fun Orb(
       val rtl = LocalType.current.rtl
       CssText(
         if (rtl) label else label.uppercase(),
-        Modifier.align(Alignment.BottomCenter).padding(bottom = size.labelBottom),
+        Modifier.align(Alignment.BottomCenter).padding(bottom = if (fox) size.labelFox else size.labelBottom),
         style = baseText().css(size.label, 700, Color.White.copy(alpha = 0.75f), spacing = if (rtl) 0f else 0.26f),
+        maxLines = 1,
+      )
+      // over it all, its ears out over the rim; a press on it is the orb's
+      if (fox) Fox(foxMood(phase, lost, unentitled), Modifier.offset(y = -size.d * 0.04f).requiredSize(size.d * 1.5f)) { foxless = true }
+    }
+    if (fox && off && !unentitled) Zzz(Modifier.align(AbsoluteAlignment.TopRight).absoluteOffset(x = size.d * 0.04f, y = size.d * 0.08f).size(44.dp, 64.dp))
+  }
+}
+
+/** Asleep (style.css .zzz): z's drifting up from beside its ear, one after another, each 4.2 s, a third of that apart. */
+@Composable
+private fun Zzz(modifier: Modifier) {
+  val p = LocalPalette.current
+  val clock = LocalClock.current
+  val glow = with(LocalDensity.current) { 12.dp.toPx() }
+  Box(modifier) {
+    for ((i, px) in listOf(15f, 19f, 24f).withIndex()) {
+      CssText(
+        "z",
+        Modifier.align(AbsoluteAlignment.BottomLeft).graphicsLayer {
+          val t = clock.value - 1.4f * i
+          if (t < 0f) {
+            alpha = 0f
+            return@graphicsLayer
+          }
+          val f = cycle(t, 4.2f)
+          val e = EaseInOut.transform(f)
+          translationX = 30.dp.toPx() * e
+          translationY = -54.dp.toPx() * e
+          rotationZ = -12f + 22f * e
+          scaleX = 0.5f + 0.6f * e
+          scaleY = scaleX
+          // 0 → 0.9 at 15% → 0.6 at 70% → 0, each step eased
+          alpha = when {
+            f < 0.15f -> 0.9f * EaseInOut.transform(f / 0.15f)
+            f < 0.7f -> 0.9f - 0.3f * EaseInOut.transform((f - 0.15f) / 0.55f)
+            else -> 0.6f * (1f - EaseInOut.transform((f - 0.7f) / 0.3f))
+          }
+        },
+        style = baseText().css(px, 800, lerp(Color.White, p.a1, 0.4f), lineHeight = 1f).copy(shadow = Shadow(p.a1, Offset.Zero, glow)),
         maxLines = 1,
       )
     }

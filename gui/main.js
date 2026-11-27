@@ -230,12 +230,22 @@ app.whenReady().then(() => {
   // YouTube isn't taken over (Shield's YouTube switch). Not through the relay: its proxy opens HTTPS with Foxhole's
   // own certificate, which the window needn't trust, and a video is more than it carries
   const routeFrames = frameRouter(win.webContents.session);
+  let sent = ""; // the state the window last heard, and when
+  let sentAt = 0;
   controller.on("change", () => {
     timer ??= setTimeout(() => {
       timer = null;
       if (win.isDestroyed()) return;
       const state = controller.state();
-      win.webContents.send("state", state);
+      // The window hears a state that's changed, and twice a minute one that hasn't (its "5 min ago" goes by the
+      // clock). Each second's look, below, finds most states as they were: sent all the same, each was read through,
+      // laid out and drawn again in a window that mostly isn't looked at.
+      const now = JSON.stringify(state);
+      if (now !== sent || Date.now() - sentAt >= 30_000) {
+        sent = now;
+        sentAt = Date.now();
+        win.webContents.send("state", state);
+      }
       tray.update();
       badge.update(state);
       routeFrames(state.relayOn ? null : (controller.frameVia() ?? null));

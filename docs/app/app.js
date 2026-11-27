@@ -209,9 +209,11 @@ const CIRCUMFERENCE = 94.25; // the data ring's: 2π × 15
 
 let S = null; // the state as last sent
 const drawn = new Map(); // section → what it was last drawn from
+let again = 0; // a draw that failed, waiting to be tried again
 /**
- * Runs draw() when `data` changed since this section was last drawn: the state comes every second. A draw that fails
- * is tried again with the next state, and the sections after it are still drawn.
+ * Runs draw() when `data` changed since this section was last drawn: the state comes with each change, of anything in
+ * it. A draw that fails is tried again in a second (the next state may be a while), and the sections after it are
+ * still drawn.
  */
 function section(key, data, draw) {
   const sig = JSON.stringify(data);
@@ -222,8 +224,17 @@ function section(key, data, draw) {
   } catch (err) {
     drawn.delete(key);
     console.error(`drawing ${key}:`, err);
+    again ||= setTimeout(() => ((again = 0), render()), 1000);
   }
 }
+
+/**
+ * Sets a property (a text, hidden, a data- value) or an attribute only where it differs: one set to what it has
+ * already still counts as a change to the page, which lays it out and draws it again, and whatever watches it is told
+ * (fox3d.js wakes the fox). What's outside a section is set this way, as each state passes through it.
+ */
+const put = (on, key, value) => on[key] !== value && (on[key] = value);
+const attr = (el, name, value) => el.getAttribute(name) !== value && el.setAttribute(name, value);
 
 // what's shown once per event, not again on a redraw: an alert, the news, the toast, Settings closing on a switch
 const ONCE = new Set(["notice", "news", "toast", "switched"]);
@@ -260,7 +271,7 @@ function phase() {
 
 function render() {
   const ph = phase();
-  document.body.dataset.phase = ph;
+  put(document.body.dataset, "phase", ph);
   document.body.toggleAttribute("data-relay", S.relayOn); // purple, where Firefox VPN is mint and pink
   document.body.toggleAttribute("data-lost", !!S.lost && ph !== "busy"); // amber, the fox searching: connected, with no internet
   renderHeader();
@@ -399,8 +410,8 @@ function renderUpdateTip() {
   const bare = getComputedStyle($("#update span")).display === "none"; // the button without its words
   const on = tipSettled && !!up && bare && S.auth.stage === "ready" && localStorage.getItem(TIP_CLOSED) !== up.version && !covered;
   if (up) {
-    $("#update-tip-title").textContent = t`Foxhole ${up.version} is out`;
-    $("#update-tip-action").textContent = updateWords(up, t`Update now`);
+    put($("#update-tip-title"), "textContent", t`Foxhole ${up.version} is out`);
+    put($("#update-tip-action"), "textContent", updateWords(up, t`Update now`));
   }
   if (on) placeTip(tip, $("#update"));
   if (tip.classList.contains("on") === on) return;
@@ -445,9 +456,9 @@ function renderVerTip() {
   const bare = getComputedStyle($("#ver")).display === "none" && brand.getClientRects().length > 0; // the brand without it
   const covered = $("#scrim").classList.contains("on") || !!document.querySelector(".modal.on, .overlay.on");
   if (!bare || covered) verOpen = false;
-  brand.disabled = !bare;
-  brand.setAttribute("aria-expanded", verOpen);
-  $("#ver-tip-ver").textContent = t`Version ${S.version}`;
+  put(brand, "disabled", !bare);
+  attr(brand, "aria-expanded", String(verOpen));
+  put($("#ver-tip-ver"), "textContent", t`Version ${S.version}`);
   if (verOpen) placeTip(tip, brand);
   if (tip.classList.contains("on") === verOpen) return;
   tip.classList.toggle("on", verOpen);
@@ -517,12 +528,12 @@ function renderHero(ph) {
     replay(st, "swap");
   }
   if ($("#status-sub").dataset.html !== sub) $("#status-sub").innerHTML = $("#status-sub").dataset.html = sub; // each state, not each second: the flag stays put
-  $("#orb-label").textContent = label;
-  $("#orb").setAttribute("aria-label", label);
-  $("#orb").disabled = (ph === "busy" && !(S.connecting && !S.restoring)) || S.auth.stage !== "ready"; // power() cancels a connect
+  put($("#orb-label"), "textContent", label);
+  attr($("#orb"), "aria-label", label);
+  put($("#orb"), "disabled", (ph === "busy" && !(S.connecting && !S.restoring)) || S.auth.stage !== "ready"); // power() cancels a connect
   const mode = $("#mode");
-  mode.dataset.v = globalMode() ? "1" : "0";
-  for (const b of mode.querySelectorAll("button")) b.setAttribute("aria-pressed", String((b.dataset.mode === "global") === globalMode()));
+  put(mode.dataset, "v", globalMode() ? "1" : "0");
+  for (const b of mode.querySelectorAll("button")) attr(b, "aria-pressed", String((b.dataset.mode === "global") === globalMode()));
   mode.classList.toggle("disabled", ph === "busy" || S.auth.stage !== "ready");
 }
 
@@ -712,7 +723,7 @@ function rowHtml(c, i, rise) {
     : h?.s === "checking" ? `<span class="here wait">${t`checking…`}</span>` : "";
   return `<button class="row ${cls}" ${c.intro ? 'id="relay-intro"' : `data-code="${esc(c.code)}"`} style="--i:${i}" title="${title}">
     ${flag(c.code)}<span><div class="nm">${esc(c.name)}</div><div class="cd">${c.intro ? t`Not set up yet` : relay ? t`via Google · your Apps Script` : esc(c.code) + here}</div></span>
-    <span class="tiers">${tiers}</span><span class="state-dot"></span></button>`;
+    <span class="tiers">${tiers}</span><span class="state-dot"><i></i></span></button>`;
 }
 
 /** "Fastest here"'s row: lit while it's what's connected, its line where it goes (fastestLine). */
@@ -723,7 +734,7 @@ function fastestRow(c, i, rise) {
   const title = picked && S.active ? t`Connected` : to ? t`Connect to the quickest location here, now ${esc(to.name)}` : t`Connect to the quickest location here`;
   return `<button class="row ${cls}" data-code="${FASTEST}" style="--i:${i}" title="${title}">
     ${flag(FASTEST)}<span><div class="nm">${esc(c.name)}</div><div class="cd">${fastestLine(c)}</div></span>
-    <span class="tiers"></span><span class="state-dot"></span></button>`;
+    <span class="tiers"></span><span class="state-dot"><i></i></span></button>`;
 }
 
 let revealed = null; // the country last brought into view
@@ -887,8 +898,7 @@ function renderRelayTest() {
 /** The account in use hasn't turned on Firefox's VPN: everything in dark red, the fox sad (fox3d.js), and how to turn it on. */
 function renderEntitled() {
   const off = S.entitled === false;
-  if (off) document.body.dataset.unentitled = "";
-  else delete document.body.dataset.unentitled;
+  document.body.toggleAttribute("data-unentitled", off);
   section("unentitled", [off, S.unentitledAsk], () => {
     $("#unentitled-email").textContent = S.email || t`This account`;
     $("#unentitled-modal").classList.toggle("on", off);
@@ -1104,13 +1114,13 @@ function renderSplit() {
   });
   // the counts climb as sites load: just the numbers, the rows stay put
   const matched = S.split.smart && S.split.smartHits ? t` · ${S.split.smartHits} matched` : "";
-  $("#smart-hint").textContent =
+  put($("#smart-hint"), "textContent",
     S.split.smart === "ir" ? t`Iran's banks, shops and other sites skip the VPN, on Iran's cheaper data.${matched}`
     : S.split.smart === "ru" ? t`Russia's banks, Gosuslugi and other sites skip the VPN: many turn foreign IPs away.${matched}`
-    : t`Pick your country: its banks, shops and other sites skip the VPN.`;
+    : t`Pick your country: its banks, shops and other sites skip the VPN.`);
   for (const r of S.split.rules) {
     const el = document.querySelector(`.rule[data-match="${CSS.escape(r.match)}"] .hits`);
-    if (el) el.textContent = r.hits ? t`${r.hits} matched` : "";
+    if (el) put(el, "textContent", r.hits ? t`${r.hits} matched` : "");
   }
   section("recent", [S.split.recent, S.split.apps, $("#split-input").value, Object.keys(appIcons).length], drawRecent);
   drawPicker();
@@ -1369,8 +1379,8 @@ function renderSettings() {
     $("#cert-btn").classList.toggle("primary", !S.caOk);
   });
   const note = $("#settings-note");
-  note.dataset.tone = S.settingsNote?.tone ?? "";
-  note.textContent = S.settingsNote?.text ?? "";
+  put(note.dataset, "tone", S.settingsNote?.tone ?? "");
+  put(note, "textContent", S.settingsNote?.text ?? "");
 }
 
 /** The Telegram step, on a Mac: its app has no proxy set in it, as the device has this computer as its router (gateway.ts). */
@@ -1983,10 +1993,10 @@ function countDay() {
 function renderPhone() {
   countDay();
   const seen = kept("phoneSeen") === "1";
-  $("#phone-group").hidden = !S.phoneApp;
-  $("#phone-new").hidden = seen;
+  put($("#phone-group"), "hidden", !S.phoneApp);
+  put($("#phone-new"), "hidden", seen);
   const card = S.phoneApp && !seen && kept("phoneCard") !== "closed" && S.auth.stage === "ready" && connectedDays().length >= PHONE_DAYS;
-  for (const c of ["#c-phone", "#l-phone"]) $(c).hidden = !card; // the cards' or the Locations', by the window's width (style.css)
+  for (const c of ["#c-phone", "#l-phone"]) put($(c), "hidden", !card); // the cards' or the Locations', by the window's width (style.css)
   section("phonehint", [!!S.settings.relay], () => {
     $("#phone-hint").textContent = t`The Android app, over the Wi-Fi from here: the phone needs no VPN to get it, and Foxhole here signs it in${S.settings.relay ? t`, with your VPN relay` : ""}.`;
   });
@@ -2844,7 +2854,8 @@ document.addEventListener("pointermove", (e) => {
   $("#orb-wrap").style.setProperty("--ty", `${(-dy * 14).toFixed(2)}deg`);
 });
 
-// Out of focus, the backdrop holds still
+// Out of focus, the window holds still (style.css body.idle): from the start, where it opens behind another
+document.body.classList.toggle("idle", !document.hasFocus());
 window.addEventListener("blur", () => document.body.classList.add("idle"));
 window.addEventListener("focus", () => document.body.classList.remove("idle"));
 
@@ -2899,7 +2910,7 @@ function sayBlocked() {
         : t`It seems your government or internet provider blocks Mozilla's server for the VPN (${S.blockedHost}) in your country.`;
     $("#blocked-modal").classList.add("on");
   }
-  if (S.settings.relay) $("#blocked-modal").classList.remove("on"); // set up meanwhile (from the sign-in screen, behind it)
+  if (S.settings.relay) $("#blocked-modal").classList.toggle("on", false); // set up meanwhile (from the sign-in screen, behind it)
   blockedSeen = S.blocked;
 }
 fh.onState((state) => {

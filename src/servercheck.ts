@@ -43,17 +43,38 @@ export type Trouble = { kind: "fine" } | { kind: "server" } | { kind: "blocked";
  */
 export type LocSort = "free" | "name" | "speed";
 
+// Persian's letters in its alphabet's order (Arabic's forms beside Persian's own: ك as ک, ي and ى as ی), for names
+// compared without Intl: in Unicode's numbers پ چ ژ ک گ ی come after every Arabic letter, and ه before و
+const FA_ORDER = "ءآأاإبپتثجچحخدذرزژسشصضطظعغفقكکگلمنوؤهةيیىئ";
+const FA_SAME: Record<string, string> = { "ك": "ک", "ي": "ی", "ى": "ی", "أ": "ا", "إ": "ا", "ؤ": "و", "ة": "ه", "ئ": "ی" };
+/** A name's key for comparing without Intl: Persian's letters by their place in its alphabet, the rest as they are, case aside. Pure. */
+const plainKey = (s: string) =>
+  [...s.toLowerCase()].map((ch) => {
+    const i = FA_ORDER.indexOf(FA_SAME[ch] ?? ch);
+    return i < 0 ? ch : String.fromCharCode(0x0600 + i); // all of them before Arabic's letters' own numbers
+  }).join("");
+
+/**
+ * How names compare in `lang`'s alphabet: Intl's collator; where Node has no Intl (Android's: nodejs-mobile is built
+ * without ICU), by plainKey, which has Persian's order and is near enough for Russian's and English's.
+ */
+function collator(lang: string): { compare: (a: string, b: string) => number } {
+  if (typeof Intl === "undefined" || typeof Intl.Collator !== "function") {
+    return { compare: (a, b) => ((a = plainKey(a)), (b = plainKey(b)), a < b ? -1 : a > b ? 1 : 0) };
+  }
+  try {
+    return new Intl.Collator(lang);
+  } catch {
+    return new Intl.Collator(); // a language this Node has no rules for: Unicode's own order, near enough for any
+  }
+}
+
 /**
  * `list` in `by`'s order (LocSort), by `name` (the name shown, in `lang`'s alphabet), `here` as a look heard it
  * (ServerCheck.of). Ties go Firefox's way. Pure.
  */
 export function sortLocations<C extends Country>(list: C[], by: LocSort, here: (c: C) => Here | null, name: (c: C) => string, lang = "en"): C[] {
-  let col: Intl.Collator;
-  try {
-    col = new Intl.Collator(lang);
-  } catch {
-    col = new Intl.Collator(); // a language this Node has no rules for: Unicode's own order, near enough for any
-  }
+  const col = collator(lang);
   const tier = (c: C) => (!c.locked && c.available ? 0 : c.locked ? 2 : 1); // free, none to use, paid (tui.ts order)
   const speed = (c: C) => {
     if (!c.available) return 4;

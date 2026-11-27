@@ -309,6 +309,19 @@ void STALE_MS;
   // in the language shown: Persian's alphabet (گ before ل, though not in Unicode's numbers), not the English names'
   const fa = { DE: "گرجستان", JP: "لهستان", US: "آمریکا" };
   assert.equal(codes("name", (x) => fa[x.code] ?? x.name, "fa").split(" ").filter((x) => fa[x]).join(" "), "US DE JP", "by the names shown, in their alphabet");
+  // where Node has no Intl (Android's, nodejs-mobile): sorted all the same, Persian in its alphabet's order too
+  const intl = globalThis.Intl;
+  delete globalThis.Intl;
+  try {
+    assert.equal(codes("free"), "DE JP US CH AT BE NL", "no Intl: Firefox's way");
+    assert.equal(codes("name"), "AT BE DE JP NL CH US", "no Intl: by name");
+    assert.equal(codes("speed"), "AT NL BE JP US DE CH", "no Intl: the quickest first");
+    assert.equal(codes("name", (x) => fa[x.code] ?? x.name, "fa").split(" ").filter((x) => fa[x]).join(" "), "US DE JP", "no Intl: Persian's alphabet");
+    const faNames = { AT: "اتریش", BE: "بلژیک", DE: "پرتغال", JP: "ژاپن", NL: "هلند", US: "ونزوئلا", CH: "یونان" };
+    assert.equal(codes("name", (x) => faNames[x.code], "fa"), "AT BE DE JP US NL CH", "no Intl: ب پ ژ … و ه ی, as Persian has them");
+  } finally {
+    globalThis.Intl = intl;
+  }
 }
 
 // ── a pick among a country's servers: one that answers, else one not known not to, else any

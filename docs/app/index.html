@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; frame-src https://www.youtube-nocookie.com https://www.aparat.com">
 <title>Foxhole</title>
 <link rel="stylesheet" href="style.css">
 <meta name="robots" content="noindex">
@@ -68,6 +68,9 @@
   <symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.8"/><path d="M11 18.5h2"/></symbol>
   <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13.2 2.8 5.6 13.1h5.8l-.9 8.1 7.9-10.6h-5.9z"/></symbol>
   <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3.5 13.7 9 19 10.5 13.7 12.3 12 17.5 10.3 12.3 5 10.5 10.3 9z"/><path d="M18.5 16.5 19 18l1.5.5-1.5.5-.5 1.5-.5-1.5-1.5-.5 1.5-.5z"/></symbol>
+  <!-- Foxhole's news: a megaphone; a video's play -->
+  <symbol id="i-news" viewBox="0 0 24 24"><path d="M3.5 10.4 17 5.5v13L3.5 13.6z"/><path d="M7.4 15v1.7a2.4 2.4 0 0 0 4.8.1"/><path d="M20.5 9.8v4.4"/></symbol>
+  <symbol id="i-watch" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M8 5.9v12.2a.9.9 0 0 0 1.4.8l9.9-6.1a.9.9 0 0 0 0-1.6L9.4 5.1a.9.9 0 0 0-1.4.8z"/></symbol>
   <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5.5M6 11.5l6-6 6 6"/></symbol>
   <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9.5 6 6 6-6 6"/></symbol>
   <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><path d="M4 4l16 16"/></symbol>
@@ -364,6 +367,10 @@
         <button class="btn" type="button" id="tvsend-open"><svg class="i"><use href="#i-tv"/></svg>Sign in a TV or phone</button>
       </div>
     </div>
+    <!-- Foxhole's news (news.ts; app.js renderPosts): the newest post's title, and the way to all of them -->
+    <div class="group" id="news-group" hidden>
+      <button class="card link news-card" type="button" id="open-news"><span class="ico"><svg class="i"><use href="#i-news"/></svg></span><div class="body"><div class="k">News</div><div class="v" id="news-latest"></div><div class="s" id="news-meta"></div></div><span class="tier new" id="news-new" hidden>New</span><svg class="i chev"><use href="#i-chevron"/></svg></button>
+    </div>
     <!-- Foxhole's Telegram channel (main.js LINKS.telegram), a card in Telegram's blue -->
     <div class="group">
       <button class="card link tg-card" type="button" data-open="telegram"><span class="ico"><svg class="i"><use href="#i-telegram-logo"/></svg></span><div class="body"><div class="k">Telegram</div><div class="v">Fox Knocks</div><div class="s">Foxhole's news and new versions</div></div><svg class="i chev"><use href="#i-chevron"/></svg></button>
@@ -373,6 +380,14 @@
       <div class="grow"><b>Foxhole <span id="about-ver"></span></b><span id="about-update">Firefox's free VPN for your whole system. Unofficial, not affiliated with Mozilla.</span></div>
       <button class="btn" id="open-repo"><svg class="i"><use href="#i-github"/></svg>GitHub</button>
     </div>
+  </div>
+</section>
+
+<!-- Settings → News: every post there is for this device, the newest first (app.js drawPosts); one opens in its dialog -->
+<section class="sheet glass" id="sheet-news" aria-label="News">
+  <header><span class="badge"><svg class="i"><use href="#i-news"/></svg></span><div><h2>News</h2><p>From Foxhole's developer, the newest first.</p></div><button class="icon-btn close" data-close><svg class="i"><use href="#i-close"/></svg></button></header>
+  <div class="scroll">
+    <div class="group"><div class="posts" id="posts"></div></div>
   </div>
 </section>
 
@@ -425,6 +440,20 @@
 
 <!-- An update downloaded and installed: restart into it now, or later -->
 <!-- vpn.mozilla.org doesn't connect while Google does: blocked here; a relay gets around it -->
+<!-- One of Foxhole's news (news.ts; app.js showPost): its words, pictures and videos, with its own buttons. It comes up
+     by itself once, with nothing else on screen, and from Settings → News; any other dialog is over it -->
+<div class="modal backdrop" id="post-modal" role="dialog" aria-modal="true" aria-labelledby="post-title">
+  <div class="box glass">
+    <p class="kicker"><svg class="i"><use href="#i-news"/></svg><span>News</span><span id="post-date"></span></p>
+    <h2 id="post-title"></h2>
+    <div class="notes post" id="post-body" tabindex="0"></div>
+    <div class="actions">
+      <button class="btn" type="button" id="post-close"></button>
+      <button class="btn primary" type="button" id="post-go"></button>
+    </div>
+  </div>
+</div>
+
 <div class="modal backdrop" id="blocked-modal">
   <div class="box glass">
     <div class="lock-orb"><svg class="i"><use href="#i-shield"/></svg></div>

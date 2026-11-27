@@ -30,9 +30,10 @@ import { listApps } from "./apps.js";
 import { helperFor, helperInstalled, helperReady } from "./helper.js";
 import { GlobalSession, sudoPriv, adminPriv, isPrivileged, validateSudo, sudoUsesTouchId, touchIdSudo, ensureTun2socks, dialHost, otherVpn, type Priv } from "./global.js";
 import { hot, onHot } from "./hot.js";
+import { TERMINAL, onNews, postList, postSeen, postUp, type PostView } from "./news.js";
 import { checkUpdate, canUpdate, canDownload, downloadUpdate, runUpdate, restart, versionLines, latestVersion, fetchNotes, updateHint, UPDATE_COMMAND, VERSION, type Notes, type Block, type Span } from "./update.js";
 import { updateWays, wayName, triedText, type Way } from "./ways.js";
-import { bold, dim, under, italic, strike, green, red, yellow, cyan, lit, unlit, purple, litPurple, flag, EMOJI, emoji, countryName, gb, shortDate, vw, fit, box, grid, centerIn, draw, overlay, repoLink, channelLink, REPO_URL, linkAt, openUrl, copyText } from "./ui.js";
+import { bold, dim, under, italic, strike, green, red, yellow, cyan, lit, unlit, purple, litPurple, flag, EMOJI, emoji, countryName, gb, shortDate, vw, fit, box, grid, centerIn, draw, overlay, repoLink, channelLink, REPO_URL, linkAt, linked, openUrl, copyText } from "./ui.js";
 import { fox, FOX_W, FOX_H, type Mood } from "./fox.js";
 import { loadRelay, type RelayConfig } from "./httprelay.js";
 import { newAuthKey } from "./relaysetup.js";
@@ -83,6 +84,7 @@ const ALL_SETTINGS = [
   { key: "smartDns", label: "Smart DNS for a TV or console" },
   { key: "shield", label: "Shield" },
   { key: "tv", label: "Sign in a TV or phone" },
+  { key: "news", label: "News" },
   { key: "give", label: "Share settings" },
   { key: "take", label: "Import settings" },
   { key: "relaySetup", label: "Set up" }, // these last ones in the VPN relay box
@@ -179,36 +181,102 @@ const newsLines = (width: number): string[] => {
   return n ? wrap(n, width).slice(0, 3).map(yellow) : [];
 };
 
-/** A block of the update's notes (update.ts Block) as lines, set as GitHub set it (bold, italic, code, links), wrapped to `width`. */
+/**
+ * A block of words (update.ts Block: the update's notes, a post's) as lines, set as it's written (bold, italic, code;
+ * a link underlined, and a click on it opens it: #mouse), wrapped to `width`.
+ */
 function noteLines(b: Block, width: number): string[] {
   const set = (s: Span, w: string) => {
     if (s.s) w = strike(w); // before the colors: its marks go on letters, not on their codes
     if (s.code || b.kind === "pre") w = cyan(w);
     if (s.b || b.kind === "h") w = bold(w);
     if (s.i) w = italic(w);
-    return s.href ? under(w) : w;
+    return s.href ? linked(s.href, under(w)) : w;
   };
   const pad = " ".repeat(b.kind === "li" ? (b.depth - 1) * 2 : b.depth * 2);
   if (b.kind === "pre") return b.spans.map((s) => s.text).join("").split("\n").map((l) => `${pad}  ${set(b.spans[0], fit(l, width - pad.length - 2))}`);
-  // words, each set on its own (a style can't run across the line break); runs without a space between are one word
-  const words: string[] = [];
+  const lead = pad + (b.mark ? `${b.mark} ` : "");
+  const room = Math.max(8, width - vw(lead));
+  // words, each a run's letters or several runs' with no space between; one longer than a line (an address) goes on over the next
+  const words: [Span, string][][] = [];
   let glued = false;
   for (const s of b.spans) {
     s.text.split(" ").forEach((part, i) => {
-      const w = part && set(s, part);
-      if (i === 0 && glued && words.length) words[words.length - 1] += w;
-      else words.push(w);
+      if (!part) return;
+      if (i === 0 && glued && words.length) words[words.length - 1].push([s, part]);
+      else words.push([[s, part]]);
     });
     glued = !s.text.endsWith(" ");
   }
-  const lead = pad + (b.mark ? `${b.mark} ` : "");
+  const fitting = words.flatMap((word) => {
+    if (vw(word.map(([, text]) => text).join("")) <= room) return [word];
+    const parts: [Span, string][][] = [[]];
+    let w = 0;
+    for (const [s, text] of word) {
+      let run = "";
+      for (const ch of text) {
+        // (a mark that takes no room of its own stays with its letter)
+        if (w + vw(ch) > room) (run && parts[parts.length - 1].push([s, run]), parts.push([]), (run = ""), (w = 0));
+        run += ch;
+        w += vw(ch);
+      }
+      if (run) parts[parts.length - 1].push([s, run]);
+    }
+    return parts;
+  });
   const lines: string[] = [];
   let line = lead;
-  for (const w of words.filter(Boolean)) {
+  // each run set on its own: a style can't run across the line break
+  for (const w of fitting.filter((word) => word.length).map((word) => word.map(([s, text]) => set(s, text)).join(""))) {
     if (line.length > lead.length && vw(line) + 1 + vw(w) > width) (lines.push(line), (line = " ".repeat(vw(lead)) + w));
     else line += (line.length > lead.length ? " " : "") + w;
   }
   return [...(b.kind === "h" ? [""] : []), ...lines, line];
+}
+
+/** Words as a terminal may be given them: nothing in them that moves its cursor or sets its colors. */
+const printable = (s: string): string => s.replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g, "");
+/** The same on one line (a title, a button's words, an address). */
+const oneLine = (s: string): string => printable(s).replace(/\n/g, " ");
+/** Plain words as lines `width` wide. */
+const plainLines = (text: string, width: number): string[] => noteLines({ kind: "p", depth: 0, spans: [{ text }] }, width);
+/** A post's day (YYYY-MM-DD) as "Nov 28, 2026". */
+const postDay = (day: string): string => {
+  const [y, m, d] = day.split("-").map(Number);
+  return `${shortDate(new Date(y, m - 1, d))}, ${y}`;
+};
+const SITES = { youtube: "YouTube", aparat: "Aparat" };
+
+/**
+ * A post's words (news.ts PostView) as lines `width` wide: set as the update's notes are, an empty line between its
+ * paragraphs; a picture is what it's said to show (a terminal draws none), a video its site and address, to click or
+ * copy.
+ */
+export function postLines(v: PostView, width: number): string[] {
+  const out: string[] = [];
+  let before = "";
+  for (const b of v.blocks) {
+    const alt = oneLine(b.alt ?? "");
+    let lines: string[];
+    if (b.kind === "img") lines = alt ? plainLines(`[${alt}]`, width).map((l) => (b.href ? linked(b.href, dim(l)) : dim(l))) : [];
+    else if (b.kind === "video") lines = [...(alt ? plainLines(alt, width) : []), `${cyan("▶")} ${dim(`${b.site ? SITES[b.site] : "Video"}:`)} ${b.href ? linked(b.href, under(fit(oneLine(b.href), width - 12))) : ""}`];
+    else if (b.kind === "pre") lines = noteLines({ ...b, spans: b.spans.map((s) => ({ ...s, text: printable(s.text) })) }, width);
+    else {
+      // a line's end written in the words (two spaces, or a \) ends the line here too; an item's next lines under its words
+      const rows: Span[][] = [[]];
+      for (const s of b.spans)
+        printable(s.text).split("\n").forEach((part, i) => {
+          if (i) rows.push([]);
+          if (part) rows[rows.length - 1].push({ ...s, text: part });
+        });
+      lines = rows.flatMap((spans, i) => noteLines({ ...b, spans, ...(i > 0 && b.mark ? { mark: " ".repeat(b.mark.length) } : {}) }, width).slice(b.kind === "h" ? 1 : 0)); // less a heading's own empty line: the one below is it
+    }
+    if (!lines.length) continue;
+    if (out.length && !(b.kind === "li" && before === "li")) out.push("");
+    out.push(...lines);
+    before = b.kind;
+  }
+  return out;
 }
 
 export class Tui {
@@ -333,6 +401,10 @@ export class Tui {
   #notesOpen = false; // the popup with what's new in the update ('u'), whose Enter updates
   #notes: Notes | null | undefined; // what's new, from GitHub: undefined while it's asked, null when it didn't answer
   #notesTop = 0; // the first line shown: ↑↓ scroll a long one
+  #newsOpen = false; // the News popup ('e', or Settings' row): every post of Foxhole's news, the newest first
+  #newsSel = 0;
+  // a post being read, from its first line shown `top`: over that list, or by itself, from the line under the buttons that tells of it
+  #post: { view: PostView; top: number } | null = null;
   #updating: { stop: AbortController; way: Way | null; progress: number } | null = null; // its Enter's download, till npm installs it
   #updateError = ""; // why the last one didn't come
   #lowSeen = ""; // the account and month it was shown for
@@ -370,6 +442,7 @@ export class Tui {
     onRelayNotice((msg) => (/older code/.test(msg) && (this.#relayOld = true), (this.#message = yellow(msg)), this.#render()));
     onRelaySplit((split) => this.#saveSplit(split)); // a bot-check page's "Open it directly"
     onHot(() => this.#render()); // a new notice, under the buttons
+    onNews(() => this.#render()); // and a new post's line there (news.ts)
     setInterval(() => this.#animate(), 100).unref();
     onLog(() => this.#logsOpen && this.#renderSoon());
     onProxyWarning((msg) => {
@@ -729,6 +802,91 @@ export class Tui {
     );
   }
 
+  // ── Foxhole's news (news.ts): a new post said under the buttons, e reads it; all of them in a popup ────────────────
+
+  /** The post there is to read, said under the buttons till it's read (the apps bring it up; a terminal says so, as it does of an update). */
+  #postLine(width: number): string[] {
+    const up = postUp(TERMINAL);
+    const tail = " · press e to read";
+    return up ? [[`news: ${fit(oneLine(up.title), width - 6 - tail.length)} · press `, under("e"), " to read"].map(yellow).join("")] : [];
+  }
+
+  /** Settings' News row: how many posts there are, and how many of them not read here. */
+  #newsValue(): string {
+    const all = postList(TERMINAL);
+    const fresh = all.filter((p) => p.fresh).length;
+    return all.length ? `${all.length} ${all.length === 1 ? "post" : "posts"}${fresh ? yellow(` · ${fresh} new`) : ""}${dim("  ⏎ or e")}` : dim("none yet");
+  }
+
+  /** e, or Settings' row: every post; `told` (e): the one the line under the buttons tells of at once, if there's one. */
+  #openNews(told: boolean): void {
+    const up = told ? postUp(TERMINAL) : null;
+    if (up) this.#post = { view: up, top: 0 };
+    else [this.#newsOpen, this.#newsSel] = [true, 0];
+    this.#render();
+  }
+
+  /** Keystrokes in the News popup: its list, or over it the post being read (enter: its button's site, if it has one). */
+  #newsKey(key: readline.Key): void {
+    const p = this.#post;
+    if (p) {
+      if (key.name === "up" || key.name === "k") p.top = Math.max(0, p.top - 1);
+      else if (key.name === "down" || key.name === "j") p.top++; // #postPopup keeps it in range
+      else if (key.name === "return" || key.name === "escape" || key.name === "e") {
+        if (key.name === "return" && p.view.url?.startsWith("https://")) openUrl(p.view.url);
+        postSeen(p.view.id, TERMINAL); // read: closed, or its button pressed. It isn't told of again
+        this.#post = null;
+      }
+      return this.#render();
+    }
+    const posts = postList(TERMINAL);
+    if (key.name === "escape" || key.name === "e") this.#newsOpen = false;
+    else if (!posts.length) return;
+    else if (key.name === "up" || key.name === "k") this.#newsSel = (Math.min(this.#newsSel, posts.length - 1) - 1 + posts.length) % posts.length;
+    else if (key.name === "down" || key.name === "j") this.#newsSel = (this.#newsSel + 1) % posts.length;
+    else if (key.name === "return") this.#post = { view: posts[Math.min(this.#newsSel, posts.length - 1)], top: 0 };
+    this.#render();
+  }
+
+  /** Every post, the newest first: its day, its title, and "new" till it's read here. */
+  #newsPopup(frameHeight: number): string[] {
+    const posts = postList(TERMINAL);
+    this.#newsSel = Math.min(this.#newsSel, Math.max(0, posts.length - 1));
+    const { start, slice } = window(this.#newsSel, posts.length, Math.max(3, frameHeight - 8));
+    const rows = slice.map((i) => {
+      const here = i === this.#newsSel;
+      const title = fit(oneLine(posts[i].title), 62 - 2 - 14 - (posts[i].fresh ? 5 : 0));
+      return `${here ? cyan("❯") : " "} ${dim(postDay(posts[i].date).padEnd(12))}  ${here ? bold(title) : title}${posts[i].fresh ? yellow("  new") : ""}`;
+    });
+    const range = posts.length > slice.length ? dim(`  ${start + 1}–${start + slice.length} of ${posts.length}`) : "";
+    return box(
+      ["", ...(posts.length ? rows : [dim("None yet: what's new around Foxhole comes here.")]), "", dim(posts.length ? "↑↓ select · enter read · esc close" : "esc close") + range],
+      { title: bold(cyan(emoji("📣 ") + "News")), width: 62 },
+    );
+  }
+
+  /** A post: its title, its words (↑↓ scroll them when they're taller than the window), its own buttons, and where its button goes. */
+  #postPopup(width: number, frameHeight: number): string[] {
+    const p = this.#post!;
+    const v = p.view;
+    const inner = Math.min(70, width - 6); // box border + padding (4) and the overlay's margin (2)
+    const title = noteLines({ kind: "p", depth: 0, spans: [{ text: oneLine(v.title), b: true }] }, inner);
+    const body = postLines(v, inner);
+    // its buttons: its own words on them, side by side if they fit; under them, the address enter opens
+    const close = `[esc ${oneLine(v.close ?? (v.submit ? "Not now" : "Close"))}]`;
+    const both = v.submit ? [bold(green(fit(`[⏎ ${oneLine(v.submit)}]`, inner))), dim(fit(close, inner))] : [bold(fit(close, inner))];
+    const buttons = vw(both.join("   ")) <= inner ? [both.join("   ")] : both;
+    const below = v.url ? [linked(v.url, dim(fit(oneLine(v.url), inner)))] : [];
+    const room = Math.max(3, frameHeight - 8 - title.length - buttons.length - below.length); // the box's border, its empty lines, the scroll's line, the margin
+    p.top = Math.min(p.top, Math.max(0, body.length - room));
+    const shown = body.slice(p.top, p.top + room);
+    const more = body.length > room ? dim(`↑↓ ${p.top + shown.length} of ${body.length} lines`) : "";
+    return box(
+      ["", ...title, "", ...shown, more, ...buttons, ...below],
+      { title: bold(cyan(emoji("📣 ") + "News")), right: dim(postDay(v.date)), width: inner },
+    );
+  }
+
   #lowPopup(): string[] {
     const u = this.#conn.usage;
     return box(
@@ -1069,6 +1227,7 @@ export class Tui {
           else if (key.name === "down" || key.name === "j") this.#notesTop++; // #notesPopup keeps it in range
           return this.#render();
         }
+        if (this.#post || this.#newsOpen) return this.#newsKey(key);
         if (this.#acctOpen) return this.#acctKey(key);
         if (this.#settingsOpen) return this.#settingsKey(s, key);
         if (this.#splitOpen) return this.#splitKey(s, key);
@@ -1140,6 +1299,8 @@ export class Tui {
             [this.#notesOpen, this.#notesTop, this.#updateError] = [true, 0, ""];
             if (this.#notes === undefined) void fetchNotes(latestVersion()!).then((n) => ((this.#notes = n), this.#render()));
             break;
+          case "e":
+            return this.#openNews(true);
           case "a":
           case "o": // where logging out was
             return this.#openAccounts();
@@ -1160,7 +1321,11 @@ export class Tui {
    */
   #mouse(b: number, x: number, y: number, press: (name: string) => void): void {
     if (b === 64 || b === 65) return press(b === 64 ? "up" : "down");
-    if (b !== 0 || this.#pwMode || this.#logsOpen || this.#dataOpen || this.#restoring || this.#wizard || this.#relayTest?.open || this.#blocked || this.#relayIntro || this.#trustAsk || this.#offline || this.#acctOpen || this.#lowOpen || this.#notesOpen) return;
+    if (b === 0 && (this.#post || this.#notesOpen) && !this.#pwMode && !this.#restoring) {
+      const url = linkAt(x, y); // a link in the post's words, or in the notes'
+      return void (url?.startsWith("https://") && openUrl(url));
+    }
+    if (b !== 0 || this.#newsOpen || this.#pwMode || this.#logsOpen || this.#dataOpen || this.#restoring || this.#wizard || this.#relayTest?.open || this.#blocked || this.#relayIntro || this.#trustAsk || this.#offline || this.#acctOpen || this.#lowOpen || this.#notesOpen) return;
     const h = this.#hit;
     const fx = x - h.left, fy = y - h.top;
     if (this.#settingsOpen && !this.#tgOpen && !this.#give) {
@@ -1792,6 +1957,7 @@ export class Tui {
         if (item === "relayCheck") return void this.#checkRelay();
         if (item === "telegram") return void ((this.#tgOpen = true), this.#render());
         if (item === "shield") return void ((this.#settingsOpen = false), (this.#shieldOpen = true), (this.#shieldNote = ""), this.#render());
+        if (item === "news") return void ((this.#settingsOpen = false), this.#openNews(false));
         if (item === "give") return this.#giveOpen();
         // typed in place: the username and relay id start from the current value, the rest from scratch
         this.#edit = { key: item, text: item === "username" ? this.#settings.username : item === "relayId" ? (this.#settings.relay?.deploymentId ?? "") : "" };
@@ -2429,6 +2595,7 @@ export class Tui {
       onOff(!!s.smartDns) + (s.smartDns && this.#smartDnsYields ? yellow("  paused") : s.smartDns && this.#smartDnsError ? red("  ✗ can't start") : s.smartDns && this.#routerNeedsHelper ? yellow("  a allow Telegram") : ""),
       (blockerOf(s.blocker).lists.length ? green(`${blockerOf(s.blocker).lists.length} of ${LIST_IDS.length} lists`) : dim("off")) + dim("  ⏎ or b"),
       e?.key === "tv" ? e.text + cursor : dim("⏎ type its code"),
+      this.#newsValue(),
       dim("⏎ QR code and link"),
       e?.key === "take" ? (e.text.length > 23 ? "…" + e.text.slice(-22) : e.text) + cursor : this.#take ? yellow("⏎ import") : dim("⏎ paste a link"),
       s.relay ? green("on") + (this.#relayOld ? yellow("  ⏎ update the script") : "") : dim("off") + dim("  ⏎ step by step"),
@@ -2499,6 +2666,7 @@ export class Tui {
           : [dim("A TV, phone or computer on this Wi-Fi, showing Foxhole's code"), dim("(a phone or computer: Sign in from another device): send it"), dim(`a sign-in of the account in use${this.#fullRelay() ? ", with your VPN relay" : ""}.`)]),
         ...(this.#tvNote ? wrap(this.#tvNote.text, 62).map({ ok: green, error: red, busy: dim }[this.#tvNote.tone]) : []),
       ],
+      news: [dim("What's new around Foxhole, from its developer. A new post is"), dim("said once, under the buttons; all of them stay here.")],
       give: [dim("Your relay and split tunneling, for the family's other devices:"), dim("a QR code for a phone to scan, or a link to send.")],
       take: e?.key === "take"
         ? [dim("Paste a Foxhole settings link · enter check · esc cancel")]
@@ -2755,7 +2923,7 @@ export class Tui {
     ].map(([label, value]) => `${dim(label.padEnd(8))} ${fit(value, room4value)}`);
     if (offer) headLines.push(`${bold(cyan("n".padEnd(8)))} ${fit(offer, room4value)}`);
 
-    const version = [...newsLines(Math.min(cols - 4, 76)), ...versionLines(true)];
+    const version = [...newsLines(Math.min(cols - 4, 76)), ...this.#postLine(Math.min(cols - 4, 76)), ...versionLines(true)];
     // A short window drops the tips, then the fox, before the buttons (they name the keys) get cut off.
     const foot = 4 + version.length; // a blank line, the buttons, a blank line, the version, the link
     const foxOn = wide ? rows - foot >= FOX_H + 9 + extra : rows - 18 - extra - version.length - (FOX_H + 1) >= 5;
@@ -2854,7 +3022,7 @@ export class Tui {
     const titles = ["", "Code", by === "speed" ? "Speed ↓" : by === "free" ? "Tier ↓" : "Tier", `Country${by === "name" ? " ↓" : ""}  ${dim(`[Sort ${under("F")}]`)}`];
     const table = (minWidth: number) => grid(titles, body, { caption: bold("Locations"), captionRight: dim(range), minWidth });
     // Under a popup, its shape alone: the backdrop's colors go, which would leave half of each two-color cell
-    const covered = this.#restoring || this.#pwMode || this.#settingsOpen || this.#splitOpen || this.#shieldOpen || this.#logsOpen || this.#dataOpen;
+    const covered = this.#restoring || this.#pwMode || this.#settingsOpen || this.#splitOpen || this.#shieldOpen || this.#logsOpen || this.#dataOpen || this.#newsOpen || !!this.#post;
     const foxLines = foxOn ? fox(this.#mood(), this.#still() ? 0 : Date.now(), covered, relayOn) : [];
     let panels: string[];
     let foxX: number, foxY: number; // where the fox is in the frame
@@ -2917,6 +3085,10 @@ export class Tui {
           ? this.#lowPopup()
           : this.#notesOpen
           ? this.#notesPopup(width, frame.length)
+          : this.#post
+          ? this.#postPopup(width, frame.length)
+          : this.#newsOpen
+          ? this.#newsPopup(frame.length)
           : this.#acctOpen
           ? this.#deviceIn ? this.#devicePopup(width, frame.length) : this.#accountsPopup()
           : this.#settingsOpen

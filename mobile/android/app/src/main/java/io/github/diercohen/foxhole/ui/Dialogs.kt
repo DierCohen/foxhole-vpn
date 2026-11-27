@@ -27,6 +27,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -34,6 +35,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -120,6 +122,9 @@ enum class DialogId(val high: Boolean) {
 
   /** The Data sheet's Usage monitor turned off: till Foxhole restarts, or always (index.html #count-modal). */
   COUNT(false),
+
+  /** A post of Foxhole's news (index.html #post-modal; News.kt). */
+  POST(false),
   ;
 
   /** Back: closed, as its Cancel (the certificate's question, as its Not now: the core stops asking it). */
@@ -127,6 +132,7 @@ enum class DialogId(val high: Boolean) {
     when (this) {
       TRUST -> Client.fire("dismissTrust")
       NOTICE -> return closeNotice(nav)
+      POST -> return closePost(nav)
       // these go as the core says: they're open while it asks
       OFFLINE -> return Client.fire("cancelOffline")
       RELAY_TEST -> return Client.fire("closeRelayTest")
@@ -162,6 +168,10 @@ fun Dialogs(s: State, nav: Nav, high: Boolean) {
       DialogId.LOW -> Frame(d, nav) { LowDialog(s, nav) }
       DialogId.RELAY_TEST -> remember { FocusRequester() }.let { f -> Frame(d, nav, first = f) { RelayTestDialog(s, f) } }
       DialogId.COUNT -> Frame(d, nav) { CountDialog(nav) }
+      // style.css #post-modal .box: wider, its words scrolling between the title and the buttons, which stay (News.kt PostBox)
+      DialogId.POST -> remember { FocusRequester() }.let { f ->
+        Frame(d, nav, width = 540.dp, pad = PaddingValues(start = 28.dp, end = 28.dp, top = 24.dp, bottom = 24.dp), gap = 12.dp, first = f) { PostDialog(s, nav, f) }
+      }
       DialogId.APPS -> Frame(d, nav, width = 460.dp, side = 32.dp, tall = 640.dp, pad = PaddingValues(start = 18.dp, end = 18.dp, top = 22.dp, bottom = 16.dp), gap = 10.dp) { Picker(s, nav) }
     }
   }
@@ -169,6 +179,9 @@ fun Dialogs(s: State, nav: Nav, high: Boolean) {
 
 /** A dialog's box: the window's (on Android, solid), or the relay's purple. */
 enum class FrameLook { PLAIN, RELAY }
+
+/** How tall a dialog's content can be before its box scrolls (Frame says); outside one, unspecified. */
+val LocalRoom = staticCompositionLocalOf { Dp.Unspecified }
 
 /**
  * A dialog (style.css .modal .box), over a dim backdrop: in from a little below and smaller, springing, and out the
@@ -239,8 +252,11 @@ fun Frame(
         .padding(pad),
       horizontalAlignment = if (tall != null) Alignment.Start else Alignment.CenterHorizontally,
       verticalArrangement = Arrangement.spacedBy(gap),
-      content = content,
-    )
+    ) {
+      // how tall what's in it can be before the box scrolls: a part that scrolls by itself (a post's words) takes what's left of it
+      val room = (if (tall != null) minOf(tall, this@BoxWithConstraints.maxHeight - 48.dp) else this@BoxWithConstraints.maxHeight - 24.dp) - pad.calculateTopPadding() - pad.calculateBottomPadding()
+      CompositionLocalProvider(LocalRoom provides room) { content() }
+    }
   }
 }
 

@@ -48,7 +48,7 @@ async function stateOf(line) {
 // back to whole system. The Locations as one evening in Iran had them (the stand-in's "here": four answer).
 const version = JSON.parse(fs.readFileSync(path.join(here, "package.json"), "utf8")).version;
 // no motion: the website's window follows the visitor's own reduced motion (app.js renderMotion), as nothing there looks at the device
-const common = { version, platform: "linux", badges: {}, news: null, update: null, motion: undefined };
+const common = { version, platform: "linux", badges: {}, news: null, posts: null, update: null, motion: undefined };
 const STATES = {
   off: "fastest",
   connecting: 'fastest {"busy":true,"connecting":"NL"}',

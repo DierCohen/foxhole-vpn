@@ -161,6 +161,7 @@ fun ColumnScope.Settings(s: State, nav: Nav) {
     }
     NoteLine(s.settingsNote)
     Group(i++, key) { Accounts(s, nav, d) }
+    s.posts?.let { n -> Group(i++, key) { NewsCard(n, nav) } }
     Group(i++, key) { Channel() }
     Group(i, key, line = false) { About(s, nav) }
   }

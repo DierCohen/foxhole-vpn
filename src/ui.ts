@@ -196,9 +196,10 @@ export function grid(titles: string[], rows: (string[] | null)[], { caption = ""
 export const REPO_URL = "https://github.com/Diercohen/foxhole-vpn";
 export const CHANNEL_URL = "https://t.me/FoxKnocks"; // Foxhole's Telegram channel: its news and new versions
 // OSC 8 makes the text a link in terminals that support it; clicks we receive ourselves are handled by linkAt()
-const osc8 = (url: string) => `\x1b]8;;${url}\x1b\\${url}\x1b]8;;\x1b\\`;
-export const repoLink = osc8(REPO_URL);
-export const channelLink = osc8(CHANNEL_URL);
+/** `text` as a link to `url` (an address with no control character in it: it's written into the terminal as it is). */
+export const linked = (url: string, text = url) => (/[\x00-\x1f\x7f]/.test(url) ? text : `\x1b]8;;${url}\x1b\\${text}\x1b]8;;\x1b\\`);
+export const repoLink = linked(REPO_URL);
+export const channelLink = linked(CHANNEL_URL);
 const LINK = /\x1b\]8;;([^\x1b]*)\x1b\\(.*?)\x1b\]8;;\x1b\\/g;
 
 let links: { y: number; x: number; w: number; url: string }[] = []; // where draw() last put the links

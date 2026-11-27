@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -29,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -39,6 +41,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.drawBehind
@@ -53,6 +56,8 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.Constraints
 import kotlin.math.roundToInt
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -82,10 +87,31 @@ val LocalTv = staticCompositionLocalOf { false }
 /** Composed only to be measured (the title bar's fit), never shown: nothing in it can be pressed or take the remote's focus. */
 val LocalMeasuring = staticCompositionLocalOf { false }
 
-/** One of index.html's icons (res/drawable/ic_*), its stroke in `tint`. */
+/**
+ * The controls in words that scroll under a TV's remote (Alerts.kt remoteScrolls): a post's links, its pictures that
+ * link, its video. Each says where it is and whether the remote's on it, and the words' box takes the remote from one
+ * to the next as it scrolls: Compose's own search never goes from a box the remote is on to what's in it.
+ */
+class Stops {
+  class Stop(val focus: FocusRequester) {
+    var at: LayoutCoordinates? = null
+    var focused = false
+  }
+
+  val all = ArrayList<Stop>()
+}
+
+/** The words' controls a `tap` in them joins (null: it's in none, as everywhere but in a post's words). */
+val LocalStops = staticCompositionLocalOf<Stops?> { null }
+
+/**
+ * One of index.html's icons (res/drawable/ic_*), its stroke in `tint`. The news' megaphone speaks the way the words
+ * run (style.css's [dir="rtl"] rule for #i-news; the chevron's is Chevron's).
+ */
 @Composable
 fun Ico(res: Int, modifier: Modifier = Modifier, size: Dp = 18.dp, tint: Color = LocalInk.current) {
-  Image(painterResource(res), null, modifier.size(size), colorFilter = ColorFilter.tint(tint))
+  val turned = res == R.drawable.ic_news && LocalLayoutDirection.current == LayoutDirection.Rtl
+  Image(painterResource(res), null, (if (turned) modifier.graphicsLayer { scaleX = -1f } else modifier).size(size), colorFilter = ColorFilter.tint(tint))
 }
 
 /** The window's focus on a TV: a pale orange outline 3 px out, in a soft orange band (body.tv :focus). */
@@ -117,6 +143,15 @@ fun Modifier.tap(
   val down by source.collectIsPressedAsState()
   val focused by source.collectIsFocusedAsState()
   val tv = LocalTv.current
+  // in words the remote scrolls (LocalStops): one of their controls
+  val stops = if (tv) LocalStops.current else null
+  val stop = remember(stops) { stops?.let { Stops.Stop(me) } }
+  if (stops != null && stop != null) {
+    DisposableEffect(stops) {
+      stops.all += stop
+      onDispose { stops.all -= stop }
+    }
+  }
   val scale by animateFloatAsState(if (down) pressed else 1f, tween(if (down) 120 else 450, easing = Spring), label = "press")
   val lit by animateFloatAsState(if (down) 1f else 0f, tween(if (down) 60 else 300), label = "lit")
   var m = Modifier.graphicsLayer {
@@ -141,6 +176,7 @@ fun Modifier.tap(
     }
   if (label != null) m = m.semantics { contentDescription = label }
   if (!enabled) m = m.semantics { disabled() }
+  if (stop != null) m = Modifier.onGloballyPositioned { stop.at = it }.onFocusChanged { stop.focused = it.isFocused }.then(m)
   m
 }
 
@@ -405,16 +441,15 @@ fun Card(
 /** The cards' room above and below their words (a TV's and a short screen's is less). */
 val LocalCardPad = staticCompositionLocalOf { 12.dp }
 
-/** A card's icon (style.css .card .ico): in a tile of the phase's colors. */
+/** A card's icon (style.css .card .ico): in a tile of the phase's colors, or of the card's own (`a1`, `a2`: the news'). */
 @Composable
-fun CardIcon(res: Int) {
-  val p = LocalPalette.current
+fun CardIcon(res: Int, a1: Color = LocalPalette.current.a1, a2: Color = LocalPalette.current.a2) {
   val shape = RoundedCornerShape(13.dp)
   Box(
-    Modifier.size(40.dp).boxShadow(shape, 10.dp, 24.dp, (-12).dp, p.a1)
-      .background(linear(135f, mix(p.a1, 0.3f), mix(p.a2, 0.14f)), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, Color.White.copy(alpha = 0.08f)),
+    Modifier.size(40.dp).boxShadow(shape, 10.dp, 24.dp, (-12).dp, a1)
+      .background(linear(135f, mix(a1, 0.3f), mix(a2, 0.14f)), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, Color.White.copy(alpha = 0.08f)),
     contentAlignment = Alignment.Center,
-  ) { Ico(res, size = 19.dp, tint = lerpWhite(p.a1, 0.55f)) }
+  ) { Ico(res, size = 19.dp, tint = lerpWhite(a1, 0.55f)) }
 }
 
 /** color-mix(in oklab, c p, #fff): `c` lightened toward white. */
@@ -453,7 +488,8 @@ fun Inked(color: Color, content: @Composable () -> Unit) = CompositionLocalProvi
 
 /**
  * A button (style.css .btn): grey, or the fox's colors (`primary`); `done` lights it in mint for a moment, as the
- * window's flash does.
+ * window's flash does. `wrap`: its words go on to a second line and a third where one hasn't the room, the button as
+ * tall as they need (a post's own buttons, #post-modal .actions .btn: their words aren't Foxhole's to fit).
  */
 @Composable
 fun Btn(
@@ -469,6 +505,7 @@ fun Btn(
   height: Dp = 42.dp,
   size: Float = 13.5f,
   radius: Dp = 14.dp,
+  wrap: Boolean = false,
   onClick: () -> Unit,
 ) {
   val p = LocalPalette.current
@@ -479,7 +516,7 @@ fun Btn(
     else -> p.ink
   }
   Row(
-    modifier.height(height).graphicsLayer { alpha = if (enabled) 1f else 0.55f }
+    modifier.then(if (wrap) Modifier.heightIn(min = height) else Modifier.height(height)).graphicsLayer { alpha = if (enabled) 1f else 0.55f }
       .tap(radius, enabled = enabled, pressed = 0.97f, label = label, onClick = onClick)
       .then(
         when {
@@ -489,19 +526,22 @@ fun Btn(
           else -> Modifier.background(Color.White.copy(alpha = 0.06f), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line2)
         },
       )
-      .padding(horizontal = padX),
+      .padding(horizontal = padX, vertical = if (wrap) 8.dp else 0.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.Center,
   ) {
     // on one line (.btn's white-space: nowrap), the icon and words centered at their own width: words a little too
     // wide run into the padding on both sides, not onto a hidden line
     Row(
-      Modifier.wrapContentWidth(unbounded = true),
+      if (wrap) Modifier else Modifier.wrapContentWidth(unbounded = true),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
       if (done) Ico(R.drawable.ic_check, tint = ink) else if (icon != null) Ico(icon, tint = ink)
-      if (text.isNotEmpty()) CssText(text, style = baseText().css(size, 650, ink, lineHeight = 1.2f), maxLines = 1, softWrap = false)
+      val style = baseText().css(size, 650, ink, lineHeight = 1.2f)
+      if (text.isEmpty()) return@Row
+      if (wrap) CssText(text, style = style.copy(textAlign = TextAlign.Center), maxLines = 3, overflow = TextOverflow.Ellipsis)
+      else CssText(text, style = style, maxLines = 1, softWrap = false)
     }
   }
 }

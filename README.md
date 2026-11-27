@@ -38,6 +38,7 @@ routing**, on Linux, macOS, Windows and Android (phones and TVs). A desktop app,
 - 🧮 **Look like a calculator** (Android): for a phone that may be searched, Foxhole's icon and name become a calculator's that works as one, and your code, then =, opens Foxhole. Android's own Settings still list Foxhole, and while it's connected Android shows its VPN
 - 🔘 **Quick Settings tile and a widget** on Android: on or off without opening the app, and the month's data left on the home screen
 - 🗣️ **In Persian too** (فارسی), right to left: the desktop and phone apps, with the tray, the notification, the tile and the widget, by Settings → Language. **In Russian too** (Русский), by the same setting. The terminal UI and the CLI stay in English
+- 📣 **News from the developer**: a channel to join, a how-to on video, a change that needs a word. A post comes up once, with its own button, and all of them stay in **Settings → News** (in the terminal: **`e`**)
 - 🟣 **Relay mode** for networks that block Firefox VPN (e.g. Iran)
 
 ## Install
@@ -109,7 +110,7 @@ offers: a location that works here when the one picked, or in use, is blocked; o
 **`g`** ticks or unticks **Global TUN**: ticked, the default, connecting goes on to
 whole-system mode (asks for your password in-app), and your choice is kept for next
 time. **`t`** split tunneling (**`i`** Iranian or **`r`** Russian sites direct, the same key again for neither; **`s`** save data, with Iran's; **`?`** checks a site as you type it), **`m`** data by site (**`h`** hides a site from it, **`a`** shows the hidden, **`c`** stops counting, till Foxhole restarts or always, or counts again), **`b`** Shield, **`a`** accounts, **`l`** logs, **`s`** settings
-(**Use in Telegram** shows its QR code).
+(**Use in Telegram** shows its QR code), **`e`** Foxhole's news: the post the line under the buttons tells of, else all of them.
 On Windows, whole-system mode asks for administrator rights in Windows' own
 prompt, once: allow **Windows PowerShell**. With it Foxhole sets up its network helper,
 a scheduled task running a PowerShell script in `C:\Program Files\Foxhole Helper`, and
@@ -231,6 +232,12 @@ Mozilla's servers, more Google sites for relay mode to reach directly) and a sho
 which it checks against the developer's signing key. It fetches the file at start and every 6 hours from GitHub,
 jsDelivr and githack, through the VPN when connected and through your relay when nothing else answers. A file that
 doesn't verify, or is older than the one it has, is ignored.
+
+**News** come the same way: posts written in [`news/`](news/README.md) (a title, a description in Markdown with
+pictures and YouTube or Aparat videos, a button that opens a site), signed with the same key and fetched from the
+same mirrors. Each comes up once on a device, till it's closed or its button is pressed, and they all stay in
+**Settings → News**. The desktop app plays a post's video in place, through the VPN while it's connected; Android
+opens it in the video's own app or the browser; the terminal shows its address.
 
 Relay mode is web-only, slower, has no country choice and **doesn't hide your IP**
 (Google forwards it). Sites with bot checks (Cloudflare, Reddit, ChatGPT) refuse

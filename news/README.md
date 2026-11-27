@@ -1,0 +1,100 @@
+# Foxhole's news
+
+What Foxhole's developer has to tell every user: a new channel, a change that needs a word, a how-to. Each post is a
+`.json` file in this folder. A post comes up **once** on each device, in a dialog with its own buttons, and never again
+once it's closed or its button is pressed; all of them stay listed in **Settings → News**, in the desktop app and on
+Android. The terminal's `foxhole` says there's a post in a line under its buttons, **`e`** opens it (Enter is its
+button), and with none to tell of `e` lists them all, as Settings → News does there.
+
+## Publishing a post
+
+1. Write `news/<id>.json` (below). The file's name is the post's id.
+2. `npm run build && node sign-news.mjs`: it checks every post, says what's wrong with one, and signs
+   `news/feed.json` with the key that signs `hot.json` (`~/.foxhole-release/hot-ed25519.pem`, or `$FOXHOLE_HOT_KEY`).
+3. Commit and push `news/`: the posts, `feed.json`, and the pictures in `media/`.
+
+Every Foxhole asks for `feed.json` when it starts and every 6 hours after, from the same mirrors as `hot.json`, and
+takes only a feed that key signed, never one older than the one it has. It's signed as the news' feed: a signed
+`hot.json` isn't taken for one, nor the feed for a `hot.json`. jsDelivr can keep the old one up to 12 hours:
+https://purge.jsdelivr.net/gh/Diercohen/foxhole-vpn@main/news/feed.json clears it.
+
+`node sign-news.mjs --check` only checks, and says how each post reads; with `--drafts` it checks `drafts/` too,
+which is otherwise left alone: park a post there till it's time (`drafts/telegram.json` is one to start from).
+
+To look at a post in the app before pushing it, sign, then start the desktop app on this folder:
+
+```sh
+cd gui && FOXHOLE_NEWS="$PWD/../news" npm start
+```
+
+Its newest post comes up on every start that way, and nothing is kept of what was shown.
+
+## A post
+
+```json
+{
+  "date": "2026-11-28",
+  "title": { "en": "Foxhole is on Telegram", "fa": "Foxhole در تلگرام" },
+  "description": {
+    "en": ["**Fox Knocks** is Foxhole's channel.", "", "![Foxhole and Telegram](media/fox-knocks.jpg)"],
+    "fa": "**Fox Knocks** کانال Foxhole است.\n\n![Foxhole و تلگرام](media/fox-knocks.jpg)"
+  },
+  "submitText": { "en": "Join the channel", "fa": "عضویت در کانال" },
+  "submitUrl": "https://t.me/FoxKnocks",
+  "closeText": { "en": "Not now", "fa": "الان نه" }
+}
+```
+
+| | |
+|---|---|
+| `date` | Its day, `YYYY-MM-DD`. The list has the newest first. |
+| `title` | Up to 120 characters. |
+| `description` | Markdown (below), up to 6000 characters: one text, or a list of its lines. Or leave it out and write it beside the post as `<id>.md` (English), `<id>.fa.md`, `<id>.ru.md`. |
+| `submitText`, `submitUrl` | The main button's words (up to 40 characters) and the `https` address it opens. Both, or neither: then the dialog has only its Close. On a TV, which has no browser, the post shows the address and its QR code for a phone's camera instead. |
+| `closeText` | The other button's words, where "Close" isn't it. |
+| `platforms` | Who it's for: any of `desktop` (the app's window), `terminal`, `android` (phones), `tv`, and `windows`, `mac`, `linux` (a computer's, app or terminal). Everyone, if left out. |
+| `expires` | A day from which it no longer comes up by itself. It stays in the list. |
+| `popup` | `false`: it never comes up by itself, only in the list. |
+| `id` | In place of the file's name: small letters, digits, `.` `_` `-`. A device keeps the ids it has shown, so a post with a new id is a new post, and one corrected under its old id isn't shown again. |
+
+A text (`title`, `description`, `submitText`, `closeText`) is written once, for everyone, or for each language:
+`{ "en": …, "fa": …, "ru": … }`. A reader whose language isn't there gets the English, else whichever there is, the
+whole post in that one language. The title and the description must be in the same languages.
+
+## What a description can have
+
+Paragraphs, `# headings`, `**bold**`, `*italic*`, `~~struck out~~`, `` `code` `` and fenced code, bulleted and numbered
+lists (in one another too; numbered in Persian's digits as well, `۱.` `۲.`), and `[links](https://…)`. Only addresses
+written `https://…` are links. HTML isn't read: it shows as the text it is. A line's end inside a paragraph is a
+space; two spaces or a `\` before it start a new line.
+
+**Pictures**: `![what it shows](media/name.png)`, a PNG, JPEG, GIF or WebP file in `news/media/`, 600 KB at most (each
+reader downloads it, many through the VPN's data) and 4096 pixels a side. A photo straight from a camera, turned by
+its EXIF data, is refused: save it turned for real (an editor's export does). An app only shows the file whose
+SHA-256 the signed feed has.
+
+**Videos**, from YouTube or Aparat: the video's address on a line of its own,
+
+```md
+https://www.aparat.com/v/a1b2c3d
+```
+
+or, with a poster of your own, as a README has one:
+
+```md
+[![Watch: setting up the relay](media/relay-poster.jpg)](https://youtu.be/aqz-KE-bpKQ)
+```
+
+The desktop app plays it in the dialog, through the VPN while it's connected, and stops it when the window's closed.
+Android opens it in YouTube's or Aparat's app, or the browser (the Foxhole app itself is outside its own VPN, so it
+couldn't reach YouTube where that's blocked); the terminal shows its address.
+
+## When a post comes up
+
+- Once per device: the newest post the device hasn't shown, when Foxhole is signed in and nothing else is on screen.
+  Closing it (or Escape, or its button) is what keeps its id; a post read from the list counts as shown too. The ids
+  are in `~/.config/foxhole-vpn/news-seen.json`, one file for the app and the terminal's `foxhole` on a computer: a
+  post closed in one isn't brought up by the other.
+- After one is closed, the next waits 6 hours: one at a time.
+- A device's first look at the news (a new install) brings up only the newest post; the ones before it are in the list.
+- Not at all after its `expires`, or with `"popup": false`.

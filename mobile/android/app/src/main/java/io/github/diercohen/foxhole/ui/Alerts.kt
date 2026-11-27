@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -31,6 +32,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
@@ -50,6 +54,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import io.github.diercohen.foxhole.R
 
@@ -105,6 +110,16 @@ fun AlertsFromState(s: State, nav: Nav) {
     nav.motionSaid = true
     nav.alert = Alert("motion", "", "") // its words as it's drawn (NoticeDialog), in the language then
     nav.show(DialogId.NOTICE)
+  }
+  // a post of Foxhole's news, by itself (app.js renderPosts): signed in, with nothing else on screen or under way, Reduce
+  // Motion's own notice said first (the device not looked at yet: it may follow), and so for a moment, as the window
+  // waits out its opening. A post closed here isn't brought up again by a state from before the core knew.
+  val up = s.posts?.popup?.takeIf { it.id !in nav.postsClosed }
+  val calm = s.signedIn && !s.busy && !s.restoring && nav.top == null && s.motion.let { m -> m == null || (m.notice == null && (m.device || m.chosen != null)) }
+  LaunchedEffect(up?.id, up?.lang, calm) {
+    if (up == null || !calm) return@LaunchedEffect
+    delay(900)
+    nav.showPost(up)
   }
   // no internet: open while a connect waits for it
   LaunchedEffect(s.offline != null) {
@@ -192,32 +207,10 @@ private fun Notes(notes: List<Notes>) {
   val screen = LocalScreen.current
   val many = notes.size > 1
   val body = baseText().css(13.5f, 400, p.ink2, lineHeight = 1.55f).copy(textAlign = TextAlign.Left, textDirection = TextDirection.Ltr)
-  val tv = LocalTv.current
   val scroll = rememberScrollState()
-  val scope = rememberCoroutineScope()
-  val source = remember { MutableInteractionSource() }
-  val focused by source.collectIsFocusedAsState()
-  val step = with(LocalDensity.current) { 120.dp.toPx() }
-  // a TV's remote stops on notes that scroll (#notes-body's tabindex), its Up and Down scrolling them till their end
-  val remote = if (!tv || scroll.maxValue == 0) Modifier else Modifier
-    .onKeyEvent { e ->
-      if (!focused || e.type != KeyEventType.KeyDown) return@onKeyEvent false
-      val by = when (e.key) {
-        Key.DirectionDown -> if (scroll.value < scroll.maxValue) step else return@onKeyEvent false
-        Key.DirectionUp -> if (scroll.value > 0) -step else return@onKeyEvent false
-        else -> return@onKeyEvent false
-      }
-      scope.launch { scroll.animateScrollBy(by) }
-      true
-    }
-    .focusable(interactionSource = source)
-    .drawWithContent {
-      drawContent()
-      if (focused) focusRing(8.dp)
-    }
   CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
     Column(
-      Modifier.fillMaxWidth().heightIn(max = minOf(340.dp, screen.h / 2)).then(remote).scrolls(scroll).padding(end = 6.dp),
+      Modifier.fillMaxWidth().heightIn(max = minOf(340.dp, screen.h / 2)).remoteScrolls(scroll).scrolls(scroll).padding(end = 6.dp),
     ) {
       var firstOne = true
       for (n in notes) {
@@ -226,27 +219,108 @@ private fun Notes(notes: List<Notes>) {
           firstOne = false
         }
         for (b in n.blocks) {
-          val html = b.spans.joinToString("") { noteSpan(it) }
-          val top = if (firstOne) 0 else if (b.kind == "h") 10 else 6
+          NoteBlock(b, body, if (firstOne) 0 else if (b.kind == "h") 10 else 6)
           firstOne = false
-          when (b.kind) {
-            "h" -> NoteLine("<b>$html</b>", body, top, p.ink)
-            "pre" -> Box(Modifier.padding(top = top.dp).fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Color.White.copy(alpha = 0.06f)).padding(horizontal = 10.dp, vertical = 8.dp)) {
-              Rich(html, style = body.copy(fontFamily = Mono, fontSize = baseText().css(13f).fontSize), bold = p.ink, onTap = { t -> t.open?.let(Client::open) })
-            }
-            "li" -> Row(Modifier.padding(top = top.dp).padding(start = em(b.depth * 1.1f, body))) {
-              CssText(b.mark, Modifier.widthIn(min = em(0.65f, body)), style = body.copy(color = p.ink3))
-              Box(Modifier.width(em(0.45f, body)))
-              Rich(html, Modifier.weight(1f), style = body, bold = p.ink, onTap = { t -> t.open?.let(Client::open) })
-            }
-            else -> Rich(
-              html, Modifier.padding(top = top.dp).padding(start = em(b.depth * 1.1f, body)),
-              style = body, bold = p.ink, onTap = { t -> t.open?.let(Client::open) },
-            )
-          }
         }
       }
     }
+  }
+}
+
+/**
+ * A TV's remote stops on words that scroll (#notes-body's tabindex), its Up and Down scrolling them till their end;
+ * `always`: on ones that don't, too (a post's: the remote starts on its words, not on a button that opens a site).
+ * `stops`: the controls in the words (a post's links, its video: Parts.kt Stops, which the words provide). Down goes to
+ * the next of them once it's in view, Up to the one before, and on from it the same way; where the next isn't in view
+ * yet the words take the remote back and scroll on. Without this the remote never got to them: Compose's search
+ * doesn't go from a box it's on to what's in the box, and Down went from the words straight to the dialog's buttons.
+ */
+@Composable
+fun Modifier.remoteScrolls(scroll: ScrollState, always: Boolean = false, stops: Stops? = null): Modifier {
+  val tv = LocalTv.current
+  val scope = rememberCoroutineScope()
+  val source = remember { MutableInteractionSource() }
+  val focused by source.collectIsFocusedAsState()
+  val step = with(LocalDensity.current) { 120.dp.toPx() }
+  val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+  val own = remember { FocusRequester() }
+  val box = remember { arrayOfNulls<LayoutCoordinates>(1) }
+  val past = remember(stops) { intArrayOf(0) } // how many of its controls the remote has gone by, on its way down
+  if (!tv || (scroll.maxValue == 0 && !always)) return this
+  return onGloballyPositioned { box[0] = it }
+    .onKeyEvent { e ->
+      if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
+      val down = when (e.key) {
+        Key.DirectionDown -> true
+        Key.DirectionUp -> false
+        else -> return@onKeyEvent false
+      }
+      val inside = stopsInOrder(stops, rtl)
+      val on = inside.indexOfFirst { it.focused }
+      if (!focused && on < 0) return@onKeyEvent false
+      if (on >= 0) past[0] = if (down) on + 1 else on
+      val next = inside.getOrNull(if (down) past[0] else past[0] - 1)
+      if (next != null && inView(next.at, box[0])) {
+        next.focus.requestFocus()
+        return@onKeyEvent true
+      }
+      if (if (down) scroll.value >= scroll.maxValue else scroll.value <= 0) return@onKeyEvent false // their end: the remote goes on
+      if (on >= 0) own.requestFocus() // the words take it back, and scroll on
+      scope.launch { scroll.animateScrollBy(if (down) step else -step) }
+      true
+    }
+    .focusRequester(own)
+    .focusable(interactionSource = source)
+    .drawWithContent {
+      drawContent()
+      if (focused) focusRing(8.dp)
+    }
+}
+
+/** The words' controls as they're read: down the words, and along a line the way the words run. */
+private fun stopsInOrder(stops: Stops?, rtl: Boolean): List<Stops.Stop> {
+  val there = stops?.all.orEmpty().filter { it.at?.isAttached == true }
+  return there.sortedWith(compareBy({ it.at!!.positionInRoot().y }, { it.at!!.positionInRoot().x * if (rtl) -1 else 1 }))
+}
+
+/** Whether a control of the words is where the remote can go to it: half of it inside the words' box (of the box, where it's the taller). */
+private fun inView(at: LayoutCoordinates?, box: LayoutCoordinates?): Boolean {
+  if (at == null || !at.isAttached) return false
+  if (box == null || !box.isAttached) return true
+  val top = at.positionInRoot().y
+  val boxTop = box.positionInRoot().y
+  val seen = minOf(top + at.size.height, boxTop + box.size.height) - maxOf(top, boxTop)
+  return seen >= minOf(at.size.height, box.size.height) / 2f
+}
+
+/**
+ * A block of words (update.ts Block): a heading (in `head`'s type), a code block (left to right, whichever way the
+ * rest runs), a list's item or a paragraph, in `body`'s type, `top` dp under what's before it; a link in it goes to
+ * `open`, its words breaking across lines with the rest where `wrapLinks` (a post's). A post's picture or video isn't
+ * words: News.kt draws those.
+ */
+@Composable
+fun NoteBlock(b: Block, body: TextStyle, top: Int, head: TextStyle = body, wrapLinks: Boolean = false, open: (String) -> Unit = Client::open) {
+  val p = LocalPalette.current
+  val html = b.spans.joinToString("") { noteSpan(it) }
+  val tap = { t: Tap -> t.open?.let(open) ?: Unit }
+  when (b.kind) {
+    "h" -> NoteLine("<b>$html</b>", head, top, p.ink, wrapLinks, tap)
+    "pre" -> CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+      Box(Modifier.padding(top = top.dp).fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Color.White.copy(alpha = 0.06f)).padding(horizontal = 10.dp, vertical = 8.dp)) {
+        Rich(
+          html, style = body.copy(fontFamily = Mono, fontSize = baseText().css(13f).fontSize, textAlign = TextAlign.Left, textDirection = TextDirection.Ltr),
+          bold = p.ink, onTap = tap,
+        )
+      }
+    }
+    "li" -> Row(Modifier.padding(top = top.dp).padding(start = em(b.depth * 1.1f, body))) {
+      CssText(b.mark, Modifier.widthIn(min = em(0.65f, body)), style = body.copy(color = p.ink3))
+      Box(Modifier.width(em(0.45f, body)))
+      Rich(html, Modifier.weight(1f), style = body, bold = p.ink, wrapLinks = wrapLinks, onTap = tap)
+    }
+    "img", "video" -> {}
+    else -> Rich(html, Modifier.padding(top = top.dp).padding(start = em(b.depth * 1.1f, body)), style = body, bold = p.ink, wrapLinks = wrapLinks, onTap = tap)
   }
 }
 
@@ -254,10 +328,10 @@ private fun Notes(notes: List<Notes>) {
 @Composable
 private fun em(f: Float, style: TextStyle) = with(LocalDensity.current) { (style.fontSize * f).toDp() }
 
-/** A heading of the notes (.notes h3, h4): bold, white. */
+/** A heading of the notes (.notes h3, h4): bold, white; a link in it goes to `onTap`. */
 @Composable
-private fun NoteLine(html: String, style: TextStyle, top: Int, ink: Color) {
-  Rich(html, Modifier.padding(top = top.dp), style = style, bold = ink)
+private fun NoteLine(html: String, style: TextStyle, top: Int, ink: Color, wrapLinks: Boolean = false, onTap: (Tap) -> Unit = {}) {
+  Rich(html, Modifier.padding(top = top.dp), style = style, bold = ink, wrapLinks = wrapLinks, onTap = onTap)
 }
 
 /** A run of the notes' text (app.js noteSpan): code, bold, italic, struck through; a link into the repo opens it. */

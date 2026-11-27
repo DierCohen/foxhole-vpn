@@ -38,8 +38,15 @@ export function useYoutube(on: () => boolean, ok: () => boolean): void {
 }
 /** YouTube's edits are wanted: relay mode makes them its own way. */
 export const youtubeWanted = (): boolean => wanted();
+/**
+ * Clients carried as they are, their connections to YouTube too: those of Foxhole's own window (proxy.ts startProxy's
+ * `own` port), where one of the news' videos plays. The window needn't trust the certificate (on Linux, Electron
+ * reads none of the places it's trusted in), and its refusal would be learned as its TLS library's, which is Chrome's:
+ * the user's browser would get YouTube with its ads from then on.
+ */
+export const asIs = new WeakSet<object>();
 /** `client`'s connections to YouTube are taken over: the switch on, the certificate trusted, and an app of this device's own. */
-export const youtubeHere = (client: net.Socket): boolean => wanted() && trusted() && /^(127\.|::1$|::ffff:127\.)/.test(client.remoteAddress ?? "");
+export const youtubeHere = (client: net.Socket): boolean => wanted() && trusted() && !asIs.has(client) && /^(127\.|::1$|::ffff:127\.)/.test(client.remoteAddress ?? "");
 
 // ── Apps that refuse the certificate, by their TLS library's fingerprint: ~/.config/foxhole-vpn/youtube.json
 

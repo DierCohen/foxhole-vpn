@@ -40,6 +40,58 @@ const ICONS = {"org.telegram.messenger":"data:image/png;base64,iVBORw0KGgoAAAANS
 
 const usage = (left, max, fraction, runsOut = null) => ({ left, max, reset: "Dec 1", fraction, runsOut });
 
+// Foxhole's news (src/news.ts PostView), as the core gives them: the newest with a picture and its own buttons, in
+// Persian too; one with all a description can have, and a video from each site (one with its poster); an old one of
+// words alone. A picture's `src` is its SHA-256, which postImages answers by (data: URLs).
+const PICS = {
+  "c7fb4801b4f646c1da767f8cf47a0b9279c80b7b7c8662c3562da8e61fdcbca7": "data:image/webp;base64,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",
+  "c446f6002684de4b11d42b534146a1763ca3af5b1ca5ab7d61b10caccfad66a1": "data:image/webp;base64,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",
+};
+const [PIC, POSTER] = Object.keys(PICS);
+const picture = { kind: "img", depth: 0, spans: [], src: PIC, w: 480, h: 240 };
+const POSTS = [
+  {
+    id: "telegram", date: "2026-11-28", lang: "en", title: "Foxhole is on Telegram", submit: "Join the channel", url: "https://t.me/FoxKnocks", close: "Not now",
+    blocks: [
+      { kind: "p", depth: 0, spans: [{ text: "Fox Knocks", b: true }, { text: " is Foxhole's channel: new versions as they come out, what changed in each, and what to do when a network starts blocking the VPN." }] },
+      { ...picture, alt: "Foxhole and Telegram" },
+      { kind: "li", depth: 1, mark: "•", spans: [{ text: "New versions, with what's new in them" }] },
+      { kind: "li", depth: 1, mark: "•", spans: [{ text: "Fixes for blocked networks, as soon as there's one" }] },
+      { kind: "li", depth: 1, mark: "•", spans: [{ text: "Tips for getting more out of the VPN's data" }] },
+    ],
+    fa: {
+      lang: "fa", title: "Foxhole در تلگرام", submit: "عضویت در کانال", close: "الان نه",
+      blocks: [
+        { kind: "p", depth: 0, spans: [{ text: "Fox Knocks", b: true }, { text: " کانال Foxhole است: نسخه های تازه همان موقع که منتشر می شوند، تغییرهای هر نسخه، و اینکه وقتی شبکه ای VPN را می بندد چه باید کرد." }] },
+        { ...picture, alt: "Foxhole و تلگرام" },
+        { kind: "li", depth: 1, mark: "•", spans: [{ text: "نسخه های تازه، با تغییرهای هر کدام" }] },
+        { kind: "li", depth: 1, mark: "•", spans: [{ text: "راه حل برای شبکه های مسدود، به محض آماده شدن" }] },
+        { kind: "li", depth: 1, mark: "•", spans: [{ text: "نکته هایی برای استفاده بهتر از حجم VPN" }] },
+      ],
+    },
+  },
+  {
+    id: "relay-video", date: "2026-11-12", lang: "en", title: "Setting up the relay, on video", submit: null, url: null, close: null,
+    blocks: [
+      { kind: "p", depth: 0, spans: [{ text: "Where Mozilla is blocked, Foxhole reaches it through " }, { text: "your own", i: true }, { text: " Google Apps Script. Ten minutes, once:" }] },
+      { kind: "video", depth: 0, spans: [], site: "aparat", id: "jipxd7j", href: "https://www.aparat.com/v/jipxd7j", alt: "The relay's setup, step by step", src: POSTER, w: 480, h: 270 },
+      { kind: "h", depth: 0, spans: [{ text: "In short" }] },
+      { kind: "li", depth: 1, mark: "1.", spans: [{ text: "Open " }, { text: "Settings → VPN relay", b: true }, { text: " and press " }, { text: "Set up", code: true }, { text: "." }] },
+      { kind: "li", depth: 1, mark: "2.", spans: [{ text: "Paste the script at " }, { text: "script.google.com", href: "https://script.google.com/home" }, { text: " and deploy it." }] },
+      { kind: "li", depth: 2, mark: "•", spans: [{ text: "Anyone", b: true }, { text: " must be able to reach it, " }, { text: "not only you", s: true }, { text: "." }] },
+      { kind: "li", depth: 1, mark: "3.", spans: [{ text: "Copy its deployment ID back into Foxhole." }] },
+      { kind: "pre", depth: 0, spans: [{ text: "foxhole relay AKfycbx… --key …" }] },
+      { kind: "p", depth: 0, spans: [{ text: "The same on YouTube:" }] },
+      { kind: "video", depth: 0, spans: [], site: "youtube", id: "aqz-KE-bpKQ", href: "https://www.youtube.com/watch?v=aqz-KE-bpKQ" },
+      { kind: "p", depth: 0, spans: [{ text: "Written out too, in " }, { text: "the README's part on networks where vpn.mozilla.org is blocked", href: "https://github.com/Diercohen/foxhole-vpn#where-vpnmozillaorg-is-blocked-eg-iran" }, { text: "." }] },
+    ],
+  },
+  {
+    id: "hello", date: "2026-10-02", lang: "en", title: "News, in Foxhole", submit: null, url: null, close: null,
+    blocks: [{ kind: "p", depth: 0, spans: [{ text: "What's new around Foxhole comes here from now on, once each. All of it stays in " }, { text: "Settings → News", b: true }, { text: "." }] }],
+  },
+];
+
 // Reduce Motion (src/motion.ts), roughly: a device's tier by its GPU, memory and cores, enough for the phones and TVs at
 // hand (the Nokia 6's Adreno 505, the emulators' SwiftShader or host GPU); who reduces it by itself
 function motionTier(f) {
@@ -60,6 +112,7 @@ function base() {
   return {
     version: "9.9.9",
     news: null,
+    posts: null, // Foxhole's news (state(): from POSTS, where a state has them)
     badges: { shield: "new", split: "updated", locations: "updated" }, // src/badges.ts: till 5 taps (badgeClicked), here
     netRules: {},
     update: null,
@@ -203,6 +256,11 @@ const STATES = {
   },
   updatefail: { update: { version: "10.0.0", auto: true, kind: "apk", phase: null, progress: null, via: null, ready: true, error: "Android's installer was cancelled", file: "/apk/foxhole.apk", notes: null } },
   news: { news: "Mozilla's servers in Germany are slow this week: Netherlands is faster for now." },
+  // Foxhole's news (src/news.ts): its newest post come up by itself, in its dialog; and only Settings → News' card and
+  // list, one of them not shown yet (state() makes the rest of POSTS)
+  post: { posts: { popup: true } },
+  posts: { posts: { popup: false } },
+  video: { posts: { popup: "relay-video" } }, // that one come up: its videos, its links (a TV's remote among them)
   // the Locations once their servers are looked at, and while a look is under way (its head's count, and each row)
   here: { countries: heard(false), servers: { checking: false, done: 33, total: 33, looked: true, ok: 4, of: 33, at: LOOKED } },
   herechecking: { countries: heard(true), servers: { checking: true, done: 12, total: 33, looked: false, ok: 4, of: 33, at: null } },
@@ -427,8 +485,35 @@ export class Controller extends EventEmitter {
     this.#set({ motion: undefined });
   }
 
+  // Foxhole's news: the posts as Settings' language reads them (the first has a Persian), and the ones shown here
+  #postsShown = new Set(["hello", "relay-video"]);
+  #postViews() {
+    const fa = this.#s.settings?.lang === "fa";
+    return POSTS.map(({ fa: persian, ...p }) => ({ ...p, ...(fa && persian), fresh: !this.#postsShown.has(p.id) }));
+  }
+  async posts() {
+    return this.#s.posts ? this.#postViews() : [];
+  }
+  async postImages(id) {
+    const post = POSTS.find((p) => p.id === id);
+    return Object.fromEntries((post?.blocks ?? []).filter((b) => b.src).map((b) => [b.src, PICS[b.src]]));
+  }
+  async postSeen(id) {
+    this.#postsShown.add(id);
+    this.emit("change");
+  }
+  // an address of a post's as a QR code (a TV without a browser shows it): any code does here
+  async postQr(url) {
+    return typeof url === "string" && url.startsWith("https://") ? TV_QR : null;
+  }
+
   state() {
     const s = structuredClone(this.#s);
+    if (s.posts) {
+      const all = this.#postViews();
+      const { id, date, lang, title } = all[0];
+      s.posts = { at: "2026-11-28T09:00:00.000Z", count: all.length, fresh: all.filter((p) => p.fresh).length, latest: { id, date, lang, title }, popup: (typeof s.posts.popup === "string" ? all.find((p) => p.id === s.posts.popup) : s.posts.popup && all.find((p) => p.fresh)) || null };
+    }
     s.motion ??= this.#motionView(); // a state's own (still, …), else as the stand-in keeps it
     s.splitSummary = splitSummary(s.split);
     s.countries = sortedAs(s.countries, s.settings?.sort);

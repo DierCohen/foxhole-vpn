@@ -29,6 +29,7 @@ import { loadCa } from "./mitm.js";
 import { useFastlyFallback } from "./dns.js";
 import { checkUpdate, updateNotice, versionLines } from "./update.js";
 import { hot, refreshHot } from "./hot.js";
+import { TERMINAL, postUp, refreshNews } from "./news.js";
 import { startTokenReceiver, loadSavedToken, saveToken, forgetToken, tokenFile, tokenTtl, tokenProblem } from "./tokenserver.js";
 import { bold, dim, green, red, yellow, cyan, under, code, flag, countryName, gb, shortDate, box, vw, centerIn, copyText, openUrl } from "./ui.js";
 
@@ -740,12 +741,18 @@ ${bold("Environment:")}
   FOXHOLE_ACCESS_TOKEN   Use this VPN access token instead of the saved one (~/.config/foxhole-vpn/token)
 `;
 
-/** After a quick command, print the yellow update notice if a newer version is out, and the hot config's notice. */
+/**
+ * After a quick command, print the yellow update notice if a newer version is out, the hot config's notice, and that
+ * there's a post of Foxhole's news to read (news.ts: the last feed a long-running command got; the TUI's e reads it).
+ */
 async function notice() {
   await checkUpdate();
   if (updateNotice()) console.error("\n" + versionLines().join("\n"));
   const news = hot()?.notice;
   if (news) console.error("\n" + yellow(news));
+  const post = postUp(TERMINAL);
+  // each part colored on its own: an inner style's reset would end an outer one
+  if (post) console.error("\n" + [`news: ${post.title.replace(/[\x00-\x1f\x7f-\x9f]/g, "")} · run `, bold("foxhole"), " and press ", bold("e"), " to read it"].map(yellow).join(""));
 }
 
 async function main() {
@@ -765,7 +772,7 @@ async function main() {
     console.log(versionLines().join("\n"));
     return;
   }
-  if (["tui", "up", "proxy", "global"].includes(cmd)) void refreshHot(); // the network's newest fixes (hot.ts): a quick command would wait for it
+  if (["tui", "up", "proxy", "global"].includes(cmd)) void refreshHot(), void refreshNews(); // the network's newest fixes (hot.ts) and Foxhole's news (news.ts): a quick command would wait for them
   switch (cmd) {
     // Long-running commands show the update notice themselves.
     case "tui":

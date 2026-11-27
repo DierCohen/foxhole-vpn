@@ -290,6 +290,7 @@ function render() {
   renderGive();
   renderPhone();
   $("#restoring").classList.toggle("on", S.restoring);
+  renderPosts(); // last: whatever else this state brings up comes first
 }
 
 // ── Header ─────────────────────────────────────────────────────────────────────────────────
@@ -2107,6 +2108,7 @@ function showSheet(name, line) {
   if (name === "locations") act("checkServers"); // which of them answer here, if not looked at lately
   if (name === "logs") void act("logs").then((lines) => ((logBuf = lines.slice(-1000)), drawLogs(true, [], line)));
   if (name === "data") void ((showHidden = false), drawData());
+  if (name === "news") void loadPosts();
 }
 
 function closeSheet() {
@@ -2168,6 +2170,169 @@ async function startUpdate() {
   if (await act("update")) return $("#update-modal").classList.add("on");
   const now = localize(await act("state")).update;
   if (now?.file) showManual(now);
+}
+
+// ── Foxhole's news (news.ts): a post comes up once, in a dialog with its own buttons; all of them in Settings → News ──
+
+let posts = []; // every post for this device, the newest first (news.ts PostView): asked for apart from the state, as the sheet opens
+let postOpen = null; // the post in the dialog now
+const postsClosed = new Set(); // the ones closed here: a state from before the core knew doesn't bring one up again
+const postPics = new Map(); // the open post's pictures by their SHA-256 (a block's src), as data: URLs; null: it didn't come
+const PICTURE = /^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+$/;
+/** A video's site: its name, what its ids look like, and its own player's page for a frame (index.html's frame-src, videoframes.js). */
+const PLAYERS = {
+  youtube: { name: "YouTube", id: /^[\w-]{11}$/, src: (id) => `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&rel=0&playsinline=1` },
+  aparat: { name: "Aparat", id: /^[A-Za-z0-9]{3,20}$/, src: (id) => `https://www.aparat.com/video/video/embed/videohash/${id}/vt/frame` }, // it starts on its own play button, whatever it's asked
+};
+
+/** The way a post's words run: by the language they're in (news.ts PostView's lang), not by how they begin (a name in Latin letters). */
+const dirOf = (lang) => (lang === "fa" ? "rtl" : "ltr");
+/** A post's day ("2026-11-28") as the window's language writes it. */
+function postDay(day) {
+  try {
+    return new Intl.DateTimeFormat(LANG === "fa" ? "fa-IR-u-nu-latn" : LANG, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${day}T00:00:00Z`));
+  } catch {
+    return day;
+  }
+}
+
+/**
+ * A block of a post's words (update.ts Block): the notes' kinds, a picture, a video. A picture has its place from the
+ * start, in its own shape (data-pic: fillPics puts it there once it's here); a video is its poster and a play button,
+ * with the way to its own page under it.
+ */
+function postBlock(b) {
+  const pic = b.src ? ` data-pic="${esc(b.src)}"` : "";
+  if (b.kind === "img") {
+    const all = `class="pic wait"${pic} data-alt="${esc(b.alt ?? "")}" style="--w:${+b.w || 16};--h:${+b.h || 9}"`;
+    return b.href ? `<button type="button" ${all} data-open="${esc(b.href)}" title="${esc(b.alt ?? "")}"></button>` : `<div ${all}></div>`;
+  }
+  if (b.kind !== "video") return noteBlock(b);
+  const player = PLAYERS[b.site];
+  if (!player?.id.test(b.id ?? "")) return ""; // a site this version doesn't know
+  // its frame goes through the VPN while that's on (main.js routeFrames): without it, YouTube may not be reachable here
+  const direct = b.site === "youtube" && (!S.active || S.relayOn);
+  return `<div class="video" data-site="${b.site}" data-id="${b.id}"><button class="play${pic ? " wait" : ""}" type="button" data-play${pic} aria-label="${esc(t`Play the video`)}"><span class="site">${player.name}</span><span class="knob">${icon("watch")}</span></button></div>`
+    + `<p class="video-cap">${b.alt ? `<span>${esc(b.alt)}</span>` : ""}<span class="link" dir="${dirOf(LANG)}" data-open="${esc(b.href)}">${icon("external")}${t`Watch on ${player.name}`}</span></p>` // the window's own words, its way
+    + (direct ? `<p class="video-note" dir="${dirOf(LANG)}">${t`If YouTube is blocked on your network, connect to a location first: the video plays through the VPN.`}</p>` : "");
+}
+
+/** The open post's pictures that have come, each put in its place; one that didn't: what it shows in words, or nothing. */
+function fillPics() {
+  for (const el of $("#post-body").querySelectorAll("[data-pic]")) {
+    const url = postPics.get(el.dataset.pic);
+    if (url === undefined) continue; // on its way
+    el.removeAttribute("data-pic");
+    el.classList.remove("wait");
+    if (url) {
+      const img = document.createElement("img");
+      img.src = url;
+      img.alt = el.dataset.alt ?? "";
+      el.prepend(img);
+    } else if (el.classList.contains("pic")) {
+      if (!el.dataset.alt) el.remove();
+      else (el.textContent = el.dataset.alt), el.classList.add("none");
+    }
+  }
+}
+
+/** A post in its dialog: its day, title and words, in its own language's direction; its buttons, a Close alone where it has none. */
+function showPost(p) {
+  postOpen = p;
+  postPics.clear();
+  $("#post-date").textContent = postDay(p.date);
+  for (const el of [$("#post-title"), $("#post-body"), $("#post-go"), $("#post-close")]) (el.dir = dirOf(p.lang)), (el.lang = p.lang);
+  $("#post-title").textContent = p.title;
+  $("#post-body").innerHTML = p.blocks.map(postBlock).join("");
+  $("#post-body").scrollTop = 0;
+  $("#post-go").hidden = !p.submit;
+  $("#post-go").textContent = p.submit ?? "";
+  $("#post-close").textContent = p.close ?? t`Close`;
+  if (!p.close) $("#post-close").removeAttribute("lang"), ($("#post-close").dir = document.documentElement.dir || "ltr"); // the window's own word
+  $("#post-close").classList.toggle("primary", !p.submit);
+  $("#post-modal").classList.add("on");
+  // the keyboard starts on its words (the arrows scroll them), not on a button: Enter mustn't open a site unasked
+  setTimeout(() => postOpen === p && $("#post-body").focus({ preventScroll: true }), 60);
+  if (!p.blocks.some((b) => b.src)) return;
+  const here = (got) => {
+    if (postOpen !== p) return;
+    for (const b of p.blocks) if (b.src) postPics.set(b.src, PICTURE.test(got?.[b.src] ?? "") ? got[b.src] : null);
+    fillPics();
+  };
+  void act("postImages", p.id).then(here, () => here(null));
+}
+
+/** The post's dialog closed (its Close, Escape, or its button pressed): it's been shown, and doesn't come up again. */
+function closePost() {
+  const p = postOpen;
+  if (!p) return;
+  postOpen = null;
+  postsClosed.add(p.id);
+  $("#post-modal").classList.remove("on");
+  stopVideos();
+  if (!p.fresh) return;
+  for (const x of posts) if (x.id === p.id) x.fresh = false;
+  drawPosts();
+  void act("postSeen", p.id);
+}
+
+/** A video's play pressed: its site's own player in the poster's place, playing. It may run its scripts and go full screen, nothing else. */
+function playVideo(btn) {
+  const box = btn.closest(".video");
+  const player = PLAYERS[box?.dataset.site];
+  if (!player?.id.test(box.dataset.id ?? "")) return;
+  const frame = document.createElement("iframe");
+  frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-presentation");
+  frame.allow = "autoplay; fullscreen; encrypted-media; picture-in-picture";
+  frame.allowFullscreen = true;
+  frame.title = player.name;
+  frame.src = player.src(box.dataset.id);
+  playing.set(frame, [...box.childNodes]);
+  box.replaceChildren(frame);
+}
+
+const playing = new Map(); // a video's frame → what it's in the place of: its poster and play button
+
+/** Every video playing stops, its poster back in its place: its post closed, or the window (main.js says so: to the tray). */
+function stopVideos() {
+  for (const [frame, was] of playing) frame.parentNode?.replaceChildren(...was);
+  playing.clear();
+  if (postOpen) fillPics(); // a poster that came while its video played
+}
+document.addEventListener("foxhole-closed", stopVideos);
+
+/** Settings → News: every post, each with its day, its title and how it begins; one not shown here yet marked New. */
+function drawPosts() {
+  $("#posts").innerHTML = posts.map((p) => {
+    const begins = p.blocks.find((b) => b.kind === "p")?.spans.map((x) => x.text).join("") ?? "";
+    return `<button class="post-row${p.fresh ? " fresh" : ""}" type="button" data-post="${esc(p.id)}"><span class="grow"><span class="when">${esc(postDay(p.date))}${p.fresh ? `<span class="tier new">${t`New`}</span>` : ""}</span>`
+      + `<b dir="${dirOf(p.lang)}">${esc(p.title)}</b>${begins ? `<span class="ex" dir="${dirOf(p.lang)}">${esc(begins)}</span>` : ""}</span><svg class="i chev"><use href="#i-chevron"/></svg></button>`;
+  }).join("");
+}
+async function loadPosts() {
+  posts = (await act("posts").catch(() => null)) ?? [];
+  drawPosts();
+}
+
+/** Settings' News card (the newest post's title, a New while one hasn't been shown), and the post to bring up now. */
+function renderPosts() {
+  const n = S.posts ?? null; // null: none for this device, or a core without them
+  section("posts", [n?.at, n?.count, n?.fresh, n?.latest], () => {
+    $("#news-group").hidden = !n;
+    if (!n) return;
+    $("#news-latest").textContent = n.latest.title;
+    $("#news-latest").dir = dirOf(n.latest.lang);
+    $("#news-meta").textContent = `${postDay(n.latest.date)} · ${n.count === 1 ? t`${n.count} post` : t`${n.count} posts`}`;
+    $("#news-new").hidden = !n.fresh;
+    if (openSheet === "news") void loadPosts(); // a newer feed, with the list open
+  });
+  // by itself: signed in, nothing else on screen, under way or about to be said (the device not looked at yet: Reduce
+  // Motion's notice may follow), and not as the window's only just opened
+  const up = n?.popup;
+  if (!up || postOpen || postsClosed.has(up.id) || S.auth?.stage !== "ready" || S.busy || S.restoring || openSheet || verOpen || performance.now() < 1500) return;
+  if (S.motion && (S.motion.notice || (!S.motion.device && S.motion.chosen === null))) return;
+  if (document.querySelector(".modal.on, .overlay.on")) return;
+  showPost(up);
 }
 
 // ── The relay's setup, step by step ────────────────────────────────────────────────────────
@@ -2336,6 +2501,11 @@ document.addEventListener("click", async (e) => {
     return btn.dataset.arg === undefined ? act(btn.dataset.act) : act(btn.dataset.act, btn.dataset.arg);
   }
   if (btn.dataset.open) return fh.open(btn.dataset.open);
+  if (btn.hasAttribute("data-play")) return playVideo(btn); // a post's video
+  if (btn.dataset.post) {
+    const p = posts.find((x) => x.id === btn.dataset.post); // Settings → News: one of its posts
+    return p && showPost(p);
+  }
   if (btn.dataset.copy) {
     act("copy", btn.dataset.copy);
     return flash(btn, icon("check"));
@@ -2405,6 +2575,11 @@ document.addEventListener("click", async (e) => {
     case "loc-check": return locationsClicked(), act("checkServers", true); // the Locations' head: which answer here, looked at again now
     case "open-settings": case "account": return showSheet("settings");
     case "open-logs": return showSheet("logs");
+    case "open-news": return showSheet("news");
+    case "post-close": return closePost();
+    case "post-go": // its button: the site it's for, and the post's been shown
+      if (postOpen?.url) void fh.open(postOpen.url);
+      return closePost();
     case "copy-logs": return (await act("copyLogs")) && flash(btn, t`${icon("check")}Copied`);
     case "share": return act("setShare", !S.settings.share);
     case "smart-dns": return act("setSmartDns", !S.settings.smartDns);
@@ -2634,6 +2809,7 @@ document.addEventListener("keydown", (e) => {
     if ($("#add-modal").classList.contains("on")) return $("#add-modal").classList.remove("on");
     if ($("#low-modal").classList.contains("on")) return $("#low-modal").classList.remove("on");
     if (pickerOn()) return closePicker();
+    if (postOpen) return closePost(); // one of the news: under any other dialog, over its list
     if (openSheet) return closeSheet();
     if (verOpen) return toggleVer(false);
     if ($("#update-tip").classList.contains("on") && document.activeElement !== $("#search")) return closeTip();

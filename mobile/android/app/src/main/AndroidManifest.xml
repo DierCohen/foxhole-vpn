@@ -8,6 +8,8 @@
     <queries>
         <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent>
         <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LEANBACK_LAUNCHER" /></intent>
+        <!-- what this device has for a browser: on most TVs, Android's own stand-in for one, which opens nothing (ui/Links.kt) -->
+        <intent><action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.BROWSABLE" /><data android:scheme="https" /></intent>
     </queries>
 
     <uses-permission android:name="android.permission.INTERNET" />

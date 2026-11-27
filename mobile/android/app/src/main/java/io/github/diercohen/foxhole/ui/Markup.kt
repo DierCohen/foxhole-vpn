@@ -94,8 +94,9 @@ private const val PDI = "\u2069"
 /**
  * The words' markup as styled text: <b> and <strong> bold, <em> and <i> italic, <s> struck through, <code> and <kbd> monospace in a box,
  * <br> a new line, and a <button>, <a> or <span class="link"> a pill that `onTap` hears (null: no link in the text).
- * A pill doesn't break across lines, as the window's (white-space: nowrap). `taps`, if given, gets each pill's, and the
- * text marks where each one is ("tap" annotations: its place there).
+ * A pill doesn't break across lines, as the window's (white-space: nowrap), unless `wrapPills`: a post's links are
+ * words of its sentences, some of them long (style.css .notes.post .link). `taps`, if given, gets each pill's, and
+ * the text marks where each one is ("tap" annotations: its place there).
  */
 fun markup(
   html: String,
@@ -104,6 +105,7 @@ fun markup(
   onTap: ((Tap) -> Unit)?,
   bold: SpanStyle = SpanStyle(fontWeight = FontWeight(650)),
   taps: MutableList<Tap>? = null,
+  wrapPills: Boolean = false,
 ): AnnotatedString = buildAnnotatedString {
   data class Open(val tag: String, val tap: Tap?, val bg: Bg?, val styleAt: Int, val start: Int, val iso: Boolean = false)
   val open = ArrayList<Open>()
@@ -111,7 +113,7 @@ fun markup(
   fun inPill() = open.any { it.bg == Bg.PILL }
   fun text(s: String) {
     var t = unescape(s)
-    if (open.isNotEmpty() && inPill()) t = t.replace(' ', ' ')
+    if (!wrapPills && open.isNotEmpty() && inPill()) t = t.replace(' ', '\u00a0')
     append(t)
   }
   for (m in TAG.findAll(html)) {
@@ -200,15 +202,16 @@ fun Rich(
   style: TextStyle = baseText(),
   maxLines: Int = Int.MAX_VALUE,
   bold: Color = Color.Unspecified,
+  wrapLinks: Boolean = false, // a link's words break across lines like the words around it (markup's wrapPills)
   onTap: (Tap) -> Unit = {},
 ) {
   val p = LocalPalette.current
   val tv = LocalTv.current
   val tap by rememberUpdatedState(onTap)
   val pill = SpanStyle(fontWeight = FontWeight(650), color = p.ink2)
-  val taps = remember(html, p.ink2, bold, tv) { ArrayList<Tap>() }
-  val text = remember(html, p.ink2, bold, tv) {
-    markup(html, Mono, pill, if (tv) null else ({ t: Tap -> tap(t) }), SpanStyle(fontWeight = FontWeight(650), color = bold), taps)
+  val taps = remember(html, p.ink2, bold, tv, wrapLinks) { ArrayList<Tap>() }
+  val text = remember(html, p.ink2, bold, tv, wrapLinks) {
+    markup(html, Mono, pill, if (tv) null else ({ t: Tap -> tap(t) }), SpanStyle(fontWeight = FontWeight(650), color = bold), taps, wrapLinks)
   }
   var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
   val size = if (style.fontSize == TextUnit.Unspecified) 14.sp else style.fontSize
@@ -233,7 +236,9 @@ fun Rich(
           val last = l.getLineForOffset((r.end - 1).coerceAtLeast(r.start))
           for (line in first..last) {
             val s = maxOf(r.start, l.getLineStart(line))
-            val e = minOf(r.end, l.getLineEnd(line))
+            // to the line's last letter: with the space it broke at, the range's box takes in the next line's start too,
+            // and a link broken across lines (a post's) had its first line's box from the words' edge
+            val e = minOf(r.end, l.getLineEnd(line, visibleEnd = true))
             if (e <= s) continue
             val box = l.getPathForRange(s, e).getBounds()
             val mid = (l.getLineTop(line) + l.getLineBottom(line)) / 2f
@@ -260,7 +265,7 @@ fun Rich(
         val t = taps.getOrNull(r.item.toInt()) ?: continue
         if (r.start >= l.layoutInput.text.length) continue
         val line = l.getLineForOffset(r.start)
-        val end = minOf(r.end, l.getLineEnd(line))
+        val end = minOf(r.end, l.getLineEnd(line, visibleEnd = true)) // its first line's part, where it's on more than one
         if (end <= r.start) continue
         val box = l.getPathForRange(r.start, end).getBounds()
         val h = pillHeight()

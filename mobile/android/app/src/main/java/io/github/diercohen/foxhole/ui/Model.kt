@@ -180,10 +180,74 @@ data class RelayTest(
 /** A run of the update's notes, as GitHub set it (update.ts Span). */
 @Immutable data class Span(val text: String, val code: Boolean, val b: Boolean, val i: Boolean, val s: Boolean, val href: String?)
 
-/** A heading, paragraph, list item or code block of the notes (update.ts Block). */
-@Immutable data class Block(val kind: String, val depth: Int, val mark: String, val spans: List<Span>)
+/**
+ * A heading, paragraph, list item or code block of the notes (update.ts Block). A post's (news.ts) may be a picture
+ * too ("img": `src` which, by its SHA-256, `alt` what it shows, `w` by `h` pixels, `href` where a tap on it goes), or a
+ * video ("video": on `site` its `id`, `href` its page, `src` its poster if it has one).
+ */
+@Immutable
+data class Block(
+  val kind: String,
+  val depth: Int,
+  val mark: String,
+  val spans: List<Span>,
+  val src: String? = null,
+  val alt: String? = null,
+  val w: Int = 0,
+  val h: Int = 0,
+  val href: String? = null,
+  val site: String? = null,
+  val id: String? = null,
+) {
+  companion object {
+    fun list(a: JSONArray?): List<Block> = a.map { b ->
+      Block(
+        b.optString("kind"), b.optInt("depth"), b.optString("mark"),
+        b.optJSONArray("spans").map { s -> Span(s.optString("text"), s.optBoolean("code"), s.optBoolean("b"), s.optBoolean("i"), s.optBoolean("s"), s.str("href")) },
+        b.str("src"), b.str("alt"), b.optInt("w"), b.optInt("h"), b.str("href"), b.str("site"), b.str("id"),
+      )
+    }
+  }
+}
 
 @Immutable data class Notes(val version: String, val blocks: List<Block>)
+
+/**
+ * A post of Foxhole's news as a screen shows it (news.ts PostView): its day ("2026-11-28"), the language its words are
+ * in (the reader's, where the post has it), its description's blocks, its button's words and where it goes (none:
+ * null), the other button's words where "Close" isn't it, and whether it's been shown here yet (`fresh`: not).
+ */
+@Immutable
+data class Post(
+  val id: String,
+  val date: String,
+  val lang: String,
+  val title: String,
+  val blocks: List<Block>,
+  val submit: String?,
+  val url: String?,
+  val close: String?,
+  val fresh: Boolean,
+) {
+  /** Its words run right to left (Persian's), whichever way the screens' do. */
+  val rtl: Boolean get() = lang == "fa"
+
+  /** How it begins: its first paragraph's words, for the list. */
+  val begins: String get() = blocks.firstOrNull { it.kind == "p" }?.spans?.joinToString("") { it.text }.orEmpty().replace('\n', ' ')
+
+  companion object {
+    fun of(o: JSONObject) = Post(
+      o.optString("id"), o.optString("date"), o.optString("lang", "en"), o.optString("title"), Block.list(o.optJSONArray("blocks")),
+      o.str("submit")?.ifEmpty { null }, o.str("url")?.ifEmpty { null }, o.str("close")?.ifEmpty { null }, o.optBoolean("fresh"),
+    )
+  }
+}
+
+/**
+ * The news in the state (news.ts NewsState): when the feed was issued, how many posts there are for this device and how
+ * many of them not shown yet, the newest (its day and title: Settings' card), and the one to bring up now.
+ */
+@Immutable data class Posts(val at: String, val count: Int, val fresh: Int, val latest: Post?, val popup: Post?)
 
 @Immutable
 data class Update(
@@ -204,6 +268,8 @@ data class Update(
 data class State(
   val version: String,
   val news: String?,
+  /** Foxhole's news (news.ts): null while there are none for this device, and from a core without them. */
+  val posts: Posts?,
   /** Reduce Motion (motion.ts MotionView): null from a core without it. */
   val motion: MotionState?,
   /** The cards' badges (src/badges.ts), by card ("shield", "split"): "new" or "updated", till clicked 5 times or 2 weeks have gone by. */
@@ -289,6 +355,7 @@ data class State(
       return State(
         version = o.optString("version"),
         news = o.str("news"),
+        posts = o.obj("posts")?.let { n -> Posts(n.optString("at"), n.optInt("count"), n.optInt("fresh"), n.obj("latest")?.let(Post::of), n.obj("popup")?.let(Post::of)) },
         motion = o.obj("motion")?.let { m ->
           MotionState(m.optBoolean("reduced"), if (m.has("chosen") && !m.isNull("chosen")) m.optBoolean("chosen") else null, m.str("why"), m.str("notice"), m.obj("device") != null)
         },
@@ -299,11 +366,7 @@ data class State(
             u.optString("version"), u.optBoolean("auto"), u.str("phase"), if (u.isNull("progress")) null else u.optInt("progress"),
             u.str("via"), u.optBoolean("ready"), u.err("error"), u.str("file"),
             u.optJSONArray("notes")?.map { n ->
-              Notes(n.optString("version"), n.optJSONArray("blocks").map { b ->
-                Block(b.optString("kind"), b.optInt("depth"), b.optString("mark"), b.optJSONArray("spans").map { s ->
-                  Span(s.optString("text"), s.optBoolean("code"), s.optBoolean("b"), s.optBoolean("i"), s.optBoolean("s"), s.str("href"))
-                })
-              })
+              Notes(n.optString("version"), Block.list(n.optJSONArray("blocks")))
             },
           )
         },

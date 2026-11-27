@@ -963,6 +963,67 @@ code { padding: 1px 6px; border-radius: 6px; background: rgba(255, 255, 255, 0.0
 .notes code { font: 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; padding: 1px 5px; border-radius: 5px; background: rgba(255, 255, 255, 0.08); }
 .notes pre { white-space: pre-wrap; padding: 8px 10px; border-radius: 8px; background: rgba(255, 255, 255, 0.06); }
 .notes pre code { padding: 0; background: none; }
+
+/* ── Foxhole's news (app.js showPost, drawPosts; news.ts): a post's dialog, and Settings → News ─────────────────────
+   A post reads in its own language's direction (its dir, set with it), whichever the window's is. Its words take the
+   room the window has: the title and the buttons stay, the words between them scroll. */
+#post-modal .box { width: min(540px, calc(100% - 40px)); max-height: calc(100dvh - 40px); padding-top: 24px; gap: 12px; }
+.modal p.kicker { display: flex; align-items: center; justify-content: center; gap: 7px; font-size: 11px; font-weight: 700; line-height: 1.2; letter-spacing: 0.12em; text-transform: uppercase; color: #ffb27a; }
+.kicker .i { width: 15px; height: 15px; }
+.kicker #post-date { font-weight: 600; letter-spacing: 0.02em; text-transform: none; color: var(--ink-3); }
+.kicker #post-date::before { content: "·"; margin-inline-end: 7px; }
+#post-title { line-height: 1.3; overflow-wrap: anywhere; }
+.notes.post { flex: 0 1 auto; min-height: 60px; max-height: none; padding: 2px 0; padding-inline-end: 6px; font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
+#post-body[dir="ltr"] { direction: ltr; text-align: left; }
+#post-body[dir="rtl"] { direction: rtl; text-align: right; }
+.notes.post > * + * { margin-top: 10px; }
+.notes.post > .li + .li { margin-top: 4px; }
+.notes.post :is(p, .li) { padding-left: 0; padding-inline-start: calc(var(--d, 0) * 1.1em); }
+.notes.post :is(p, .li, h4) { white-space: pre-line; } /* a line's end written in the words (markdown.ts: two spaces, or a \) ends the line here too */
+.notes.post h4 { font-size: 15px; }
+.notes.post > * + h4 { margin-top: 16px; }
+.notes.post .link { white-space: normal; }
+/* a picture, at its own shape from the start (the feed has its size): the words don't jump as it comes */
+.pic { position: relative; display: block; width: min(100%, calc(var(--w) * 1px), calc(340px * var(--w) / var(--h))); aspect-ratio: var(--w) / var(--h); margin-inline: auto; padding: 0; border: 0; border-radius: 12px; overflow: hidden;
+  color: inherit; font: inherit; background: rgba(255, 255, 255, 0.05); box-shadow: inset 0 0 0 1px var(--line); }
+.pic img, .video img { display: block; width: 100%; height: 100%; object-fit: cover; animation: still-in 0.35s ease-out both; }
+:is(.pic, .video .play).wait { background: linear-gradient(90deg, rgba(255, 255, 255, 0.04) 0%, rgba(255, 255, 255, 0.1) 50%, rgba(255, 255, 255, 0.04) 100%) 0 0 / 200% 100%; animation: shimmer 1.6s linear infinite; }
+.pic.none { display: grid; place-items: center; aspect-ratio: auto; min-height: 56px; padding: 12px 16px; font-size: 12.5px; color: var(--ink-3); text-align: center; } /* it didn't come: what it shows, in words */
+button.pic { cursor: pointer; transition: box-shadow 0.25s; }
+button.pic:hover { box-shadow: inset 0 0 0 1px var(--line-2), 0 14px 34px -18px var(--fox); }
+/* a video: its poster and a play button, till that's pressed; then YouTube's or Aparat's own player in their place */
+.video { position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 12px; overflow: hidden; background: #0b0912; box-shadow: inset 0 0 0 1px var(--line); }
+.video .play { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; display: grid; place-items: center; cursor: pointer; color: #fff; font: inherit;
+  background: radial-gradient(120% 90% at 50% 40%, rgba(255, 122, 26, 0.22), rgba(255, 61, 110, 0.08) 45%, transparent 75%), #0b0912; }
+.video .play img { position: absolute; inset: 0; }
+.video .play::before { content: ""; position: absolute; inset: 0; z-index: 1; background: linear-gradient(180deg, rgba(7, 6, 12, 0.05), rgba(7, 6, 12, 0.45)); transition: opacity 0.3s; }
+.video .play:hover::before { opacity: 0.6; }
+.video .knob { position: relative; z-index: 2; width: 62px; height: 62px; border-radius: 50%; display: grid; place-items: center; background: linear-gradient(135deg, var(--fox), var(--fox-2));
+  box-shadow: 0 16px 40px -10px rgba(0, 0, 0, 0.8), inset 0 1px 0 rgba(255, 255, 255, 0.4); transition: transform 0.4s var(--spring); }
+.video .play:hover .knob { transform: scale(1.08); }
+.video .knob .i { width: 26px; height: 26px; margin-left: 3px; stroke: none; }
+.video .site { position: absolute; z-index: 2; top: 10px; inset-inline-start: 10px; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; letter-spacing: 0.02em; color: #fff; background: rgba(7, 6, 12, 0.62); }
+.video iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #000; }
+.notes.post .video-cap { display: flex; align-items: baseline; justify-content: space-between; gap: 6px 12px; flex-wrap: wrap; margin-top: 6px; padding: 0; font-size: 12.5px; color: var(--ink-3); }
+.notes.post .video-cap .link { margin-inline-start: auto; }
+.video-cap .link .i { width: 13px; height: 13px; margin-inline-end: 5px; vertical-align: -2px; }
+.notes.post .video-note { margin-top: 4px; padding: 0; font-size: 12px; color: var(--ink-3); }
+#post-modal .actions { flex-wrap: wrap-reverse; }
+#post-modal .actions .btn { flex: 1 1 auto; height: auto; min-height: 42px; padding-block: 8px; white-space: normal; overflow-wrap: anywhere; }
+/* Settings' card, in the fox's colors whichever the phase; the list */
+.news-card { --a1: #ff7a1a; --a2: #ff3d6e; width: 100%; cursor: pointer; }
+.posts { display: flex; flex-direction: column; gap: 8px; }
+.post-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 13px 12px 13px 16px; border: 0; border-radius: 16px; text-align: start; color: var(--ink); font: inherit; cursor: pointer;
+  background: rgba(255, 255, 255, 0.035); box-shadow: inset 0 0 0 1px var(--line); transition: background 0.2s, box-shadow 0.2s; }
+.post-row:hover { background: rgba(255, 255, 255, 0.07); box-shadow: inset 0 0 0 1px var(--line-2); }
+.post-row.fresh { background: rgba(255, 122, 26, 0.07); box-shadow: inset 0 0 0 1px rgba(255, 122, 26, 0.3); }
+.post-row .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.post-row .when { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--ink-3); }
+.post-row .when .tier.new { position: static; }
+.post-row b { font-size: 14.5px; font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
+.post-row .ex { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 12.5px; line-height: 1.5; color: var(--ink-3); overflow-wrap: anywhere; }
+.post-row .chev { flex: none; color: var(--ink-3); transition: transform 0.4s var(--spring), color 0.3s; }
+.post-row:hover .chev { transform: translateX(calc(3px * var(--x))); color: var(--ink); }
 #manual-modal code { overflow-wrap: anywhere; }
 .lock-orb { width: 66px; height: 66px; margin: 0 auto 2px; border-radius: 22px; display: grid; place-items: center; color: #fff;
   background: linear-gradient(135deg, var(--amber), var(--fox) 55%, var(--fox-2));
@@ -1245,7 +1306,7 @@ kbd { font-family: var(--mono); font-size: 12px; padding: 1px 6px; border-radius
 :root[data-motion="still"] :is(.modal:not(.on), .overlay:not(.on)) :is(.spin, .orbit) { animation: none !important; }
 :root[data-motion="still"] :is(.blob, .embers, .noise, .ring.glow, .shock, .fox3d, .zzz), :root[data-motion="still"] .orb::before, :root[data-motion="still"] .spot::after { display: none !important; }
 :root[data-motion="still"] .orb-wrap { transform: none; }
-:root[data-motion="still"] :is(.row, .card, .btn, .chip, .icon-btn, .mini, .chip-btn, .via, .orb, .toast-go):hover, :root[data-motion="still"] .card.link:hover .chev { transform: none; }
+:root[data-motion="still"] :is(.row, .card, .btn, .chip, .icon-btn, .mini, .chip-btn, .via, .orb, .toast-go):hover, :root[data-motion="still"] :is(.card.link, .post-row):hover .chev, :root[data-motion="still"] .video .play:hover .knob { transform: none; }
 :root[data-motion="still"] .toast { background: rgba(16, 12, 26, 0.96); transform: translate(-50%, 0); }
 :root[data-motion="still"] .overlay { background: radial-gradient(900px 600px at 50% 30%, rgba(255, 122, 26, 0.1), transparent 70%), rgb(7, 6, 12); }
 :root[data-motion="still"] .modal .box { background: linear-gradient(160deg, rgb(38, 30, 56), rgb(17, 14, 28)); }
@@ -1365,7 +1426,7 @@ html[lang="ru"] { --font: Vazirmatn, Golos, "Golos Latin", var(--system-font); }
 [dir="rtl"] :is(input:not([dir]), textarea) { direction: ltr; }
 [dir="rtl"] input:placeholder-shown { direction: rtl; }
 [dir="rtl"] .search input { padding-left: 14px; padding-right: 40px; }
-[dir="rtl"] svg:has(> use[href="#i-chevron"]) { scale: -1 1; }
+[dir="rtl"] svg:has(> use:is([href="#i-chevron"], [href="#i-news"])) { scale: -1 1; } /* the megaphone speaks the way the words run */
 /* the sheets come in from the left; in a narrow window (below), up from the bottom as before */
 [dir="rtl"] .sheet { right: auto; left: 14px; transform: translateX(calc(-100% - 40px)) scale(0.98);
   box-shadow: 30px 0 90px -30px rgba(0, 0, 0, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.07), inset 0 0 0 1px rgba(255, 255, 255, 0.06); }

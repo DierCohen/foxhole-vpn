@@ -27,6 +27,21 @@ class MarkupTest {
     assertEquals("Sign in", plain(button.inner).trim())
   }
 
+  /** A pill stays on one line (its spaces don't break); a post's link is words of its sentence, and breaks with them. */
+  @Test
+  fun aPostsLinkBreaksWithItsWords() {
+    val html = """See <span class="link" data-open="https://example.com/">the whole of it here</span> now"""
+    val mono = androidx.compose.ui.text.font.FontFamily.Monospace
+    val pill = androidx.compose.ui.text.SpanStyle()
+    val taps = ArrayList<Tap>()
+    val whole = markup(html, mono, pill, null, taps = taps).text
+    val broken = markup(html, mono, pill, null, wrapPills = true).text
+    assertTrue(whole, "the\u00a0whole\u00a0of\u00a0it\u00a0here" in whole)
+    assertTrue(broken, "the whole of it here" in broken)
+    assertTrue(whole.startsWith("See ") && whole.endsWith(" now")) // the words around it break as ever
+    assertEquals("https://example.com/", taps.single().open)
+  }
+
   @Test
   fun keepsVoidTagsAndNesting() {
     val p = parseHtml("""<p>One<br>two <span class="link" data-wifi>Show the name</span>.</p>""").single() as El

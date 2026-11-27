@@ -113,6 +113,7 @@ through `FoxholeModule.kt` today, straight to the Kotlin client after this.
 | Shield | `#sheet-shield` (`renderShield`) |
 | Settings | `#sheet-settings` (`renderSettings`, `renderNet`, `renderDisguise`, `renderTrust`, `renderAccounts`), `#wifi-modal` (`askWifi`), `#trust-modal`, `#relaywait-modal` (`relayPanel`, `relayWait`), `#tvsend-modal` (`tvSendOpen`), `#add-modal`, `#logout-modal` |
 | Data, Logs | `#sheet-data`, `#sheet-logs` |
+| News | `#news-group` (`renderPosts`: Settings' card, and the post that comes up by itself), `#sheet-news` (`loadPosts`, `drawPosts`), `#post-modal` (`showPost`, `postBlock`, `fillPics`, `closePost`) |
 | Other dialogs | `#notes-modal` (`showNotes`, `noteBlock`), `#update-modal` (`startUpdate`), `#offline-modal` (`renderOffline`), `#unentitled-modal` (`renderEntitled`), `#low-modal`, `#notice-modal` (`renderNotice`), `#relaytest-modal` (`renderRelayTest`), `renderNews`, `renderSwitched` |
 
 Where phones and TVs differ:
@@ -304,6 +305,18 @@ What phase 9 found:
   and release notes that scroll take the remote's focus, Up and Down scrolling them before moving on. The Firefox VPN
   dialog is taller than a TV's screen: it scrolls to its buttons, as the remote starts there, where the window's cuts
   them off.
+- **Foxhole's news** (News.kt; the core's `posts`, `postImages`, `postSeen`) are the window's: Settings' card, the
+  sheet that lists them, and a post's dialog, which comes up by itself once (after Reduce Motion's notice, if that's
+  due) and reads in its own language's direction. Its pictures come from the core as the window's do. A video isn't
+  played in the app: its poster and play button open the video's own page (`Links.web`: YouTube's or Aparat's app, or
+  the browser). The app is outside its own VPN, so a player inside it couldn't reach YouTube where that's blocked,
+  while the video's app or the browser goes through the VPN in whole-system mode. The dialog's words scroll between
+  its title and its buttons (`PostBox`, in the room `Frame` gives: `LocalRoom`); in a window too short to leave them
+  60 dp, the box scrolls as any dialog's. On a TV the remote starts on the post's words; Down goes to each link,
+  linked picture and video in them as it comes into view, scrolling in between, then to the buttons, and Up the same
+  way back (`remoteScrolls` with the words' `Stops`: Compose's own search never goes from a focused box to what's in
+  it). Most TVs have no browser, only Android TV's stand-in for one, which opens nothing: `Links.web` tells, the post
+  stays open, and it shows the address and its QR code (the core's `postQr`) for a phone's camera.
 
 ## Open decisions (defaults until decided)
 

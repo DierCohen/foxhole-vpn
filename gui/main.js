@@ -18,6 +18,7 @@ import { FULL_DISK_ACCESS } from "./dist/profile.js";
 import { useFastlyFallback } from "./dist/dns.js";
 import { saveDesktopApp } from "./dist/fxalogin.js";
 import { closeSignIn, openSignIn, signInWords } from "./signinwindow.js";
+import { frameRouter, guardFrames } from "./videoframes.js";
 
 // Two copies would fight over the proxy's port and the routes: a second one only brings up the first.
 if (!app.requestSingleInstanceLock()) process.exit(0);
@@ -41,7 +42,7 @@ const LINKS = {
 // What the window may ask for: the Controller's actions, nothing else of it
 const ACTIONS = new Set([
   "state", "power", "connect", "disconnect", "toggleGlobal", "submitPassword", "cancelPassword", "retryOffline", "cancelOffline", "connectAnyway",
-  "setShare", "setLang", "setSmartDns", "allowRouter", "setPort", "setLogin", "setRelay", "checkRelay", "closeRelayTest", "relaySetup", "openSettings", "openSplit", "appIcons", "traffic", "hideSite", "setCounting", "motionEnv", "setReduceMotion", "motionNoticeSeen", "setSplitDefault", "setSmart", "checkSite", "shareOpen", "importCheck", "importSettings", "newsShown", "badgesSeen", "badgeClicked", "setNetRule", "addRule", "toggleRule", "removeRule",
+  "setShare", "setLang", "setSmartDns", "allowRouter", "setPort", "setLogin", "setRelay", "checkRelay", "closeRelayTest", "relaySetup", "openSettings", "openSplit", "appIcons", "traffic", "hideSite", "setCounting", "motionEnv", "setReduceMotion", "motionNoticeSeen", "setSplitDefault", "setSmart", "checkSite", "shareOpen", "importCheck", "importSettings", "newsShown", "posts", "postImages", "postSeen", "badgesSeen", "badgeClicked", "setNetRule", "addRule", "toggleRule", "removeRule",
   "setBlockList", "addBlockRule", "toggleBlockRule", "removeBlockRule", "setYoutubeAds",
   "logs", "copy", "copyLogs", "openFirefox", "copySnippet", "reloadList", "checkServers", "setSort",
   "addAccount", "useAccount", "removeAccount", "refreshAccounts", "avatars", "dismissLow", "retrySignIn", "checkEntitled", "tvWait", "tvFind", "tvSend", "showWifiName", "phoneOpen",
@@ -179,6 +180,9 @@ app.whenReady().then(() => {
     if (done) return;
     e.preventDefault();
     win.hide();
+    // a post's video playing stops with it (app.js stopVideos): closed, the window shouldn't go on sounding from the
+    // tray. Minimized or behind another window it plays on, as someone following its steps there has it
+    void win.webContents.executeJavaScript('document.dispatchEvent(new Event("foxhole-closed"))').catch(() => {});
     if (told || process.platform === "darwin" || !Notification.isSupported()) return;
     told = true;
     const t = foxholeWords(controller.state().settings.lang);
@@ -186,6 +190,10 @@ app.whenReady().then(() => {
   });
   // come back to (from Firefox, where the VPN's turned on for the account): whether it has been, looked at now
   for (const back of ["focus", "show"]) win.on(back, () => controller.backInView());
+  // a video in one of the news' posts plays in YouTube's or Aparat's player, in a frame (videoframes.js): what it may do
+  guardFrames(win.webContents.session, `${REPO_URL}/`);
+  // and nothing of it past the proxy: WebRTC's UDP goes by no proxy, and would tell the player this network's address
+  win.webContents.setWebRTCIPHandlingPolicy("disable_non_proxied_udp");
   void win.loadFile(here("renderer/index.html"));
 
   // Firefox VPN blocked here, no relay yet: what Relay is, and its setup (the Locations' "What's Relay?")
@@ -218,6 +226,10 @@ app.whenReady().then(() => {
   let asked = null; // the sign-in or password popup it was brought up for, the same way
   let offered = 0; // the last message with a button (blocked here) a notification was shown for: once each
   let offeredNote = null; // and that notification, held: one collected as garbage loses its click (Windows)
+  // a post's video comes through the VPN while it's on (videoframes.js), at the proxy's port for the window, where
+  // YouTube isn't taken over (Shield's YouTube switch). Not through the relay: its proxy opens HTTPS with Foxhole's
+  // own certificate, which the window needn't trust, and a video is more than it carries
+  const routeFrames = frameRouter(win.webContents.session);
   controller.on("change", () => {
     timer ??= setTimeout(() => {
       timer = null;
@@ -226,6 +238,7 @@ app.whenReady().then(() => {
       win.webContents.send("state", state);
       tray.update();
       badge.update(state);
+      routeFrames(state.relayOn ? null : (controller.frameVia() ?? null));
       // The password popup or a sign-in, asked for from the tray: they're in the window. Once each: brought up on each
       // state, it came back each second that it was hidden or minimized, and the user couldn't get to another window
       // while it couldn't get the VPN's token. Its tries again (checking) aren't a new one; signed in, the next is.
@@ -265,8 +278,11 @@ app.whenReady().then(() => {
     }, 150);
   });
 
+  // from the window's own page only: not from a frame in it (a post's video), which has no way to ask anyway (the
+  // preload is the page's alone)
+  const mine = (e) => e.sender === win.webContents && e.senderFrame === win.webContents.mainFrame;
   ipcMain.handle("act", (e, name, ...args) => {
-    if (e.sender !== win.webContents || !(ACTIONS.has(name) || ["restartToUpdate", "relaunch", "update", "installUpdateFile", "showUpdateFile", "autostart"].includes(name))) throw new Error(`no such action: ${name}`);
+    if (!mine(e) || !(ACTIONS.has(name) || ["restartToUpdate", "relaunch", "update", "installUpdateFile", "showUpdateFile", "autostart"].includes(name))) throw new Error(`no such action: ${name}`);
     // with no argument, only asks; null: this copy can't
     if (name === "autostart") return autostart && (args.length && autostart.set(args[0] === true), autostart.on());
     if (name === "update") return updater.update(); // resolves once the new version is ready (true) or the try failed
@@ -278,10 +294,11 @@ app.whenReady().then(() => {
     if (name === "toggleGlobal") return controller.setMode();
     return name === "restartToUpdate" ? restartToUpdate() : controller[name](...args);
   });
-  // a named link, or a page of the repo (the update's notes link its pull requests)
-  // a named link, a page of the repo, or Telegram's own link to this computer's proxy (the proxy card's button)
-  const link = (which) => LINKS[which] ?? (typeof which === "string" && (which.startsWith(`${REPO_URL}/`) || TELEGRAM.test(which)) ? which : null);
-  ipcMain.handle("open", (e, which) => e.sender === win.webContents && link(which) && shell.openExternal(link(which)));
+  // a named link, a page of the repo (the update's notes link its pull requests), Telegram's own link to this computer's
+  // proxy (the proxy card's button), or an address one of the news' posts links (its signed feed's: its button's, a
+  // link in its words, a video's page)
+  const link = (which) => LINKS[which] ?? (typeof which === "string" && (which.startsWith(`${REPO_URL}/`) || TELEGRAM.test(which) || controller.newsLink(which)) ? which : null);
+  ipcMain.handle("open", (e, which) => mine(e) && link(which) && shell.openExternal(link(which)));
 
   // Shutting down or restarting with global mode on: hold it until the routes and DNS are back (Linux, macOS)
   powerMonitor.on("shutdown", (e) => {

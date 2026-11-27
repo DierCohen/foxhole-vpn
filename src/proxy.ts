@@ -8,7 +8,7 @@ import { red, verbose } from "./ui.js";
 import { log, logCounted } from "./log.js";
 import { route, splitOn, appsOn, probeOn, pushOn, countryOf, currentSplit, type Via } from "./split.js";
 import { blocked, blockerOn } from "./blocker.js";
-import { serveYoutube, takesOver, youtubeHere, TAKEN_OVER } from "./youtube.js";
+import { asIs, serveYoutube, takesOver, youtubeHere, TAKEN_OVER } from "./youtube.js";
 import { track, save as saveTraffic } from "./traffic.js";
 import { filterAddress, learnBlocked, listsVia, refreshLists, type Try } from "./smart.js";
 import { appFor } from "./apps.js";
@@ -1348,6 +1348,8 @@ async function handleHttp(socket: net.Socket, conn: Connection, first: Buffer, l
 
 export interface ProxyHandle {
   port: number;
+  /** The port Foxhole's own window comes in at (startProxy's `own`); 0: there's none. */
+  own: number;
   close(): Promise<void>;
   /** Drops every client connection, so each reconnects the new way (a switch between Firefox VPN and the relay). */
   reset(): void;
@@ -1355,13 +1357,16 @@ export interface ProxyHandle {
 
 /**
  * Starts the local SOCKS5 + HTTP proxy. Resolves once it is listening. `login` gives the
- * username/password a client (by its address) must sign in with, or null for none.
+ * username/password a client (by its address) must sign in with, or null for none. `own`: it listens at a second
+ * port too, of its own choosing and for this device alone, where what comes in is carried as it is (youtube.ts asIs):
+ * the desktop app's window plays the news' videos through it.
  */
 export async function startProxy(
   conn: Connection,
   host = "127.0.0.1",
   port = 1080,
   login: (address: string | undefined) => ProxyLogin | null = () => null,
+  own = false,
 ): Promise<ProxyHandle> {
   // macOS and Windows let 127.0.0.1:port be taken while another program listens on *:port, which then silently
   // loses this computer's connections to us: refuse a port something already answers on
@@ -1369,25 +1374,36 @@ export async function startProxy(
     throw Object.assign(new Error(`port ${port} is already in use by another program (or another Foxhole)`), { code: "EADDRINUSE" });
   }
   const sockets = new Set<net.Socket>();
-  const server = net.createServer((socket) => {
+  const accept = (socket: net.Socket) => {
     sockets.add(socket);
     socket.once("close", () => sockets.delete(socket));
     handleClient(socket, conn, login(socket.remoteAddress)).catch(() => socket.destroy());
-  });
+  };
+  const server = net.createServer(accept);
+  const door = own ? net.createServer((socket) => (asIs.add(socket), accept(socket))) : null;
   return new Promise((resolve, reject) => {
     server.once("error", reject);
-    server.listen(port, host, () => {
+    server.listen(port, host, async () => {
       const addr = server.address() as net.AddressInfo;
+      // the window's port: without it (none to be had) its videos come the way the system has, and the VPN's on all the same
+      const ownPort = !door
+        ? 0
+        : await new Promise<number>((res) => {
+            door.on("error", () => res(0)); // (and whatever it says once it's open: a connection of the window's, lost)
+            door.listen(0, "127.0.0.1", () => res((door.address() as net.AddressInfo).port));
+          });
       listsVia({ host: host === "0.0.0.0" || host === "::" ? "127.0.0.1" : host, port: addr.port }); // smart's new lists come through the VPN
       const tunnel = (h: string, p: number) => ownTunnel(conn, { host: h, port: p });
       useTunnel(tunnel); // Mozilla's calls too, while it runs
       resolve({
         port: addr.port,
+        own: ownPort,
         // server.close() alone waits for every client to hang up, and browsers keep
         // connections open, so drop them (each one's tunnel closes with it).
         close: () =>
           new Promise<void>((res) => {
             server.close(() => res());
+            if (ownPort) door!.close();
             if (tunnelInUse() === tunnel) useTunnel(null); // not a newer proxy's
             for (const s of sockets) s.destroy();
             closeWarm();

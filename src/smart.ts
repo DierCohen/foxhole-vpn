@@ -366,18 +366,40 @@ export function listsVia(proxy: { host: string; port: number } | null): void {
   via = proxy;
 }
 
-/** `url`'s text, through the VPN when connected (else, or failing that, directly); null if neither way gets it. */
-export async function fetchText(url: string): Promise<string | null> {
+/** How much a small file's answer may be: `max` bytes, as sent or unpacked; `within` ms from the asking to its last byte, by each way. */
+export interface FetchLimit {
+  max?: number;
+  within?: number;
+}
+/** A server's answer that it has no such file (404). */
+export const MISSING = Symbol("missing");
+
+/**
+ * What `url` answers, through the VPN when connected (else, or failing that, directly): its bytes; MISSING if its
+ * server says it has none there (a file that isn't published yet: asking another way gets the same); null if neither
+ * way gets an answer, or it's more than `limit` lets it be.
+ */
+export async function fetchAnswer(url: string, limit: FetchLimit = {}): Promise<Buffer | typeof MISSING | null> {
   const { download } = await import("./global.js"); // global.ts imports the proxy, which imports this: only at run time
   for (const proxy of via ? [via, undefined] : [undefined]) {
     try {
-      return (await download(url, proxy)).toString("utf8");
-    } catch {
+      return await download(url, proxy, undefined, 5, { max: limit.max, ...(limit.within && { signal: AbortSignal.timeout(limit.within) }) });
+    } catch (e) {
+      if ((e as { status?: number }).status === 404) return MISSING;
       /* the next way */
     }
   }
   return null;
 }
+
+/** `url`'s bytes, by fetchAnswer's ways; null if neither gets them. */
+export const fetchBytes = async (url: string, limit: FetchLimit = {}): Promise<Buffer | null> => {
+  const got = await fetchAnswer(url, limit);
+  return got === MISSING ? null : got;
+};
+
+/** `url`'s text, by fetchBytes' ways; null if neither gets it. */
+export const fetchText = async (url: string, limit: FetchLimit = {}): Promise<string | null> => (await fetchBytes(url, limit))?.toString("utf8") ?? null;
 
 /** True when `file` was got over a week ago, or never (the one shipped is in use). */
 function stale(file: string): boolean {

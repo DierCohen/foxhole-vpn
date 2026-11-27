@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -230,6 +231,40 @@ object Client {
 
   /** A link outside the app (Links). */
   fun open(which: String) = Links.open(app, which)
+
+  /** A page of the web that a post of Foxhole's news links (Links.web). */
+  fun web(url: String) = Links.web(app, url)
+
+  /** Every post of Foxhole's news for this device, the newest first: Settings → News asks, apart from the state (app.js loadPosts). Null: not got. */
+  suspend fun posts(): List<Post>? = try {
+    (act("posts") as? JSONArray).map(Post::of)
+  } catch (e: ActError) {
+    null
+  }
+
+  /** An address of a post's as a QR code (the core's postQr): what a TV without a browser shows of it. Null: none to show. */
+  suspend fun postQr(url: String): Qr? = try {
+    Qr.of(act("postQr", url) as? JSONObject)?.takeIf { it.size > 0 && it.path.isNotEmpty() }
+  } catch (e: ActError) {
+    null
+  }
+
+  /**
+   * A post's pictures, its videos' posters too, by their SHA-256 (a block's `src`): asked for apart from the state, as
+   * data: URLs, each read to be drawn (News.kt pictureOf), off the main thread. One that didn't come isn't in the answer.
+   */
+  suspend fun postPictures(id: String): Map<String, android.graphics.drawable.Drawable> {
+    val m = try {
+      act("postImages", id) as? JSONObject
+    } catch (e: ActError) {
+      null
+    } ?: return emptyMap()
+    return withContext(Dispatchers.Default) {
+      val read = HashMap<String, android.graphics.drawable.Drawable>()
+      for (sha in m.keys()) pictureOf(m.optString(sha))?.let { read[sha] = it }
+      read
+    }
+  }
 
   private fun json(v: Any?): Any = when (v) {
     null -> JSONObject.NULL

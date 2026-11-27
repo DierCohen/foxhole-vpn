@@ -11,6 +11,7 @@ import { askAgain, askTv, findTvs, parseTvLink, sendToTv, waitForSignIn, TV_PORT
 import { qrSvgPath } from "./dist/qr.js";
 import { SHARE_PORT, serveShare, shareData, shareLink, parseShared, sharedWhat, importPlan } from "./dist/share.js";
 import { newNotice, noticeShown, onHot, refreshHot } from "./dist/hot.js";
+import { newsLink, newsState, onNews, postImages, postList, postSeen, refreshNews } from "./dist/news.js";
 import { badgeClicked, badges, badgesSeen } from "./dist/badges.js";
 import { AlreadySignedIn, FIREFOX, LOW_DATA, authFor, loadAccounts, peekFirefox, saveAccounts, signOut, takeSent, withFirefox, withOwn, withSent, without } from "./dist/accounts.js";
 import { fetchEntitlement, fetchUsage } from "./dist/guardian.js";
@@ -84,6 +85,7 @@ export class Controller extends EventEmitter {
   #conn = null;
   #countries = [];
   #servers = new ServerCheck(() => this.#changed()); // which of the countries' servers answer on this network (servercheck.ts)
+  #newsFailed = false; // the news couldn't be told (#news): said once in the log
   #serversWhere; // the network they were looked at on: its name and this device's address on it
   #blocked = 0; // times vpn.mozilla.org was found blocked here: the window says so (with the relay's setup) as it goes up
   #blockedRegion = false; // the last time, it answered 451: Mozilla refuses this country
@@ -246,6 +248,8 @@ export class Controller extends EventEmitter {
     onRelaySplit((split) => this.#saveSplit(split)); // a bot-check page's "Open it directly"
     onHot(() => this.#changed()); // its notice, for the window to show
     void refreshHot(); // the network's newest fixes (hot.ts), before Mozilla's hosts are needed
+    onNews(() => this.#changed()); // a post to bring up, and Settings → News
+    void refreshNews(); // Foxhole's news (news.ts), as hot.json comes
     void this.#caTrusted().then((ok) => ((this.#caOk = ok), this.#changed()));
     const list = this.reloadList(); // needs no login: ready once the sign-in is
     this.#refreshNet();
@@ -1175,6 +1179,15 @@ export class Controller extends EventEmitter {
   }
 
   /**
+   * The same for the window's own frames (a post's video: videoframes.js), at the proxy's port for them, where YouTube
+   * comes as it is though Shield's YouTube switch is on (proxy.ts startProxy's `own`). None while the VPN's off, or
+   * where the proxy has no such port.
+   */
+  frameVia() {
+    return this.#proxy?.own && this.#active ? { host: "127.0.0.1", port: this.#proxy.own } : undefined;
+  }
+
+  /**
    * The ways an update comes (updater.js, ways.ts updateWays): through Firefox VPN while it's on; else directly, then
    * Firefox VPN opened for it (signed in), then the relay. Relay mode isn't Firefox VPN: its proxy opens HTTPS with
    * foxhole's own certificate, which Node doesn't trust, so there the relay is called itself, last.
@@ -1935,7 +1948,8 @@ export class Controller extends EventEmitter {
   /** Starts the proxy on the current address, and remembers which that is. */
   #startProxy() {
     this.#proxyAt = `${this.#host}:${this.#port}`;
-    return startProxy(this.#conn, this.#host, this.#port, (address) => loginFor(this.#settings, address)); // live: a change applies to the next client
+    // live: a change applies to the next client. A computer's window gets a port of its own (frameVia)
+    return startProxy(this.#conn, this.#host, this.#port, (address) => loginFor(this.#settings, address), !this.#android);
   }
 
   /** Moves a running proxy to the current address and port. Not in global mode: tun2socks is tied to the old one. */
@@ -2383,6 +2397,60 @@ export class Controller extends EventEmitter {
     this.#changed();
   }
 
+  /** Who reads Foxhole's news here (news.ts Reader): in Settings' language, on a phone, a TV or a computer's app. */
+  #reader() {
+    const on = this.#android ? [this.#android.tv ? "tv" : "android"] : ["desktop", { win32: "windows", darwin: "mac" }[process.platform] ?? "linux"];
+    return { lang: this.#settings.lang ?? "en", on };
+  }
+
+  /**
+   * The news as the state has them (news.ts newsState). Whatever goes wrong in them is theirs alone: null, and a line
+   * in the log the first time, where a throw would leave every screen without its state.
+   */
+  #news() {
+    try {
+      return newsState(this.#reader(), () => this.#changed());
+    } catch (e) {
+      if (!this.#newsFailed) log(`news: ${e?.message ?? e}`);
+      this.#newsFailed = true;
+      return null;
+    }
+  }
+
+  /** Foxhole's news, every post for this device, the newest first (news.ts PostView): Settings → News asks for them apart from the state. */
+  posts() {
+    return postList(this.#reader());
+  }
+
+  /** A post's pictures, as data: URLs by the `src` its blocks have (news.ts postImages): those kept here, the rest got now. */
+  postImages(id) {
+    return postImages(id, this.#reader().lang);
+  }
+
+  /** A post was shown, and closed or its button pressed: it doesn't come up again. */
+  postSeen(id) {
+    postSeen(id, this.#reader());
+    this.#changed();
+  }
+
+  /** Whether `url` is an address one of the news' posts links (its button's, a link's, a video's page): what main.js opens of them. */
+  newsLink(url) {
+    return newsLink(url);
+  }
+
+  /**
+   * One of those addresses as a QR code (qr.ts), for a device nothing on which opens it (a TV without a browser): a
+   * phone's camera reads it off the screen. Null for any other address, or one too long for a code.
+   */
+  postQr(url) {
+    if (!newsLink(url)) return null;
+    try {
+      return qrSvgPath(url);
+    } catch {
+      return null;
+    }
+  }
+
   /** The main screen showed these cards' badges (badges.ts): their days start. */
   badgesSeen(cards) {
     badgesSeen(cards);
@@ -2478,6 +2546,9 @@ export class Controller extends EventEmitter {
     return {
       version: VERSION,
       news: newNotice(), // the hot config's notice, till the window has shown it (newsShown)
+      // Foxhole's news (news.ts NewsState): how many posts there are and how many not shown here yet, and the one to
+      // bring up now, in a dialog, till it's closed (postSeen); null while there are none. The rest are asked for (posts)
+      posts: this.#news(),
       // Reduce Motion (motion.ts): whether to draw without animations, 3D or blur, why, and the notice to show once
       motion: motionView(this.#settings.motion, this.#motionSystem ?? systemWas(this.#settings.motion)),
       badges: badges(), // the cards' New and Updated (badges.ts), by card: till clicked 5 times or 2 weeks have gone by

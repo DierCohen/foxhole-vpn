@@ -13,7 +13,7 @@ import { execFile, execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 
 process.env.HOME = process.env.USERPROFILE = mkdtempSync(path.join(os.tmpdir(), "foxhole-home-")); // youtube.json, the CA
-const { editedText, fingerprint, readable, takesOver, useYoutube, youtubeHere, forgetRefusers, onYoutubeNotice, PAGE_SCRIPT } = await import("../dist/youtube.js");
+const { asIs, editedText, fingerprint, readable, takesOver, useYoutube, youtubeHere, forgetRefusers, onYoutubeNotice, PAGE_SCRIPT } = await import("../dist/youtube.js");
 const { startProxy } = await import("../dist/proxy.js");
 const { loadCa, caFiles, CA_NAME } = await import("../dist/mitm.js");
 loadCa();
@@ -64,6 +64,9 @@ useYoutube(() => true, () => true);
 assert.equal(youtubeHere({ remoteAddress: "127.0.0.1" }), true);
 assert.equal(youtubeHere({ remoteAddress: "::ffff:127.0.0.1" }), true);
 assert.equal(youtubeHere({ remoteAddress: "192.168.1.5" }), false, "another device sharing the proxy doesn't trust the certificate");
+const windows = { remoteAddress: "127.0.0.1" };
+asIs.add(windows);
+assert.equal(youtubeHere(windows), false, "Foxhole's own window: it needn't trust it either");
 useYoutube(() => true, () => false);
 assert.equal(youtubeHere({ remoteAddress: "127.0.0.1" }), false, "the certificate not trusted");
 console.log("ok - YouTube's edits: the ad keys renamed (JSON and page strings), Shorts' ads dropped, the page's style and script by its policy, fingerprints");
@@ -100,12 +103,14 @@ const vpn = tls.createServer({ key: readFileSync(path.join(dir, "k.pem")), cert:
   });
 });
 const conn = { server: { hostname: "127.0.0.1", port: await listen(vpn) }, currentPass: async () => ({ token: "t", notBefore: 0, expires: 2 ** 31 }) };
-const proxy = await startProxy(conn, "127.0.0.1", 0);
+const proxy = await startProxy(conn, "127.0.0.1", 0, undefined, true);
+assert.ok(proxy.own && proxy.own !== proxy.port, "a port of its own for Foxhole's window");
+assert.equal((await startProxy(conn, "127.0.0.1", 0).then((p) => (p.close(), p))).own, 0, "only where it's asked for");
 
 /** An HTTP CONNECT to www.youtube.com through the proxy, then TLS as `opts` says: the TLS socket, or the error it ended with. */
-function connect(opts = {}) {
+function connect(opts = {}, port = proxy.port) {
   return new Promise((resolve) => {
-    const raw = net.connect(proxy.port, "127.0.0.1", () => raw.write("CONNECT www.youtube.com:443 HTTP/1.1\r\nHost: www.youtube.com:443\r\n\r\n"));
+    const raw = net.connect(port, "127.0.0.1", () => raw.write("CONNECT www.youtube.com:443 HTTP/1.1\r\nHost: www.youtube.com:443\r\n\r\n"));
     raw.once("data", (d) => {
       assert.match(d.toString(), /^HTTP\/1\.1 200/);
       const t = tls.connect({ socket: raw, servername: "www.youtube.com", ALPNProtocols: ["http/1.1"], ...opts });
@@ -115,9 +120,9 @@ function connect(opts = {}) {
   });
 }
 /** Whole-system mode's way in: SOCKS from tun2socks to an address, YouTube named by the TLS hello alone. */
-function socks() {
+function socks(port = proxy.port) {
   return new Promise((resolve) => {
-    const raw = net.connect(proxy.port, "127.0.0.1", () => raw.write(Buffer.from([5, 1, 0])));
+    const raw = net.connect(port, "127.0.0.1", () => raw.write(Buffer.from([5, 1, 0])));
     raw.once("data", () => {
       raw.write(Buffer.from([5, 1, 0, 1, 142, 250, 1, 1, 1, 187])); // 142.250.1.1:443
       raw.once("data", (d) => {
@@ -171,6 +176,14 @@ assert.equal(zlib.gunzipSync(js.body).toString(), 'a["adPlacements"]', "untouche
 assert.ok(asked.every((a) => !a.includes("zstd")), "never asked for zstd, which Node can't read");
 assert.equal(tunnels, 1, "the browser's requests on one connection to YouTube");
 browser.destroy();
+
+// Foxhole's own window, at its own port (a post's video in a frame of it): YouTube as it is, its own certificate, both ways in
+for (const way of [connect, socks]) {
+  const mine = await (way === connect ? connect({}, proxy.own) : socks(proxy.own));
+  assert.equal(mine.getPeerCertificate().subject.CN, "www.youtube.com", `the window's own port: not taken over (${way.name})`);
+  assert.notEqual(mine.getPeerCertificate().issuer.CN, CA_NAME);
+  mine.destroy();
+}
 
 // an app that trusts only its own certificates (curl with the mock's) refuses Foxhole's in the handshake, as apps do: from
 // then on it gets YouTube as it is

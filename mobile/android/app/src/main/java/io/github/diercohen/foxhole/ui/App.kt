@@ -121,7 +121,7 @@ data class Screen(val w: Dp, val h: Dp, val tv: Boolean) {
 val LocalScreen = staticCompositionLocalOf { Screen(412.dp, 915.dp, false) }
 
 /** The sheets (index.html's .sheet, and the Locations, a phone's sheet). */
-enum class SheetId { LOCATIONS, SPLIT, SHIELD, SETTINGS, DATA, LOGS }
+enum class SheetId { LOCATIONS, SPLIT, SHIELD, SETTINGS, DATA, LOGS, NEWS }
 
 /** The full-screen layers over the home screen that aren't a sheet nor a dialog. */
 enum class Layer {
@@ -208,6 +208,21 @@ class Nav {
 
   /** The motion's notice shown (AlertsFromState), till the core's is gone: not again for a state from before its OK. */
   var motionSaid = false
+
+  /** The post of Foxhole's news in its dialog (News.kt): it stays as the dialog goes, to say what it said while it does. */
+  var post by mutableStateOf<Post?>(null)
+
+  /** The posts closed here (app.js postsClosed): a state from before the core knew doesn't bring one up again. */
+  val postsClosed = mutableStateListOf<String>()
+
+  /** Settings → News: every post for this device, the newest first, as last asked for. */
+  var postList by mutableStateOf<List<Post>>(emptyList())
+
+  /** A post in its dialog: by itself as the state brings it, or picked in Settings → News. */
+  fun showPost(p: Post) {
+    post = p
+    show(DialogId.POST)
+  }
 
   /** The low-data warning last shown, for an account and amount (app.js lowShown): once, until it changes. */
   var lowShown = ""
@@ -561,6 +576,7 @@ private fun ColumnScope.Sheet(id: SheetId, s: State, nav: Nav) {
     SheetId.SHIELD -> Shield(s, nav)
     SheetId.SETTINGS -> Settings(s, nav)
     SheetId.DATA -> Data(s, nav)
+    SheetId.NEWS -> News(s, nav)
   }
 }
 

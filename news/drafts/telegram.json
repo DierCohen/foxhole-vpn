@@ -1,0 +1,48 @@
+{
+  "date": "2026-11-28",
+  "title": {
+    "en": "Foxhole is on Telegram",
+    "fa": "Foxhole در تلگرام",
+    "ru": "Foxhole в Telegram"
+  },
+  "description": {
+    "en": [
+      "**Fox Knocks** is Foxhole's channel: new versions as they come out, what changed in each, and what to do when a network starts blocking the VPN.",
+      "",
+      "![Foxhole and Telegram](media/fox-knocks.jpg)",
+      "",
+      "- New versions, with what's new in them",
+      "- Fixes for blocked networks, as soon as there's one",
+      "- Tips for getting more out of the VPN's data"
+    ],
+    "fa": [
+      "**Fox Knocks** کانال Foxhole است: نسخه های تازه همان موقع که منتشر می شوند، تغییرهای هر نسخه، و اینکه وقتی شبکه ای VPN را می بندد چه باید کرد.",
+      "",
+      "![Foxhole و تلگرام](media/fox-knocks.jpg)",
+      "",
+      "- نسخه های تازه، با تغییرهای هر کدام",
+      "- راه حل برای شبکه های مسدود، به محض آماده شدن",
+      "- نکته هایی برای استفاده بهتر از حجم VPN"
+    ],
+    "ru": [
+      "**Fox Knocks** — канал Foxhole: новые версии сразу после выхода, что в них изменилось и что делать, когда сеть начинает блокировать VPN.",
+      "",
+      "![Foxhole и Telegram](media/fox-knocks.jpg)",
+      "",
+      "- Новые версии и что в них нового",
+      "- Решения для сетей с блокировками, как только они появляются",
+      "- Советы, как тратить меньше трафика VPN"
+    ]
+  },
+  "submitText": {
+    "en": "Join the channel",
+    "fa": "عضویت در کانال",
+    "ru": "Открыть канал"
+  },
+  "submitUrl": "https://t.me/FoxKnocks",
+  "closeText": {
+    "en": "Not now",
+    "fa": "الان نه",
+    "ru": "Не сейчас"
+  }
+}

@@ -138,7 +138,7 @@ function syncLang() {
 const WIN = fh.platform === "win32"; // an update goes in by its installer, in its window, once Foxhole has closed (updater.js)
 const DEVICE = t`computer`; // this device, in the words that name it ("this {}")
 
-// ── Reduce Motion (Settings; the core's motion.ts): no animations, no 3D fox, no blur, no particles ─────────────────
+// ── Reduce Motion (Settings; the core's motion.ts): no 3D fox, blur or particles; quick fades, spinners ───────────
 // <html data-motion="still"> or "full" (style.css, fox3d.js), kept here to draw so from the start. None on the very
 // first start, till the core says: the system's prefers-reduced-motion meanwhile, and the fox waits.
 const SYSTEM_STILL = matchMedia("(prefers-reduced-motion: reduce)");
@@ -799,14 +799,14 @@ function renderMotion() {
     $("#motion-group").hidden = !m;
     $("#reduce-motion").classList.toggle("on", on);
     $("#reduce-motion").setAttribute("aria-checked", String(on));
-    const none = t`no animations, no 3D fox, no blur, no particles.`;
+    const none = t`no 3D fox, blur or particles; only quick fades, and a spinner while you wait.`;
     $("#reduce-motion-hint").textContent = !on
-      ? t`Turn on and nothing moves: ${none}`
+      ? t`Turn on for less motion: ${none}`
       : m?.chosen === null && m.why === "device"
         ? t`On for this ${DEVICE}'s graphics: ${none}`
         : m?.chosen === null && m.why === "system"
           ? t`On as your system asks for less motion: ${none}`
-          : t`Nothing moves: ${none}`;
+          : t`Less motion: ${none}`;
   });
   tellMotion();
   // the notice: once nothing else is in the dialog (an account's, the news); its OK or Settings, and it's seen

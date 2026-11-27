@@ -64,9 +64,9 @@ fun Onboard(s: State, nav: Nav) {
     if (on) {
       if (waiting && fade.value == 0f) delay(1200)
       shown = true
-      fade.animateTo(1f, tween(600, easing = Out))
+      fade.keptTo(1f, tween(600, easing = Out)) // with Reduce Motion too, quicker
     } else {
-      fade.animateTo(0f, tween(600, easing = Out))
+      fade.keptTo(0f, tween(600, easing = Out))
       shown = false
     }
   }

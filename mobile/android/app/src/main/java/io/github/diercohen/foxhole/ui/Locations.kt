@@ -467,7 +467,7 @@ private fun SortSeg(s: State, list: LazyListState) {
 private fun CheckBtn(checking: Boolean) {
   val w = LocalWords.current
   val p = LocalPalette.current
-  val clock = LocalClock.current
+  val clock = rememberSpinClock(on = checking) // turning while it checks, with Reduce Motion too
   Box(
     Modifier.size(38.dp).tap(12.dp, enabled = !checking, label = w.t("Check which locations work on this network")) { Client.fire("checkServers", true) },
     contentAlignment = Alignment.Center,

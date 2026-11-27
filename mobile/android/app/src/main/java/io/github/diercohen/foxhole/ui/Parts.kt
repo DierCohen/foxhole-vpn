@@ -316,8 +316,9 @@ fun Seg(
 ) {
   val p = LocalPalette.current
   val shape = RoundedCornerShape(999.dp)
-  val at by animateFloatAsState(picked.coerceAtLeast(0).toFloat(), tween(600, easing = Spring), label = "thumb")
-  val shown by animateFloatAsState(if (picked >= 0) 1f else 0f, tween(300), label = "thumb shown")
+  // with Reduce Motion too, short and without a bounce (keptFloatAsState)
+  val at by keptFloatAsState(picked.coerceAtLeast(0).toFloat(), tween(600, easing = Spring))
+  val shown by keptFloatAsState(if (picked >= 0) 1f else 0f, tween(300))
   val each = remember(options.size) { List(options.size) { FocusRequester() } }
   Layout(
     content = {
@@ -507,14 +508,14 @@ fun Btn(
 
 /**
  * An on/off switch (style.css .switch): grey, or lit in mint and sky with a glow; its knob slides to the end that
- * says which, springing.
+ * says which, springing (with Reduce Motion, short and without a bounce).
  */
 @Composable
 fun Switch(on: Boolean, label: String, modifier: Modifier = Modifier, enabled: Boolean = true, relay: Boolean = false, onClick: () -> Unit) {
   val p = LocalPalette.current
   val shape = RoundedCornerShape(999.dp)
-  val at by animateFloatAsState(if (on) 1f else 0f, tween(500, easing = Spring), label = "switch")
-  val lit by animateFloatAsState(if (on) 1f else 0f, tween(400), label = "switch lit")
+  val at by keptFloatAsState(if (on) 1f else 0f, tween(500, easing = Spring))
+  val lit by keptFloatAsState(if (on) 1f else 0f, tween(400))
   val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
   Box(
     modifier.size(50.dp, 30.dp).graphicsLayer { alpha = if (enabled) 1f else 0.55f }

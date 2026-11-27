@@ -10,17 +10,30 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.util.Log
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.AnimationVector
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-// Reduce Motion (Settings; the core's src/motion.ts, as app.js renderMotion): nothing moves, no 3D fox, no embers or
-// grain. Compose's animations end at once (MotionScale, the screens' recomposer's duration scale: 0 while still), the
-// clock the endless ones are drawn from stands at 0 (rememberClock), and the orb has its power sign, not the fox.
+// Reduce Motion (Settings; the core's src/motion.ts, as app.js renderMotion): nothing moves about, no 3D fox, no embers
+// or grain. Compose's animations end at once (MotionScale, the screens' recomposer's duration scale: 0 while still), the
+// clock the endless ones are drawn from stands at 0 (rememberClock), and the orb has its power sign, not the fox. But
+// it isn't stiff (style.css's still rules): what comes and goes fades in place, a switch's knob and a choice's thumb go
+// over (keptTo: short, no bounce, at Android's own speed), and what says it's working keeps turning: the comet round
+// the orb while connecting, and the spinners (rememberSpinClock).
 //
 // The core decides (the device, Android's Remove animations, the user's own choice); it's kept here too, to draw so
 // from the start. The device is looked at once, on a thread of its own, the first time the core has none of it; Android's
@@ -144,3 +157,38 @@ object Motion {
 object MotionScale : MotionDurationScale {
   override val scaleFactor: Float get() = if (Motion.still) 0f else Motion.systemScale.takeIf { it > 0f } ?: 1f
 }
+
+/** What's kept with Reduce Motion runs at Android's own speed (Developer options), not the screens' 0 (MotionScale). */
+object KeptScale : MotionDurationScale {
+  override val scaleFactor: Float get() = Motion.systemScale.takeIf { it > 0f } ?: 1f
+}
+
+/** With Reduce Motion, how what's kept goes: 0.2 s, eased out (CSS's ease-out), as style.css's still transitions. */
+fun <T> stillTween(ms: Int = 200): AnimationSpec<T> = tween(ms, easing = CubicBezierEasing(0f, 0f, 0.58f, 1f))
+
+/**
+ * An animation kept with Reduce Motion (a fade, a switch's knob, the phase's colors): there `still` (short, eased out,
+ * no bounce), at Android's own speed; else `spec`, as ever.
+ */
+suspend fun <T, V : AnimationVector> Animatable<T, V>.keptTo(target: T, spec: AnimationSpec<T>, still: AnimationSpec<T> = stillTween()) {
+  if (Motion.still) withContext(KeptScale) { animateTo(target, still) } else animateTo(target, spec)
+}
+
+/** animateFloatAsState, kept with Reduce Motion (keptTo). */
+@Composable
+fun keptFloatAsState(target: Float, spec: AnimationSpec<Float>): State<Float> {
+  val a = remember { Animatable(target) }
+  LaunchedEffect(target) { a.keptTo(target, spec) }
+  return a.asState()
+}
+
+/** animateColorAsState, kept with Reduce Motion (keptTo), `still` there. */
+@Composable
+fun keptColorAsState(target: Color, spec: AnimationSpec<Color>, still: AnimationSpec<Color>): State<Color> {
+  val a = remember { androidx.compose.animation.Animatable(target) }
+  LaunchedEffect(target) { a.keptTo(target, spec, still) }
+  return a.asState()
+}
+
+/** How far something that fades and moves has moved, 0 to 1: with Reduce Motion it's where it ends at once, and only fades. */
+fun moved(v: Float) = if (Motion.still) 1f else v

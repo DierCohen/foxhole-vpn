@@ -1,7 +1,6 @@
 package io.github.diercohen.foxhole.ui
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -253,12 +252,12 @@ private fun Smart(s: State, modifier: Modifier) {
         {
           // the country's flag, or a globe for none, popping in as it changes (style.css .smart .lead)
           val pop = remember(sp.smart) { Animatable(0f) }
-          LaunchedEffect(sp.smart) { pop.animateTo(1f, tween(500, easing = Spring)) }
+          LaunchedEffect(sp.smart) { pop.keptTo(1f, tween(500, easing = Spring)) } // with Reduce Motion, a fade in place
           Box(
             Modifier.graphicsLayer {
               alpha = pop.value.coerceIn(0f, 1f)
-              translationY = (1f - pop.value) * -8.dp.toPx()
-              val k = 0.96f + 0.04f * pop.value
+              translationY = (1f - moved(pop.value)) * -8.dp.toPx()
+              val k = 0.96f + 0.04f * moved(pop.value)
               scaleX = k
               scaleY = k
             },
@@ -449,14 +448,14 @@ private fun CheckBox(c: Check, s: State, draft: SplitDraft) {
   val tone = toneColor(verdict) ?: p.ink2
   val shape = RoundedCornerShape(18.dp)
   val pop = remember(c) { Animatable(0f) }
-  LaunchedEffect(c) { pop.animateTo(1f, tween(600, easing = Spring)) }
+  LaunchedEffect(c) { pop.keptTo(1f, tween(600, easing = Spring)) } // with Reduce Motion, a fade in place
   val sub = baseText().css(12.5f, 400, p.ink3)
   val mono = baseText().css(12f, 500, p.ink2).copy(fontFamily = Mono, textDirection = TextDirection.Ltr)
   val box = Modifier.fillMaxWidth()
     .graphicsLayer {
       alpha = pop.value.coerceIn(0f, 1f)
-      translationY = (1f - pop.value) * -8.dp.toPx()
-      val k = 0.96f + 0.04f * pop.value
+      translationY = (1f - moved(pop.value)) * -8.dp.toPx()
+      val k = 0.96f + 0.04f * moved(pop.value)
       scaleX = k
       scaleY = k
     }
@@ -640,16 +639,19 @@ fun RuleRow(mod: RuleMod, way: @Composable () -> Unit, what: @Composable RowScop
   val w = LocalWords.current
   val shape = RoundedCornerShape(14.dp)
   val pop = remember { Animatable(if (mod.fresh) 0f else 1f) }
-  LaunchedEffect(Unit) { if (mod.fresh) pop.animateTo(1f, tween(700, easing = Spring)) }
-  val out by animateFloatAsState(if (mod.leaving) 1f else 0f, tween(350, easing = Out), label = "leaving")
+  // with Reduce Motion, a fade where it is, in and out
+  LaunchedEffect(Unit) { if (mod.fresh) pop.keptTo(1f, tween(700, easing = Spring)) }
+  val out by keptFloatAsState(if (mod.leaving) 1f else 0f, tween(350, easing = Out))
   Row(
     Modifier.fillMaxWidth()
       .graphicsLayer {
         val v = pop.value
+        val m = moved(v)
+        val o = if (Motion.still) 0f else out // going: to the side, or with Reduce Motion only fading
         alpha = v.coerceIn(0f, 1f) * (1f - out)
-        translationY = (1f - v) * -8.dp.toPx()
-        translationX = out * 30.dp.toPx()
-        val k = (0.96f + 0.04f * v) * (1f - 0.04f * out)
+        translationY = (1f - m) * -8.dp.toPx()
+        translationX = o * 30.dp.toPx()
+        val k = (0.96f + 0.04f * m) * (1f - 0.04f * o)
         scaleX = k
         scaleY = k
       }

@@ -67,6 +67,11 @@ through `FoxholeModule.kt` today, straight to the Kotlin client after this.
      `ui/Motion.kt` gives the screens' recomposer a duration scale of 0, so Compose's animations end at once; the
      clock the endless ones are drawn from stands at 0; no fox (the power sign), embers, grain, ripples or shocks.
      Something new that moves goes on the clock or a Compose animation, and leaves itself out while still, as they do.
+     But it isn't stiff, as the window's still rules aren't: what comes and goes (a sheet, a dialog, the toast, a
+     popover, the status) fades in place, and a switch's knob and a choice's thumb go over, by `keptTo` /
+     `keptFloatAsState` (0.2 s, eased out, at Android's own speed) with `moved()` holding the movement at its end; the
+     phase's colors glide in 0.5 s. What says it's working keeps turning on `rememberSpinClock()`, a clock of its own
+     only while it's drawn (the comet round the orb while connecting, the spinners): idle, still draws no frame.
    - The background and the orb's dial, ripples and embers are drawn on a Canvas, with the animations the window shows
      on Android.
    - Fonts: TTF builds of Golos Text and Vazirmatn, since Android can't read the window's `.woff2`.

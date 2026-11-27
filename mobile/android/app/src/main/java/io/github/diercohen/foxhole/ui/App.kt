@@ -490,10 +490,11 @@ private fun Sheets(s: State, nav: Nav) {
   var last by remember { mutableStateOf<SheetId?>(null) }
   SideEffect { if (open != null) last = open }
   val showing = open ?: last
+  // with Reduce Motion it doesn't slide: it fades where it stands (moved, keptFloatAsState)
   val slide by animateFloatAsState(if (open != null) 1f else 0f, tween(650, easing = Out), label = "sheet")
-  val fade by animateFloatAsState(if (open != null) 1f else 0f, tween(450), label = "sheet fade")
-  val scrim by animateFloatAsState(if (open != null) 1f else 0f, tween(500, easing = Out), label = "scrim")
-  if (showing == null || (open == null && slide == 0f && scrim == 0f)) return
+  val fade by keptFloatAsState(if (open != null) 1f else 0f, tween(450))
+  val scrim by keptFloatAsState(if (open != null) 1f else 0f, tween(500, easing = Out))
+  if (showing == null || (open == null && slide == 0f && fade == 0f && scrim == 0f)) return
   Box(
     Modifier.fillMaxSize().graphicsLayer { alpha = scrim }
       .background(radial(0.7f, 0.5f, Stop(Color(0x5907060C)), Stop(Color(0x9907060C))))
@@ -510,7 +511,7 @@ private fun Sheets(s: State, nav: Nav) {
       Column(
         Modifier.fillMaxWidth().height(screen.h - top - 12.dp)
           .graphicsLayer {
-            translationY = (1f - slide) * (size.height + 40.dp.toPx())
+            translationY = (1f - moved(slide)) * (size.height + 40.dp.toPx())
             alpha = fade
           }
           .then(trap)
@@ -530,8 +531,8 @@ private fun Sheets(s: State, nav: Nav) {
       Column(
         Modifier.fillMaxHeight().width(minOf(if (wide) 760.dp else if (showing == SheetId.LOCATIONS) 420.dp else 520.dp, screen.w - 28.dp))
           .graphicsLayer {
-            translationX = (1f - slide) * (size.width + 40.dp.toPx()) * (if (rtl) -1f else 1f)
-            val k = 0.98f + 0.02f * slide
+            translationX = (1f - moved(slide)) * (size.width + 40.dp.toPx()) * (if (rtl) -1f else 1f)
+            val k = 0.98f + 0.02f * moved(slide)
             scaleX = k
             scaleY = k
             alpha = fade

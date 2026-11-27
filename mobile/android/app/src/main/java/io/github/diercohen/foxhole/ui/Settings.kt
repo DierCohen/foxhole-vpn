@@ -181,12 +181,12 @@ fun IconLabel(icon: Int, text: String, tint: Color = LocalPalette.current.ink3, 
 private fun ReduceMotion(m: MotionState) {
   val w = LocalWords.current
   val on = Motion.still
-  val none = w.t("no animations, no 3D fox, no blur, no particles.")
+  val none = w.t("no 3D fox, blur or particles; only quick fades, and a spinner while you wait.")
   val hint = when {
-    !on -> w.t("Turn on and nothing moves: {}", none)
+    !on -> w.t("Turn on for less motion: {}", none)
     m.chosen == null && m.why == "device" -> w.t("On for this {}'s graphics: {}", deviceWord(), none)
     m.chosen == null && m.why == "system" -> w.t("On as your system asks for less motion: {}", none)
-    else -> w.t("Nothing moves: {}", none)
+    else -> w.t("Less motion: {}", none)
   }
   SwitchLine({ IconLabel(R.drawable.ic_spark, w.t("Reduce Motion")) }, hint, on, w.t("Reduce Motion")) { Client.fire("setReduceMotion", !on) }
 }
@@ -625,7 +625,7 @@ private fun StepMark(tone: String) {
   val p = LocalPalette.current
   when (tone) {
     "busy" -> {
-      val clock = LocalClock.current
+      val clock = rememberSpinClock() // with Reduce Motion too
       val line = p.line2
       Canvas(Modifier.padding(start = 2.dp, end = 2.dp, top = 3.dp).size(14.dp)) {
         val sw = 2.dp.toPx()

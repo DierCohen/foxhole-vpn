@@ -13,7 +13,6 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.layout.layout
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
@@ -164,9 +163,10 @@ fun phasePalette(s: State?): Palette {
     ph == Phase.GLOBAL -> Triple(Color(0xFFFF8A2A), Color(0xFFFF3D6E), Color.White)
     else -> Triple(Color(0xFF8B5CFF), Color(0xFF45B6FF), Color.White)
   }
+  // with Reduce Motion a little quicker, eased out (style.css's still body)
   val glide = tween<Color>(1400, easing = Out)
-  val g1 = animateColorAsState(a1, glide, label = "a1")
-  val g2 = animateColorAsState(a2, glide, label = "a2")
+  val g1 = keptColorAsState(a1, glide, stillTween(500))
+  val g2 = keptColorAsState(a2, glide, stillTween(500))
   val ink = rememberUpdatedState(on)
   return remember(unentitled) { Palette(unentitled, g1, g2, ink) }
 }

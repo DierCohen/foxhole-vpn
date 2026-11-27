@@ -50,6 +50,17 @@ fun rememberClock(still: Boolean): State<Float> = produceState(0f, still) {
   }
 }
 
+/**
+ * The clock what says it's working turns by (a spinner, the comet round the orb while connecting): the screens' own,
+ * and with Reduce Motion, where that stands, one of its own while it's drawn and `on`. Those keep turning; nothing
+ * else moves, and once they're gone no frame's drawn.
+ */
+@Composable
+fun rememberSpinClock(on: Boolean = true): State<Float> {
+  val own = rememberClock(still = !(Motion.still && on))
+  return if (Motion.still) own else LocalClock.current
+}
+
 /** CSS's ease-in-out. */
 val EaseInOut = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)
 

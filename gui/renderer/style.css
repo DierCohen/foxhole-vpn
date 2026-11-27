@@ -1213,18 +1213,40 @@ kbd { font-family: var(--mono); font-size: 12px; padding: 1px 6px; border-radius
 }
 
 /* ── Reduce Motion (Settings; app.js renderMotion, motion.ts): <html data-motion="still"> ───────────────────────────
-   Nothing moves (each animation at its end at once, each change at once), nothing follows the pointer or lifts under
-   it, nothing's blurred, glowing (a filter's pass on the GPU) or drawn in 3D (fox3d.js stops; the power icon's back),
-   no particles or drifting light; the glass, with nothing blurred behind it, solid enough to read. Before the core
-   first says (the very first start), as the system asks. */
+   Nothing moves about (each animation at its end at once, nothing slides, zooms, lifts, breathes or pulses), nothing
+   follows the pointer, nothing's blurred, glowing (a filter's pass on the GPU) or drawn in 3D (fox3d.js stops; the
+   power icon's back), no particles or drifting light; the glass, with nothing blurred behind it, solid enough to read.
+   But it isn't stiff: what changes fades (0.2 s, in place: a panel, a dialog, a toast, the status, a hover's colors,
+   the phase's colors a little slower), a switch's knob and a choice's thumb go over (short, no bounce), and what says
+   it's working keeps turning: the comet round the orb while connecting, and the spinners. Before the core first says
+   (the very first start), as the system asks. */
 :root[data-motion="still"] *, :root[data-motion="still"] ::before, :root[data-motion="still"] ::after {
   animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; animation-delay: 0s !important;
-  transition-duration: 0.001ms !important; transition-delay: 0s !important; scroll-behavior: auto !important;
-  -webkit-backdrop-filter: none !important; backdrop-filter: none !important; filter: none !important; }
+  transition-property: opacity, background-color, border-color, box-shadow !important;
+  transition-duration: 0.2s !important; transition-timing-function: ease-out !important; transition-delay: 0s !important;
+  scroll-behavior: auto !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; filter: none !important; }
+/* what's inherited fades only where it did, not again in each child (Chrome starts each its own, a step behind; a
+   panel's insides would stay visible, and in the way, after it's gone) */
+:root[data-motion="still"] :is(.seg button, .card .ico, .card.link .chev, .mini, :is(span, button:not(.card)).link, .chip-btn, .shield-row .dot, .wz-stepper li, .wz-body .steps.clicks li) {
+  transition-property: color, opacity, background-color, border-color, box-shadow !important; }
+:root[data-motion="still"] :is(.sheet, .locations, .popover, .overlay) { transition-property: opacity, visibility, background-color, border-color, box-shadow !important; }
+:root[data-motion="still"] body { transition: --a1 0.5s ease, --a2 0.5s ease !important; }
+:root[data-motion="still"] .switch::after, :root[data-motion="still"] .seg .thumb { transition-property: transform !important; }
+/* coming and going in place, as a fade: not sliding in from the side, or up and grown */
+:root[data-motion="still"] :is(.sheet, .locations, .popover, .modal .box, .rule.leaving) { transform: none; }
+:root[data-motion="still"] .overlay.on.wait { transition-delay: 1.2s !important; } /* still only once it's taken a while */
+@keyframes still-in { from { opacity: 0; } }
+:root[data-motion="still"] :is(.rise, .swap, .check, .rule.fresh, .logs .ln, .wz-body, .smart .lead > *, .pill.update:not(.busy)) { animation: still-in 0.2s ease-out both !important; }
+/* turning, as ever (but not where it can't be seen: the offline dialog's and Restoring's, there all along) */
+:root[data-motion="still"] .ring { animation: spin 0.95s linear infinite !important; }
+:root[data-motion="still"] .spin, :root[data-motion="still"] :is(.row.connecting .state-dot, .relay-steps li[data-tone="busy"] .mark) { animation: spin 0.8s linear infinite !important; }
+:root[data-motion="still"] #loc-check.checking .i { animation: spin 1s linear infinite !important; }
+:root[data-motion="still"] .fox-spin .orbit { animation: spin 1.6s linear infinite !important; }
+:root[data-motion="still"] :is(.modal:not(.on), .overlay:not(.on)) :is(.spin, .orbit) { animation: none !important; }
 :root[data-motion="still"] :is(.blob, .embers, .noise, .ring.glow, .shock, .fox3d, .zzz), :root[data-motion="still"] .orb::before, :root[data-motion="still"] .spot::after { display: none !important; }
 :root[data-motion="still"] .orb-wrap { transform: none; }
 :root[data-motion="still"] :is(.row, .card, .btn, .chip, .icon-btn, .mini, .chip-btn, .via, .orb, .toast-go):hover, :root[data-motion="still"] .card.link:hover .chev { transform: none; }
-:root[data-motion="still"] .toast { background: rgba(16, 12, 26, 0.96); }
+:root[data-motion="still"] .toast { background: rgba(16, 12, 26, 0.96); transform: translate(-50%, 0); }
 :root[data-motion="still"] .overlay { background: radial-gradient(900px 600px at 50% 30%, rgba(255, 122, 26, 0.1), transparent 70%), rgb(7, 6, 12); }
 :root[data-motion="still"] .modal .box { background: linear-gradient(160deg, rgb(38, 30, 56), rgb(17, 14, 28)); }
 :root[data-motion="still"] .sheet { background: linear-gradient(160deg, rgb(34, 27, 50), rgb(16, 13, 26)); }

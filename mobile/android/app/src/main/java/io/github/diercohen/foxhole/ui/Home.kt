@@ -530,9 +530,9 @@ private fun VersionTip(s: State, nav: Nav, brand: Rect?, open: MutableState<Bool
 
 // ── Popovers ─────────────────────────────────────────────────────────────────────────────────
 
-/** How far in a popover is, 0 to 1: Radix's slideUpAndFade, 400 ms on (0.16, 1, 0.3, 1), from the arrow; out quicker. */
+/** How far in a popover is, 0 to 1: Radix's slideUpAndFade, 400 ms on (0.16, 1, 0.3, 1), from the arrow; out quicker (with Reduce Motion, a fade in place). */
 @Composable
-private fun popIn(on: Boolean): Float = animateFloatAsState(if (on) 1f else 0f, tween(if (on) 400 else 150, easing = Out), label = "popover").value
+private fun popIn(on: Boolean): Float = keptFloatAsState(if (on) 1f else 0f, tween(if (on) 400 else 150, easing = Out)).value
 
 /**
  * A popover under `anchor` (in the window), as Radix's Popover lays one out (style.css .popover, app.js placeTip):
@@ -580,17 +580,17 @@ private fun Popover(anchor: Rect?, on: Boolean, k: Float, inner: Modifier, conte
       box.placeWithLayer(x, y) {
         val f = k.coerceIn(0f, 1f)
         alpha = f
-        scaleX = 0.96f + 0.04f * f
+        scaleX = 0.96f + 0.04f * moved(f)
         scaleY = scaleX
-        translationY = (1f - f) * 4.dp.toPx()
+        translationY = (1f - moved(f)) * 4.dp.toPx()
         transformOrigin = from
       }
       arrow.placeWithLayer(ax, ay) {
         val f = k.coerceIn(0f, 1f)
         alpha = f
-        scaleX = 0.96f + 0.04f * f
+        scaleX = 0.96f + 0.04f * moved(f)
         scaleY = scaleX
-        translationY = (1f - f) * 4.dp.toPx()
+        translationY = (1f - moved(f)) * 4.dp.toPx()
         transformOrigin = TransformOrigin(0.5f, 1f)
       }
     }
@@ -637,13 +637,13 @@ private fun Hero(s: State, nav: Nav, orbFocus: FocusRequester, toasting: Mutable
   val rise = remember { Animatable(0f) }
   LaunchedEffect(Unit) {
     delay(80)
-    rise.animateTo(1f, tween(1000, easing = Out))
+    rise.keptTo(1f, tween(1000, easing = Out)) // with Reduce Motion, a fade in place
   }
   Box(
     Modifier.fillMaxWidth().graphicsLayer {
       alpha = rise.value
-      translationY = (1f - rise.value) * 18.dp.toPx()
-      val k = 0.985f + 0.015f * rise.value
+      translationY = (1f - moved(rise.value)) * 18.dp.toPx()
+      val k = 0.985f + 0.015f * moved(rise.value)
       scaleX = k
       scaleY = k
     }.glass(p),
@@ -717,7 +717,7 @@ private fun Status(title: String, sub: String, screen: Screen) {
     if (title != shownTitle) {
       shownTitle = title
       swap.snapTo(0f)
-      swap.animateTo(1f, tween(700, easing = Out))
+      swap.keptTo(1f, tween(700, easing = Out)) // with Reduce Motion, a fade in place
     }
   }
   Column(Modifier.width(IntrinsicSize.Max).widthIn(max = screen.w - 52.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -725,7 +725,7 @@ private fun Status(title: String, sub: String, screen: Screen) {
       shownTitle,
       Modifier.fillMaxWidth().graphicsLayer {
         alpha = swap.value
-        translationY = (1f - swap.value) * 10.dp.toPx()
+        translationY = (1f - moved(swap.value)) * 10.dp.toPx()
       },
       style = TextStyle(
         brush = linear(92f, Stop(Color.White, 0.08f), Stop(lerpWhite(p.a1, 0.75f), 0.58f), Stop(lerpWhite(p.a2, 0.8f), 1f)),
@@ -916,7 +916,7 @@ private fun Toast(s: State, nav: Nav, modifier: Modifier, toasting: MutableState
     }
   }
   LaunchedEffect(on) { toasting?.value = on }
-  val k by animateFloatAsState(if (on) 1f else 0f, tween(if (on) 550 else 350, easing = if (on) Spring else Out), label = "toast")
+  val k by keptFloatAsState(if (on) 1f else 0f, tween(if (on) 550 else 350, easing = if (on) Spring else Out)) // with Reduce Motion, a fade in place
   val msg = shown ?: return
   if (k <= 0.001f && !on) return
   val tone = when (msg.tone) {
@@ -933,8 +933,8 @@ private fun Toast(s: State, nav: Nav, modifier: Modifier, toasting: MutableState
   Layout(
     modifier = modifier.graphicsLayer {
       alpha = k.coerceIn(0f, 1f)
-      translationY = (1f - k) * -14.dp.toPx()
-      val sc = 0.96f + 0.04f * k
+      translationY = (1f - moved(k)) * -14.dp.toPx()
+      val sc = 0.96f + 0.04f * moved(k)
       scaleX = sc
       scaleY = sc
     }

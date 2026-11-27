@@ -71,7 +71,7 @@ fun Orb(
   val still = Motion.still
   val fox = !foxless && Motion.known && !still
   Box(Modifier.size(size.d), contentAlignment = Alignment.Center) {
-    // around it: the halo, the ripples, the dial, the comet, the shocks
+    // around it: the halo, the ripples, the dial (then the comet, and the shocks)
     Canvas(Modifier.fillMaxSize()) {
       val t = clock.value
       val c = center
@@ -123,18 +123,14 @@ fun Orb(
           drawLine(color, c + dir * r1, c + dir * r2, (if (major) 2.4f else 1.6f) * k, StrokeCap.Round, alpha = alpha)
         }
       }
-      // the comet: a bright tail circling, while busy
-      if (busy) {
-        val r = d / 2 + 13.dp.toPx()
-        val w = 2.75.dp.toPx()
-        rotate(t / 0.95f * 360f - 90f, c) {
-          drawCircle(
-            Brush.sweepGradient(0f to Color.Transparent, 0.52f to Color.Transparent, 0.8f to mix(p.a2, 0.75f), 0.985f to p.a1, 1f to Color.Transparent, center = c),
-            r - w / 2, c, style = Stroke(w),
-          )
-        }
-      }
-      // a tap's shock ring
+    }
+    // the comet: a bright tail circling, while busy; with Reduce Motion too, on a clock of its own (it says it's working)
+    if (busy) Comet(size.d)
+    // a tap's shock ring
+    if (shocks.isNotEmpty()) Canvas(Modifier.fillMaxSize()) {
+      val t = clock.value
+      val c = center
+      val d = this.size.width
       for (start in shocks) {
         val f = ((t - start) / 0.9f).coerceIn(0f, 1f)
         val e = Out.transform(f)
@@ -216,6 +212,21 @@ fun Orb(
       if (fox) Fox(foxMood(phase, lost, unentitled), Modifier.offset(y = -size.d * 0.04f).requiredSize(size.d * 1.5f)) { foxless = true }
     }
     if (fox && off && !unentitled) Zzz(Modifier.align(AbsoluteAlignment.TopRight).absoluteOffset(x = size.d * 0.04f, y = size.d * 0.08f).size(44.dp, 64.dp))
+  }
+}
+
+/** The comet (style.css .ring): a bright tail round the orb (`d` across), a turn each 0.95 s; turned as a layer, not redrawn. */
+@Composable
+private fun Comet(d: Dp) {
+  val p = LocalPalette.current
+  val spin = rememberSpinClock()
+  Canvas(Modifier.requiredSize(d + 30.dp).graphicsLayer { rotationZ = spin.value / 0.95f * 360f - 90f }) {
+    val r = d.toPx() / 2 + 13.dp.toPx()
+    val w = 2.75.dp.toPx()
+    drawCircle(
+      Brush.sweepGradient(0f to Color.Transparent, 0.52f to Color.Transparent, 0.8f to mix(p.a2, 0.75f), 0.985f to p.a1, 1f to Color.Transparent, center = center),
+      r - w / 2, center, style = Stroke(w),
+    )
   }
 }
 

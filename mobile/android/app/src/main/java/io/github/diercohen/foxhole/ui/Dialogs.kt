@@ -197,7 +197,7 @@ fun Frame(
   LaunchedEffect(open) {
     val to = if (open) 1f else 0f
     launch { move.animateTo(to, tween(600, easing = Spring)) }
-    fade.animateTo(to, tween(350))
+    fade.keptTo(to, tween(350)) // with Reduce Motion, a fade in place (moved)
     if (!open) shown = false
   }
   val p = LocalPalette.current
@@ -217,8 +217,8 @@ fun Frame(
         .then(if (tall != null) Modifier.height(minOf(tall, maxHeight - 48.dp)) else Modifier.heightIn(max = maxHeight - 24.dp))
         .graphicsLayer {
           alpha = fade.value
-          translationY = (1f - move.value) * 24.dp.toPx()
-          val k = 0.92f + 0.08f * move.value
+          translationY = (1f - moved(move.value)) * 24.dp.toPx()
+          val k = 0.92f + 0.08f * moved(move.value)
           scaleX = k
           scaleY = k
         }

@@ -1,4 +1,4 @@
-// Reduce Motion (Settings, in the desktop and phone apps): no animations, no 3D fox, no blur, no particles. Off by
+// Reduce Motion (Settings, in the desktop and phone apps): no 3D fox, blur or particles, only quick fades and spinners. Off by
 // default; on by itself where the device looks too weak for them, or where the system asks for less motion (macOS's,
 // Windows' and Linux's reduce motion, prefers-reduced-motion in the window; Android's Remove animations). The user's
 // own choice in Settings wins either way, from then on.

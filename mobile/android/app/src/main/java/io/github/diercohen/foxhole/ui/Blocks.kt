@@ -163,10 +163,10 @@ fun Waiting(html: String, modifier: Modifier = Modifier, color: Color = LocalPal
   }
 }
 
-/** The window's spinner (.spin): a ring, its top in `color`, turning. */
+/** The window's spinner (.spin): a ring, its top in `color`, turning (with Reduce Motion too: rememberSpinClock). */
 @Composable
 fun Spinner(size: Dp = 16.dp, color: Color = LocalPalette.current.fox, track: Color = Color.White.copy(alpha = 0.14f)) {
-  val clock = LocalClock.current
+  val clock = rememberSpinClock()
   Canvas(Modifier.size(size).graphicsLayer { rotationZ = 360f * cycle(clock.value, 0.8f) }) {
     val w = 2.dp.toPx()
     val r = (this.size.minDimension - w) / 2

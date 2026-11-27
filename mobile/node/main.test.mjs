@@ -17,15 +17,29 @@ writeFileSync(join(dir, "updater.js"), "export class Updater { start() {} state(
 // gui/controller.js as main.mjs uses it: each step takes a moment, whole-system mode through main.mjs's globalSession
 writeFileSync(join(dir, "controller.js"), `
 import { EventEmitter } from "node:events";
+import { useDirect } from "./dist/guardian.js";
 const moment = () => new Promise((r) => setTimeout(r, 80));
+// Mozilla's account server, as the core asks it whether the sign-in page's session is confirmed (fxalogin.ts PageSignIn):
+// "yes", "no", or "down" (it doesn't say), as the test says ("mozilla:yes", below)
+let mozilla = "no";
+useDirect(async (url) => {
+  if (!String(url).endsWith("/v1/session/status")) throw new Error("not stood in for: " + url);
+  if (mozilla === "down") return new Response("Service Unavailable", { status: 503 });
+  const yes = mozilla === "yes";
+  return Response.json({ state: yes ? "verified" : "unverified", uid: "u", details: { accountEmailVerified: true, sessionVerified: yes, sessionVerificationMeetsMinimumAAL: true } });
+});
 export class Controller extends EventEmitter {
-  #android; #active = null; #global = null; #busy = false; #connecting = null; #auth = { stage: "choose" }; #signed = [];
+  #android; #active = null; #global = null; #busy = false; #connecting = null; #auth = { stage: "choose" }; #signed = []; #signIn = "ready";
   constructor({ android }) { super(); this.#android = android; }
   addAccount(how) { if (how === "mozilla") this.#android.openSignIn(); }
-  // the sign-in page's session: in use, and signed in with a moment later
+  // the sign-in page's session: in use, and signed in with a moment later; or not, as the test says ("signIn:offline":
+  // no token for now; "signIn:twin": an account it has already, not taken up)
   signedIn({ email }) {
+    const ends = this.#signIn;
+    this.#signIn = "ready";
+    if (ends === "twin") return;
     this.#signed.push(email); this.#auth = { stage: "checking" }; this.#changed();
-    void moment().then(() => ((this.#auth = { stage: "ready" }), this.#changed()));
+    void moment().then(() => ((this.#auth = { stage: ends }), this.#changed()));
   }
   async start() {}
   updateWays() { return [{ via: "direct" }]; }
@@ -35,6 +49,8 @@ export class Controller extends EventEmitter {
   // "blocked:US": the location in use got blocked here, the US works (controller.js #serverTrouble's message and its button)
   checkSite(what) {
     const [hook, arg] = what.split(":");
+    if (hook === "mozilla") return void (mozilla = arg);
+    if (hook === "signIn") return void (this.#signIn = arg);
     if (hook !== "blocked") return this.#android[hook](arg);
     this.#message = { id: 1, tone: "warn", text: "Germany got blocked on this network", act: { kind: "connect", code: arg, from: this.#active } };
     this.#changed();
@@ -92,6 +108,7 @@ const allowed = []; // Android's question asked (vpnAllow), each before a start
 let vpnHangs = false; // vpnStart unanswered: Android's VPN never coming up (Phone.kt)
 const disguises = []; // disguise mode's codes, as the app was told them (Disguise.kt)
 const pages = []; // the sign-in page (ui/SignIn.kt), as the app was told to show it (true) or put it away (false)
+const covers = []; // and what Foxhole's part in it was told to show over Mozilla's page: "done", or "none <the question it answers>"
 const replies = new Map();
 let buf = "";
 app.setEncoding("utf8");
@@ -102,6 +119,7 @@ app.on("data", (chunk) => {
     buf = buf.slice(i + 1);
     if (m.t === "reply") replies.get(m.id)?.(m.v);
     if (m.t === "signIn") pages.push(m.open !== false);
+    if (m.t === "signInPage") covers.push(m.state === "none" ? `none ${m.n}` : m.state);
     if (m.t !== "ask") continue;
     if (m.cmd === "keepAlive") notes.push(m.args.off ? "off" : `${m.args.title}${m.args.paused ? " [Resume]" : ""}`), texts.push(m.args.text ?? ""), switches.push(m.args.switchTo ? `${m.args.switchTo}: ${m.args.switchLabel}` : null);
     if (m.cmd === "vpnStart" || m.cmd === "vpnStop") vpn.push(m.cmd);
@@ -241,10 +259,12 @@ try {
   out({ t: "signedIn", account: { uid: "u1", email: "me@example.com", sessionToken: "ab".repeat(32), verified: true } });
   await settle();
   assert.deepEqual((await act("state")).signed, ["me@example.com"]);
+  assert.deepEqual(covers, ["done"], "meanwhile the page says the user's part is over");
   assert.deepEqual(pages, [true, false], "put away once it's signed in with");
   out({ t: "signInDone" });
   await settle();
   assert.deepEqual((await act("state")).signed, ["me@example.com"], "not twice");
+  assert.deepEqual(pages, [true, false], "nor put away twice");
   // another, with a code from the email to type: the page stays though it's signed in already (with the one
   // before), and its last step signs it in
   await act("addAccount", "mozilla");
@@ -255,6 +275,7 @@ try {
   out({ t: "signInDone" });
   await settle();
   assert.deepEqual((await act("state")).signed, ["me@example.com", "two@example.com"]);
+  assert.deepEqual(covers, ["done", "done"]);
   assert.deepEqual(pages, [true, false, true, false]);
   // closed before it handed anything over: nothing's signed in
   await act("addAccount", "mozilla");
@@ -262,6 +283,60 @@ try {
   await settle();
   assert.deepEqual((await act("state")).signed, ["me@example.com", "two@example.com"]);
   assert.deepEqual(pages, [true, false, true, false, true]);
+
+  // The page has heard from Mozilla that the user's part is over, and covers itself (gui/signinpage.js: "signInWait"):
+  // Mozilla's asked at once. Not confirmed (its code isn't in after all): Mozilla's page again, by the question's number
+  const signed = async () => (await act("state")).signed.slice(2);
+  pages.length = covers.length = 0;
+  await act("addAccount", "mozilla");
+  out({ t: "signedIn", account: { uid: "u3", email: "three@example.com", sessionToken: "ef".repeat(32), verified: false } });
+  out({ t: "signInWait", n: 1 });
+  await settle();
+  assert.deepEqual(covers, ["none 1"]);
+  assert.deepEqual([await signed(), pages], [[], [true]], "nothing signed in, and the page stays");
+  // confirmed: the page says so ("done") while it's signed in with, then it's put away; no word of Mozilla's page again
+  await act("checkSite", "mozilla:yes");
+  out({ t: "signInWait", n: 2 });
+  await settle();
+  assert.deepEqual(covers, ["none 1", "done"]);
+  assert.deepEqual([await signed(), pages], [["three@example.com"], [true, false]], "signed in at once: the next look by itself is seconds away");
+  // Mozilla can't be asked now: nothing's said (the page stays covered, and gives up by itself); once it can, as above
+  pages.length = covers.length = 0;
+  await act("checkSite", "mozilla:down");
+  await act("addAccount", "mozilla");
+  out({ t: "signedIn", account: { uid: "u4", email: "four@example.com", sessionToken: "12".repeat(32), verified: false } });
+  out({ t: "signInWait", n: 1 });
+  await settle();
+  assert.deepEqual([covers, await signed(), pages], [[], ["three@example.com"], [true]]);
+  await act("checkSite", "mozilla:yes");
+  out({ t: "signInWait", n: 2 });
+  await settle();
+  assert.deepEqual([covers, await signed(), pages], [["done"], ["three@example.com", "four@example.com"], [true, false]]);
+  // asked with no page of the core's (lost with a restart): there's nothing to confirm
+  out({ t: "signInWait", n: 7 });
+  await settle();
+  assert.deepEqual(covers, ["done", "none 7"]);
+  // signed in, but no token for now (no internet): the page goes all the same, and the screens say so
+  pages.length = covers.length = 0;
+  await act("checkSite", "signIn:offline");
+  await act("addAccount", "mozilla");
+  out({ t: "signedIn", account: { uid: "u5", email: "five@example.com", sessionToken: "34".repeat(32), verified: true } });
+  await settle();
+  assert.deepEqual([covers, pages, (await act("state")).auth.stage], [["done"], [true, false], "offline"]);
+  // the page's last step with nothing handed over before it: nothing to wait for, the page goes
+  pages.length = covers.length = 0;
+  await act("addAccount", "mozilla");
+  out({ t: "signInDone" });
+  await settle();
+  assert.deepEqual([covers, pages], [[], [true, false]]);
+  // an account the core has already isn't taken up: the page isn't left saying it's finishing up (the 3 s it's given)
+  await act("checkSite", "signIn:twin");
+  await act("addAccount", "mozilla");
+  out({ t: "signedIn", account: { uid: "u5", email: "five@example.com", sessionToken: "56".repeat(32), verified: true } });
+  await settle();
+  assert.deepEqual([covers, pages], [["done"], [true, false, true]], "not yet");
+  await new Promise((r) => setTimeout(r, 3600));
+  assert.deepEqual(pages, [true, false, true, false], "put away");
 
   // Android's question before each start; a start Android never answers is given up on in its time (not "Working…" for
   // ever), and undone: its stop asked, so it can't come up after (FoxholeService tunnelOn)
@@ -278,7 +353,7 @@ try {
   vpnHangs = false;
   await act("toggleGlobal");
   assert.equal((await act("state")).globalOn, true, "and the next goes on as ever");
-  console.log("main.mjs: a connect's Cancel, Pause and Resume, the tile, a network's pause, the location in use blocked and its Switch to…, disguise mode, the sign-in page, and Android's VPN not answering ok");
+  console.log("main.mjs: a connect's Cancel, Pause and Resume, the tile, a network's pause, the location in use blocked and its Switch to…, disguise mode, the sign-in page and what covers it once the user's part is over, and Android's VPN not answering ok");
 } finally {
   core.kill();
   rmSync(dir, { recursive: true, force: true });

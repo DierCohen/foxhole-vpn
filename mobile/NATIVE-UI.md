@@ -30,10 +30,14 @@ through `FoxholeModule.kt` today, straight to the Kotlin client after this.
   - `log`: batches of log lines.
   - `reply`: an action's answer or error, by its id.
   - `signIn`: open Mozilla's page. With `open: false`, close it.
+  - `signInPage`: what Foxhole's part in Mozilla's page (`gui/signinpage.js`, in the app's files) shows over it. With
+    `state: "done"`, the user's part is over and Foxhole is signing in ("Signed in"), till the page is closed. With
+    `state: "none"` and `n`, Mozilla's page again: the answer to `signInWait`'s `n`, not confirmed.
 - **From the UI:**
   - `act`: `id`, `name` and `args`, where `name` is one of the 59 in `ACTIONS`.
   - `ui`: whether the app is on screen, sent from `FoxholeActivity`'s `onResume` and `onPause`.
-  - From the sign-in page: `signedIn`, `signInDone` and `signInClosed`.
+  - From the sign-in page: `signedIn`, `signInDone` and `signInClosed`; and `signInWait` with `n`, when the page has
+    heard from Mozilla that the user's part is over and covers itself ("One moment…"): the core asks Mozilla at once.
 - **The app's own, never sent to the core:**
   - `open`: the links in `App.tsx`'s `LINKS`, pages of the repo, and Telegram's `tg://socks` link to this phone's proxy.
   - Back with nothing open, which sends the app to the background.

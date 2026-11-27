@@ -629,6 +629,7 @@ globalThis.RU = {
   "You're signed in with {}, and it's the account in use now.": "Вы вошли как {}, и сейчас используется этот аккаунт.",
   "{}, sent from {}": "{}, отправлено с устройства {}",
   "Signed in": "Вход выполнен",
+  "Foxhole is finishing up. This page closes by itself.": "Foxhole заканчивает вход. Эта страница закроется сама.",
   "Another app here is using Foxhole's sharing port ({}).": "Другое приложение здесь заняло порт общего доступа Foxhole ({}).",
   "That isn't a Foxhole settings link: copy all of it again.": "Это не ссылка с настройками Foxhole: скопируйте её целиком ещё раз.",
   "That QR code isn't one of Foxhole's.": "Это не QR-код Foxhole.",

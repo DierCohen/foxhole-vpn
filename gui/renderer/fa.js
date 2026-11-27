@@ -630,6 +630,7 @@ globalThis.FA = {
   "You're signed in with {}, and it's the account in use now.": "با {} وارد شدید و اکنون همین حساب در حال استفاده است.",
   "{}, sent from {}": "{}، فرستاده‌شده از {}",
   "Signed in": "وارد شدید",
+  "Foxhole is finishing up. This page closes by itself.": "Foxhole در حال تمام کردن کار است. این صفحه خودش بسته خواهد شد.",
   "Another app here is using Foxhole's sharing port ({}).": "برنامهٔ دیگری اینجا از پورت اشتراک Foxhole ({}) استفاده می‌کند.",
   "That isn't a Foxhole settings link: copy all of it again.": "این پیوند تنظیمات Foxhole نیست: دوباره همهٔ آن را کپی کنید.",
   "That QR code isn't one of Foxhole's.": "این کد QR مال Foxhole نیست.",

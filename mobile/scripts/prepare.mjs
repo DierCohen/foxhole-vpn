@@ -56,6 +56,7 @@ writeFileSync(join(project, "package.json"), JSON.stringify({ name: "foxhole-cor
 for (const f of ["controller.js", "updater.js"]) cpSync(join(root, "gui", f), join(project, f));
 for (const f of ["fa.js", "ru.js"]) cpSync(join(root, "gui/renderer", f), join(project, f)); // the notification's words
 cpSync(join(mobile, "node/main.mjs"), join(project, "main.mjs"));
+cpSync(join(root, "gui/signinpage.js"), join(assets, "signinpage.js")); // Foxhole's part in Mozilla's sign-in page (ui/SignIn.kt Fxa.part): the desktop window's own
 cpSync(join(root, "dist"), join(project, "dist"), { recursive: true, filter: (src) => !src.endsWith(".png") }); // the screenshots are the desktop window's
 
 // The screens' words (ui/Words.kt): fa.js's and ru.js's, by their English, and their locations' names

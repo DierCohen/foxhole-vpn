@@ -39,6 +39,7 @@ object Client {
   private val lines = MutableStateFlow<List<LogLine>>(emptyList())
   private val lineCount = AtomicLong()
   private val signIn = MutableStateFlow(false)
+  private val cover = MutableStateFlow<String?>(null)
 
   /** Android's question whether the notification may be shown, asked once while the app runs (App.kt AskNotify). */
   @Volatile var notifyAsked = false
@@ -57,6 +58,13 @@ object Client {
 
   /** Mozilla's sign-in page is wanted: the core asks for it, and puts it away once it's signed in with. */
   val signingIn: StateFlow<Boolean> = signIn.asStateFlow()
+
+  /**
+   * What the core has Foxhole's part in Mozilla's page show over it (gui/signinpage.js; ui/SignIn.kt passes it on): its
+   * "signInPage" line as it came ("done": the user's part is over; "none": Mozilla's page again); null for a page
+   * newly opened.
+   */
+  val signInCover: StateFlow<String?> = cover.asStateFlow()
 
   private val pictures = MutableStateFlow<Map<String, androidx.compose.ui.graphics.ImageBitmap>>(emptyMap())
   private var picturesAsked = -1
@@ -124,7 +132,12 @@ object Client {
         if (m.has("error")) w.completeExceptionally(ActError(m.optString("error")))
         else w.complete(m.opt("v").takeUnless { it == JSONObject.NULL })
       }
-      "signIn" -> signIn.value = m.optBoolean("open", true)
+      "signIn" -> {
+        val open = m.optBoolean("open", true)
+        if (open && !signIn.value) cover.value = null // a new page: nothing over it yet
+        signIn.value = open
+      }
+      "signInPage" -> cover.value = line
     }
   }
 
@@ -159,11 +172,11 @@ object Client {
     send(JSONObject().put("t", "signInClosed"))
   }
 
-  /** Mozilla's page's last step: the sign-in's confirmed, and the page goes. */
-  fun signInDone() {
-    signIn.value = false
-    send(JSONObject().put("t", "signInDone"))
-  }
+  /**
+   * Mozilla's page's last step: the sign-in's confirmed. The page stays, saying so (signInCover), till the core has
+   * signed in with it and puts it away; with nothing to sign in with, the core puts it away at once.
+   */
+  fun signInDone() = send(JSONObject().put("t", "signInDone"))
 
   /** The newest state, asked for (as app.js does after an account's notice): localized, and shown. */
   suspend fun refresh() {

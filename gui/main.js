@@ -17,7 +17,7 @@ import { REPO_URL } from "./dist/ui.js";
 import { FULL_DISK_ACCESS } from "./dist/profile.js";
 import { useFastlyFallback } from "./dist/dns.js";
 import { saveDesktopApp } from "./dist/fxalogin.js";
-import { closeSignIn, openSignIn } from "./signinwindow.js";
+import { closeSignIn, openSignIn, signInWords } from "./signinwindow.js";
 
 // Two copies would fight over the proxy's port and the routes: a second one only brings up the first.
 if (!app.requestSingleInstanceLock()) process.exit(0);
@@ -96,8 +96,10 @@ const controller = new Controller({
   updates: updater,
   phoneApk,
   words: (lang) => foxholeWords(lang), // the page the phone opens, in Settings → Language
-  openSignIn: () =>
-    openSignIn({ title: foxholeWords(controller.state().settings.lang)`Sign in to your Mozilla account`, parent: win ?? undefined, done: (account) => controller.signedIn(account) }),
+  openSignIn: () => {
+    const { settings, motion } = controller.state();
+    openSignIn({ words: signInWords(foxholeWords(settings.lang)), rtl: settings.lang === "fa", calm: motion.reduced, parent: win ?? undefined, done: (account) => controller.signedIn(account) });
+  },
   // split tunneling's app chips: an .app's or .exe's own icon. macOS's getFileIcon gives a stand-in for apps
   // (a grey square), its Quick Look thumbnail the real one.
   fileIcon: (path) =>
@@ -246,8 +248,8 @@ app.whenReady().then(() => {
           n.show();
         }
       }
-      // signed in with the sign-in window's session: it's done
-      if (state.auth.stage === "ready") closeSignIn();
+      // signed in with the sign-in window's session (or it can't be for now, which this window says): that one's done
+      closeSignIn(state.auth.stage);
     }, 50);
   });
   setInterval(() => controller.emit("change"), 1000);

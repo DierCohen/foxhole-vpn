@@ -105,13 +105,29 @@ const apk = process.platform === "android" && {
   open: (file) => ask("apkInstall", { path: file }),
 };
 // The app's sign-in page (ui/SignIn.kt): what it hands over, kept till Mozilla has confirmed it (fxalogin.ts PageSignIn),
-// then added to the accounts and in use; once it's signed in with, the page is put away.
+// then added to the accounts and in use. From then on Foxhole's part in the page (gui/signinpage.js) covers Mozilla's,
+// saying the user's part is over ("signInPage"), and once it's signed in with, the page is put away.
 let page = null;
-const newPage = () => new PageSignIn((account) => controller.signedIn(account));
+let pageUp = false; // the app has its sign-in page up, as far as it's been told or has said
+function newPage() {
+  const made = new PageSignIn((account) => {
+    if (page === made && pageUp) send({ t: "signInPage", state: "done" }); // its own page says so (not one opened since)
+    controller.signedIn(account);
+  });
+  return made;
+}
 function openSignIn() {
+  if (page?.given && pageUp) return; // up, and saying it's signed in: it goes once it is (push)
   void page?.closed(); // one opened before, its page lost unclosed (the app's screen made anew): looked at once more
   page = newPage();
+  pageUp = true;
   send({ t: "signIn" });
+}
+/** Puts the app's sign-in page away, if it's up. */
+function closeSignIn() {
+  if (!pageUp) return;
+  pageUp = false;
+  send({ t: "signIn", open: false });
 }
 
 // what this device is: a TV (Android TV) signs in from another device (tvpair.ts); its name is shown on both
@@ -215,9 +231,9 @@ function push() {
   timer = null;
   const s = view();
   if (shown) send({ t: "state", s });
-  if (page?.given && s.auth?.stage === "ready") {
-    page = null; // signed in with what the sign-in page handed over: it's done
-    send({ t: "signIn", open: false });
+  if (page?.settled(s.auth?.stage)) {
+    page = null; // signed in with what the sign-in page handed over (or it can't be for now, which the screens say): it's done
+    closeSignIn();
   }
   const t = foxholeWords(s.settings?.lang);
   // in the language Settings has (no Intl here for country names: fa.js and ru.js have them); the relay's row is "Relay"
@@ -328,10 +344,20 @@ function handle(msg) {
       return msg.error ? a?.reject(new Error(msg.error)) : a?.resolve(msg.v);
     }
     case "signedIn": // the app's sign-in page's session (ui/SignIn.kt), confirmed or with a code from the email to type
+      pageUp = true;
       return (page ??= newPage()).login(msg.account);
-    case "signInDone": // the page's last step: the sign-in's confirmed
-      return page?.confirmed();
+    case "signInDone": // the page's last step: the sign-in's confirmed. Given, the page stays till it's signed in with (push); with no session to give, there's nothing to wait for
+      if (!page) return; // put away already: its word came as it went
+      page.confirmed();
+      return void (page.given || closeSignIn());
+    case "signInWait": { // the page has heard from Mozilla that the user's part is over, and covers itself ("One moment…"): Mozilla's asked at once
+      const asked = page, n = Number.isSafeInteger(msg.n) ? msg.n : 0;
+      const no = () => send({ t: "signInPage", state: "none", n }); // not confirmed: Mozilla's page is shown again
+      if (!asked) return no();
+      return void asked.look().then((yes) => yes === false && asked === page && no()); // confirmed, it's given, and the page told (newPage)
+    }
     case "signInClosed": { // closed first: Mozilla's asked once more
+      pageUp = false;
       const closing = page;
       return void closing?.closed().finally(() => page === closing && !closing.given && (page = null));
     }

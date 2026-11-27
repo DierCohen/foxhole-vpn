@@ -1,4 +1,4 @@
-// node i18n.test.mjs: Foxhole's Persian (renderer/fa.js) and Russian (renderer/ru.js) have every t`…` text of the window, tray and phone core, and
+// node i18n.test.mjs: Foxhole's Persian (renderer/fa.js) and Russian (renderer/ru.js) have every t`…` text of the window, its sign-in window, tray and phone core, and
 // index.html's own words; each translation has the values its English has; and no text is there that's gone from the
 // code. `--missing` lists what has no Persian yet (`--missing ru`: no Russian), as fa.js keys.
 import assert from "node:assert/strict";
@@ -88,6 +88,7 @@ const sources = {
   "renderer/app.js": tagged(read("renderer/app.js")),
   "tray.js": tagged(read("tray.js")),
   "main.js": tagged(read("main.js")),
+  "signinwindow.js": tagged(read("signinwindow.js")), // the sign-in window's own words, over Mozilla's page
   "../mobile/node/main.mjs": tagged(read("../mobile/node/main.mjs")),
   "../src/share.ts": tagged(read("../src/share.ts")), // the page a phone opens from a QR code, in the tag controller.js gives it
   "renderer/index.html": pageWords(read("renderer/index.html")),
@@ -124,7 +125,7 @@ for (const [table, letters] of [[FA, /[؀-ۿ]|^[^A-Za-z]*$/], [RU, /[а-яё]|^[
 
 // no text that's gone: each piece of a key between its {} is in the code (the core's words too: controller.js, updater.js, src/, and
 // the phone's Kotlin), a list's ", " beside a {} aside
-const code = ["renderer/app.js", "renderer/index.html", "controller.js", "updater.js", "phoneapk.js", "tray.js", "main.js", "../mobile/node/main.mjs"]
+const code = ["renderer/app.js", "renderer/index.html", "controller.js", "updater.js", "phoneapk.js", "tray.js", "main.js", "signinwindow.js", "../mobile/node/main.mjs"]
   .concat(readdirSync(new URL("../src/", import.meta.url)).filter((f) => f.endsWith(".ts")).map((f) => `../src/${f}`))
   .map((f) => norm(read(f)))
   .concat(kotlinFiles.map((f) => norm(read(f).replace(/\\(["\\$'])/g, "$1")))) // a Kotlin string's \" as the text has it

@@ -120,6 +120,40 @@ true;"""
   /** Mozilla's own sites (and the Google and Apple sign-ins it offers) open in the sign-in; any other link, in the browser. */
   val HOSTS = Regex("""^https://([\w-]+\.)*(firefox\.com|mozilla\.org|mozilla\.com|google\.com|gstatic\.com|apple\.com)(/|$)""")
 
+  @Volatile
+  private var part: String? = null
+
+  /**
+   * Foxhole's part in the page (gui/signinpage.js, in the app's files), in the page's own world as CHANNEL is: once the
+   * user's part is over it covers Mozilla's page, whose own last step ends in a red alert ("One moment…" while the core
+   * asks Mozilla, then "Signed in" till the core puts the page away). "" where the app's files have none: the page
+   * goes without.
+   */
+  fun part(ctx: Context): String = part ?: (try {
+    ctx.assets.open("signinpage.js").bufferedReader().use { it.readText() }
+  } catch (e: java.io.IOException) {
+    Log.w("foxhole", "sign-in page: no signinpage.js in the app's files")
+    ""
+  }).also { part = it }
+
+  /**
+   * Foxhole's word to its part in the page (signinpage.js foxholeSignInPage): the cover's words in the screens'
+   * language, Reduce Motion (`calm`), and what the core has it show (`cover`: Client.signInCover's line), if anything.
+   */
+  fun say(cover: String?, w: Words, calm: Boolean): String {
+    val m = JSONObject()
+    if (cover != null) try {
+      val line = JSONObject(cover)
+      line.optString("state").takeIf { it == "done" || it == "none" }?.let { m.put("state", it) }
+      if (line.has("n")) m.put("n", line.optLong("n"))
+    } catch (e: org.json.JSONException) {
+      // not a line of the core's: its words only
+    }
+    m.put("words", JSONObject().put("wait", w.t("One moment…")).put("done", w.t("Signed in")).put("doneText", w.t("Foxhole is finishing up. This page closes by itself.")))
+    m.put("rtl", w.rtl).put("calm", calm)
+    return "window.foxholeSignInPage && window.foxholeSignInPage($m);"
+  }
+
   /** The sign-in page's message: what it hands over to the core, which keeps it till Mozilla has confirmed it (fxalogin.ts PageSignIn). */
   fun heard(json: String) {
     val m = try {
@@ -131,6 +165,8 @@ true;"""
       "login" -> m.optJSONObject("account")?.let { Client.send(JSONObject().put("t", "signedIn").put("account", it)) }
       // the page's last step, once the sign-in is confirmed (as by a code from the email)
       "done" -> Client.signInDone()
+      // Foxhole's part in the page (part): Mozilla's told the page the user's part is over, and it's covered meanwhile
+      "wait" -> Client.send(JSONObject().put("t", "signInWait").put("n", m.optLong("n")))
     }
   }
 
@@ -158,7 +194,8 @@ true;"""
 /**
  * Mozilla's sign-in page, over everything while the core wants it (its `signIn` line): a bar with its title and ✕,
  * then the page, in from the bottom. Closed before it's done (✕, Back with nowhere to go back to in it), the core asks
- * Mozilla once more.
+ * Mozilla once more. Once the user's part is over, Foxhole's part in the page covers Mozilla's (Fxa.part), as the core
+ * says (its `signInPage` line), till the core puts the page away.
  */
 @Composable
 fun SignInPage(nav: Nav) {
@@ -176,7 +213,9 @@ fun SignInPage(nav: Nav) {
   val w = LocalWords.current
   val ctx = LocalContext.current
   var loading by remember { mutableStateOf(true) }
+  var loaded by remember { mutableStateOf(0) } // the pages loaded in it (the edge's check of the browser, then Mozilla's page)
   var web by remember { mutableStateOf<WebView?>(null) }
+  val cover by Client.signInCover.collectAsState()
   // a WebView too old for the page (its package and version): known by its version, or as the page fails in it
   val version = remember { Fxa.webViewVersion(ctx) }
   var tooOld by remember { mutableStateOf(version?.takeIf { (it.second ?: Fxa.NEEDS) < Fxa.NEEDS }) }
@@ -202,13 +241,18 @@ fun SignInPage(nav: Nav) {
       if (old != null) OldWebView(old, nav)
       else {
         AndroidView(
-          factory = { c -> signInView(c, onLoaded = { loading = false }, onBroken = if (unsure) ({ tooOld = version }) else null).also { web = it } },
+          factory = { c -> signInView(c, onLoaded = { loading = false; loaded++ }, onBroken = if (unsure) ({ tooOld = version }) else null).also { web = it } },
           modifier = Modifier.fillMaxSize(),
           onRelease = { it.destroy() },
         )
         if (loading) Box(Modifier.fillMaxSize().background(Color(0xFF07060C)), contentAlignment = Alignment.Center) { Spinner(36.dp, p.fox) }
       }
     }
+  }
+  // Foxhole's part in the page: its words, and what the core has it show over Mozilla's; to each page loaded, anew
+  val still = Motion.still
+  LaunchedEffect(cover, web, loaded, w, still) {
+    if (loaded > 0) web?.evaluateJavascript(Fxa.say(cover, w, still), null)
   }
   // a TV: the remote goes into the page once it's there
   val tv = LocalTv.current
@@ -258,8 +302,16 @@ private fun signInView(ctx: Context, onLoaded: () -> Unit, onBroken: (() -> Unit
     )
   }
   // the channel at the document's start, before the page's scripts; an older WebView can't: as a page starts loading
-  // (which can still be the page before) and again once it has
-  if (early) WebViewCompat.addDocumentStartJavaScript(v, Fxa.CHANNEL, setOf(Fxa.ORIGIN))
+  // (which can still be the page before) and again once it has. Foxhole's part in the page goes in with it
+  val part = Fxa.part(ctx)
+  if (early) {
+    WebViewCompat.addDocumentStartJavaScript(v, Fxa.CHANNEL, setOf(Fxa.ORIGIN))
+    if (part.isNotEmpty()) WebViewCompat.addDocumentStartJavaScript(v, part, setOf(Fxa.ORIGIN))
+  }
+  val inject = { view: WebView ->
+    view.evaluateJavascript(Fxa.CHANNEL, null)
+    if (part.isNotEmpty()) view.evaluateJavascript(part, null)
+  }
   v.webViewClient = object : WebViewClient() {
     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
       val url = request.url.toString()
@@ -273,11 +325,11 @@ private fun signInView(ctx: Context, onLoaded: () -> Unit, onBroken: (() -> Unit
     }
 
     override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
-      if (!early) view.evaluateJavascript(Fxa.CHANNEL, null)
+      if (!early) inject(view)
     }
 
     override fun onPageFinished(view: WebView, url: String?) {
-      if (!early) view.evaluateJavascript(Fxa.CHANNEL, null)
+      if (!early) inject(view)
       onLoaded()
     }
   }

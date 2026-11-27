@@ -153,6 +153,7 @@ export class Controller extends EventEmitter {
   #receiver = null;
   #accounts = loadAccounts(); // accounts.js: the list, and the one in use
   #gen = 0; // the account choice's: a change ends the sign-in's wait, which starts over with the new one
+  #waits = new Set(); // those waits' looks (#until), each taken at once as the choice changes
   #signing = null; // the sign-in under way
   #tokenSource = null; // the account in use's token source
   #afterToken = null; // a connect Mozilla's refusal of the VPN's token stopped: asked for again once a new one's in (#signIn)
@@ -414,6 +415,9 @@ export class Controller extends EventEmitter {
   /** Signs in (again) with the account in use, ending a sign-in still waiting for the one before. */
   #resignIn() {
     this.#gen++;
+    // its wait ends now, not at its next look a second on: the session the sign-in page hands over is signed in with
+    // at once (its window says "Signed in" meanwhile: signinpage.js)
+    for (const look of [...this.#waits]) look();
     return (this.#signing ??= this.#signIn().finally(() => (this.#signing = null)));
   }
 
@@ -567,14 +571,17 @@ export class Controller extends EventEmitter {
     return r === "offline" || r === "cut" ? r : null;
   }
 
-  /** Resolves once `ok()` holds (checked every second), or the account choice changes (`gen` given). */
+  /** Resolves once `ok()` holds (checked every second), or the account choice changes (`gen` given): then at once (#resignIn). */
   #until(ok, gen) {
     return new Promise((resolve) => {
-      const timer = setInterval(() => {
-        if (!ok() && (gen === undefined || gen === this.#gen)) return;
+      const look = () => {
+        if ((gen === undefined || gen === this.#gen) && !ok()) return;
         clearInterval(timer);
+        this.#waits.delete(look);
         resolve();
-      }, 1000);
+      };
+      const timer = setInterval(look, 1000);
+      if (gen !== undefined) this.#waits.add(look);
     });
   }
 

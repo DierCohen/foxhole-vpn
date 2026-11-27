@@ -51,6 +51,10 @@ assert.deepEqual(plan.split, {
   probe: true,
 });
 assert.deepEqual(plan.relay, theirs.relay);
+// notifications around the VPN: each device's own choice, not shared, not taken from a link, and kept through an import
+assert.equal(parseShared(shareLink(shareData({ ...mine, split: { ...split, push: true } }, false))).split.push, undefined, "not shared");
+assert.equal(importPlan(mine, { split: { ...theirs.split, push: true } }).split.push, undefined, "not taken from a link");
+assert.equal(importPlan({ ...mine, split: { ...mine.split, push: true } }, theirs).split.push, true, "mine kept");
 assert.deepEqual(plan.what, ["VPN relay AKfycbxa…D4Zz, in place of yours", "Split tunneling: Save data, 2 sites"]);
 assert.deepEqual(importPlan(mine, { relay }).what, ["VPN relay AKfycbxa…D4Zz, yours already"]);
 assert.equal(importPlan(mine, { relay }).split, undefined, "no split tunneling: mine as it is");

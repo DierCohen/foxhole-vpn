@@ -70,19 +70,20 @@ const isVia = (v: unknown): v is Via => v === "vpn" || v === "direct";
 
 /** The split rules a file holds, each checked like a typed one; anything else dropped. Pure. */
 function parseSplit(v: unknown): Split {
-  const o = (v && typeof v === "object" ? v : {}) as { default?: unknown; rules?: unknown; smart?: unknown; probe?: unknown };
+  const o = (v && typeof v === "object" ? v : {}) as { default?: unknown; rules?: unknown; smart?: unknown; probe?: unknown; push?: unknown };
   const rules: Split["rules"] = [];
   for (const r of Array.isArray(o.rules) ? (o.rules as { match?: unknown; via?: unknown }[]) : []) {
     const match = typeof r?.match === "string" ? (appOf(r.match) !== null ? parseApp(r.match) : parseSite(r.match)) : null;
     if (match && isVia(r.via) && !rules.some((x) => x.match === match)) rules.push({ match, via: r.via });
   }
-  // smart (true: Iran's sites, "ru": Russia's) and probe only when on, to keep the file clean
+  // smart (true: Iran's sites, "ru": Russia's), probe and push only when on, to keep the file clean
   return {
     default: isVia(o.default) ? o.default : NO_SPLIT.default,
     rules,
     ...(o.smart === true && { smart: true }),
     ...(o.smart === "ru" && { smart: "ru" as const }),
     ...(o.probe === true && { probe: true }),
+    ...(o.push === true && { push: true }),
   };
 }
 

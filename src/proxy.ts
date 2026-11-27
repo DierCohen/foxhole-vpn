@@ -6,7 +6,7 @@ import { lookup } from "node:dns/promises";
 import type { Connection } from "./connection.js";
 import { red, verbose } from "./ui.js";
 import { log, logCounted } from "./log.js";
-import { route, splitOn, appsOn, probeOn, countryOf, currentSplit, type Via } from "./split.js";
+import { route, splitOn, appsOn, probeOn, pushOn, countryOf, currentSplit, type Via } from "./split.js";
 import { blocked, blockerOn } from "./blocker.js";
 import { serveYoutube, takesOver, youtubeHere, TAKEN_OVER } from "./youtube.js";
 import { track, save as saveTraffic } from "./traffic.js";
@@ -420,6 +420,21 @@ async function isGithubSsh(target: Target): Promise<boolean> {
   }
 }
 
+// The VPN takes few ports (80, 443, 8080, 8443 and 3478, as looked at 2026-11-27), not 5228 to 5230: where a phone's
+// notifications come from (Google's push messaging, Firebase Cloud Messaging, on mtalk.google.com; Chrome's too).
+// Google serves it on the same servers' port 443 as well, but its apps come to that late or not at all: with every app
+// through the VPN (whole-system mode), Android went on knocking at 5228, refused each time, and no notification came
+// till Foxhole was off, then all at once. So those ports are dialed as 443 of the server asked for, by name (as a
+// phone's tunnel gives it) or address (tun2socks): nothing else of theirs gets through the VPN either way.
+//
+// It isn't left in peace there: the VPN's servers close a tunnel that's carried nothing for 270 s, whatever the site
+// (TCP keep-alives to the server don't count; seen the same day), and that connection says nothing for ten minutes at
+// a time. Android logs in again some seconds after each close, so notifications come, a few of them that much late:
+// while the phone's awake. Asleep (Doze), it puts that off for minutes, and they come late or in a heap. Split
+// tunneling's "Notifications around the VPN" (pushAround, below), or a rule that sends mtalk.google.com direct, keeps
+// that connection on its own port, around the VPN, where nothing closes it.
+const PUSH_PORTS: ReadonlySet<number> = new Set([5228, 5229, 5230]);
+
 /** Opens the VPN tunnel to `target`, or null (with a warning) if it can't. */
 async function dial(conn: Connection, target: Target): Promise<tls.TLSSocket | null> {
   const server = conn.server;
@@ -428,6 +443,7 @@ async function dial(conn: Connection, target: Target): Promise<tls.TLSSocket | n
   // back through the tun. Dialing again would loop, a new connection each turn.
   if (target.host === server.ip) return null;
   if (await isGithubSsh(target)) target = GITHUB_SSH;
+  else if (PUSH_PORTS.has(target.port)) target = { host: target.host, port: 443 };
   for (let again = true; ; again = false) {
     let pass;
     try {
@@ -728,6 +744,7 @@ async function open(conn: Connection, target: Target, name?: string, app?: strin
   if (blocked(site, ip)) return null; // Shield: no warning, nothing counted
   const via = site && OWN_HOSTS.has(site.toLowerCase()) ? "vpn" : route(site, ip, app);
   if (via === "probe") return probe(conn, target, site, hello);
+  if (via === "vpn" && hello?.length && PUSH_PORTS.has(target.port) && pushOn()) return pushAround(conn, target, site, hello);
   // Direct where it can be. macOS global mode: a direct site goes around the tun by its DNS answer (relay.ts), but some
   // connections come through it (an app's own with apps in the rules, the relay's held back for apps listed for the
   // VPN, an Iranian or Russian address smart found by its range), so the address is routed out the uplink first.
@@ -796,6 +813,33 @@ async function probe(conn: Connection, target: Target, site: string | undefined,
   }
   direct.unshift(answer); // the client gets it first, through splice
   return sent(direct, site ?? target.host, "direct");
+}
+
+// ── Notifications around the VPN (Split tunneling's switch: split.ts push). Google's push messaging on its own port,
+// directly, stays up as on any network, where through the VPN it's closed every 4.5 minutes (PUSH_PORTS, above). Tried
+// with the client's first bytes, as save data tries a site: no connection that way, or no answer to them (a filter in
+// between), and it goes through the VPN after all, and isn't tried again for a while. Google sees the real IP: off
+// unless picked.
+const PUSH_RETRY_MS = 10 * 60_000;
+let pushRefused = 0; // when the direct way last failed (epoch ms)
+
+/** `target` (Google's push messaging) directly if it opens that way with `hello`, else through the VPN. Sends `hello` either way. */
+async function pushAround(conn: Connection, target: Target, site: string | undefined, hello: Buffer): Promise<net.Socket | null> {
+  const viaVpn = async () => sent(await dial(conn, target), site ?? target.host, "vpn", hello);
+  // (macOS's global mode takes a direct address around the tun for every app: as probe, nothing's tried there)
+  if (pinDirect || !directOk || Date.now() - pushRefused < PUSH_RETRY_MS) return viaVpn();
+  const direct = await dialDirect(target, PROBE_MS);
+  if (direct) {
+    direct.write(hello);
+    const answer = await firstAnswer(direct, PROBE_MS);
+    if (answer) {
+      direct.unshift(answer); // the client gets it first, through splice
+      return sent(direct, site ?? target.host, "direct");
+    }
+    direct.destroy();
+  }
+  pushRefused = Date.now();
+  return viaVpn();
 }
 
 // ── Smart DNS (smartdns.ts): another device of the home's, told this computer's address for a site that needs the
@@ -1196,6 +1240,11 @@ async function handleSocks(socket: net.Socket, conn: Connection, greeting: Buffe
     if (socket.destroyed) return;
     name = sniffHost(hello) ?? undefined;
     if (yt && takesOver(hello, name)) return youtube(conn, socket, hello, name!, app);
+  } else if (PUSH_PORTS.has(target.port) && pushOn()) {
+    // notifications around the VPN: tried with the client's first bytes too (pushAround)
+    replySuccess(socket);
+    hello = await firstBytes(socket);
+    if (socket.destroyed) return;
   }
   const up = await open(conn, target, name, app, hello);
   if (!up) {

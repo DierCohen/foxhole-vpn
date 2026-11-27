@@ -43,6 +43,9 @@ export interface Split {
   // site too where it opens that way. `probe` stays as it was while Russia's or none are picked, for Iran's next time.
   smart?: true | "ru";
   probe?: boolean;
+  // A phone's notifications around the VPN (Google's push messaging: proxy.ts pushAround), where they connect that
+  // way: through it their quiet connection is closed every 4.5 minutes. Off unless picked: Google sees the real IP.
+  push?: boolean;
 }
 
 /** The country whose sites smart sends direct, as picked (whatever everything else's way), or null for none. Pure. */
@@ -59,6 +62,9 @@ export const smartKey = (country: Country): string => `smart:${country}`;
 
 /** Smart is in force: a country picked, with the rest through the VPN (with everything direct it decides nothing). Pure. */
 export const smartOn = (s: Split): boolean => countryOf(s) !== null && s.default === "vpn";
+
+/** Notifications go around the VPN where they can (Split tunneling's switch), the rest through it. Pure. */
+export const pushOn = (s: Split = current()): boolean => !!s.push && s.default === "vpn";
 
 export const NO_SPLIT: Split = { default: "vpn", rules: [] };
 

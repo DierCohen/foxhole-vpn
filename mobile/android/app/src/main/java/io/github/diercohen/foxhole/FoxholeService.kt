@@ -218,7 +218,10 @@ class FoxholeService : VpnService() {
 
     /**
      * hev-socks5-tunnel's settings: TCP to the proxy over SOCKS5, and UDP by its UDP ASSOCIATE (the proxy carries what
-     * the VPN takes: calls), DNS answered in the tunnel itself.
+     * the VPN takes: calls), DNS answered in the tunnel itself. A TCP connection that says nothing is left open for two
+     * hours, as a router leaves one: the tunnel's own time for it is 5 minutes (tcp-read-write-timeout: set to 20 s, it
+     * closed Android's push connection after 20), which an app waiting for its messages is silent for longer than. The
+     * VPN's own servers still close a silent one at 4.5 minutes (proxy.ts): this is for what goes direct.
      */
     private fun tunnelConfig(port: Int) = """
       |tunnel:
@@ -237,6 +240,7 @@ class FoxholeService : VpnService() {
       |  cache-size: 10000
       |misc:
       |  task-stack-size: 81920
+      |  tcp-read-write-timeout: 7500000
       |  log-file: stderr
       |  log-level: warn
       |""".trimMargin()

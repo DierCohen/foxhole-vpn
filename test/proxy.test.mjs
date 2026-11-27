@@ -11,6 +11,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { lookup } from "node:dns/promises";
 import { startProxy } from "../dist/proxy.js";
+import { useSplit } from "../dist/split.js";
 import { shouldRotate } from "../dist/guardian.js";
 process.env.HOME = process.env.USERPROFILE = mkdtempSync(path.join(os.tmpdir(), "foxhole-home-")); // the data counts (traffic.json) go here, not in ~/.config
 
@@ -263,6 +264,141 @@ async function githubSsh() {
   console.log(`ok - SSH to GitHub goes to ssh.github.com:443${ip ? "" : " (IP case skipped: no DNS)"}`);
 }
 
+// The VPN refuses ports 5228 to 5230, where a phone's notifications come from (Google's push messaging): Google has
+// it on the same servers' port 443 too, so that's where those go, by name or by address.
+async function googlePush() {
+  const seen = []; // the CONNECT line of each upstream dial
+  const server = tls.createServer({ key: readFileSync(key), cert: readFileSync(cert) }, (s) => {
+    s.on("error", () => {});
+    s.once("data", (d) => {
+      seen.push(d.toString("latin1").split("\r\n")[0]);
+      s.end("HTTP/1.1 200 OK\r\n\r\n");
+    });
+  });
+  const upstreamPort = await listen(server);
+  const conn = {
+    server: { hostname: "127.0.0.1", port: upstreamPort },
+    async currentPass() {
+      return { token: "faketoken", notBefore: 0, expires: 2 ** 31 };
+    },
+  };
+  const handle = await startProxy(conn, "127.0.0.1", 0);
+  const dialed = async (hostPort) => {
+    const c = net.connect(handle.port, "127.0.0.1");
+    c.on("error", () => {});
+    await write(c, `CONNECT ${hostPort} HTTP/1.1\r\n\r\n`);
+    await read(c);
+    c.destroy();
+    return seen.at(-1);
+  };
+  for (const port of [5228, 5229, 5230]) assert.equal(await dialed(`mtalk.google.com:${port}`), "CONNECT mtalk.google.com:443 HTTP/1.1", `push on ${port} moved to 443`);
+  assert.equal(await dialed("alt3-mtalk.google.com:5228"), "CONNECT alt3-mtalk.google.com:443 HTTP/1.1", "its other servers too");
+  assert.equal(await dialed("mtalk.google.com:443"), "CONNECT mtalk.google.com:443 HTTP/1.1", "443 as asked");
+  assert.equal(await dialed("example.com:5222"), "CONNECT example.com:5222 HTTP/1.1", "other ports as asked (refused or not, the VPN says)");
+  assert.equal(await dialed("example.com:5231"), "CONNECT example.com:5231 HTTP/1.1");
+  // a phone's tunnel (SOCKS5, by name) and a computer's (tun2socks: SOCKS5, the address only)
+  const socks = async (address) => {
+    const c = net.connect(handle.port, "127.0.0.1");
+    c.on("error", () => {});
+    await write(c, Buffer.from([0x05, 0x01, 0x00]));
+    await read(c);
+    await write(c, Buffer.from([0x05, 0x01, 0x00, ...address, 5228 >> 8, 5228 & 0xff]));
+    await read(c);
+    c.destroy();
+    return seen.at(-1);
+  };
+  const name = Buffer.from("mtalk.google.com");
+  assert.equal(await socks([0x03, name.length, ...name]), "CONNECT mtalk.google.com:443 HTTP/1.1", "by name over SOCKS5");
+  assert.equal(await socks([0x01, 142, 251, 168, 188]), "CONNECT 142.251.168.188:443 HTTP/1.1", "by address over SOCKS5");
+  await handle.close();
+  server.close();
+  console.log("ok - Google's push messaging (ports 5228 to 5230) goes to the same server's port 443");
+}
+
+// Split tunneling's "Notifications around the VPN": Google's push messaging directly, on its own port, where it
+// answers the client's first bytes that way; where it doesn't (a filter in between), through the VPN after all, on 443,
+// and not tried directly again for a while. Off, or with nothing said first: through the VPN as ever.
+async function pushAroundVpn() {
+  // "Google's push server", here: on one of its ports, whichever is free
+  let answers = true; // it answers a hello (else: silent, as behind a filter)
+  let directs = 0;
+  const push = net.createServer((s) => {
+    directs++;
+    s.on("error", () => {});
+    s.once("data", (d) => answers && s.write(`direct heard ${d.length}`));
+  });
+  let pushPort = 0;
+  for (const port of [5228, 5229, 5230]) {
+    const ok = await new Promise((r) => push.once("error", () => r(false)).listen(port, "127.0.0.1", () => r(true)));
+    if (ok) {
+      pushPort = port;
+      break;
+    }
+  }
+  if (!pushPort) return console.log("skip - notifications around the VPN: ports 5228 to 5230 are in use here");
+  // the VPN's server: its CONNECT lines, and what each tunnel is sent first
+  const seen = [], sentOn = [];
+  const server = tls.createServer({ key: readFileSync(key), cert: readFileSync(cert) }, (s) => {
+    s.on("error", () => {});
+    s.once("data", (d) => {
+      seen.push(d.toString("latin1").split("\r\n")[0]);
+      s.write("HTTP/1.1 200 OK\r\n\r\n");
+      s.once("data", (first) => (sentOn.push(first.toString("latin1")), s.write("vpn heard it")));
+    });
+  });
+  const upstreamPort = await listen(server);
+  const conn = {
+    server: { hostname: "127.0.0.1", port: upstreamPort },
+    async currentPass() {
+      return { token: "faketoken", notBefore: 0, expires: 2 ** 31 };
+    },
+  };
+  const handle = await startProxy(conn, "127.0.0.1", 0);
+  const hello = Buffer.concat([Buffer.from([0x16, 0x03, 0x01, 0x00, 0x05]), Buffer.from("hello")]); // a TLS record, whole
+  /** A phone's tunnel asking for the push server (SOCKS5, its address), saying `hello` once it may: what it hears back. */
+  const ask = async () => {
+    const c = net.connect(handle.port, "127.0.0.1");
+    c.on("error", () => {});
+    await write(c, Buffer.from([0x05, 0x01, 0x00]));
+    await read(c);
+    await write(c, Buffer.from([0x05, 0x01, 0x00, 0x01, 127, 0, 0, 1, pushPort >> 8, pushPort & 0xff]));
+    assert.equal((await read(c))[1], 0x00, "connected, as far as the client is told");
+    await write(c, hello);
+    const heard = (await read(c)).toString();
+    c.destroy();
+    return heard;
+  };
+  const viaVpn = `CONNECT 127.0.0.1:443 HTTP/1.1`;
+
+  // not picked: through the VPN, on 443
+  assert.equal(await ask(), "vpn heard it");
+  assert.deepEqual([seen, sentOn, directs], [[viaVpn], [hello.toString("latin1")], 0], "off: through the VPN");
+
+  // picked: directly, on its own port, the client's hello sent on and the answer back; nothing through the VPN
+  useSplit(() => ({ default: "vpn", rules: [], push: true }));
+  assert.equal(await ask(), `direct heard ${hello.length}`);
+  assert.deepEqual([seen.length, directs], [1, 1], "around the VPN");
+
+  // no answer that way (a filter in between): through the VPN after all, with the same hello; and the next one at once
+  answers = false;
+  let since = Date.now();
+  assert.equal(await ask(), "vpn heard it");
+  assert.deepEqual([seen, sentOn.length, directs], [[viaVpn, viaVpn], 2, 2], "tried directly, then the VPN");
+  assert.ok(Date.now() - since >= 2000, "after waiting for its answer");
+  answers = true; // (it would answer now: but it isn't asked again for a while)
+  since = Date.now();
+  assert.equal(await ask(), "vpn heard it");
+  assert.deepEqual([seen.length, directs], [3, 2], "not tried directly again so soon");
+  assert.ok(Date.now() - since < 1500, "nor waited for");
+
+  // with everything direct anyway, the switch decides nothing (the rules do)
+  useSplit(() => ({ default: "vpn", rules: [] }));
+  await handle.close();
+  server.close();
+  push.close();
+  console.log("ok - notifications around the VPN: directly where the push server answers that way, else through the VPN, once picked");
+}
+
 // Quitting closes the proxy while a tunnel may still be opening: that tunnel must close
 // too, or it keeps foxhole from exiting until the far end gives up on it.
 async function closeMidDial() {
@@ -412,5 +548,7 @@ await httpScenarios();
 await scenario("a dropped upstream connection is retried automatically", 5);
 await loopGuard();
 await githubSsh();
+await googlePush();
+await pushAroundVpn();
 target.close();
 process.exit(0);

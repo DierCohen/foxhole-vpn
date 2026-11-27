@@ -305,6 +305,17 @@ private fun Smart(s: State, modifier: Modifier) {
         off = true,
       )
     }
+    // A phone's own (the window has none): its notifications around the VPN (the core's split.push, proxy.ts
+    // pushAround). The VPN's servers close their quiet connection every 4.5 minutes, and a phone asleep is slow to
+    // make it again; with everything direct already, there's nothing to pick.
+    if (!LocalTv.current && sp.default == "vpn") {
+      SmartRow(
+        { Box(dot, contentAlignment = Alignment.Center) { Ico(R.drawable.ic_phone, tint = p.amber) } },
+        w.t("Notifications around the VPN"),
+        w.t("Android's notifications skip the VPN where they can: through it their connection is closed every few minutes, and they come late while the phone sleeps. Google sees your real IP."),
+        null, sp.push,
+      ) { Client.fire("setPush", !sp.push) }
+    }
   }
 }
 

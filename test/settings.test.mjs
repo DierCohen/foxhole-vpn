@@ -14,6 +14,8 @@ assert.deepEqual(
 );
 assert.deepEqual(split({ default: "sideways", rules: "all" }), { default: "vpn", rules: [] }, "nonsense: no split");
 assert.deepEqual(DEFAULTS.split, { default: "vpn", rules: [] }, "default: everything through the VPN");
+assert.deepEqual(split({ default: "vpn", rules: [], push: true }), { default: "vpn", rules: [], push: true }, "notifications around the VPN: kept when picked");
+assert.deepEqual(split({ default: "vpn", rules: [], push: "yes" }), { default: "vpn", rules: [] }, "and only then");
 assert.deepEqual(parseSettings('{"share":true,"autoConnect":false}'), { ...DEFAULTS, share: true }, "the removed auto connect option is dropped");
 assert.deepEqual(parseSettings("not json"), DEFAULTS, "corrupt file: defaults");
 // the Locations' sort (servercheck.ts LocSort): Firefox's or by name kept; the quickest first, the default, and anything else: no key

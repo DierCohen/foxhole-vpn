@@ -2037,6 +2037,15 @@ export class Controller extends EventEmitter {
     this.#saveSplit({ ...sp, ...(probe === true && { probe: true }) });
   }
 
+  /**
+   * Notifications around the VPN (proxy.ts pushAround): Google's push messaging directly, where it connects that way,
+   * so the VPN's servers don't close its connection every few minutes. Google sees the real IP: off unless picked.
+   */
+  setPush(on) {
+    const { push: _, ...sp } = this.#settings.split;
+    this.#saveSplit({ ...sp, ...(on === true && { push: true }) });
+  }
+
   toggleRule(match) {
     const sp = this.#settings.split;
     this.#saveSplit({ ...sp, rules: sp.rules.map((r) => (r.match === match ? { ...r, via: flip(r.via) } : r)) });
@@ -2506,6 +2515,7 @@ export class Controller extends EventEmitter {
         defaultHits: hits.get("") ?? 0,
         smart: countryOf(sp), // "ir", "ru" or null: whose sites go direct
         probe: !!sp.probe,
+        push: !!sp.push, // notifications around the VPN (the phone's switch)
         smartHits: smartHits(sp),
         rules: sp.rules.map((r) => ({ ...r, hits: hits.get(r.match) ?? 0, app: appOf(r.match) !== null ? this.#appName(appOf(r.match)) : null })),
         recent: recentSites.filter((s) => !listed.has(s)).slice(0, 30),

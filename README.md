@@ -261,8 +261,14 @@ near-root on your computer). In Iran, add
 - **UDP to some ports only**: the VPN carries UDP to ports 80, 443, 3478, 8080, 8443 and 49152 and up, so calls
   (WhatsApp, Discord, Teams and other WebRTC apps) work in whole-system mode; DNS, NTP and most games' ports don't.
   QUIC stays on TCP, which is faster through it.
-- The VPN may refuse non-web ports (e.g. SSH `:22`); git over SSH to GitHub
-  still works via `ssh.github.com:443`.
+- **TCP to web ports only**: the VPN takes TCP to ports 80, 443, 8080 and 8443 (and 3478), and refuses the rest (SSH
+  `:22`, mail). Git over SSH to GitHub still works, via `ssh.github.com:443`; and so do a phone's notifications in
+  whole-system mode (Google's push messaging, ports 5228 to 5230), via the same servers' port 443.
+- **A silent connection is closed after 4.5 minutes**: the VPN's servers close one that has carried nothing for 270
+  seconds. Apps connect again by themselves; Android's notifications too, some seconds late, or minutes while the
+  phone sleeps. On Android, Split tunneling's **Notifications around the VPN** sends Google's push messaging directly
+  where it connects that way (Google then sees your real IP), and notifications come on time; a split-tunneling rule
+  that sends a site direct does the same for that site.
 - Whole-system mode refuses to start next to another full-tunnel VPN, and says which (Windscribe on `tun0`, say)
   before any password: its routes would take all the traffic, and its kill switch what goes around it. The proxy
   works alongside it. `foxhole global --force` goes ahead anyway.

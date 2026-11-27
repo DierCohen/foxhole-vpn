@@ -504,6 +504,8 @@ globalThis.RU = {
   "Russia": "Россия",
   "Iran only: Russia slows sites down more than it blocks them, and a direct try can't catch that.": "Только для Ирана: Россия чаще замедляет сайты, чем блокирует, а прямая проверка этого не замечает.",
   "Save data": "Экономия трафика",
+  "Notifications around the VPN": "Уведомления в обход VPN",
+  "Android's notifications skip the VPN where they can: through it their connection is closed every few minutes, and they come late while the phone sleeps. Google sees your real IP.": "Уведомления Android идут в обход VPN, где это возможно: через VPN их соединение закрывается каждые несколько минут, и на спящем телефоне они приходят с опозданием. Google видит ваш настоящий IP.",
   "Is it blocked or sanctioned here? It's tried directly and through the VPN": "Заблокирован или под санкциями? Проверка напрямую и через VPN",
   "Start when you log in": "Запускать при входе в систему",
   "Share with devices on this network": "Общий доступ в этой сети",

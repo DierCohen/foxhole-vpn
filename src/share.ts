@@ -24,7 +24,8 @@ export interface Shared {
 
 /** Split tunneling as it's shared: its sites, not its apps; null when it's as it comes, with nothing to share. Pure. */
 function sharedSplit(split: Split): Split | null {
-  const s = { ...split, rules: split.rules.filter((r) => appOf(r.match) === null) };
+  const { push: _, ...rest } = split; // notifications around the VPN: this device's own choice
+  const s = { ...rest, rules: split.rules.filter((r) => appOf(r.match) === null) };
   return s.rules.length || s.smart || s.probe || s.default !== "vpn" ? s : null;
 }
 
@@ -90,6 +91,7 @@ export function importPlan(mine: Settings, sh: Shared): { split?: Split; relay?:
     rules: [...own.rules.filter((r) => !t.rules.some((x) => x.match === r.match)), ...t.rules],
     ...((t.smart ?? own.smart) && { smart: t.smart ?? own.smart }),
     ...((own.probe || t.probe) && { probe: true }),
+    ...(own.push && { push: true }),
   };
   return { ...(split && { split }), ...(sh.relay && { relay: sh.relay }), what: sharedWhat(sh, mine) };
 }

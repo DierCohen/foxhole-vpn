@@ -150,6 +150,7 @@ data class Split(
   val appsLoading: Boolean,
   val canTypeApp: Boolean,
   val icons: Int,
+  val push: Boolean = false, // notifications around the VPN (Split.kt's switch; the core's split.push)
 )
 
 @Immutable data class BlockList(val id: String, val on: Boolean, val state: String?, val count: Int)
@@ -365,6 +366,7 @@ data class State(
           sp.optJSONArray("recent").strings(),
           if (sp.isNull("apps")) null else sp.optJSONArray("apps").map { a -> App(a.optString("id"), a.optString("name")) },
           sp.optBoolean("appsLoading"), sp.optBoolean("canTypeApp"), sp.optInt("icons"),
+          push = sp.optBoolean("push"),
         ),
         splitNote = Note.of(o.obj("splitNote")),
         shield = Shield(

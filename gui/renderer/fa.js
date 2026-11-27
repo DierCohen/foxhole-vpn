@@ -505,6 +505,8 @@ globalThis.FA = {
   "Russia": "روسیه",
   "Iran only: Russia slows sites down more than it blocks them, and a direct try can't catch that.": "فقط برای ایران: روسیه سایت ها را بیشتر کند می کند تا اینکه مسدود کند، و امتحان مستقیم این را تشخیص نمی دهد.",
   "Save data": "صرفه‌جویی در حجم",
+  "Notifications around the VPN": "اعلانها خارج از VPN",
+  "Android's notifications skip the VPN where they can: through it their connection is closed every few minutes, and they come late while the phone sleeps. Google sees your real IP.": "اعلانهای اندروید، هر جا ممکن باشد، خارج از VPN دریافت خواهند شد: از داخل VPN اتصال آنها هر چند دقیقه یک بار بسته و اعلان در حالت خواب گوشی با تاخیر دریافت خواهد شد. Google نشانی IP واقعی شما را خواهد دید.",
   "Is it blocked or sanctioned here? It's tried directly and through the VPN": "اینجا مسدود است یا تحریم؟ مستقیم و از طریق VPN امتحان می‌شود",
   "Start when you log in": "اجرا هنگام ورود به سیستم",
   "Share with devices on this network": "اشتراک با دستگاه‌های این شبکه",

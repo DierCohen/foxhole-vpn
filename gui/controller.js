@@ -40,6 +40,7 @@ import { relayCheck, relayTest, relayStats, onRelayNotice, onRelaySplit } from "
 import { updateWays } from "./dist/ways.js";
 import { caTrusted, setCaTrust, envLines } from "./dist/catrust.js";
 import { loadCa } from "./dist/mitm.js";
+import { motionView, withEnv, withChoice, withNoticeSeen, systemWas } from "./dist/motion.js";
 
 const SYNC = "about:preferences#sync"; // Firefox's own sign-in: the VPN needs the browser signed in, not a website
 const flip = (v) => (v === "vpn" ? "direct" : "vpn");
@@ -143,6 +144,7 @@ export class Controller extends EventEmitter {
   #splitNote = null;
   #shieldNote = null;
   #countPaused = false; // the Data sheet's Usage monitor, off till Foxhole restarts (its settings' countSites: for good)
+  #motionSystem = null; // whether the system asks for less motion, as the screens last said (motionEnv); null: not yet this run
   #apps = []; // split tunneling's apps to pick from: [{ id, name }] (on Android the id is its package)
   #appsLoading = false; // being looked up: the picker says so, not "no apps"
   #icons = new Map(); // their icons, by id: data: URLs (null: none), asked for by the window apart from the state (appIcons)
@@ -1975,6 +1977,41 @@ export class Controller extends EventEmitter {
     return true;
   }
 
+  /**
+   * What the screens found (motion.ts): the device, as they first start (`facts`, kept once and not looked at again),
+   * and whether the system asks for less motion now (`system`, each time it changes). Reduce Motion follows, unless
+   * the user chose; reduced by itself where it wasn't, the state's motion.notice says so till it's seen.
+   */
+  async motionEnv(env) {
+    const o = env && typeof env === "object" ? env : {};
+    const facts = o.facts && typeof o.facts === "object" ? o.facts : null;
+    const system = typeof o.system === "boolean" ? o.system : (this.#motionSystem ?? systemWas(this.#settings.motion));
+    const was = this.#settings.motion;
+    const next = withEnv(was, facts, system);
+    this.#motionSystem = system;
+    if (!was?.device && next?.device) {
+      const d = next.device;
+      log(`this device: a ${d.type === "desktop" ? "computer" : d.type}, its graphics ${d.tier}${d.gpu ? ` (${d.gpu})` : ""}${next.auto && !system ? ": motion reduced" : ""}`);
+    }
+    if (system !== systemWas(was) && next?.reduce === undefined) log(system ? "the system asks for less motion: motion reduced" : "the system no longer asks for less motion");
+    if (JSON.stringify(next) !== JSON.stringify(was)) await this.#changeSetting({ motion: next });
+    else this.#changed();
+    return this.state().motion;
+  }
+
+  /** Settings → Reduce Motion: on or off from now on, whatever the device or the system say. True once it's so. */
+  async setReduceMotion(on) {
+    if (typeof on !== "boolean") return false;
+    if ((await this.#changeSetting({ motion: withChoice(this.#settings.motion, on) })) !== true) return false;
+    log(on ? "reduce motion on" : "reduce motion off");
+    return true;
+  }
+
+  /** The notice that motion's been reduced by itself, seen: not shown again till it newly is. */
+  motionNoticeSeen() {
+    if (this.#settings.motion?.notice) return this.#changeSetting({ motion: withNoticeSeen(this.#settings.motion) });
+  }
+
   /** Hides a site from the Data list, or shows it there again. */
   hideSite(site, hide) {
     if (typeof site === "string" && site) return this.#changeSetting({ hiddenSites: withHidden(this.#settings.hiddenSites, site, hide === true) });
@@ -2405,6 +2442,8 @@ export class Controller extends EventEmitter {
     return {
       version: VERSION,
       news: newNotice(), // the hot config's notice, till the window has shown it (newsShown)
+      // Reduce Motion (motion.ts): whether to draw without animations, 3D or blur, why, and the notice to show once
+      motion: motionView(this.#settings.motion, this.#motionSystem ?? systemWas(this.#settings.motion)),
       badges: badges(), // the cards' New and Updated (badges.ts), by card: till clicked 5 times or 2 weeks have gone by
       netRules: this.#settings.networks ?? {},
       update: this.#updates?.state() ?? null,

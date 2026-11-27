@@ -66,9 +66,10 @@ fun Orb(
   val off = phase == Phase.OFF
   val busy = phase == Phase.BUSY
   val shocks = remember { mutableStateListOf<Float>() }
-  // the fox, unless OpenGL couldn't start (style.css .has-fox)
+  // the fox, unless OpenGL couldn't start (style.css .has-fox), or with Reduce Motion (and till that's known)
   var foxless by remember { mutableStateOf(false) }
-  val fox = !foxless
+  val still = Motion.still
+  val fox = !foxless && Motion.known && !still
   Box(Modifier.size(size.d), contentAlignment = Alignment.Center) {
     // around it: the halo, the ripples, the dial, the comet, the shocks
     Canvas(Modifier.fillMaxSize()) {
@@ -88,7 +89,7 @@ fun Orb(
       }
       drawCircle(Brush.radialGradient(0f to mix(p.a1, 0.75f), 0.36f to mix(p.a2, 0.35f), 0.64f to Color.Transparent, center = c, radius = hr), hr * 0.64f, c, alpha = haloAlpha)
       // the ripples: connected, and online
-      if ((phase == Phase.ON || phase == Phase.GLOBAL) && !lost) {
+      if ((phase == Phase.ON || phase == Phase.GLOBAL) && !lost && !still) {
         for (k in 0 until 3) {
           val f = cycle(t, 4.5f, delay = 1.5f * k)
           if (t < 1.5f * k) continue
@@ -103,7 +104,7 @@ fun Orb(
       }
       // the dial: 72 ticks, every 6th longer; while busy it turns, a light sweeping it, and while lost the light sweeps slowly
       val k = (d + 88.dp.toPx()) / 300f
-      val sweep = if (busy) 1.1f else if (lost) 2.6f else 0f
+      val sweep = if (still) 0f else if (busy) 1.1f else if (lost) 2.6f else 0f
       rotate(if (busy) -t / 120f * 360f else 0f, c) {
         for (i in 0 until 72) {
           val a = i / 72f * 2 * PI.toFloat()
@@ -163,7 +164,7 @@ fun Orb(
         // pressed only when it can be (not while busy), but focusable all along: a TV's remote stays on it
         .tap(999.dp, pressed = if (enabled) 0.95f else 1f, label = label) {
           if (enabled) {
-            shocks += clock.value
+            if (!still) shocks += clock.value
             onClick()
           }
         }

@@ -6,8 +6,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.ui.platform.createLifecycleAwareWindowRecomposer
 import io.github.diercohen.foxhole.ui.App
 import io.github.diercohen.foxhole.ui.Client
+import io.github.diercohen.foxhole.ui.Motion
+import io.github.diercohen.foxhole.ui.MotionScale
 
 /**
  * Foxhole's screens, drawn by Compose (ui/) over the core. The launcher opens it as MainActivity, an alias
@@ -20,8 +23,12 @@ class FoxholeActivity : ComponentActivity() {
     enableEdgeToEdge(SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
     super.onCreate(savedInstanceState)
     Client.start(this)
+    Motion.init(this)
     opened(intent)
-    setContent { App() }
+    // the screens' recomposer, as Compose's own for a window but with Reduce Motion's duration scale (ui/Motion.kt)
+    @Suppress("DEPRECATION")
+    val recomposer = window.decorView.createLifecycleAwareWindowRecomposer(MotionScale, lifecycle)
+    setContent(recomposer) { App() }
   }
 
   // where a finger is, anywhere: the fox looks toward it

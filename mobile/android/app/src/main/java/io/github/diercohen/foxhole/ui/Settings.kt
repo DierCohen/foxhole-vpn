@@ -6,12 +6,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.keyframes
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -149,6 +144,7 @@ fun ColumnScope.Settings(s: State, nav: Nav) {
         families = LANGS.map { if (it == "en") null else familyFor(it) }, // فارسی and Русский in their own fonts, as the window's
       )
     }
+    s.motion?.let { m -> Group(i++, key) { ReduceMotion(m) } }
     if (SHOW_NET && !tv) Group(i++, key) { Net(s) }
     val share = s.settings.share
     Group(i++, key, line = false, bottom = 0.dp) { Share(s) }
@@ -178,6 +174,21 @@ fun IconLabel(icon: Int, text: String, tint: Color = LocalPalette.current.ink3, 
     CssText(text, Modifier.weight(1f, fill = false), style = baseText().css(14f, 680), maxLines = 1)
     after()
   }
+}
+
+/** Reduce Motion (index.html #motion-group, app.js renderMotion): on or off from now on, whatever the device or Android say. */
+@Composable
+private fun ReduceMotion(m: MotionState) {
+  val w = LocalWords.current
+  val on = Motion.still
+  val none = w.t("no animations, no 3D fox, no blur, no particles.")
+  val hint = when {
+    !on -> w.t("Turn on and nothing moves: {}", none)
+    m.chosen == null && m.why == "device" -> w.t("On for this {}'s graphics: {}", deviceWord(), none)
+    m.chosen == null && m.why == "system" -> w.t("On as your system asks for less motion: {}", none)
+    else -> w.t("Nothing moves: {}", none)
+  }
+  SwitchLine({ IconLabel(R.drawable.ic_spark, w.t("Reduce Motion")) }, hint, on, w.t("Reduce Motion")) { Client.fire("setReduceMotion", !on) }
 }
 
 /** A label and its hint beside a switch (style.css .row-line). */
@@ -614,14 +625,14 @@ private fun StepMark(tone: String) {
   val p = LocalPalette.current
   when (tone) {
     "busy" -> {
-      val turn by rememberInfiniteTransition(label = "step").animateFloat(0f, 360f, infiniteRepeatable(tween(800, easing = LinearEasing), RepeatMode.Restart), label = "turn")
+      val clock = LocalClock.current
       val line = p.line2
       Canvas(Modifier.padding(start = 2.dp, end = 2.dp, top = 3.dp).size(14.dp)) {
         val sw = 2.dp.toPx()
         val inset = sw / 2
         val box = androidx.compose.ui.geometry.Size(size.width - sw, size.height - sw)
         drawArc(line, 0f, 360f, false, Offset(inset, inset), box, style = Stroke(sw))
-        rotate(turn) { drawArc(RelayColors.a, -135f, 90f, false, Offset(inset, inset), box, style = Stroke(sw)) }
+        rotate(360f * cycle(clock.value, 0.8f)) { drawArc(RelayColors.a, -135f, 90f, false, Offset(inset, inset), box, style = Stroke(sw)) }
       }
     }
     "wait" -> Box(Modifier.padding(top = 1.dp).size(18.dp), contentAlignment = Alignment.Center) { Box(Modifier.size(6.dp).background(p.ink4, CircleShape)) }

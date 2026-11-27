@@ -9,6 +9,7 @@ import { Connection, RELAY_CODE, CONNECT_LIMIT_MS, timeUp, unlessStopped } from 
 import { GuardianError, GuardianBlocked, GUARDIAN_HOST, useRelay } from "./guardian.js";
 import { network, publicIp, lanIp, firewallHint, WIFI_HIDDEN } from "./netinfo.js";
 import { loadSettings, saveSettings, proxyHost, validPort, loginFor, telegramLink, onJoin, withHidden, type Settings } from "./settings.js";
+import { motionView, systemWas } from "./motion.js";
 import { qrLines } from "./qr.js";
 import { SHARE_PORT, serveShare, shareData, shareLink, parseShared, sharedWhat, importPlan, type ShareServer } from "./share.js";
 import { traffic, runsOut, sizeOf, setCounting, forget as forgetTraffic } from "./traffic.js";
@@ -2687,7 +2688,13 @@ export class Tui {
   }
 
   /** The fox's next frame, over the last where the last render put it: only its lines that changed are drawn. */
+  /** Reduce Motion, as the desktop app's Settings (or its look at this computer) left it in settings.json: the fox holds still. */
+  #still(): boolean {
+    return motionView(this.#settings.motion, systemWas(this.#settings.motion)).reduced;
+  }
+
   #animate(): void {
+    if (this.#still()) return;
     const at = this.#foxAt;
     // resized: a render is coming, which places it anew
     if (!at || !screenOn || at.cols !== (process.stdout.columns || 80) || at.rows !== (process.stdout.rows || 24)) return;
@@ -2848,7 +2855,7 @@ export class Tui {
     const table = (minWidth: number) => grid(titles, body, { caption: bold("Locations"), captionRight: dim(range), minWidth });
     // Under a popup, its shape alone: the backdrop's colors go, which would leave half of each two-color cell
     const covered = this.#restoring || this.#pwMode || this.#settingsOpen || this.#splitOpen || this.#shieldOpen || this.#logsOpen || this.#dataOpen;
-    const foxLines = foxOn ? fox(this.#mood(), Date.now(), covered, relayOn) : [];
+    const foxLines = foxOn ? fox(this.#mood(), this.#still() ? 0 : Date.now(), covered, relayOn) : [];
     let panels: string[];
     let foxX: number, foxY: number; // where the fox is in the frame
     let tableX = 0, tableY: number, tableW: number; // and the table's first country

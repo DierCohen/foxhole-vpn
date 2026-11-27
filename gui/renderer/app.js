@@ -137,6 +137,51 @@ function syncLang() {
 }
 const WIN = fh.platform === "win32"; // an update goes in by its installer, in its window, once Foxhole has closed (updater.js)
 const DEVICE = t`computer`; // this device, in the words that name it ("this {}")
+
+// ── Reduce Motion (Settings; the core's motion.ts): no animations, no 3D fox, no blur, no particles ─────────────────
+// <html data-motion="still"> or "full" (style.css, fox3d.js), kept here to draw so from the start. None on the very
+// first start, till the core says: the system's prefers-reduced-motion meanwhile, and the fox waits.
+const SYSTEM_STILL = matchMedia("(prefers-reduced-motion: reduce)");
+try {
+  const was = localStorage.getItem("motion");
+  if (was === "still" || was === "full") document.documentElement.dataset.motion = was;
+} catch {} // no storage
+/** Whether to draw without motion now. */
+const still = () => (document.documentElement.dataset.motion ?? (SYSTEM_STILL.matches ? "still" : "full")) === "still";
+
+/**
+ * What the window can tell of this computer (motion.ts DeviceFacts), for the core to keep: the GPU by WebGL's name for
+ * it, whether WebGL draws without one (or so slowly it's refused), the memory and the cores. Never throws.
+ */
+function deviceFacts() {
+  const facts = { type: "desktop", gpu: null, software: false, memGb: navigator.deviceMemory ?? null, cores: navigator.hardwareConcurrency ?? null };
+  try {
+    const probe = (opts) => Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("webgl", opts);
+    const fast = probe({ failIfMajorPerformanceCaveat: true });
+    const gl = fast ?? probe({});
+    facts.software = !fast; // no WebGL at all, or only without a GPU
+    if (gl) {
+      const info = gl.getExtension("WEBGL_debug_renderer_info");
+      facts.gpu = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? "") || null;
+      gl.getExtension("WEBGL_lose_context")?.loseContext(); // its GPU memory back at once
+    }
+  } catch (err) {
+    console.error("looking at the GPU:", err);
+  }
+  return facts;
+}
+
+let motionTold = false; // this start's look told to the core (motionEnv)
+/** Once a start: the device, if the core hasn't kept one (looked at once the window's idle, not holding up its start), and the system's ask. */
+function tellMotion() {
+  if (motionTold || !S?.motion) return; // a core without Reduce Motion (the website's) is told nothing
+  motionTold = true;
+  const send = () => act("motionEnv", { facts: S.motion.device ? null : deviceFacts(), system: SYSTEM_STILL.matches });
+  if (typeof requestIdleCallback === "function") requestIdleCallback(send, { timeout: 1500 });
+  else setTimeout(send, 300);
+}
+// the system's ask, as it changes: the core decides (the user's own choice wins)
+SYSTEM_STILL.addEventListener("change", () => (S?.motion ? act("motionEnv", { system: SYSTEM_STILL.matches }) : renderMotion()));
 /** What brings this computer online: the offline dialog's words, and the sign-in screen's. */
 const ONLINE_HOW = t`Turn on Wi-Fi, or plug in a cable.`;
 /**
@@ -230,6 +275,7 @@ function render() {
   renderNotice();
   renderRelayTest();
   renderNews();
+  renderMotion();
   renderEntitled();
   renderSplit();
   renderShield();
@@ -693,7 +739,7 @@ function reveal() {
   const r = row.getBoundingClientRect();
   // the list fades out over its top 10 and bottom 18 px (style.css)
   if (r.top < box.top + 10 || r.bottom > box.bottom - 18) {
-    row.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    row.scrollIntoView({ block: "center", behavior: still() ? "auto" : "smooth" });
   }
 }
 
@@ -713,6 +759,7 @@ function renderNotice() {
     $("#notice-text").textContent = S.notice.text;
     $("#notice-modal").classList.add("on");
     newsOpen = null; // an alert in its place: the news comes again on the next start
+    if (motionOpen) motionSaid = motionOpen = false; // and the motion's notice after it
     tvModal(false); // signed in from another device (controller.js tvAccept)
   });
 }
@@ -727,12 +774,59 @@ function renderNews() {
     $("#notice-title").textContent = t`News from Foxhole`;
     $("#notice-text").textContent = newsOpen = S.news;
     accountNotice = false;
+    if (motionOpen) motionSaid = motionOpen = false;
+    $("#notice-settings").hidden = true;
     $("#notice-modal").classList.add("on");
   });
 }
 
+/** The window drawn with or without motion, as the state's motion says, and Settings' switch; once, the notice that it was reduced by itself. */
+let motionOpen = false; // the dialog is the motion's notice now
+let motionSaid = false; // shown, till the core's notice is gone: not again for a state from before its OK reached the core
+function renderMotion() {
+  const m = S?.motion;
+  const known = !!m && (!!m.device || m.chosen !== null); // the device looked at (tellMotion), or the user's choice
+  section("motion", [m?.reduced, m?.chosen, m?.why, known, SYSTEM_STILL.matches], () => {
+    const root = document.documentElement;
+    if (!m) root.dataset.motion = SYSTEM_STILL.matches ? "still" : "full"; // a core without it (the website's): as the system asks
+    else if (known) {
+      root.dataset.motion = m.reduced ? "still" : "full";
+      try {
+        localStorage.setItem("motion", root.dataset.motion);
+      } catch {}
+    } // else: as kept from the last start, or none yet (the very first: as the system asks, and the fox waits)
+    const on = still();
+    $("#motion-group").hidden = !m;
+    $("#reduce-motion").classList.toggle("on", on);
+    $("#reduce-motion").setAttribute("aria-checked", String(on));
+    const none = t`no animations, no 3D fox, no blur, no particles.`;
+    $("#reduce-motion-hint").textContent = !on
+      ? t`Turn on and nothing moves: ${none}`
+      : m?.chosen === null && m.why === "device"
+        ? t`On for this ${DEVICE}'s graphics: ${none}`
+        : m?.chosen === null && m.why === "system"
+          ? t`On as your system asks for less motion: ${none}`
+          : t`Nothing moves: ${none}`;
+  });
+  tellMotion();
+  // the notice: once nothing else is in the dialog (an account's, the news); its OK or Settings, and it's seen
+  if (!m?.notice) motionSaid = false;
+  if (!m?.notice || motionSaid || $("#notice-modal").classList.contains("on")) return;
+  motionSaid = motionOpen = true;
+  accountNotice = false;
+  $("#notice-modal").classList.remove("relay");
+  $("#notice-modal use").setAttribute("href", "#i-spark");
+  $("#notice-title").textContent = t`Motion reduced`;
+  $("#notice-text").textContent = t`Motion and animations have been reduced for your device. You can turn them back on in Settings > Reduce Motion.`;
+  $("#notice-settings").hidden = false;
+  $("#notice-modal").classList.add("on");
+}
+
 function noticeClose() {
   $("#notice-modal").classList.remove("on");
+  $("#notice-settings").hidden = true;
+  if (motionOpen) void act("motionNoticeSeen");
+  motionOpen = false;
   if (S) renderRelayTest(); // a relay's test waited behind the alert
   if (newsOpen) void act("newsShown", newsOpen);
   newsOpen = null;
@@ -2257,7 +2351,7 @@ document.addEventListener("click", async (e) => {
   if (btn.dataset.sort) {
     locationsClicked();
     // the list from its top, where the sort puts what's asked for first
-    if (btn.getAttribute("aria-checked") !== "true") $("#list").scrollTo({ top: 0, behavior: "smooth" });
+    if (btn.getAttribute("aria-checked") !== "true") $("#list").scrollTo({ top: 0, behavior: still() ? "auto" : "smooth" });
     return act("setSort", btn.dataset.sort);
   }
   if (btn.dataset.list) return act("setBlockList", btn.dataset.list, btn.getAttribute("aria-checked") !== "true");
@@ -2278,6 +2372,7 @@ document.addEventListener("click", async (e) => {
   }
   switch (btn.id) {
     case "orb": {
+      if (still()) return act("power");
       // its ripple
       const shock = document.createElement("i");
       shock.className = "shock";
@@ -2371,6 +2466,8 @@ document.addEventListener("click", async (e) => {
     case "offline-retry": return act("retryOffline");
     case "offline-anyway": return act("connectAnyway");
     case "notice-ok": return noticeClose();
+    case "notice-settings": return noticeClose(), showSheet("settings");
+    case "reduce-motion": return act("setReduceMotion", !still());
     case "unentitled-close": return $("#unentitled-modal").classList.remove("on");
     case "unentitled-check":
       btn.disabled = true;
@@ -2558,7 +2655,7 @@ addEventListener("resize", () => openSheet === "locations" && !locationsSheet() 
 
 // The soft light on the panels, and the orb tilting toward the pointer
 document.addEventListener("pointermove", (e) => {
-  if (e.pointerType === "touch") return; // a finger scrolling isn't a pointer to follow
+  if (e.pointerType === "touch" || still()) return; // a finger scrolling isn't a pointer to follow; nothing moves with less motion
   for (const el of document.querySelectorAll(".spot")) {
     const r = el.getBoundingClientRect();
     el.style.setProperty("--mx", `${e.clientX - r.left}px`);

@@ -203,6 +203,8 @@ data class Update(
 data class State(
   val version: String,
   val news: String?,
+  /** Reduce Motion (motion.ts MotionView): null from a core without it. */
+  val motion: MotionState?,
   /** The cards' badges (src/badges.ts), by card ("shield", "split"): "new" or "updated", till clicked 5 times or 2 weeks have gone by. */
   val badges: Map<String, String>,
   val netRules: Map<String, String>,
@@ -286,6 +288,9 @@ data class State(
       return State(
         version = o.optString("version"),
         news = o.str("news"),
+        motion = o.obj("motion")?.let { m ->
+          MotionState(m.optBoolean("reduced"), if (m.has("chosen") && !m.isNull("chosen")) m.optBoolean("chosen") else null, m.str("why"), m.str("notice"), m.obj("device") != null)
+        },
         badges = o.obj("badges")?.let { b -> b.keys().asSequence().associateWith { b.optString(it) } } ?: emptyMap(),
         netRules = o.obj("netRules")?.let { r -> r.keys().asSequence().associateWith { r.optString(it) } } ?: emptyMap(),
         update = o.obj("update")?.let { u ->

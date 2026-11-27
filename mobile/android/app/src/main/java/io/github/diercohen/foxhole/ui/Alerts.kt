@@ -60,8 +60,11 @@ import io.github.diercohen.foxhole.R
 /** What the notice dialog says (#notice-modal): a notice's, or the news's (`news`, said once its OK's pressed). */
 @Immutable
 data class Alert(val kind: String?, val title: String, val text: String, val news: String? = null) {
+  /** Motion reduced by itself (app.js renderMotion): said seen once its OK or Settings is pressed. */
+  val motion get() = kind == "motion"
+
   /** An account's (signed in, or already on the list): its OK asks for the newest state (app.js accountNotice). */
-  val account get() = news == null && kind != "relay"
+  val account get() = news == null && kind != "relay" && !motion
 }
 
 /** The notice's OK, or Back (app.js noticeClose): the news said seen; after an account's, the newest state asked for. */
@@ -69,6 +72,7 @@ fun closeNotice(nav: Nav) {
   nav.hide(DialogId.NOTICE)
   val a = nav.alert ?: return
   a.news?.let { Client.fire("newsShown", it) }
+  if (a.motion) Client.fire("motionNoticeSeen")
   if (a.account) Client.scope.launchCatching { Client.refresh() }
 }
 
@@ -79,6 +83,7 @@ fun AlertsFromState(s: State, nav: Nav) {
   // a notice, once for each (renderNotice): the news waits for the next start; a sign-in from another device is done
   LaunchedEffect(s.notice?.id) {
     val n = s.notice ?: return@LaunchedEffect
+    if (nav.alert?.motion == true && DialogId.NOTICE in nav.dialogs) nav.motionSaid = false // in its place: it comes again after
     nav.alert = Alert(n.kind, n.title, n.text)
     nav.show(DialogId.NOTICE)
     nav.hide(DialogId.TV_WAIT)
@@ -87,7 +92,18 @@ fun AlertsFromState(s: State, nav: Nav) {
   LaunchedEffect(s.news) {
     val n = s.news ?: return@LaunchedEffect
     if (nav.alert?.news == n && DialogId.NOTICE in nav.dialogs) return@LaunchedEffect
+    if (nav.alert?.motion == true && DialogId.NOTICE in nav.dialogs) nav.motionSaid = false
     nav.alert = Alert("news", w.t("News from Foxhole"), n, news = n)
+    nav.show(DialogId.NOTICE)
+  }
+  // motion reduced by itself (renderMotion): once nothing else is in the dialog, till its OK (not again for a state
+  // still on its way from before the core heard it: motionSaid, till the core's notice is gone)
+  val noticeOpen = DialogId.NOTICE in nav.dialogs
+  LaunchedEffect(s.motion?.notice, noticeOpen) {
+    if (s.motion?.notice == null) nav.motionSaid = false
+    if (s.motion?.notice == null || noticeOpen || nav.motionSaid) return@LaunchedEffect
+    nav.motionSaid = true
+    nav.alert = Alert("motion", "", "") // its words as it's drawn (NoticeDialog), in the language then
     nav.show(DialogId.NOTICE)
   }
   // no internet: open while a connect waits for it
@@ -408,15 +424,18 @@ fun ColumnScope.NoticeDialog(nav: Nav, first: FocusRequester) {
   LockOrb(
     when {
       relay -> R.drawable.ic_relay
-      a.news != null -> R.drawable.ic_spark
+      a.news != null || a.motion -> R.drawable.ic_spark
       a.kind == "signedOut" -> R.drawable.ic_logout
       else -> R.drawable.ic_user
     },
     relay = relay,
   )
-  Title(a.title, BlockLook.DIALOG)
-  Para(a.text)
-  Actions { m -> Btn(w.t("OK"), m.focusRequester(first), primary = true, relay = relay) { closeNotice(nav) } }
+  Title(if (a.motion) w.t("Motion reduced") else a.title, BlockLook.DIALOG)
+  Para(if (a.motion) w.t("Motion and animations have been reduced for your device. You can turn them back on in Settings > Reduce Motion.") else a.text)
+  Actions { m ->
+    if (a.motion) Btn(w.t("Settings"), m) { closeNotice(nav).also { nav.open(SheetId.SETTINGS) } }
+    Btn(w.t("OK"), m.focusRequester(first), primary = true, relay = relay) { closeNotice(nav) }
+  }
 }
 
 // ── A relay's test ─────────────────────────────────────────────────────────────────────────

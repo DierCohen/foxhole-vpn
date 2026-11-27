@@ -39,6 +39,20 @@ const tvWaiting = (want) => ({ code: "K7Q9XP", host: "192.168.1.40", qr: TV_QR, 
 const ICONS = {"org.telegram.messenger":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAC/ElEQVR42tXP2U4UQRQG4PMQc82ouCDuC4oo6lP0/TzF3Ltv4xK3dl/ivmu86QeYFxBRoRBBpEFENHNPjn8l1Unb6eX0SviT76a76py/6OD7v7Sc0YF3f4pQAwta4ICCDiwaHfPNMWcscyf3btr/diGPBjjAGTlmRuYONPhmIYsmuMAFcc3M1F1o8PXvNCxQwCVRZoe4E+17NS9lA1fElvaivS/nk9ShDVyxttkd248GXvyK0wsKeIko0yGyIw08n4tSBwW8xJTpEtqT9jybi9IGDqMT9a8k7aie1P/0ZxgbOIqXuDMlsMO6Uv+T2SALOI4/SWcLZgX70u7Hs0EKOE4wSecLpIJ9adejGb8mcJKwSO4VpOnvTH0PZ/xc4CRRkdwtgOvvTH0PXE8DWCIu0hk5NbzetPP+tMcBlkiKdE4Ojtebdtyb1mrAUpKkmZeR7ky0/e4PzQJOQ5K0M1PSnfGAO1NaCzgt0SMyzBXSnYm23Z7SHOAsJMk6O4HuTLT11ndNAWclSZ75EXRnPODmpNYBzkP0iJw7AnRnoi03JrVF4LwkKWKPoTsTbb4+oS0CF0GSgnbpzkSbrk1oHeCiSFLAHt0ZD7C/aQq4SKJH5NuhOxNtvDquOcBFkyTHfN2ZaMOVca0FXAZJMs7WnfGAy181C7gsokekn6s7E/VeGtNqwGWSJOVM3Zlo/cUxjwNcJkmEsxyvN/VcUJ4GcNmSIpzT8HpTz/lRPxe4bLEPSL7v+jvTunOjfk3gKkRFcLfp70xrz44EKeAqhCXhjgr2pTWtkSALuCrBJJy3gn1pzZkvYWzgqvz3gOhzdlhXWn36c5Q2cFW8RPxvR/Wk7lOfo9RBAVdFJ+S7Ml1Ce1L3yU9xekEBLxFlOkR2pFUnhpPUoQ1csbbZHduPVh4flrKBK2JLe9GKYx/TsEABl0SZHeJOtOLoUBZNcIEL4pqZqbtQ/chQHg1wgDNyzIzMHajr8Ici1MCCFjigoAOLRsd8c8wZy9zJvZu6Dn1Y1v4B9sOBJDsRGasAAAAASUVORK5CYII=","com.android.chrome":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAC+klEQVR42tXP7YcVYRgG8PuPON/3+3487y8rIiIiYojIiYiIiENERERHRAwREREREUNEDP0Pz27bttv03ranbdviuLuePMOYnZd7Xtde/L7MPM/9XDf9fb1EBxn9cUdlaIAFU3BAwQzmxsx8c8wZy9wp/DbtvhoVMQYHOCfHzMjdgXZfjvKYgAdcEs/MzNyFfr8YZWGBAq6IMm+IO9GOM5SygWtiS3vRzvNhmgVwgWvmmrcT+9GvZ8Mki6CA94kyHWI70vbTYZwFUMD7TJkukT1p+8kwjgscRSfuX0XcuJ708/Egig0cx0/SmQrYUV1p9mgQZgEnCSbtbMmscF+aPRyEKeAk4aSdL5EK96WtB4OgCXCaqEjulWQS7Exb9wdBHnCauEjulsALdqYf9/q+MbBEUqQzChr7vWnT7vscYIm0SOcU4Pi9afNuX2sAS0mSZV5OujPR9zt9zQLOQpKsMzPSnYm+3e5pU+CsJMkzV0h3xgK3epoDnIdoiZyzU+jORF9v9jQFnJckRebH0J2JvtzoaTPgIiQp+kaI7owFrve0OXBRoiVKeMfQnYk+X+tqc+AySFLSW7ozFrja1WbAZREtUfwd3Zno05WupoDLJEnBN3Rnoo+TruYAl02SAvN1ZyxwuatNgasgWiLfbN2Z6MOljmYBV0WSHHN1ZyLvYkdrAFdJkowzdWcscKHjc4CrJFpCNsvxe9P78x3fGLhqaRHOGfu9aeNcO8gDrlpSBPe9YGfaONsOmgDXIXaB9LuTYGdaP9MOU8B1iErKHRXuS+un22EWcF32LJB83gr3pXen2lFs4LoEk3DOjupKa1YrjgtcFz8x/924nrR2shVnARRwXf4vsPe7Ml0ie9LbE60ki6CA94kyHWI70urxVpoFcIFr5pq3E/vR6rGWlA1cE1vai94cbWZhgQKuiDJviDvRypFmHhPwgEvimZmZu9DK4WYRY3CAc3LMjNwdaPlQswwNsGAKDiiYwdyYmW+OOWOZO4XfpuWl5oH2D9yhSF+LdV36AAAAAElFTkSuQmCC"};
 
 const usage = (left, max, fraction, runsOut = null) => ({ left, max, reset: "Dec 1", fraction, runsOut });
+
+// Reduce Motion (src/motion.ts), roughly: a device's tier by its GPU, memory and cores, enough for the phones and TVs at
+// hand (the Nokia 6's Adreno 505, the emulators' SwiftShader or host GPU); who reduces it by itself
+function motionTier(f) {
+  if (f.software || f.lowRam || (f.memGb > 0 && f.memGb < 3) || (f.cores > 0 && f.cores <= 2)) return "low";
+  const g = String(f.gpu ?? "");
+  if (!g.trim()) return "unknown";
+  if (/swiftshader|llvmpipe|softpipe|software/i.test(g)) return "low";
+  const a = /adreno[^\d]*(\d{3})/i.exec(g);
+  if (a) return +a[1] < 530 ? "low" : (+a[1] >= 640 && +a[1] < 700) || +a[1] >= 710 ? "high" : "mid";
+  if (/mali-?\s*[2-4]\d\d\b|mali-?\s*t\d|mali-?\s*g(31|51|52)\b|powervr\s*sgx|ge8\d{3}|videocore/i.test(g)) return "low";
+  return "mid";
+}
+const motionByDevice = (d) => !!d && (d.tier === "low" || (d.type === "tv" && d.tier !== "high"));
 const ACCOUNT = "fox.tester@example.com";
 
 /** Signed in, off: what every state is laid over. */
@@ -158,6 +172,12 @@ const STATES = {
   low: { usage: usage("0.4 GB", "50 GB", 0.008, "Nov 24"), low: { email: ACCOUNT, left: "0.4 GB" } },
   unlimited: { usage: { unlimited: true } },
   unentitled: { entitled: false, unentitledAsk: 1 },
+  // Reduce Motion (motion.ts MotionView), as it is in place of the stand-in's own (motionEnv): reduced by the device,
+  // its notice waiting; by Android's Remove animations; turned on in Settings; turned off there on a weak device
+  still: { motion: { reduced: true, chosen: null, why: "device", notice: "device", device: { type: "phone", tier: "low", gpu: "Adreno (TM) 505" } } },
+  stillsystem: { motion: { reduced: true, chosen: null, why: "system", notice: null, device: { type: "phone", tier: "high", gpu: "Adreno (TM) 730" } } },
+  stillchosen: { motion: { reduced: true, chosen: true, why: null, notice: null, device: { type: "phone", tier: "high", gpu: "Adreno (TM) 730" } } },
+  fullchosen: { motion: { reduced: false, chosen: false, why: "device", notice: null, device: { type: "phone", tier: "low", gpu: "Adreno (TM) 505" } } },
   update: { update: { version: "10.0.0", auto: true, kind: "apk", phase: null, progress: null, via: null, ready: true, error: null, file: null, notes: null } },
   // a new version not downloaded yet: its notes first (two versions', as updater.js gives them, newest first)
   notes: {
@@ -374,8 +394,42 @@ export class Controller extends EventEmitter {
     this.emit("change");
   }
 
+  // Reduce Motion, kept across the states switched (as settings.json's): the device, the choice, the notice; the system's ask
+  #motion = {};
+  #motionSystem = false;
+  #motionView() {
+    const m = this.#motion;
+    const why = motionByDevice(m.device) ? "device" : this.#motionSystem ? "system" : null;
+    const chosen = typeof m.reduce === "boolean" ? m.reduce : null;
+    return { reduced: chosen ?? why !== null, chosen, why, notice: chosen === null ? (m.notice ?? null) : null, device: m.device ?? null };
+  }
+  async motionEnv(env) {
+    const { facts, system } = env ?? {};
+    if (facts) this.#log(`stand-in: the device as the app found it: ${JSON.stringify(facts)}`);
+    if (typeof system === "boolean") this.#motionSystem = system;
+    const m = this.#motion;
+    m.device ??= facts?.type ? { type: facts.type, tier: motionTier(facts), ...(facts.gpu && { gpu: facts.gpu }) } : undefined;
+    const why = motionByDevice(m.device) ? "device" : this.#motionSystem ? "system" : null;
+    if (!why) m.notice = undefined;
+    else if (!m.auto && typeof m.reduce !== "boolean") m.notice = why;
+    m.auto = !!why;
+    this.emit("change");
+    return this.#motionView();
+  }
+  async setReduceMotion(on) {
+    if (typeof on !== "boolean") return false;
+    Object.assign(this.#motion, { reduce: on, notice: undefined });
+    this.#set({ motion: undefined }); // a state's own gives way to the choice
+    return true;
+  }
+  async motionNoticeSeen() {
+    this.#motion.notice = undefined;
+    this.#set({ motion: undefined });
+  }
+
   state() {
     const s = structuredClone(this.#s);
+    s.motion ??= this.#motionView(); // a state's own (still, …), else as the stand-in keeps it
     s.splitSummary = splitSummary(s.split);
     s.countries = sortedAs(s.countries, s.settings?.sort);
     // "Fastest here" after the relay (controller.js #heads, #rowView): the one connected through it, else the quickest heard

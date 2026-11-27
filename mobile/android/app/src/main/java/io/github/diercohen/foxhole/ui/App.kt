@@ -206,6 +206,9 @@ class Nav {
   /** What the notice dialog says: a notice's, or the news's. */
   var alert by mutableStateOf<Alert?>(null)
 
+  /** The motion's notice shown (AlertsFromState), till the core's is gone: not again for a state from before its OK. */
+  var motionSaid = false
+
   /** The low-data warning last shown, for an account and amount (app.js lowShown): once, until it changes. */
   var lowShown = ""
 
@@ -323,12 +326,17 @@ fun App() {
   val state by Client.state.collectAsState()
   val words by Client.language.collectAsState()
   val palette = phasePalette(state)
-  val clock = rememberClock()
+  val clock = rememberClock(Motion.still)
   val nav = remember { Nav() }
   val context = LocalContext.current
   val activity = LocalActivity.current
   // a TV (Android TV): its remote's focus shows, it signs in from another device
   val tv = remember { (context.getSystemService(Context.UI_MODE_SERVICE) as UiModeManager).currentModeType == Configuration.UI_MODE_TYPE_TELEVISION }
+  // Reduce Motion (Motion.kt): drawn as the core says; the device told to it once a start
+  LaunchedEffect(state?.motion) {
+    Motion.follow(state?.motion)
+    Motion.tell(state?.motion, context, tv)
+  }
   Themed(words, palette) {
     BoxWithConstraints(Modifier.fillMaxSize().background(palette.bg)) {
       val screen = Screen(maxWidth, maxHeight, tv)

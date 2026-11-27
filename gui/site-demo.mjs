@@ -47,7 +47,8 @@ async function stateOf(line) {
 // What the tour goes through: Fastest here, off, connects in whole-system mode, goes to Proxy only, disconnects, and
 // back to whole system. The Locations as one evening in Iran had them (the stand-in's "here": four answer).
 const version = JSON.parse(fs.readFileSync(path.join(here, "package.json"), "utf8")).version;
-const common = { version, platform: "linux", badges: {}, news: null, update: null };
+// no motion: the website's window follows the visitor's own reduced motion (app.js renderMotion), as nothing there looks at the device
+const common = { version, platform: "linux", badges: {}, news: null, update: null, motion: undefined };
 const STATES = {
   off: "fastest",
   connecting: 'fastest {"busy":true,"connecting":"NL"}',

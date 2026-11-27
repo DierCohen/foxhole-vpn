@@ -35,9 +35,14 @@ import kotlin.random.Random
 /** Seconds since the screens were first drawn, a frame at a time: what the endless animations are drawn from. */
 val LocalClock = staticCompositionLocalOf<State<Float>> { error("no clock") }
 
-/** The frame clock: it stops while the app isn't on screen (Compose pauses its frames), and the animations with it. */
+/**
+ * The frame clock: it stops while the app isn't on screen (Compose pauses its frames), and the animations with it.
+ * With Reduce Motion (`still`, Motion.kt) it stands at 0, each endless animation at its start.
+ */
 @Composable
-fun rememberClock(): State<Float> = produceState(0f) {
+fun rememberClock(still: Boolean): State<Float> = produceState(0f, still) {
+  value = 0f
+  if (still) return@produceState
   var start = -1L
   while (true) androidx.compose.runtime.withFrameMillis {
     if (start < 0) start = it
@@ -131,8 +136,8 @@ fun Backdrop(phase: Phase, modifier: Modifier = Modifier) {
         }
       }
     }
-    // the embers, rising (fainter while off)
-    Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = if (phase == Phase.OFF) 0.45f else 1f }) {
+    // the embers, rising (fainter while off); none with Reduce Motion, nor grain
+    if (!Motion.still) Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = if (phase == Phase.OFF) 0.45f else 1f }) {
       val t = clock.value
       val core = lerpWhite(p.a1, 0.75f)
       for (e in embers) {
@@ -152,7 +157,7 @@ fun Backdrop(phase: Phase, modifier: Modifier = Modifier) {
     }
     // grain
     val brush = remember { ShaderBrush(ImageShader(grain, TileMode.Repeated, TileMode.Repeated)) }
-    Canvas(Modifier.fillMaxSize()) { drawRect(brush, alpha = 0.06f) }
+    if (!Motion.still) Canvas(Modifier.fillMaxSize()) { drawRect(brush, alpha = 0.06f) }
   }
 }
 

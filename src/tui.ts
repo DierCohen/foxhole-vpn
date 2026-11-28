@@ -328,7 +328,7 @@ export class Tui {
   #connectRun: Promise<void> | null = null; // and its promise, settled once it's over
   #tokenRetry = false; // a connect again on a new token, Mozilla having refused the last (#connect): refused again, it's said
   // Enter with no internet: the popup says so, and it connects to `country` by itself once the internet's back
-  // (why "cut": only Iran's own sites open; tries: the Try again's that found it still so; checking: one under way)
+  // (why "cut": only the country's own sites open; tries: the Try again's that found it still so; checking: one under way)
   #offline: { country: Country; why: Exclude<Reach, "online">; tries: number; checking: boolean } | null = null;
   #skipLook = false; // its Connect anyway: the next connect doesn't look at the network first
   #lost: Exclude<Reach, "online"> | null = null; // connected, but the internet's gone ("offline") or abroad's cut off ("cut")
@@ -3536,7 +3536,7 @@ export class Tui {
         "",
         bold(yellow(cut ? "International internet looks cut off" : "You're offline")),
         "",
-        ...wrap(cut ? "Iran's own sites open, but nothing abroad does, so the VPN can't connect. It isn't your Wi-Fi, nor foxhole." : "foxhole can't reach the internet. Turn on Wi-Fi, or plug in a cable.", 54),
+        ...wrap(cut ? "Your country's own sites open, but nothing abroad does, so the VPN can't connect. It isn't your Wi-Fi, nor foxhole." : "foxhole can't reach the internet. Turn on Wi-Fi, or plug in a cable.", 54),
         "",
         note,
         ...wrap(`foxhole connects to ${where} as soon as ${cut ? "it's back" : "you're back online"}.`, 54),

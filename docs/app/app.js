@@ -958,7 +958,7 @@ function renderOffline() {
     const cut = o.why === "cut";
     $("#offline-title").textContent = cut ? t`International internet looks cut off` : t`You're offline`;
     $("#offline-why").textContent = cut
-      ? t`Iran's own sites open, but nothing abroad does, so the VPN can't connect. It isn't your Wi-Fi, nor Foxhole.`
+      ? t`Your country's own sites open, but nothing abroad does, so the VPN can't connect. It isn't your Wi-Fi, nor Foxhole.`
       : t`Foxhole can't reach the internet. ${ONLINE_HOW}`;
     const still = cut ? (o.tries ? t`Still cut off.` : t`Waiting for it to come back…`) : o.tries ? t`Still offline.` : t`Waiting for the internet…`;
     const then = cut
@@ -1597,7 +1597,7 @@ function renderOnboard() {
           ${wait(t`Trying again in a moment…`)}${take}${rest}`
         // no internet (controller.js #netOff): it signs in by itself once it's back
         : a.net ? `${fox}<h2>${a.net === "cut" ? t`International internet looks cut off` : t`You're offline`}</h2>
-          <p>${a.net === "cut" ? t`Iran's own sites open, but nothing abroad does, so Foxhole can't reach Mozilla for the VPN's token. It isn't your Wi-Fi, nor Foxhole.` : t`Foxhole can't reach the internet, so it can't get the VPN's token for <b>${esc(a.email || t`your account`)}</b> yet. ${ONLINE_HOW}`}</p>
+          <p>${a.net === "cut" ? t`Your country's own sites open, but nothing abroad does, so Foxhole can't reach Mozilla for the VPN's token. It isn't your Wi-Fi, nor Foxhole.` : t`Foxhole can't reach the internet, so it can't get the VPN's token for <b>${esc(a.email || t`your account`)}</b> yet. ${ONLINE_HOW}`}</p>
           <div class="buttons"><button class="btn primary" data-act="retrySignIn">${icon("refresh")}${t`Try again`}</button></div>
           ${wait(a.net === "cut" ? t`Waiting for it to come back… Foxhole signs in by itself as soon as it does.` : t`Waiting for the internet… Foxhole signs in by itself as soon as you're back online.`)}${take}${rest}`
         : t`${fox}<h2>Can't reach Mozilla</h2>

@@ -350,24 +350,26 @@ assert.ok(traffic().sites[0].vpn >= traffic().sites.at(-1).vpn, "the VPN's bigge
 save();
 assert.ok(JSON.parse(readFileSync(path.join(home, ".config", "foxhole-vpn", "traffic.json"), "utf8")).sites["silent.example"], "kept for the month");
 
-// ── the network itself, when the VPN's server doesn't answer: Iran's own sites and the world's, redirected here
+// ── the network itself, when the VPN's server doesn't answer: the country's own sites (Russia's, picked here) and the
+// world's, redirected here
 const door = net.createServer((sock) => sock.destroy());
 const doorPort = await listen(door);
 const realConnect = net.connect;
-let iranUp = true;
+let homeUp = true;
 let worldUp = false;
 net.connect = (o, ...rest) => {
   const to = (up) => realConnect({ ...o, host: "127.0.0.1", port: up ? doorPort : 1 }, ...rest); // port 1: refused
-  if (typeof o === "object" && /digikala|aparat/.test(o.host)) return to(iranUp);
+  if (typeof o === "object" && /^(ya\.ru|vk\.com)$/.test(o.host)) return to(homeUp);
+  if (typeof o === "object" && /digikala|aparat/.test(o.host)) return to(true); // Iran's: not looked at with Russia's picked
   if (typeof o === "object" && /cloudflare|microsoft/.test(o.host)) return to(worldUp);
   return realConnect(o, ...rest);
 };
-assert.equal(await netState(), NET_CUT, "Iran's sites open, the world's don't: cut off");
-iranUp = false;
+assert.equal(await netState(), NET_CUT, "Russia's sites open, the world's don't: cut off");
+homeUp = false;
 assert.equal(await netState(), NET_OFF, "none opens: offline");
 worldUp = true;
 assert.equal(await netState(), null, "the world opens: fine");
-[iranUp, worldUp] = [true, false];
+[homeUp, worldUp] = [true, false];
 const said = [];
 onNetState((x) => said.push(x));
 const dead = await startProxy({ ...conn, server: { hostname: "127.0.0.1", port: 1 } }, "127.0.0.1", 0);
@@ -389,7 +391,7 @@ assert.deepEqual(said, [NET_CUT, null], "and that it's back once a dial works");
 net.connect = realConnect;
 await dead.close();
 door.close();
-console.log("ok - the network: cut off (Iran's sites only) or offline, told when the VPN's dials fail, and when they work again");
+console.log("ok - the network: cut off (the country's own sites only) or offline, told when the VPN's dials fail, and when they work again");
 
 await proxy.close();
 site.close();

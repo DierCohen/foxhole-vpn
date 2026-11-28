@@ -26,7 +26,7 @@ routing**, on Linux, macOS, Windows and Android (phones and TVs). A desktop app,
 - 📞 **Calls** through it: UDP to the ports the VPN takes (WebRTC's), in whole-system mode
 - ✂️ **Split tunneling**: pick the sites and apps that skip the VPN, or the only ones that use it (apps: on computers and on Android)
 - 🇮🇷 🇷🇺 **Iranian or Russian sites direct**, picked in one tap, and with Iran's **Save data**: other sites go direct too where they open, blocked ones through the VPN
-- 🔎 **Blocked or sanctioned?** Split tunneling's **Check** tries a site directly and through the VPN: Iran's filter (or Russia's, with Russia's sites picked), sanctions, or open (then it can skip the VPN). And when Iran cuts the international internet off, Foxhole says so
+- 🔎 **Blocked or sanctioned?** Split tunneling's **Check** tries a site directly and through the VPN: Iran's filter (or Russia's, with Russia's sites picked), sanctions, or open (then it can skip the VPN). And when your country cuts the international internet off and keeps its own sites up, as Iran and Russia do, Foxhole says so
 - 📊 **Data by site**: which sites spend the VPN's monthly data, when it runs out at this rate, and one click to send a big one direct; hide the sites you'd rather not list, or turn the **Usage monitor** off, till Foxhole restarts or always (which forgets the month's list)
 - ✈️ **Telegram in one tap**: on a computer, the proxy card's button sets its Telegram; with sharing on, a QR code sets your phone's
 - 📱 **Share with your phone** on the same Wi-Fi

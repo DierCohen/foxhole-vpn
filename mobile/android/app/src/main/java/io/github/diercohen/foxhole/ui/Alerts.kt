@@ -384,7 +384,7 @@ fun ColumnScope.OfflineDialog(s: State, first: FocusRequester) {
   val cut = o.why == "cut"
   Title(if (cut) w.t("International internet looks cut off") else w.t("You're offline"), BlockLook.DIALOG)
   val how = if (tv) w.t("Check the TV's Wi-Fi or its cable.") else w.t("Turn on Wi-Fi or mobile data.")
-  Para(if (cut) w.t("Iran's own sites open, but nothing abroad does, so the VPN can't connect. It isn't your Wi-Fi, nor Foxhole.") else w.t("Foxhole can't reach the internet. {}", how))
+  Para(if (cut) w.t("Your country's own sites open, but nothing abroad does, so the VPN can't connect. It isn't your Wi-Fi, nor Foxhole.") else w.t("Foxhole can't reach the internet. {}", how))
   val c = s.country(o.code)
   val where = if (c == null) "" else if (c.code == RELAY) w.t("your relay") else where(c)
   val still = if (cut) (if (o.tries > 0) w.t("Still cut off.") else w.t("Waiting for it to come back…")) else if (o.tries > 0) w.t("Still offline.") else w.t("Waiting for the internet…")

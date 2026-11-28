@@ -69,7 +69,7 @@ const realConnect = net.connect;
 const cut = new Set(); // the servers' ports this network blocks now: a connection there's refused, as at `nowhere`
 net.connect = (o, ...rest) => {
   if (typeof o === "object" && o.host === "127.0.0.1" && cut.has(o.port)) return realConnect({ ...o, port: nowhere }, ...rest);
-  if (typeof o !== "object" || !/digikala|aparat|cloudflare\.com$|microsoft/.test(o.host ?? "") || o.port !== 443) return realConnect(o, ...rest);
+  if (typeof o !== "object" || !/digikala|aparat|^ya\.ru$|^vk\.com$|cloudflare\.com$|microsoft/.test(o.host ?? "") || o.port !== 443) return realConnect(o, ...rest);
   const { lookup: _, ...to } = o;
   return realConnect({ ...to, host: "127.0.0.1", port: door.address().port }, ...rest);
 };

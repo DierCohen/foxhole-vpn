@@ -187,7 +187,7 @@ private fun stageHtml(a: Auth, s: State, w: Words, tv: Boolean): String {
         val cut = a.net == "cut"
         val how = if (tv) w.t("Check the TV's Wi-Fi or its cable.") else w.t("Turn on Wi-Fi or mobile data.")
         "$fox<h2>${if (cut) w.t("International internet looks cut off") else w.t("You're offline")}</h2>" +
-          "<p>${if (cut) w.t("Iran's own sites open, but nothing abroad does, so Foxhole can't reach Mozilla for the VPN's token. It isn't your Wi-Fi, nor Foxhole.") else w.t("Foxhole can't reach the internet, so it can't get the VPN's token for <b>{}</b> yet. {}", email, how)}</p>" +
+          "<p>${if (cut) w.t("Your country's own sites open, but nothing abroad does, so Foxhole can't reach Mozilla for the VPN's token. It isn't your Wi-Fi, nor Foxhole.") else w.t("Foxhole can't reach the internet, so it can't get the VPN's token for <b>{}</b> yet. {}", email, how)}</p>" +
           """<div class="buttons"><button class="btn primary" data-act="retrySignIn">${icon("refresh")}${w.t("Try again")}</button></div>""" +
           wait(if (cut) w.t("Waiting for it to come back… Foxhole signs in by itself as soon as it does.") else w.t("Waiting for the internet… Foxhole signs in by itself as soon as you're back online.")) + rest
       }

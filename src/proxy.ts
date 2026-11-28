@@ -10,7 +10,7 @@ import { route, splitOn, appsOn, probeOn, pushOn, countryOf, currentSplit, type 
 import { blocked, blockerOn } from "./blocker.js";
 import { asIs, serveYoutube, takesOver, youtubeHere, TAKEN_OVER } from "./youtube.js";
 import { track, save as saveTraffic } from "./traffic.js";
-import { filterAddress, learnBlocked, listsVia, refreshLists, type Try } from "./smart.js";
+import { filterAddress, learnBlocked, listsVia, refreshLists, type Country, type Try } from "./smart.js";
 import { appFor } from "./apps.js";
 import { answers } from "./restore.js";
 import { nameOf, DOH_HOST } from "./dns.js";
@@ -932,14 +932,24 @@ export async function checkSite(conn: Connection | null, name: string): Promise<
   return { direct, vpn };
 }
 
-// ── The network itself, when the VPN's server doesn't answer: Iran can cut its international internet off and keep
-// its own up. Then nothing abroad opens, and it isn't the Wi-Fi, nor Foxhole.
-const HOME = ["www.digikala.com", "www.aparat.com"]; // Iran's own, up through a cut
-const WORLD = ["www.cloudflare.com", "www.microsoft.com"]; // abroad, and not filtered in Iran
-export const NET_CUT = "International internet looks cut off: Iran's own sites open, the rest of the world doesn't. It isn't your Wi-Fi, nor Foxhole.";
-export const NET_OFF = "No internet: not even Iran's own sites open. Check the Wi-Fi or mobile data.";
+// ── The network itself, when the VPN's server doesn't answer: a country can cut its international internet off and
+// keep its own up, as Iran does, and Russia does to its mobile internet (a list of its own sites kept up). Then nothing
+// abroad opens, and it isn't the Wi-Fi, nor Foxhole. The words name no country: they're the same wherever it's used.
+const HOME: Record<Country, string[]> = {
+  ir: ["www.digikala.com", "www.aparat.com"], // Iran's own, up through a cut
+  ru: ["ya.ru", "vk.com"], // Russia's, on the list it keeps up through a cut
+};
+const WORLD = ["www.cloudflare.com", "www.microsoft.com"]; // abroad, and not filtered in Iran or Russia
+export const NET_CUT = "International internet looks cut off: your country's own sites open, the rest of the world doesn't. It isn't your Wi-Fi, nor Foxhole.";
+export const NET_OFF = "No internet: not even your country's own sites open. Check the Wi-Fi or mobile data.";
 
-/** How far the network reaches: the world ("online"), only Iran's own sites ("cut"), or nothing ("offline"). */
+/** The sites at home: those of the country whose sites go direct (smart.ts), or with none picked both countries'. */
+function homeSites(): string[] {
+  const country = countryOf(currentSplit());
+  return country ? HOME[country] : [...HOME.ir, ...HOME.ru];
+}
+
+/** How far the network reaches: the world ("online"), only the country's own sites ("cut"), or nothing ("offline"). */
 export type Reach = "online" | "cut" | "offline";
 
 // A name's lookup still under way (a DNS server that doesn't answer keeps it for 10 s or more): the next look waits on
@@ -987,7 +997,7 @@ function knock(host: string, ms: number): Promise<boolean> {
 export async function reach(ms = 4000): Promise<Reach | null> {
   if (pinDirect || !directOk) return null;
   const opens = (hosts: string[]) => Promise.any(hosts.map((host) => knock(host, ms).then((ok) => ok || Promise.reject()))).then(() => true, () => false);
-  const home = opens(HOME); // meanwhile: asked only if the world doesn't open
+  const home = opens(homeSites()); // meanwhile: asked only if the world doesn't open
   const r = (await opens(WORLD)) ? "online" : (await home) ? "cut" : "offline";
   // what the VPN's next dial is told against (dialed): one that works after a look found nothing says the internet's back
   netSaid = r === "online" ? null : r === "cut" ? NET_CUT : NET_OFF;

@@ -107,7 +107,7 @@ export class Controller extends EventEmitter {
   #connectStop = null; // a connect under way: its AbortController (cancelConnect, its time up)
   #connectRun = null; // and its promise, settled once it's over
   #connectLimit = CONNECT_LIMIT_MS;
-  // Connect pressed with no internet: { code, why: "offline" | "cut" (only Iran's own sites open), tries: Try again's
+  // Connect pressed with no internet: { code, why: "offline" | "cut" (only the country's own sites open), tries: Try again's
   // that found it still so, quiet: not to bring the window up (a start at login), id }. It connects by itself once the
   // internet's back, as it was asked (#again), till it's cancelled.
   #offline = null;
@@ -572,7 +572,7 @@ export class Controller extends EventEmitter {
     return new StaticAuth(token);
   }
 
-  /** Why Mozilla couldn't be reached, when it's the internet: "offline", "cut" (only Iran's own sites open), else null. */
+  /** Why Mozilla couldn't be reached, when it's the internet: "offline", "cut" (only the country's own sites open), else null. */
   async #netOff() {
     const r = await reach();
     return r === "offline" || r === "cut" ? r : null;

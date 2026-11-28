@@ -49,16 +49,18 @@ async function stateOf(line) {
 const version = JSON.parse(fs.readFileSync(path.join(here, "package.json"), "utf8")).version;
 // no motion: the website's window follows the visitor's own reduced motion (app.js renderMotion), as nothing there looks at the device
 const common = { version, platform: "linux", badges: {}, news: null, posts: null, update: null, motion: undefined };
+// Each with the mode picked, the one shown while off (wantGlobal): the desktop core's (gui/controller.js), not the
+// stand-in's, as Android has only the whole system
 const STATES = {
-  off: "fastest",
-  connecting: 'fastest {"busy":true,"connecting":"NL"}',
-  global: 'fastestconnected {"global":"NL","globalOn":true}',
-  proxy: "fastestconnected proxyonly",
-  disconnecting: 'fastestconnected proxyonly {"busy":true}',
-  offProxy: "fastest proxyonly",
+  off: ["fastest", true],
+  connecting: ['fastest {"busy":true,"connecting":"NL"}', true],
+  global: ['fastestconnected {"global":"NL","globalOn":true}', true],
+  proxy: ["fastestconnected", false],
+  disconnecting: ['fastestconnected {"busy":true}', false],
+  offProxy: ["fastest", false],
 };
 const states = {};
-for (const [name, line] of Object.entries(STATES)) states[name] = { ...(await stateOf(line)), ...common };
+for (const [name, [line, wantGlobal]] of Object.entries(STATES)) states[name] = { ...(await stateOf(line)), ...common, wantGlobal };
 
 // The window's files, as they are
 fs.rmSync(out, { recursive: true, force: true });

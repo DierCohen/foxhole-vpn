@@ -2,7 +2,6 @@
 // screens native (ui/, Compose). One socket to the app carries lines of JSON both ways: the screens' actions and their
 // answers, the state and the log out; and what only the phone does (its VPN, clipboard, sign-in page), asked of the app.
 import net from "node:net";
-import { readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { Controller } from "./controller.js";
@@ -22,10 +21,10 @@ net.setDefaultAutoSelectFamilyAttemptTimeout(3000); // as cli.ts: far VPN server
 useFastlyFallback(); // where the network drops Fastly's addresses Mozilla's hosts get (dns.ts)
 
 // What the screens may ask for: what the desktop window may (gui/main.js), less the desktop's own (relaunch, an update
-// to install by hand)
+// to install by hand, the mode: Android has no Proxy only, see whole())
 const ACTIONS = new Set([
   "update", "restartToUpdate",
-  "state", "power", "connect", "disconnect", "toggleGlobal", "retryOffline", "cancelOffline", "connectAnyway",
+  "state", "power", "connect", "disconnect", "retryOffline", "cancelOffline", "connectAnyway",
   "setShare", "setLang", "setPort", "setLogin", "setRelay", "checkRelay", "closeRelayTest", "relaySetup", "openSettings", "openSplit", "appIcons", "traffic", "hideSite", "setCounting", "motionEnv", "setReduceMotion", "motionNoticeSeen", "setSplitDefault", "setSmart", "setPush", "checkSite", "shareOpen", "importCheck", "importSettings", "newsShown", "posts", "postImages", "postSeen", "postQr", "badgesSeen", "badgeClicked", "setNetRule", "addRule", "toggleRule", "removeRule",
   "setBlockList", "addBlockRule", "toggleBlockRule", "removeBlockRule", "setYoutubeAds",
   "logs", "copy", "copyLogs", "reloadList", "checkServers", "setSort",
@@ -47,8 +46,8 @@ const ask = (cmd, args = {}, limit = 0) =>
     send({ t: "ask", id, cmd, args });
     if (limit) setTimeout(() => asked.delete(id) && reject(new Error(`Android didn't answer within ${limit / 1000} s`)), limit);
   });
-// Android's VPN up or down: a moment (the tunnel's start, Phone.kt); not answered by then, given up on, or whole-system
-// mode said "Working…" for ever. Its question (vpnAllow) isn't timed: the user's reading it. Tests: less.
+// Android's VPN up or down: a moment (the tunnel's start, Phone.kt); not answered by then, given up on (and the
+// connection with it), or whole-system mode said "Working…" for ever. Its question (vpnAllow) isn't timed: the user's reading it. Tests: less.
 const VPN_MS = Number(process.env.FOXHOLE_VPN_MS) || 20_000;
 
 /**
@@ -167,56 +166,29 @@ let shown = true; // the app is on screen
 let timer = null;
 let kept = "";
 let told = ""; // the tile's and the widget's status, as last sent (Status.kt)
-let paused = null; // paused from the notification: { code, global, net? }, what its Resume connects to again (net: by that network's rule)
-
-// The mode last picked, Proxy only or Whole system: connecting goes back to it, after a restart too. A TV has nothing
-// else (nothing on it can be set to use a proxy): see global(). Proxy only where this runs on a computer (main.test.mjs).
-const MODE = join(homedir(), "mode");
-let wantGlobal = process.platform === "android" && (() => {
-  try {
-    return readFileSync(MODE, "utf8") === "global";
-  } catch {
-    return true; // nothing picked yet
-  }
-})();
-function saveMode(global) {
-  if (global === wantGlobal) return;
-  wantGlobal = global;
-  try {
-    writeFileSync(MODE, global ? "global" : "proxy");
-  } catch (err) {
-    log(`mode: ${err.message}`);
-  }
-}
-
-/** Whole-system mode wanted: the mode last picked, and always on a TV. */
-const global = () => wantGlobal || !!device.tv;
+let paused = null; // paused from the notification: { code, net? }, what its Resume connects to again (net: by that network's rule)
 
 /**
- * The power button or a country picked while off: connects in the mode last picked. A TV left in proxy mode (Android's
- * VPN refused) disconnects. With no internet it waits for it, then connects (controller.js #wait).
+ * Android has no Proxy only, on a phone as on a TV: connected, it goes on to whole-system mode (Android's VPN), and if
+ * that doesn't come up (Android's VPN refused), the connection goes too (controller.js #enableGlobal says why). The
+ * proxy stays on beside it, for what's set to use it (other devices, with Settings' sharing).
  */
+async function whole() {
+  if (controller.state().active && !controller.state().globalOn) await controller.toggleGlobal();
+  if (controller.state().active && !controller.state().globalOn) await controller.disconnect();
+}
+
+/** The power button or a country picked while off: connects, the whole system. With no internet it waits for it, then connects (controller.js #wait). */
 async function connect(code) {
   await controller.connect(code, { again: () => connect(code) });
-  const s = controller.state();
-  if (global() && s.active && !s.globalOn) await controller.toggleGlobal();
-  if (device.tv && controller.state().active && !controller.state().globalOn) await controller.disconnect();
+  await whole();
 }
 
-/** The mode switch, Proxy only / Whole system: switched while on; while off, only remembered for the next connect. A TV has no switch. */
-async function setMode() {
-  if (device.tv) return;
-  if (!controller.state().active) return saveMode(!wantGlobal);
-  await controller.toggleGlobal();
-  const s = controller.state();
-  if (s.active) saveMode(s.globalOn); // what it is now: Android's VPN refused leaves the proxy
-}
-
-/** The state, with the notification's pause in it (the screens say so), and the mode to show while off. */
+/** The state, with the notification's pause in it (the screens say so). */
 function view() {
   const s = controller.state();
   if (s.active) paused = null; // connected again: by Resume, or in the app
-  return { ...s, paused, wantGlobal: global(), disguise: device.disguise ?? null };
+  return { ...s, paused, disguise: device.disguise ?? null };
 }
 
 /** Settings → Look like a calculator (Disguise.kt): disguised, opened with `code`; or null, Foxhole again. */
@@ -247,7 +219,8 @@ function push() {
   // kept running meanwhile, its Resume a Try again and its Disconnect a Cancel
   const note = s.active
     ? JSON.stringify({
-        title: `${s.globalOn ? t`Whole system` : t`Proxy`} · ${place(s.global ?? s.active)}`,
+        // what's on: Android's VPN, or on its way (Android's question up, maybe), or, for a moment on the way off, the proxy
+        title: `${s.globalOn ? t`Whole system` : s.busy ? t`Connecting…` : t`Proxy`} · ${place(s.global ?? s.active)}`,
         text: s.lost === "cut" ? t`International internet cut off · reconnects by itself once it's back` : s.lost ? t`Offline · reconnects by itself once you're back online`
           : moved ? t`Blocked on this network · ${place(moved)} works here` : s.proxy ? `${s.proxy.addr} · SOCKS5 + HTTP` : "",
         ...(moved && { switchTo: moved, switchLabel: t`Switch to ${place(moved)}` }),
@@ -261,7 +234,7 @@ function push() {
     : paused
       ? JSON.stringify({
           title: `${s.connecting ? t`Connecting…` : t`Paused`} · ${place(paused.code)}`,
-          text: s.connecting ? "" : paused.net ? t`On ${paused.net}: back on when you leave it` : paused.global ? t`Apps go direct until you resume` : t`The proxy is off until you resume`,
+          text: s.connecting ? "" : paused.net ? t`On ${paused.net}: back on when you leave it` : t`Apps go direct until you resume`,
           paused: true,
         })
       : "";
@@ -294,18 +267,18 @@ async function pause(net) {
   const s = controller.state();
   if (!s.active || s.busy) return;
   // through "Fastest here": its Resume picks anew, as the network may block its pick by then
-  const was = { code: s.selected === FASTEST ? FASTEST : s.active, global: s.globalOn, ...(net && { net }) };
+  const was = { code: s.selected === FASTEST ? FASTEST : s.active, ...(net && { net }) };
   await controller.disconnect();
   if (!controller.state().active) paused = was; // before push() runs: it would take the notification away
   controller.emit("change");
 }
 
-/** The notification's Resume, and the screens' connect while paused (to `code`): connected as before, whole-system mode too. */
+/** The notification's Resume, and the screens' connect while paused (to `code`): connected as before, the whole system. */
 async function resume(code) {
   const was = paused;
   if (!was) return;
   await controller.connect(code ?? was.code, { again: () => resume(code) });
-  if (was.global && controller.state().active) await controller.toggleGlobal();
+  await whole();
 }
 controller.on("change", () => (timer ??= setTimeout(push, 50)));
 setInterval(() => shown && controller.emit("change"), 1000);
@@ -332,7 +305,6 @@ function handle(msg) {
           if (msg.name === "restartToUpdate") return void updater.install();
           // paused from the notification: the power button, or a country picked, resumes as its Resume does
           if (paused && (msg.name === "power" || msg.name === "connect")) return resume(args[0]);
-          if (msg.name === "toggleGlobal") return setMode();
           if (msg.name === "disguise") return disguise(args[0]);
           if ((msg.name === "power" || msg.name === "connect") && !controller.state().active) return connect(args[0]);
           return controller[msg.name](...args);

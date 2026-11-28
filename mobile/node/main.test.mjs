@@ -118,7 +118,7 @@ app.on("data", (chunk) => {
   for (let i; (i = buf.indexOf("\n")) >= 0; ) {
     const m = JSON.parse(buf.slice(0, i));
     buf = buf.slice(i + 1);
-    if (m.t === "reply") replies.get(m.id)?.(m.v);
+    if (m.t === "reply") replies.get(m.id)?.(m.error !== undefined ? { error: m.error } : m.v);
     if (m.t === "signIn") pages.push(m.open !== false);
     if (m.t === "signInPage") covers.push(m.state === "none" ? `none ${m.n}` : m.state);
     if (m.t !== "ask") continue;
@@ -131,7 +131,7 @@ app.on("data", (chunk) => {
   }
 });
 let seq = 0;
-/** A screen's action, as the app passes it on; resolves with its answer once done. */
+/** A screen's action, as the app passes it on; resolves with its answer once done (`{ error }` if it's refused). */
 const act = (name, ...args) => new Promise((resolve) => (replies.set(++seq, resolve), out({ t: "act", id: seq, name, args })));
 const settle = () => new Promise((r) => setTimeout(r, 500)); // the notification follows the state within 50 ms
 
@@ -144,10 +144,16 @@ try {
   await hanging;
   assert.deepEqual(await act("state").then((s) => [s.active, s.connecting, s.busy]), [null, null, false]);
 
+  // a connect goes on to whole-system mode by itself: Android has no Proxy only, on a phone as on a TV (the notification
+  // says "Connecting…" while Android's VPN comes up, below)
   await act("connect", "DE");
-  await act("toggleGlobal");
   await settle();
-  assert.equal(notes.at(-1), "Whole system · Germany");
+  assert.deepEqual(vpn, ["vpnStart"]);
+  assert.equal((await act("state")).globalOn, true);
+  assert.deepEqual(notes, ["Whole system · Germany"]);
+  // and there's no mode to pick (the screens have no switch)
+  assert.deepEqual(await act("toggleGlobal"), { error: "no such action: toggleGlobal" });
+  assert.equal((await act("state")).globalOn, true);
 
   // Pause: Android's VPN down, the notification straight to Paused: never gone, or its icon would go with it
   let from = notes.length;
@@ -170,7 +176,8 @@ try {
   // state says paused
   out({ t: "pause" });
   await settle();
-  assert.deepEqual((await act("state")).paused, { code: "DE", global: true });
+  assert.deepEqual((await act("state")).paused, { code: "DE" });
+  assert.equal(texts.at(-1), "Apps go direct until you resume");
   await act("power");
   await settle();
   assert.equal(notes.at(-1), "Whole system · Germany");
@@ -192,30 +199,22 @@ try {
   await settle();
   assert.equal(notes.at(-1), "off");
 
-  // The mode picked while off: only remembered, nothing connects
-  from = notes.length;
-  await act("toggleGlobal");
-  await settle();
-  assert.equal((await act("state")).active, null);
-  assert.equal((await act("state")).wantGlobal, false);
-  assert.equal(notes.length, from);
-
-  // Paused in proxy-only mode, resumed in the app, then disconnected there: Paused doesn't come back
+  // Paused, resumed in the app, then disconnected there: Paused doesn't come back
   await act("connect", "DE");
   out({ t: "pause" });
   await settle();
   assert.equal(notes.at(-1), "Paused · Germany [Resume]");
   await act("power");
   await settle();
-  assert.equal(notes.at(-1), "Proxy · Germany");
+  assert.equal(notes.at(-1), "Whole system · Germany");
   await act("disconnect");
   await settle();
   assert.equal(notes.at(-1), "off");
 
-  // Quick Settings' tile (FoxholeTile.kt): connects as the power button does, in the mode last picked (proxy only now)
+  // Quick Settings' tile (FoxholeTile.kt): connects as the power button does, the whole system
   out({ t: "tile" });
   await settle();
-  assert.equal(notes.at(-1), "Proxy · Germany");
+  assert.equal(notes.at(-1), "Whole system · Germany");
   // a network's rule pauses as the notification's Pause does, saying where; leaving it (or the tile) resumes
   await act("checkSite", "pause:Wi-Fi · Home");
   await settle();
@@ -224,7 +223,7 @@ try {
   assert.equal(await act("checkSite", "netPaused"), true);
   out({ t: "tile" });
   await settle();
-  assert.equal(notes.at(-1), "Proxy · Germany");
+  assert.equal(notes.at(-1), "Whole system · Germany");
   assert.equal(await act("checkSite", "netPaused"), false);
   out({ t: "disconnect" });
   await settle();
@@ -239,7 +238,7 @@ try {
   assert.equal(switches.at(-1), "US: Switch to United States");
   out({ t: "switch", code: "US" });
   await settle();
-  assert.equal(notes.at(-1), "Proxy · United States");
+  assert.equal(notes.at(-1), "Whole system · United States");
   assert.equal(switches.at(-1), null, "there: nothing offered");
   out({ t: "disconnect" });
   await settle();
@@ -340,21 +339,27 @@ try {
   assert.deepEqual(pages, [true, false, true, false], "put away");
 
   // Android's question before each start; a start Android never answers is given up on in its time (not "Working…" for
-  // ever), and undone: its stop asked, so it can't come up after (FoxholeService tunnelOn)
+  // ever), and undone: its stop asked, so it can't come up after (FoxholeService tunnelOn). With no Proxy only to stay
+  // in, the connection goes too
   assert.ok(allowed.length > 0 && allowed.every((n) => vpn[n] === "vpnStart"), `asked before each start: ${allowed} in ${vpn}`);
   await act("disconnect");
-  await act("connect", "DE");
+  await settle();
   vpnHangs = true;
   const since = Date.now(), before = vpn.length;
-  await act("toggleGlobal");
+  from = notes.length;
+  await act("connect", "DE");
+  await settle();
   const s = await act("state");
-  assert.deepEqual([s.busy, s.globalOn, s.globalError], [false, false, "Android didn't answer within 1.5 s"]);
+  assert.deepEqual([s.busy, s.active, s.globalOn, s.globalError], [false, null, false, "Android didn't answer within 1.5 s"]);
   assert.ok(Date.now() - since < 4000, "in its time");
   assert.deepEqual(vpn.slice(before), ["vpnStart", "vpnStop"], "undone");
+  assert.equal(notes[from], "Connecting… · Germany");
+  assert.ok(!notes.slice(from).some((n) => n.startsWith("Whole system")), `never said on: ${notes.slice(from)}`);
+  assert.equal(notes.at(-1), "off", "nor left connected without it");
   vpnHangs = false;
-  await act("toggleGlobal");
+  await act("connect", "DE");
   assert.equal((await act("state")).globalOn, true, "and the next goes on as ever");
-  console.log("main.mjs: a connect's Cancel, Pause and Resume, the tile, a network's pause, the location in use blocked and its Switch to…, disguise mode, the sign-in page and what covers it once the user's part is over, and Android's VPN not answering ok");
+  console.log("main.mjs: a connect's Cancel, whole-system mode always, Pause and Resume, the tile, a network's pause, the location in use blocked and its Switch to…, disguise mode, the sign-in page and what covers it once the user's part is over, and Android's VPN not answering ok");
 } finally {
   core.kill();
   rmSync(dir, { recursive: true, force: true });

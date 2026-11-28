@@ -74,7 +74,8 @@ fun ColumnScope.Shield(s: State, nav: Nav) {
     val key = nav.opened
     Group(0, key) {
       // Smart DNS's line is a computer's (the core sends none on a phone)
-      Info(w.t("Shield blocks the sites on the lists you turn on: in every app in Whole system mode, in apps using the proxy in Proxy only mode."))
+      // in every app: Android has no Proxy only (the window's line says how each mode does)
+      Info(w.t("Shield blocks the sites on the lists you turn on, in every app."))
       // YouTube's ads (youtube.ts): in browsers trusting Foxhole's certificate; never a TV's
       if (!tv) {
         val yt = sh.youtube

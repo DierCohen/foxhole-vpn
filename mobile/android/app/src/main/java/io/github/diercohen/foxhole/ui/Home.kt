@@ -148,7 +148,6 @@ private class HomeSize(screen: Screen) {
   val heroTop = if (phone) 18.dp else 16.dp
   val heroSide = if (phone) 14.dp else 24.dp
   val heroBottom = if (phone) 14.dp else 14.dp
-  val modeTop = if (screen.short || !phone) 10.dp else 14.dp
   val cardsTop = if (phone) 18.dp else 12.dp
   val cardPad = if (screen.short || !phone) 10.dp else 12.dp
   val twoColumns = !phone || screen.w >= 560.dp
@@ -631,7 +630,6 @@ private fun DrawScope.tipArrow(edge: Color) {
 private fun Hero(s: State, nav: Nav, orbFocus: FocusRequester, toasting: MutableState<Boolean>? = null) {
   val screen = LocalScreen.current
   val p = LocalPalette.current
-  val w = LocalWords.current
   val m = remember(screen) { HomeSize(screen) }
   // it rises in, once
   val rise = remember { Animatable(0f) }
@@ -657,18 +655,7 @@ private fun Hero(s: State, nav: Nav, orbFocus: FocusRequester, toasting: Mutable
         Orb(ph, s.lost != null && ph != Phase.BUSY, label, (ph != Phase.BUSY || s.cancellable) && s.signedIn, m.orb, orbFocus) { Client.fire("power") }
       }
       Status(title, sub, screen)
-      if (!screen.tv) {
-        val global = if (s.active != null) s.globalOn else s.wantGlobal
-        Seg(
-          listOf(R.drawable.ic_plug to w.t("Proxy only"), R.drawable.ic_monitor to w.t("Whole system")),
-          if (global) 1 else 0,
-          { Client.fire("toggleGlobal") },
-          Modifier.padding(top = m.modeTop),
-          enabled = ph != Phase.BUSY && s.signedIn,
-          dim = ph == Phase.OFF,
-          padX = if (screen.phone) 18.dp else 22.dp,
-        )
-      }
+      // no mode switch (the window's #mode): Android has no Proxy only, connecting goes on to the whole system (main.mjs whole())
       Cards(s, c, nav, m)
     }
     Toast(s, nav, Modifier.align(Alignment.TopCenter).padding(top = m.toastTop, start = m.toastSide, end = m.toastSide), toasting, orbFocus)
@@ -698,7 +685,7 @@ private fun heroWords(s: State, ph: Phase, c: Country?, tv: Boolean): Triple<Str
     ph == Phase.ON && s.relayOn -> Triple(w.t("Relay on"), w.t("Through your Google script · apps set to use the proxy"), w.t("Disconnect"))
     ph == Phase.GLOBAL -> Triple(w.t("Fully protected"), w.t("{} · all of this {}'s traffic", where, device), w.t("Disconnect"))
     ph == Phase.ON -> Triple(w.t("Connected"), w.t("{} · apps set to use the proxy", where), w.t("Disconnect"))
-    s.paused != null -> Triple(w.t("Paused"), w.t("{} to resume · {}{}", tap, where, if (s.paused.global) w.t(" · whole system") else ""), w.t("Resume"))
+    s.paused != null -> Triple(w.t("Paused"), w.t("{} to resume · {}", tap, where), w.t("Resume"))
     s.entitled == false -> Triple(w.t("VPN not turned on"), w.t("Turn it on in Firefox, for this account"), w.t("Connect"))
     // the one picked is blocked here: said before it's tried (the list says so too), "Fastest here" never is
     c?.here?.blocked == true && c.code != s.active && c.code != FASTEST -> Triple(w.t("Not connected"), w.t("{} is blocked on this network", where), w.t("Connect"))
@@ -760,12 +747,11 @@ fun listsShown(): Map<String, Pair<Int, String>> {
 private fun Cards(s: State, c: Country?, nav: Nav, m: HomeSize) {
   val p = LocalPalette.current
   val w = LocalWords.current
-  val screen = LocalScreen.current
   val v = baseText().css(15f, 680).merge(TextStyle(fontFeatureSettings = "tnum"))
   val small = baseText().css(12f, 400, p.ink3)
   val lists = s.shield.lists.filter { it.on }
   val names = listsShown()
-  val forWhat = if (s.globalOn) w.t("for the whole system") else w.t("for the proxy")
+  val forWhat = w.t("for the whole system") // off too: Android has no Proxy only (main.mjs whole())
   // the badges on screen (signed in, nothing over the home screen): the core starts their two weeks (app.js badgesOnScreen)
   val badged = s.badges.keys.sorted()
   val onScreen = s.signedIn && nav.top == null
@@ -845,7 +831,6 @@ private fun Cards(s: State, c: Country?, nav: Nav, m: HomeSize) {
       { Line(if (px != null) w.t("SOCKS5 + HTTP{}", if (px.shared) w.t(" · shared") else "") else w.t("SOCKS5 + HTTP, once connected"), small) },
       mod,
       end = {
-        if (px != null && !s.globalOn && !screen.tv) Mini(R.drawable.ic_telegram, w.t("Use in Telegram: it asks to use this proxy")) { Client.open("tg://socks?server=127.0.0.1&port=${s.settings.port}") }
         if (px != null) Mini(R.drawable.ic_copy, w.t("Copy the address"), done = copied) {
           Client.fire("copy", px.addr)
           copied = true

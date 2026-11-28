@@ -1,6 +1,7 @@
 // node vpncheck.test.mjs: the window says connected only once the internet opens through Firefox VPN (controller.js, on
 // proxy.ts checkVpn). A server that doesn't answer on this network: not connected, and why. Whole-system mode with no
-// internet through it doesn't stay on: the VPN carrying, the proxy stays; carrying nothing either, it disconnects. A
+// internet through it doesn't stay on, and Android has no Proxy only: it disconnects, saying whether the VPN carries;
+// Android's VPN refused, or taken away (another VPN app), disconnects too. A
 // sign-in that's ended while connected disconnects and asks to sign in again; a token Guardian refuses at a connect is
 // got anew, and the connect goes on by itself, once. "Fastest here": its pick, the next quickest when that's blocked by
 // then, and none answering said with the relay's button. The location in use blocked while connected: said with a
@@ -107,15 +108,21 @@ https.request = (o, cb) => {
     });
   return req;
 };
-// Android's VPN for whole-system mode: the internet opens through it or not (`through`)
+// Android's VPN for whole-system mode: the internet opens through it or not (`through`); refused (`refused`, why), and
+// taken away by Android (`exited(why)`: another VPN app, or Settings, as main.mjs globalSession tells it)
 let through = true;
+let refused = null;
+let exited = () => {};
 let sessions = 0, stopped = 0;
 const android = {
   network: async () => "Wi-Fi",
   globalSession: () => ({
-    async start() { sessions++; },
+    async start() {
+      sessions++;
+      if (refused) throw new Error(refused);
+    },
     async stop() { stopped++; },
-    onExit() {},
+    onExit(cb) { exited = cb; },
     onNetworkChange() {},
     async addServer() {},
     verifyExitIp: async () => (through ? "1.2.3.4" : null),
@@ -182,21 +189,39 @@ assert.equal(c.state().active, "DE", "still on Germany");
 assert.equal(text(), "connect failed: Japan is blocked on this network");
 assert.equal(c.state().message.act, undefined, "no button to Germany, it's on it");
 
-// ── whole-system mode with no internet through it, the VPN carrying: it goes, the proxy stays ───────────────────
+// ── whole-system mode with no internet through it, the VPN carrying: it goes, and on Android, which has no Proxy only
+// (mobile/node/main.mjs), the connection with it (a computer's proxy stays: no root here for its whole-system mode)
 through = false;
 await c.toggleGlobal();
 assert.equal(sessions, 1);
 assert.equal(stopped, 1, "whole-system mode taken down");
 assert.equal(c.state().globalOn, false);
-assert.equal(c.state().active, "DE", "the proxy works: it stays");
-assert.equal(text(), "global failed: no internet through it, though the VPN works (a DNS problem?) — global off, SOCKS proxy still on");
-// with it: on
+assert.equal(c.state().active, null, "disconnected: nothing to stay in");
+assert.equal(text(), "global failed: no internet through it, though the VPN works (a DNS problem?) — disconnected");
+// with it: on, connected again first (as main.mjs connects, then goes on to whole-system mode)
 through = true;
+await c.connect("DE");
 await c.toggleGlobal();
 assert.equal(c.state().globalOn, true);
 assert.equal(text(), "global ON · exit IP 1.2.3.4");
-await c.toggleGlobal(); // off again
+await c.toggleGlobal(); // off again (the core can; Android's screens have no switch)
 assert.equal(c.state().globalOn, false);
+assert.equal(c.state().active, "DE");
+// Android takes its VPN away (another VPN app, or Settings): the connection goes too
+await c.toggleGlobal();
+assert.equal(c.state().globalOn, true);
+exited("another VPN app, or Settings");
+assert.ok(await until(() => text() === "Android's VPN stopped (another VPN app, or Settings) — disconnected"), text());
+assert.deepEqual([c.state().globalOn, c.state().active, c.state().proxy], [false, null, null]);
+// Android's VPN refused (its question answered no): not connected either
+await c.connect("DE");
+refused = "Android's VPN wasn't allowed";
+await c.toggleGlobal();
+assert.deepEqual([c.state().globalOn, c.state().active], [false, null]);
+assert.equal(text(), "global failed: Android's VPN wasn't allowed — disconnected");
+refused = null;
+await c.connect("DE");
+assert.equal(c.state().active, "DE");
 
 // ── carrying nothing either: it disconnects ───────────────────────────────────────────────────────────────────
 through = false;
@@ -423,5 +448,5 @@ https.request = realRequest;
 server.close();
 server2.close();
 door.close();
-console.log("ok - vpn check: connected only once the internet opens through the server (a move to one that doesn't keeps the one there was); whole-system mode with none through it goes, the proxy staying if the VPN carries, else disconnected; an ended sign-in disconnects and asks to sign in again; a refused token at a connect, got anew and connected by itself, once; a connect that hangs, cancelled at once (a move's, the connection there was staying), ended by Disconnect, or given up on in its time; \"Fastest here\" picks the quickest, the next when that's blocked, and says none answers with the relay's button; the location in use blocked: said with a button, or moved by itself through \"Fastest here\"; Firefox's VPN turned on for the account since it was found not to be: back to its colors while a connect's under way, and as the window's come back to; another VPN on, whole-system mode says which before a password");
+console.log("ok - vpn check: connected only once the internet opens through the server (a move to one that doesn't keeps the one there was); whole-system mode with none through it goes, and on Android the connection with it, saying whether the VPN carries; Android's VPN refused or taken away disconnects too; an ended sign-in disconnects and asks to sign in again; a refused token at a connect, got anew and connected by itself, once; a connect that hangs, cancelled at once (a move's, the connection there was staying), ended by Disconnect, or given up on in its time; \"Fastest here\" picks the quickest, the next when that's blocked, and says none answers with the relay's button; the location in use blocked: said with a button, or moved by itself through \"Fastest here\"; Firefox's VPN turned on for the account since it was found not to be: back to its colors while a connect's under way, and as the window's come back to; another VPN on, whole-system mode says which before a password");
 process.exit(0);

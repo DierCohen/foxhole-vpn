@@ -4,7 +4,7 @@ import androidx.compose.runtime.Immutable
 import org.json.JSONArray
 import org.json.JSONObject
 
-// The core's state (gui/controller.js state(), with node/main.mjs view()'s paused, wantGlobal and disguise), read into
+// The core's state (gui/controller.js state(), with node/main.mjs view()'s paused and disguise), read into
 // immutable classes: Compose compares them by value, so a screen is drawn again only when what it shows changed (as
 // app.js's section() does). Only what the screens show is read.
 
@@ -262,7 +262,7 @@ data class Update(
   val notes: List<Notes>?,
 )
 
-@Immutable data class Paused(val code: String?, val global: Boolean, val net: String?)
+@Immutable data class Paused(val code: String?, val net: String?)
 
 @Immutable
 data class State(
@@ -299,7 +299,7 @@ data class State(
   val entitled: Boolean?,
   val unentitledAsk: Int,
   val switched: Int,
-  val tv: Boolean, // an Android TV: signs in from another device, Whole system only
+  val tv: Boolean, // an Android TV: signs in from another device
   val tvWait: TvWait?,
   val net: String?,
   val netChecking: Boolean,
@@ -307,7 +307,6 @@ data class State(
   val ipChecking: Boolean,
   val proxy: Proxy?,
   val splitSummary: String?,
-  val wantGlobal: Boolean,
   val settings: Settings,
   val lanIp: String?,
   val shareTg: ShareTg?,
@@ -414,7 +413,6 @@ data class State(
         ipChecking = o.optBoolean("ipChecking"),
         proxy = o.obj("proxy")?.let { Proxy(it.optString("addr"), it.optBoolean("shared")) },
         splitSummary = o.str("splitSummary"),
-        wantGlobal = o.optBoolean("wantGlobal"),
         settings = Settings(
           st.optBoolean("share"), st.optInt("port", 1080), st.optString("username"), st.optString("password"),
           st.obj("relay")?.let { Relay(it.optString("deploymentId"), it.optBoolean("set")) }, st.str("lang"), st.str("sort") ?: "speed",
@@ -454,7 +452,7 @@ data class State(
           )
         },
         relayOld = o.optBoolean("relayOld"),
-        paused = o.obj("paused")?.let { Paused(it.str("code"), it.optBoolean("global"), it.str("net")) },
+        paused = o.obj("paused")?.let { Paused(it.str("code"), it.str("net")) },
         disguise = o.str("disguise"),
       )
     }

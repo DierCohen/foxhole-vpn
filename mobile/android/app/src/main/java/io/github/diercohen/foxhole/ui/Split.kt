@@ -405,12 +405,11 @@ private fun ColumnScope.Add(s: State, nav: Nav, draft: SplitDraft) {
       }
     }
   }
-  // Android's own VPN does apps: only in whole-system mode (a TV's only one), and while some apps are listed for the
-  // VPN with everything else direct, only they go into it
+  // Android's own VPN does apps (whole-system mode, Android's only one), and while some apps are listed for the VPN with
+  // everything else direct, only they go into it
   val appRules = sp.rules.filter { it.app != null }
   val appsHint = when {
     appRules.isEmpty() -> ""
-    !s.globalOn && !s.tv -> w.t("Apps follow their rules in Whole system mode.")
     sp.default == "direct" && appRules.any { it.via == "vpn" } && sp.rules.any { it.app == null && it.via == "vpn" } ->
       w.t("With apps listed for the VPN, only they use it: the sites listed for the VPN do too, but only in those apps.")
     else -> ""

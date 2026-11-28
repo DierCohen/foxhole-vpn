@@ -24,11 +24,11 @@ routing**, on Linux, macOS, Windows and Android (phones and TVs). A desktop app,
 - 🧦 **SOCKS5 and HTTP proxy on one port** (`127.0.0.1:1080`) for any app
 - 🛡️ **Whole-system mode** (TUN) with DNS over HTTPS inside the tunnel and IPv6/QUIC leak protection
 - 📞 **Calls** through it: UDP to the ports the VPN takes (WebRTC's), in whole-system mode
-- ✂️ **Split tunneling**: pick the sites and apps that skip the VPN, or the only ones that use it (apps: on computers, and on Android in whole-system mode)
+- ✂️ **Split tunneling**: pick the sites and apps that skip the VPN, or the only ones that use it (apps: on computers and on Android)
 - 🇮🇷 🇷🇺 **Iranian or Russian sites direct**, picked in one tap, and with Iran's **Save data**: other sites go direct too where they open, blocked ones through the VPN
 - 🔎 **Blocked or sanctioned?** Split tunneling's **Check** tries a site directly and through the VPN: Iran's filter (or Russia's, with Russia's sites picked), sanctions, or open (then it can skip the VPN). And when Iran cuts the international internet off, Foxhole says so
 - 📊 **Data by site**: which sites spend the VPN's monthly data, when it runs out at this rate, and one click to send a big one direct; hide the sites you'd rather not list, or turn the **Usage monitor** off, till Foxhole restarts or always (which forgets the month's list)
-- ✈️ **Telegram in one tap**: the proxy card's button sets Telegram on this device; with sharing on, a QR code sets your phone's
+- ✈️ **Telegram in one tap**: on a computer, the proxy card's button sets its Telegram; with sharing on, a QR code sets your phone's
 - 📱 **Share with your phone** on the same Wi-Fi
 - 📲 **Foxhole on your phone**: the desktop app gives your Android phone or TV the app itself over the Wi-Fi, with no VPN needed there to get it, then signs it in with your relay ([Install](#install))
 - 📺 **Smart DNS for a TV or console**: set its DNS to your computer, and YouTube and blocked or sanctioned sites open on it, with no app
@@ -63,7 +63,9 @@ tray menu), then scan its QR code with the phone's camera, on the same Wi-Fi. Th
 updates come, so the phone needs no VPN to get it, and gives it over the Wi-Fi; **Sign the phone in** then sends it
 your sign-in, with your relay. An Android TV types the page's address into its **Downloader** app. Or download
 `phone-and-TV-android-foxhole-<version>.apk` from the release: Chrome warns first (**Keep**, then **Download
-anyway**), and Android asks to let it install apps.
+anyway**), and Android asks to let it install apps. On Android, connecting always takes the whole phone or TV
+(Android's VPN, which it asks to allow the first time): there's no Proxy only. The proxy still runs beside it, for
+other devices on the Wi-Fi once **Settings** shares it.
 
 **Terminal app** (Node.js 18.18+):
 

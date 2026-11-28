@@ -6,7 +6,7 @@
 //   node standin/switch.mjs connected low fa
 // Each word is a state below, laid over the ones before it (signed out, connecting, connected, …, and the languages);
 // a JSON object is laid over them too, as it is. The actions answer as a core would, roughly: the power button
-// connects and disconnects, the mode switches, a location's picked.
+// connects (main.mjs then turns whole-system mode on) and disconnects, a location's picked.
 import { EventEmitter } from "node:events";
 import net from "node:net";
 
@@ -152,7 +152,6 @@ function base() {
     proxy: null,
     splitSummary: null, // state(): from the split, as src/split.ts says it
     helper: null,
-    wantGlobal: true,
     settings: { share: false, port: 1080, username: "fox", password: "hunter22", relay: null, lang: "en" },
     lanIp: "192.168.1.23",
     shareTg: null,
@@ -213,7 +212,6 @@ const STATES = {
   connecting: { busy: true, connecting: "DE", selected: "DE" },
   connected: { active: "DE", selected: "DE", proxy },
   global: { active: "DE", selected: "DE", global: "DE", globalOn: true, proxy },
-  proxyonly: { wantGlobal: false },
   relay: {
     countries: [RELAY_ROW, ...COUNTRIES], active: "RELAY", selected: "RELAY", global: "RELAY", globalOn: true, proxy,
     relayOn: true, relayStats: { relayed: 1234, fronted: 5678 }, caOk: true,
@@ -327,7 +325,7 @@ const STATES = {
   },
   notice: { notice: { title: "Signed in on another device", text: "This account is now also in use on a TV.", kind: "info", id: 3 } },
   blocked: { blocked: 2, blockedHost: "vpn.mozilla.org" },
-  tv: { tv: true, wantGlobal: true },
+  tv: { tv: true },
   tvwait: { tv: true, auth: { stage: "choose", firefox: null }, email: null, usage: null, accounts: [], tvWait: tvWaiting("signin") },
   // signing in, no internet, or Mozilla's out of reach (controller.js #netOff, guardian.ts mozillaFetch): the token's
   // asked for again by itself

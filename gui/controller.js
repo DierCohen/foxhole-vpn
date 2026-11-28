@@ -1542,7 +1542,9 @@ export class Controller extends EventEmitter {
     if (!server || !this.#proxy) return;
     this.#busy = true;
     let session = null;
-    let drop = null; // why the connection goes too: nothing gets through the VPN (or the relay) either
+    // why the connection goes too: nothing gets through the VPN (or the relay) either, or on Android, which has no Proxy
+    // only (mobile/node/main.mjs), whole-system mode didn't come up
+    let drop = null;
     try {
       if (this.#android) {
         this.#say("info", "going global… if Android asks, allow Foxhole's VPN");
@@ -1570,10 +1572,13 @@ export class Controller extends EventEmitter {
         this.#globalDown = false;
         const stopped = `${this.#android ? "Android's VPN" : "tun2socks"} stopped (${code})`;
         this.#say("error", `${stopped} — restoring networking…`);
-        void session?.stop().finally(() => {
-          this.#say("error", `${stopped} — global off`);
+        void session?.stop().finally(async () => {
           this.#smartDnsBack();
           this.#refreshNet();
+          if (!this.#android) return this.#say("error", `${stopped} — global off`);
+          // Android has no Proxy only (mobile/node/main.mjs): with its VPN gone, the connection goes too
+          await this.disconnect();
+          this.#say("error", `${stopped} — disconnected`);
         });
       });
       session.onNetworkChange((event, detail) => {
@@ -1602,6 +1607,7 @@ export class Controller extends EventEmitter {
       await session?.stop().catch(() => {});
       this.#global = null;
       this.#smartDnsBack();
+      if (this.#android) drop = err; // Android's VPN refused, or not answering
     } finally {
       this.#busy = false;
       this.#refreshNet();
@@ -1614,7 +1620,8 @@ export class Controller extends EventEmitter {
   /**
    * Whole-system mode came up, but the internet didn't open through it: it doesn't stay on, or the window would say Whole
    * system with nothing getting through. Then why: the VPN (or the relay) carrying nothing either is returned, for the
-   * connection to go too; carrying, it's DNS or the tun, and the proxy stays on, as it was before whole-system mode.
+   * connection to go too; carrying, it's DNS or the tun, and the proxy stays on, as it was before whole-system mode (on
+   * a computer: Android has no Proxy only, so there it's returned too).
    */
   async #globalNoInternet(session, relay) {
     this.#say("info", "restoring networking…");
@@ -1625,6 +1632,7 @@ export class Controller extends EventEmitter {
     this.#smartDnsBack();
     const conn = this.#conn;
     const why = await (relay ? relayCheck({ relay: conn.relay, server: null }) : checkVpn(conn, conn.server)).then(() => null, (err) => err);
+    if (!why && this.#android) return new Error(`no internet through it, though the ${relay ? "relay" : "VPN"} works (a DNS problem?)`);
     if (!why) this.#say("error", `global failed: no internet through it, though the ${relay ? "relay" : "VPN"} works (a DNS problem?) — global off, SOCKS proxy still on`);
     return why;
   }
@@ -1958,7 +1966,8 @@ export class Controller extends EventEmitter {
     if (this.#global) {
       // only a real change waits for global off (sharing switched on and back off isn't one)
       this.#proxyStale = `${this.#host}:${this.#port}` !== this.#proxyAt;
-      if (this.#proxyStale) this.#settingsNote = { tone: "warn", text: "Applies when whole-system mode is turned off." };
+      // Android's whole-system mode is on as long as it's connected: there's no Proxy only to go to
+      if (this.#proxyStale) this.#settingsNote = { tone: "warn", text: this.#android ? "Applies the next time you connect." : "Applies when whole-system mode is turned off." };
       return;
     }
     this.#proxyStale = false;

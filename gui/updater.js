@@ -80,8 +80,8 @@ export const ASSET = {
   deb: (v) => `foxhole-desktop_${v}_amd64.deb`,
   apk: (v) => `phone-and-TV-android-foxhole-${v}.apk`, // every phone's and TV's (.github/workflows/release.yml)
 };
-// The names before: a release has its APK by this one too (release.yml), for Foxhole 1.0.0 to update itself, and a
-// download by that one is cleared once its version is in
+// The names before: releases have the APK by its own name only now, but a download Foxhole 1.0.0 made by this one is
+// cleared once its version is in
 const LEGACY = { apk: (v) => `phone-and-TV-android-${v}.apk` };
 
 /**

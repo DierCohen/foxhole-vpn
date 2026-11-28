@@ -75,12 +75,10 @@ jobs:
           npm run build # the core built and copied in, then Gradle (no packages of its own to install)
           # one APK for phones and Android TV (it finds it's on a TV when it starts)
           mv android/app/build/outputs/apk/release/app-universal-release.apk "$GITHUB_WORKSPACE/phone-and-TV-android-foxhole-$v.apk"
-          # the same file by its old name: Foxhole 1.0.0 looks for that one to update itself (gui/updater.js LEGACY)
-          cp "$GITHUB_WORKSPACE/phone-and-TV-android-foxhole-$v.apk" "$GITHUB_WORKSPACE/phone-and-TV-android-$v.apk"
       - uses: actions/upload-artifact@v7
         with:
           name: android
-          path: phone-and-TV-android-*.apk
+          path: phone-and-TV-android-foxhole-*.apk
           if-no-files-found: error
 
   release:

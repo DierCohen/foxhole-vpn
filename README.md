@@ -49,7 +49,8 @@ routing**, on Linux, macOS, Windows and Android (phones and TVs). A desktop app,
 - **Mac:** `Foxhole-<version>-arm64.dmg` (Apple chip) or `-x64.dmg` (Intel), macOS 13+.
   First start: **System Settings → Privacy & Security → Open Anyway**.
 - **Windows:** the `.exe`. SmartScreen: **More info → Run anyway**.
-- **Linux:** the `.deb` (preferred) or `.AppImage`.
+- **Linux:** the `.deb` on Ubuntu and Debian (preferred), the `.AppImage` on Fedora and any other: it needs
+  nothing installed first.
 
 It updates itself and lives in the tray / menu bar. It opens disconnected; connecting goes on to whole-system mode unless you last picked **Proxy only**. **Settings → Start when you log in** starts it there, connected to your last location (in whole-system mode only if that needs no password or prompt).
 

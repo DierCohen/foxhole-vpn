@@ -185,27 +185,29 @@ for (const way of [connect, socks]) {
   mine.destroy();
 }
 
-// an app that trusts only its own certificates (curl with the mock's) refuses Foxhole's in the handshake, as apps do: from
-// then on it gets YouTube as it is
+// an app that trusts only its own certificates (openssl's s_client with the mock's) refuses Foxhole's in the handshake, as
+// apps do: from then on it gets YouTube as it is. Not curl: since 8.x it checks the certificate after the handshake and
+// closes with no alert, which says nothing (as Node's own TLS)
 const notices = [];
 onYoutubeNotice((m) => notices.push(m));
 const both = path.join(dir, "both.pem");
 writeFileSync(both, `${ytCert}${readFileSync(caFiles().cert, "utf8")}`);
-const curl = (ca) =>
-  new Promise((r) =>
-    execFile("curl", ["-s", "-o", os.devNull, "-w", "%{http_code}", "--max-time", "10", "-x", `http://127.0.0.1:${proxy.port}`, "--cacert", ca, "https://www.youtube.com/s/player/base.js"], (err, out) =>
-      r(err ? `exit ${err.code}` : out),
-    ),
-  );
+/** A request through the proxy by an app trusting only `ca`: the answer's status, or "refused" if the handshake failed. */
+const app = (ca) =>
+  new Promise((r) => {
+    const args = ["s_client", "-proxy", `127.0.0.1:${proxy.port}`, "-connect", "www.youtube.com:443", "-servername", "www.youtube.com", "-CAfile", ca, "-verify_return_error", "-quiet"];
+    const c = execFile("openssl", args, { timeout: 10_000 }, (err, out) => r(err ? "refused" : (/^HTTP\/1\.1 (\d+)/.exec(out)?.[1] ?? `said ${out.slice(0, 40)}`)));
+    c.stdin.end("GET /s/player/base.js HTTP/1.1\r\nHost: www.youtube.com\r\nConnection: close\r\n\r\n");
+  });
 const own = path.join(dir, "c.pem");
-assert.match(await curl(own), /^exit /, "refused Foxhole's certificate");
+assert.equal(await app(own), "refused", "refused Foxhole's certificate");
 assert.equal(notices.length, 1, "told once");
-assert.equal(await curl(own), "200", "next time: YouTube's own certificate, untouched");
+assert.equal(await app(own), "200", "next time: YouTube's own certificate, untouched");
 assert.equal(JSON.parse(readFileSync(path.join(process.env.HOME, ".config", "foxhole-vpn", "youtube.json"), "utf8")).refuse.length, 1, "kept");
 forgetRefusers();
-assert.equal(await curl(both), "200", "forgotten (the switch turned on again): taken over, trusting both");
-assert.match(await curl(own), /^exit /, "an app that once asked through Foxhole's certificate isn't learned as refusing");
-assert.match(await curl(own), /^exit /, "so it isn't let through either");
+assert.equal(await app(both), "200", "forgotten (the switch turned on again): taken over, trusting both");
+assert.equal(await app(own), "refused", "an app that once asked through Foxhole's certificate isn't learned as refusing");
+assert.equal(await app(own), "refused", "so it isn't let through either");
 assert.equal(notices.length, 1);
 useYoutube(() => false, () => true);
 const off = await connect();

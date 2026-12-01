@@ -375,13 +375,18 @@ export interface FetchLimit {
 export const MISSING = Symbol("missing");
 
 /**
- * What `url` answers, through the VPN when connected (else, or failing that, directly): its bytes; MISSING if its
- * server says it has none there (a file that isn't published yet: asking another way gets the same); null if neither
- * way gets an answer, or it's more than `limit` lets it be.
+ * What `url` answers, through the VPN when connected (else, or failing that, directly), then through the user's bridge
+ * where it carries to the URL's host (bridge.ts: GitHub's): its bytes; MISSING if its server says it has none there (a
+ * file that isn't published yet: asking another way gets the same); null if no way gets an answer, or it's more than
+ * `limit` lets it be.
  */
 export async function fetchAnswer(url: string, limit: FetchLimit = {}): Promise<Buffer | typeof MISSING | null> {
-  const { download } = await import("./global.js"); // global.ts imports the proxy, which imports this: only at run time
-  for (const proxy of via ? [via, undefined] : [undefined]) {
+  // global.ts imports the proxy, which imports this; serverlist.ts, the hot config, which imports this: only at run time
+  const [{ download }, { bridgeInUse }, { bridgeCarries, openBridge }] = await Promise.all([import("./global.js"), import("./serverlist.js"), import("./bridge.js")]);
+  const { hostname } = new URL(url);
+  const link = bridgeInUse();
+  const bridge = link && bridgeCarries(hostname, 443) ? (host: string, port: number) => openBridge(link, host, port, 10_000) : null;
+  for (const proxy of [...(via ? [via] : []), undefined, ...(bridge ? [bridge] : [])]) {
     try {
       return await download(url, proxy, undefined, 5, { max: limit.max, ...(limit.within && { signal: AbortSignal.timeout(limit.within) }) });
     } catch (e) {
@@ -392,13 +397,13 @@ export async function fetchAnswer(url: string, limit: FetchLimit = {}): Promise<
   return null;
 }
 
-/** `url`'s bytes, by fetchAnswer's ways; null if neither gets them. */
+/** `url`'s bytes, by fetchAnswer's ways; null if none gets them. */
 export const fetchBytes = async (url: string, limit: FetchLimit = {}): Promise<Buffer | null> => {
   const got = await fetchAnswer(url, limit);
   return got === MISSING ? null : got;
 };
 
-/** `url`'s text, by fetchBytes' ways; null if neither gets it. */
+/** `url`'s text, by fetchBytes' ways; null if none gets it. */
 export const fetchText = async (url: string, limit: FetchLimit = {}): Promise<string | null> => (await fetchBytes(url, limit))?.toString("utf8") ?? null;
 
 /** True when `file` was got over a week ago, or never (the one shipped is in use). */

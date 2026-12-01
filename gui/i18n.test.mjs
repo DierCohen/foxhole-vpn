@@ -140,7 +140,7 @@ const fa = foxholeWords("fa");
 assert.equal(fa`Connect`, FA.Connect);
 assert.equal(foxholeWords("en")`Connected · ${"Germany"}`, "Connected · Germany");
 assert.equal(fa`Connected · ${"x"}`, FA["Connected · {}"].replace("{}", "x"));
-for (const code of "AR AT AU BE BG BR CA CL CO DE DK ES FI FR GB GH IE IR IT JP KR MX MY NL NO NZ PE PH PT SE SG TH US ZA RELAY".split(" "))
+for (const code of "AR AT AU BE BG BR CA CL CO DE DK ES FI FR GB GH HK IE IR IT JP KR MX MY NL NO NZ PE PH PT SE SG TH US ZA RELAY".split(" "))
   assert.match(FA_COUNTRIES[code] ?? "", /[؀-ۿ]/, `FA_COUNTRIES.${code}`),
     assert.match(RU_COUNTRIES[code] ?? "", /[а-яё]/i, `RU_COUNTRIES.${code}`);
 const ru = foxholeWords("ru");

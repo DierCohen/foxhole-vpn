@@ -1,6 +1,7 @@
 // The ways foxhole gets its own updates (the desktop and phone apps' file from GitHub, the TUI's package from npm), in
-// order: through Firefox VPN while it's on; else directly, then through Firefox VPN opened just for that, then the
-// user's relay (their Apps Script, relaymode.ts), each when the one before can't get it. A way that brings the server's
+// order: through Firefox VPN while it's on; else directly, then through Firefox VPN opened just for that (over the
+// user's bridge too, bridge.ts, where its servers are dropped), then the bridge straight to GitHub, then the user's
+// relay (their Apps Script, relaymode.ts), each when the one before can't get it. A way that brings the server's
 // answer (any HTTP status) is the last one tried: another would get the same. A download that breaks off carries on
 // through the next way from where it stopped.
 import { createWriteStream, existsSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -11,13 +12,15 @@ import type { Connection } from "./connection.js";
 import { httpsGet, type Tunnel } from "./global.js";
 import { log } from "./log.js";
 import { vpnTunnel } from "./proxy.js";
+import { bridgeCarries, openBridge } from "./bridge.js";
 import { relayGet } from "./relaymode.js";
 
 /** A way to the internet for an update. */
 export type Way =
   | { via: "direct" }
   | { via: "vpn"; proxy: { host: string; port: number } } // the local proxy, while it carries Firefox VPN
-  | { via: "vpn"; tunnel: Tunnel } // Firefox VPN opened for this, while it's off
+  | { via: "vpn"; tunnel: Tunnel } // Firefox VPN opened for this, while it's off (over the bridge, or not)
+  | { via: "bridge"; tunnel: Tunnel } // the user's bridge, to GitHub's hosts (bridge.ts BRIDGE_HOSTS)
   | { via: "relay"; conn: Pick<Connection, "relay" | "server"> }; // the user's Apps Script
 
 /** What the ways depend on, as the app has it now. */
@@ -28,31 +31,54 @@ export interface WayState {
   conn?: Pick<Connection, "anyServer" | "currentPass"> | null;
   /** The relay when one is set up: relay mode's connection while it's on (global mode pins its front). */
   relay?: Pick<Connection, "relay" | "server"> | null;
+  /** The user's bridge's link, when one's set (serverlist.ts bridgeInUse). */
+  bridge?: string | null;
 }
 
-/** The ways an update comes, in order: Firefox VPN while it's on, then directly; else directly, then Firefox VPN opened for it; the relay last. Pure. */
+/**
+ * The ways an update comes, in order: Firefox VPN while it's on, then directly; else directly, then Firefox VPN opened
+ * for it, then that over the bridge (unless the server it opens is reached through it already); the bridge straight to
+ * GitHub next, and the relay last. Pure.
+ */
 export function updateWays(s: WayState): Way[] {
-  const { vpn, conn, relay } = s;
+  const { vpn, conn, relay, bridge } = s;
   const ways: Way[] = vpn ? [{ via: "vpn", proxy: vpn }, { via: "direct" }] : [{ via: "direct" }];
   if (!vpn && conn) ways.push({ via: "vpn", tunnel: (host, port) => vpnTunnel(conn, { host, port }) });
+  if (!vpn && conn && bridge && !conn.anyServer.via) {
+    const over = { get anyServer() { return { ...conn.anyServer, via: bridge }; }, currentPass: () => conn.currentPass() };
+    ways.push({ via: "vpn", tunnel: (host, port) => vpnTunnel(over, { host, port }) });
+  }
+  if (bridge)
+    ways.push({
+      via: "bridge",
+      // what it doesn't carry to (npm's registry, on Cloudflare: a Worker can't reach it) isn't asked: a request spent on a 403
+      tunnel: (host, port) => (bridgeCarries(host, port) ? openBridge(bridge, host, port, 15_000) : Promise.reject(new Error(`the bridge doesn't carry to ${host}`))),
+    });
   if (relay?.relay) ways.push({ via: "relay", conn: relay });
   return ways;
 }
 
 /** The way as the log and the window's words name it. */
-export const wayName = (w: Pick<Way, "via">): string => (w.via === "direct" ? "directly" : w.via === "vpn" ? "through Firefox VPN" : "through your relay");
+export const wayName = (w: Pick<Way, "via">): string => (w.via === "direct" ? "directly" : w.via === "vpn" ? "through Firefox VPN" : w.via === "bridge" ? "through your bridge" : "through your relay");
 
-// The ways tried, as words: each order updateWays makes (written out whole, so each has its translation in the window)
+// The ways tried, as words: each order updateWays makes, Firefox VPN over the bridge or not said once (written out
+// whole, so each has its translation in the window)
 const TRIED: Record<string, string> = {
   direct: "directly",
   "direct vpn": "directly or through Firefox VPN",
   "direct relay": "directly or through your relay",
   "direct vpn relay": "directly, through Firefox VPN or through your relay",
+  "direct bridge": "directly or through your bridge",
+  "direct bridge relay": "directly, through your bridge or through your relay",
+  "direct vpn bridge": "directly, through Firefox VPN or through your bridge",
+  "direct vpn bridge relay": "directly, through Firefox VPN, through your bridge or through your relay",
   "vpn direct": "through Firefox VPN or directly",
   "vpn direct relay": "through Firefox VPN, directly or through your relay",
+  "vpn direct bridge": "through Firefox VPN, directly or through your bridge",
+  "vpn direct bridge relay": "through Firefox VPN, directly, through your bridge or through your relay",
 };
 /** The ways tried as one says them ("directly or through Firefox VPN"); null for an order updateWays doesn't make. Pure. */
-export const triedText = (ways: Pick<Way, "via">[] = []): string | null => TRIED[ways.map((w) => w.via).join(" ")] ?? null;
+export const triedText = (ways: Pick<Way, "via">[] = []): string | null => TRIED[ways.map((w) => w.via).filter((v, i, all) => v !== all[i - 1]).join(" ")] ?? null;
 
 /** The server answered with this status: no other way would get another answer. */
 export const httpError = (status: number): Error & { status: number } => Object.assign(new Error(`HTTP ${status}`), { status });

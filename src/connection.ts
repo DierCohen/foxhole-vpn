@@ -10,6 +10,7 @@ import {
 import { fetchServerList, pickServer, type Country, type Server } from "./serverlist.js";
 import type { RelayConfig } from "./httprelay.js";
 import { FRONT_AT } from "./relaymode.js";
+import { bridgeHost } from "./bridge.js";
 
 /** The Relay "location": where the location list, the saved last location and the tray name it. */
 export const RELAY_CODE = "RELAY";
@@ -52,7 +53,7 @@ const PASS_MS = 60_000;
 /**
  * Owns the live VPN session: the chosen upstream server and a proxy pass that
  * it refreshes before expiry. The proxy asks it for a valid pass per dial.
- * In relay mode (relaymode.ts) the "server" is Google's front, and no pass is needed.
+ * In relay mode (relaymode.ts) the "server" is Google's front, or the bridge's Worker, and no pass is needed.
  */
 export class Connection {
   #auth: Authenticator;
@@ -60,6 +61,7 @@ export class Connection {
   #usage: Usage | null = null;
   #server: Server | null = null;
   #relay: RelayConfig | null = null;
+  #relayWorker: string | null = null;
   #passPromise: Promise<ProxyPass> | null = null;
   #ended: ((err: Error) => void) | null = null;
   #endedTold: Authenticator | null = null; // the account it was told for: once each
@@ -112,9 +114,14 @@ export class Connection {
     return this.#server;
   }
 
-  /** The Apps Script relay carrying the traffic, in relay mode; null on Firefox VPN. */
+  /** The Apps Script relay carrying the traffic, in relay mode through Google; null otherwise. */
   get relay(): RelayConfig | null {
     return this.#relay;
+  }
+
+  /** The bridge's link, in relay mode through Cloudflare: its Worker carries the traffic (relaymode.ts workerServe); null otherwise. */
+  get relayWorker(): string | null {
+    return this.#relayWorker;
   }
 
   /** Relay mode, through `relay`. `prepare` as for selectServer: global mode pins Google's front first. */
@@ -123,6 +130,17 @@ export class Connection {
     await prepare?.(server);
     this.#server = server;
     this.#relay = relay;
+    this.#relayWorker = null;
+    return server;
+  }
+
+  /** Relay mode through Cloudflare: the bridge at `link`, its Worker the "server" (global mode pins its address first). */
+  async selectRelayWorker(link: string, prepare?: (server: Server) => Promise<void>): Promise<Server> {
+    const server: Server = { hostname: bridgeHost(link), port: 443, quarantined: false };
+    await prepare?.(server);
+    this.#server = server;
+    this.#relay = null;
+    this.#relayWorker = link;
     return server;
   }
 
@@ -140,6 +158,7 @@ export class Connection {
     await prepare?.(server);
     this.#server = server;
     this.#relay = null;
+    this.#relayWorker = null;
     return server;
   }
 
@@ -148,7 +167,7 @@ export class Connection {
    * the catch-all; by its name, looked up anew (an address pinned for global mode was this network's then).
    */
   get anyServer(): Server {
-    const { ip: _, ...server } = (!this.#relay && this.#server) || anycast();
+    const { ip: _, ...server } = (!this.#relay && !this.#relayWorker && this.#server) || anycast();
     return server;
   }
 

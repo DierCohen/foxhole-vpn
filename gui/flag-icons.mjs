@@ -23,11 +23,12 @@ app.whenReady().then(async () => {
       .f { position: relative; width: ${size}px; height: ${size}px; padding: ${scale}px; box-sizing: border-box; }
       .f > div { position: relative; width: 100%; height: 100%; border-radius: 50%; overflow: hidden; }
       svg { display: block; width: 100%; height: 100%; filter: saturate(1.18) contrast(1.05); }
+      .nearest svg { filter: none; } /* Firefox's pick's: Firefox's logo, its colors as they are (style.css .flag.nearest) */
       .f > div::after { content: ""; position: absolute; inset: 0; border-radius: 50%;
         background: radial-gradient(90% 60% at 32% 10%, rgba(255,255,255,.55), rgba(255,255,255,.08) 46%, transparent 62%),
           radial-gradient(120% 70% at 50% 118%, rgba(0,0,0,.4), transparent 60%);
         box-shadow: inset 0 0 0 ${scale / 2}px rgba(0,0,0,.35); }
-    </style>${codes.map((c) => `<div class="f"><div>${readFileSync(src + c + ".svg", "utf8")}</div></div>`).join("")}`;
+    </style>${codes.map((c) => `<div class="f ${c}"><div>${readFileSync(src + c + ".svg", "utf8")}</div></div>`).join("")}`;
     const page = join(mkdtempSync(join(tmpdir(), "flags-")), "flags.html");
     writeFileSync(page, html);
     await win.loadFile(page);

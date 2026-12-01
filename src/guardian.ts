@@ -45,6 +45,32 @@ export function useTunnel(t: Tunnel | null): void {
 /** The way set with useTunnel(), if any. */
 export const tunnelInUse = (): Tunnel | null => tunnel;
 
+// Where Mozilla's hosts don't connect, the user's bridge (bridge.ts) is tried before the relay: it carries them (worker.js
+// HOSTS), and Mozilla takes a Worker's address where it turns the relay's away (406), seen from Iran, 2026-11-29. Its
+// TLS is made here, end to end: the Worker sees which host and how many bytes, never the token, as the relay does.
+type BridgeDial = (host: string, port: number) => Promise<Duplex>;
+type BridgeMods = [typeof import("./serverlist.js"), typeof import("./bridge.js")];
+// serverlist imports this: loaded at run time, from the start, so a call made once they're in doesn't wait (a sign-in's
+// look asks Mozilla at once: fxalogin.ts)
+let bridgeMods: BridgeMods | null = null;
+const bridgeModsIn = Promise.all([import("./serverlist.js"), import("./bridge.js")]).then((m) => (bridgeMods = m));
+/**
+ * The bridge in use that carries to `host` (serverlist.ts bridgeInUse), and a way through it; null if there's none. At
+ * once, but while its modules are still loading (then a promise: waited for).
+ */
+let bridgeTo = (host: string): BridgeDial | null | Promise<BridgeDial | null> => {
+  const of = ([{ bridgeInUse }, { bridgeCarries, openBridge }]: BridgeMods): BridgeDial | null => {
+    const link = bridgeInUse();
+    return link && bridgeCarries(host, 443) ? (h, port) => openBridge(link, h, port, 8_000) : null;
+  };
+  return bridgeMods ? of(bridgeMods) : bridgeModsIn.then(of);
+};
+
+/** Has Mozilla's calls find the bridge with `b` (tests: theirs, or none). */
+export function useBridgeTo(b: typeof bridgeTo): void {
+  bridgeTo = b;
+}
+
 /** A proxy pass: the short-lived JWT the proxy servers accept. */
 export interface ProxyPass {
   token: string; // raw JWT
@@ -122,15 +148,31 @@ async function request(method: "GET" | "HEAD", path: string, accessToken: string
       if (signal?.aborted) throw err;
       log(`guardian: through the VPN failed (${(err as Error).message}), trying without it`);
     }
+  const b = bridgeTo(GUARDIAN_HOST);
+  const bridge = b instanceof Promise ? await b : b;
   let why: string;
+  let failure: unknown = null; // directly: no answer
   try {
-    const res = await directRequest(method, path, accessToken, signal);
+    // with a way to fall back to, a silently dropped (blocked) connection gives up sooner
+    const res = await directRequest(method, path, accessToken, signal, undefined, relay || bridge ? 6_000 : 10_000);
     if (res.status !== 451) return res;
     why = "refuses this region (451)";
   } catch (err) {
-    if (!relay) throw !signal?.aborted && (await reachable(RELAY_HOST)) ? new GuardianBlocked(err as Error) : err;
+    if (signal?.aborted) throw err;
     why = "unreachable";
+    failure = err;
   }
+  if (bridge)
+    try {
+      const res = await directRequest(method, path, accessToken, signal, await bridge(GUARDIAN_HOST, 443));
+      if (res.status !== 451) return res;
+      log(`guardian: ${GUARDIAN_HOST} refuses the bridge's region (451)`);
+      [why, failure] = ["refuses this region (451)", null]; // an answer: the region's refused, wherever it's asked from
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      log(`guardian: ${GUARDIAN_HOST} ${why}, and through the bridge failed (${(err as Error).message})`);
+    }
+  if (!relay && failure) throw (await reachable(RELAY_HOST)) ? new GuardianBlocked(failure as Error) : failure;
   // a 451 with no relay set: one is what gets around it, as where it's blocked (its code is what a failed connect shows)
   if (!relay) throw new GuardianBlocked(Object.assign(new Error(`${GUARDIAN_HOST} ${why}`), { code: "HTTP 451" }), true);
   log(`guardian: ${GUARDIAN_HOST} ${why}, relaying ${path} via Apps Script`);
@@ -147,12 +189,10 @@ async function request(method: "GET" | "HEAD", path: string, accessToken: string
  * the hostname (as proxy.ts does for the VPN server). fetch() has no option for that.
  * `through`: a stream already open to vpn.mozilla.org:443 (the VPN's tunnel), its TLS and certificate checked on it.
  */
-function directRequest(method: "GET" | "HEAD", path: string, accessToken: string, signal?: AbortSignal, through?: Duplex): Promise<Response> {
+function directRequest(method: "GET" | "HEAD", path: string, accessToken: string, signal?: AbortSignal, through?: Duplex, ms = 10_000): Promise<Response> {
   return new Promise((resolve, reject) => {
     const fail = (err: Error) => reject(new Error(`can't reach ${GUARDIAN_HOST}`, { cause: err }));
-    // like fetch's connect timeout; a dead pinned IP would hang for minutes. Shorter with a relay to fall
-    // back to, so a silently-dropped (blocked) connection gives up sooner.
-    const ms = relay ? 6_000 : 10_000;
+    // `ms`: like fetch's connect timeout; a dead pinned IP would hang for minutes
     const req = https.request(
       {
         host: pinnedIp ?? GUARDIAN_HOST,
@@ -288,18 +328,28 @@ export async function mozillaFetch(url: string, init: MozillaInit = {}, signal?:
       log(`${new URL(url).hostname}: through the VPN failed (${(err as Error).message}), trying without it`);
     }
   const via = relay;
-  // with a relay to fall back to, a silently dropped (blocked) connection gives up sooner, as directRequest's does:
-  // the relay's answer still comes within the callers' 15 s. Not the account server's: it turns the relay away (406)
+  const { hostname, pathname } = new URL(url);
+  const b = bridgeTo(hostname);
+  const bridge = b instanceof Promise ? await b : b;
+  // with a bridge or relay to fall back to, a silently dropped (blocked) connection gives up sooner, as directRequest's
+  // does: the next way's answer still comes within the callers' 15 s. Not for the account server with only the relay
+  // after: it turns the relay away (406)
   const ctrl = new AbortController();
   const stop = () => ctrl.abort(signal?.reason);
   if (signal?.aborted) stop();
   else signal?.addEventListener("abort", stop, { once: true });
-  const cap = via && new URL(url).hostname !== "api.accounts.firefox.com" ? setTimeout(() => ctrl.abort(new Error("timed out")), 6_000) : undefined;
+  const cap = bridge || (via && hostname !== "api.accounts.firefox.com") ? setTimeout(() => ctrl.abort(new Error("timed out")), 6_000) : undefined;
   try {
     return await direct(url, { ...init, signal: ctrl.signal });
   } catch (err) {
-    const { hostname, pathname } = new URL(url);
     if (signal?.aborted) throw err;
+    if (bridge)
+      try {
+        return await requestOn(tls.connect({ socket: await bridge(hostname, 443), servername: hostname }), url, init, signal);
+      } catch (e) {
+        if (signal?.aborted) throw e;
+        log(`${hostname}: through the bridge failed (${(e as Error).message})`);
+      }
     if (!via) throw (await reachable(RELAY_HOST)) ? new GuardianBlocked(err as Error, false, hostname) : err;
     const cause = (err as Error).cause as { code?: string } | undefined;
     log(`${hostname} unreachable (${cause?.code ?? (err as Error).message}), relaying ${pathname} via Apps Script`);
@@ -362,7 +412,7 @@ const RELAY_HOST = "script.google.com";
  */
 export class GuardianBlocked extends Error {
   constructor(cause: Error, readonly region = false, readonly host = GUARDIAN_HOST) {
-    super(region ? "Mozilla doesn't offer Firefox VPN in this region: set up a relay (Settings → VPN relay)" : `${host} seems blocked on this network: set up a relay (Settings → VPN relay)`, { cause });
+    super(region ? "Mozilla doesn't offer Firefox VPN in this region: set up a bridge or a relay (Settings → Bridge & Relay)" : `${host} seems blocked on this network: set up a bridge or a relay (Settings → Bridge & Relay)`, { cause });
   }
 }
 

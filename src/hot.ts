@@ -17,6 +17,11 @@ export interface Hot {
   notice?: string; // for every user: a dialog in the app, a line in the TUI and the CLI
   /** For Mozilla's hosts, addresses to try after the DNS answer's: one starting with a key adds each value, with its last number when the value ends in "." (dns.ts). */
   fallback?: Record<string, string[]>;
+  /**
+   * Firefox VPN's addresses that no name of Mozilla's list has, by the location they go to (serverlist.ts DOORS, which
+   * these replace): addresses, or a range of a block's last numbers ("23.235.42.42-254").
+   */
+  doors?: Record<string, string[]>;
   fronted?: string[]; // more of Google's sites relay mode sends straight to Google (relaymode.ts)
   /**
    * YouTube's ads (youtube.ts), as data only (a leaked key mustn't mean code in every user's YouTube): more keys of its
@@ -76,6 +81,7 @@ export function parseHot(text: string | null, key = KEY): Hot | null {
       ...(data.expires && { expires: data.expires }),
       ...(typeof data.notice === "string" && data.notice.trim() && { notice: data.notice.trim() }),
       ...(data.fallback && typeof data.fallback === "object" && Object.values(data.fallback).every(strings) && { fallback: data.fallback }),
+      ...(data.doors && typeof data.doors === "object" && !Array.isArray(data.doors) && Object.entries(data.doors).every(([code, to]) => /^[A-Z]{2,12}$/.test(code) && strings(to)) && { doors: data.doors }),
       ...(strings(data.fronted) && { fronted: data.fronted }),
       ...youtubeOf(data.youtube),
     };

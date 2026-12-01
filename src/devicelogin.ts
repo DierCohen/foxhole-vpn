@@ -1,16 +1,17 @@
 // The terminal's "Sign in from another device": this computer waits as a TV does (tvpair.ts), its 6-character code and
 // its QR code on the terminal, for a phone, computer or TV where Foxhole is signed in to send it a sign-in (its
-// Settings → Sign in a TV or phone), with its VPN relay where it has one. The first start's question and `foxhole
+// Settings → Sign in a TV or phone), with its bridge and VPN relay where it has them. The first start's question and `foxhole
 // login` wait here (cli.ts); the TUI's Accounts shows the same lines in a popup of its own (tui.ts). It takes no
 // window and no Firefox: the way in where there's no screen for one (a container, SSH).
 import { hostname } from "node:os";
 import { AlreadySignedIn, FIREFOX, loadAccounts, saveAccounts, signOut, takeSent, withSent, without } from "./accounts.js";
 import { useRelay } from "./guardian.js";
-import { loadRelay } from "./httprelay.js";
+import { loadRelay, relayEnabled } from "./httprelay.js";
 import { firewallHint, lanIp, network } from "./netinfo.js";
 import { qrLines } from "./qr.js";
 import { wrap } from "./relaywizard.js";
-import { loadSettings, saveSettings } from "./settings.js";
+import { useBridge } from "./serverlist.js";
+import { bridgesOf, bridgesPatch, loadSettings, relaysPatch, saveSettings } from "./settings.js";
 import { TV_PORT, waitForSignIn, type TvSignIn, type TvWaiting } from "./tvpair.js";
 import { bold, box, centerIn, cyan, dim, green, purple, red, under, vw, yellow } from "./ui.js";
 
@@ -25,7 +26,7 @@ export const waitProblem = (err: NodeJS.ErrnoException, port = TV_PORT): string 
  * What the terminal shows while it waits: how to send the sign-in, the code, and its QR code where there's room,
  * beside the words in a wide terminal, under them in a tall one (the code alone is all it takes); then, while there
  * are lines left of `height`, the network the other device must be on too, what opens the port in a firewall that's
- * on (`fw`), and that a relay comes along. No line is wider than `width`.
+ * on (`fw`), and that a bridge and relay come along. No line is wider than `width`.
  */
 export function deviceLines(w: TvWaiting, o: { width: number; height: number; net?: string | null; fw?: string[] | null }): string[] {
   let qr: string[] = [];
@@ -42,7 +43,7 @@ export function deviceLines(w: TvWaiting, o: { width: number; height: number; ne
       ? wrap(`This computer is on **${o.net || "a network"}** · ${w.host}: the other device must be on it too.`, width)
       : wrap("This computer isn't on a network: connect it to the Wi-Fi or a cable first.", width).map(yellow),
     fw: o.fw?.length ? [...wrap("If it can't find this computer, open the port in the firewall:", width).map(dim), ...o.fw.flatMap((c) => wrap(c, width)).map(cyan)] : [],
-    relay: wrap("Where Mozilla is blocked or refuses your country, the other device's VPN relay comes along with the sign-in.", width).map(dim),
+    relay: wrap("Where this network blocks Mozilla or Firefox VPN's locations, the other device's bridge and VPN relay come along with the sign-in.", width).map(dim),
   });
   // each of `more` under `first`, a blank line between, while it fits in `room` lines
   const stack = (first: string[], more: string[][], room: number) => more.reduce((lines, b) => (b.length && lines.length + 1 + b.length <= room ? [...lines, "", ...b] : lines), first);
@@ -64,8 +65,8 @@ export function deviceLines(w: TvWaiting, o: { width: number; height: number; ne
 
 /**
  * The first start's and `foxhole login`'s "Sign in from another device": the lines above on the terminal (`say`;
- * again when the code or the network changes), till a sign-in comes. A VPN relay, with it or alone, is saved (in
- * place of one here) and reaches Mozilla at once; the sign-in is checked with Mozilla (accounts.ts takeSent), and
+ * again when the code or the network changes), till a sign-in comes. A bridge and VPN relay, with it or alone, are
+ * saved (in place of those here, Relay's switch as it was there) and in use at once; the sign-in is checked with Mozilla (accounts.ts takeSent), and
  * then it's the account in use: Firefox's sign-in, which didn't work here, leaves the list (the TUI's Accounts adds
  * it back). Resolves with the account's email; null once `signal` aborts. Throws, said for the user, where it can't
  * wait. `host`, `port` and `size`: the tests'.
@@ -107,15 +108,18 @@ export async function deviceLogin(o: {
       host: o.host ?? (() => lanIp()),
       port,
       changed: () => void show(),
-      accept: async ({ account, relay }, from) => {
+      accept: async ({ account, relay, relayOn, bridge, moreRelays, moreBridges }, from) => {
         const who = from || "another device";
         try {
           if (over) throw gone();
-          if (relay) {
-            const settings = { ...loadSettings(), relay };
+          if (relay || bridge) {
+            // taken, the sender's others with each, in place of these: to use (Relay's switch as it was there; on, from an older Foxhole)
+            const settings = { ...loadSettings(), ...(bridge && bridgesPatch([bridge, ...moreBridges])), ...(relay && { ...relaysPatch([relay, ...moreRelays]), relayOn: relayOn ?? true }) };
             saveSettings(settings);
-            useRelay(loadRelay(settings)); // Mozilla's reached through it from now on, where it's blocked
-            o.say(purple(`✓ Your VPN relay came from ${who}.`));
+            if (bridge) useBridge(bridgesOf(settings)); // the locations this network blocks, and Mozilla, through them from now on
+            if (relay) useRelay(loadRelay(settings)); // Mozilla's reached through it from now on, where it's blocked
+            const off = relay && !relayEnabled(settings) ? ", Relay switched off as it was there" : "";
+            o.say(purple(`✓ Your ${bridge && relay ? "bridge and VPN relay" : relay ? "VPN relay" : "bridge"} came from ${who}${off}.`));
           }
           if (!account) return o.say(dim("Still waiting for the sign-in…"));
           const taken = await takeSent(without(loadAccounts(), FIREFOX), account);

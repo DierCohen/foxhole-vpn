@@ -77,7 +77,7 @@ data class Waiting(val host: String, val name: String, val want: String?)
 
 /** Sign in a TV or phone's dialog, as it's opened (app.js sendMode, sendRelay) and as it goes. */
 class SendDraft {
-  /** "signin" (Sign in a TV or phone), or "relay" (Settings → VPN relay → Send to a TV or phone). */
+  /** "signin" (Sign in a TV or phone), or "relay" (Settings → Bridge & Relay → Send to a TV or phone). */
   var mode by mutableStateOf("signin")
   var link by mutableStateOf<String?>(null)
   var account by mutableStateOf<String?>(null)
@@ -204,8 +204,9 @@ private object Grouped : VisualTransformation {
 }
 
 /**
- * Sign in a TV or phone (#tvsend-modal; app.js tvSendOpen), or send this device's relay to one (`mode` "relay"): this
- * device's network and what's waiting on it, the account to sign in with, the relay too, the code or its QR code.
+ * Sign in a TV or phone (#tvsend-modal; app.js tvSendOpen), or send this device's bridge and relay to one (`mode`
+ * "relay"): this device's network and what's waiting on it, the account to sign in with, Bridge & Relay too, the code
+ * or its QR code.
  */
 @Composable
 fun ColumnScope.TvSend(s: State, nav: Nav) {
@@ -225,21 +226,25 @@ fun ColumnScope.TvSend(s: State, nav: Nav) {
 
   fun send(to: Map<String, String>) = Client.scope.launch {
     d.sending = true
-    d.note = Note("", if (relay) w.t("Sending your VPN relay…") else w.t("Signing it in…"))
+    d.note = Note("", if (relay) w.t("Sending your bridge and relay…") else w.t("Signing it in…"))
     try {
       val got = Client.act("tvSend", to, id, mapOf("relayOnly" to relay, "withRelay" to d.relayToo)) as? JSONObject ?: JSONObject()
       val name = got.optString("name")
-      if (!got.optBoolean("account")) d.gotRelay = true // what a TV waiting for one alone got: the relay's dialog
-      d.note = Note(
-        "ok",
-        when {
-          !got.optBoolean("account") -> w.t("{} has your VPN relay now.", name)
-          got.optBoolean("relay") -> w.t("{} is signed in, with your VPN relay.", name)
-          else -> w.t("{} is signed in.", name)
-        },
-      )
+      if (!got.optBoolean("account")) d.gotRelay = true // what a TV waiting for them alone got: Bridge & Relay's dialog
+      val both = got.optBoolean("bridge") && got.optBoolean("relay")
+      val old = got.optBoolean("old") // an older Foxhole there left the bridge
+      val said = when {
+        !got.optBoolean("account") && both -> w.t("{} has your bridge and VPN relay now.", name)
+        !got.optBoolean("account") && got.optBoolean("relay") -> w.t("{} has your VPN relay now.", name)
+        !got.optBoolean("account") -> w.t("{} has your bridge now.", name)
+        both -> w.t("{} is signed in, with your bridge and VPN relay.", name)
+        got.optBoolean("relay") -> w.t("{} is signed in, with your VPN relay.", name)
+        got.optBoolean("bridge") -> w.t("{} is signed in, with your bridge.", name)
+        else -> w.t("{} is signed in.", name)
+      }
+      d.note = Note("ok", if (old) "$said ${w.t("Its Foxhole is older and left the bridge: update Foxhole there, then send again.")}" else said)
       d.sending = false
-      delay(2500)
+      delay(if (old) 8000 else 2500)
       nav.hide(DialogId.TVSEND)
     } catch (e: ActError) {
       d.note = Note("error", w.tr(e.message) ?: "")
@@ -275,9 +280,9 @@ fun ColumnScope.TvSend(s: State, nav: Nav) {
   LaunchedEffect(d.scanning) { if (d.scanning) d.note = Note("", w.t("Point the camera at the QR code on the other screen.")) }
 
   LockOrb(if (purple) R.drawable.ic_relay else R.drawable.ic_tv, relay = purple)
-  Title(if (purple) w.t("Send your VPN relay") else w.t("Sign in a TV or phone"), BlockLook.DIALOG)
+  Title(if (purple) w.t("Send your bridge and relay") else w.t("Sign in a TV or phone"), BlockLook.DIALOG)
   CssText(
-    if (relay) w.t("On the TV or phone, open Foxhole, then Settings → VPN relay → Get it: it shows a QR code and a 6-character code. Scan the QR code, or type the code.")
+    if (relay) w.t("On the TV or phone, open Foxhole, then Settings → Bridge & Relay → Get them: it shows a QR code and a 6-character code. Scan the QR code, or type the code.")
     else w.t("Open Foxhole on the TV: it shows a QR code and a 6-character code. On a phone or computer, pick Sign in from another device, where it asks to sign in. Scan the QR code, or type the code."),
     style = blockText(BlockLook.DIALOG, null).copy(textAlign = TextAlign.Center),
   )
@@ -288,14 +293,14 @@ fun ColumnScope.TvSend(s: State, nav: Nav) {
       if (t["data-wifi"] != null) nav.show(DialogId.WIFI)
     }
     val f = d.found
-    val names = f.orEmpty().joinToString(", ") { x -> if (x.want == "relay" && !relay) w.t("<b>{}</b>, for a VPN relay", esc(x.name)) else "<b>${esc(x.name)}</b>" }
+    val names = f.orEmpty().joinToString(", ") { x -> if (x.want == "relay" && !relay) w.t("<b>{}</b>, for a bridge and relay", esc(x.name)) else "<b>${esc(x.name)}</b>" }
     val html = when {
       f == null -> w.t("{}<span>Looking for TVs and phones on this network…</span>", "")
       f.isEmpty() && d.empty < 3 -> w.t("{}<span>Nothing's waiting here yet. Is the TV or phone showing its code, on the same network as this {}?</span>", "", dev)
       // ~20 s of nothing: an office's, café's or hotel's Wi-Fi often keeps its devices from reaching each other
-      f.isEmpty() && relay -> w.t("{}<span>Still nothing. Some Wi-Fi networks (offices, cafés, hotels) keep devices from reaching each other: put both on another network for a minute, such as a phone's hotspot. Or type the relay in by hand: its Deployment ID and Auth key, from Settings → VPN relay here, go in the same place there.</span>", "")
+      f.isEmpty() && relay -> w.t("{}<span>Still nothing. Some Wi-Fi networks (offices, cafés, hotels) keep devices from reaching each other: put both on another network for a minute, such as a phone's hotspot. Or type the relay in by hand: its Deployment ID and Auth key, from Settings → Bridge & Relay here, go in the same place there.</span>", "")
       f.isEmpty() -> w.t("{}<span>Still nothing. Some Wi-Fi networks (offices, cafés, hotels) keep devices from reaching each other: put both on another network for a minute, such as a phone's hotspot.</span>", "")
-      relay -> w.t("{}<span>Waiting for your VPN relay: {}</span>", "", names)
+      relay -> w.t("{}<span>Waiting for your bridge and relay: {}</span>", "", names)
       else -> w.t("{}<span>Waiting to sign in: {}</span>", "", names)
     }
     NetLine(if (relay) R.drawable.ic_relay else R.drawable.ic_tv, findEl(html) { it.tag == "span" }?.inner ?: html, purple, warn = f?.isEmpty() == true)
@@ -316,14 +321,16 @@ fun ColumnScope.TvSend(s: State, nav: Nav) {
       Ico(R.drawable.ic_chevron, Modifier.padding(start = 8.dp).graphicsLayer { rotationZ = 90f }, size = 14.dp, tint = p.ink3)
     }
   }
-  // My VPN relay too: where there's one here to send
-  if (!relay && s.settings.relay != null) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+  // Bridge & Relay too: where there's either here to send
+  if (!relay && (s.settings.relay != null || s.settings.bridge != null)) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-      IconLabel(R.drawable.ic_relay, w.t("My VPN relay too"), tint = RelayColors.ink)
-      Hint(w.t("Where Mozilla is blocked or refuses your country, the other device needs it to connect."))
+      IconLabel(R.drawable.ic_relay, w.t("Bridge & Relay too"), tint = RelayColors.ink)
+      Hint(w.t("Where this network blocks Mozilla or Firefox VPN's locations, the other device needs them to connect."))
     }
-    Switch(d.relayToo, w.t("My VPN relay too"), relay = true) { d.relayToo = !d.relayToo }
+    Switch(d.relayToo, w.t("Bridge & Relay too"), relay = true) { d.relayToo = !d.relayToo }
   }
+  // the bridge going along (#tvsend-bridge): the other device uses the same Worker, and its requests a day
+  if (s.settings.bridge != null && (relay || d.relayToo)) CssText(w.t("Every device you send your bridge to uses the same Worker: together they get its 100,000 free requests a day."), style = baseText().css(12f, 400, p.ink3))
   if (d.scanning && open) Scanner { read ->
     if (TV_LINK.matches(read)) {
       d.scanning = false

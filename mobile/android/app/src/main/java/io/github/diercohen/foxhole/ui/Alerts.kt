@@ -533,7 +533,10 @@ fun ColumnScope.RelayTestDialog(s: State, first: FocusRequester) {
   Title(if (r.tone != null) w.tr(r.title) ?: "" else w.t("Checking your relay…"), BlockLook.DIALOG)
   Para(
     when (r.via) {
-      "device" -> if (r.from != null) w.t("Your VPN relay came from {}. First, Foxhole checks that it works, and how steadily.", r.from)
+      "device" -> if (r.bridge) {
+        if (r.from != null) w.t("Your bridge and VPN relay came from {}. First, Foxhole checks that the relay works, and how steadily.", r.from)
+        else w.t("Your bridge and VPN relay came from another device. First, Foxhole checks that the relay works, and how steadily.")
+      } else if (r.from != null) w.t("Your VPN relay came from {}. First, Foxhole checks that it works, and how steadily.", r.from)
       else w.t("Your VPN relay came from another device. First, Foxhole checks that it works, and how steadily.")
       "import" -> w.t("Your VPN relay came with the settings you imported. First, Foxhole checks that it works, and how steadily.")
       else -> w.t("Your VPN relay is set up. First, Foxhole checks that it works, and how steadily.")
@@ -548,7 +551,7 @@ fun ColumnScope.RelayTestDialog(s: State, first: FocusRequester) {
   )
   val text = when {
     r.tone == null -> ""
-    r.old -> w.t("Update the script on a computer (Settings → VPN relay → Update the script step by step), then send the relay here again.")
+    r.old -> w.t("Update the script on a computer (Settings → Bridge & Relay → Update the script step by step), then send the relay here again.")
     else -> w.tr(r.text) ?: ""
   }
   if (text.isNotEmpty()) Para(text)

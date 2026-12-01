@@ -26,6 +26,17 @@ import { WindowsRouting, isWindowsAdmin, uacPriv } from "./global-win32.js";
 import { logStream } from "./log.js";
 import { userHome } from "./profile.js";
 import { onBlockerChange } from "./blocker.js";
+import { isIP } from "node:net";
+import { dialled } from "./serverlist.js";
+
+/**
+ * The IPv4 address `server`'s connection is made to, which global mode pins around the tun: a door's own, its
+ * bridge's (bridge.ts: that's what's dialled), else its name's, looked up.
+ */
+export async function addressOf(server: { hostname: string; at?: string; via?: string }): Promise<string> {
+  const at = dialled(server);
+  return isIP(at) ? at : (await lookup(at, { family: 4 })).address;
+}
 
 const exec = promisify(execFile);
 
@@ -308,7 +319,7 @@ export function httpsGet(url: string, proxy?: DownloadVia["proxy"] | Tunnel, hea
  * the 30 s here are between two pieces, and a server sending a byte now and then never runs into them). An answer
  * that isn't the file fails with its HTTP `status` on the error.
  */
-export async function download(url: string, proxy?: DownloadVia["proxy"], onData: (got: number, total: number) => void = () => {}, hops = 5, limit: { max?: number; signal?: AbortSignal } = {}): Promise<Buffer> {
+export async function download(url: string, proxy?: DownloadVia["proxy"] | Tunnel, onData: (got: number, total: number) => void = () => {}, hops = 5, limit: { max?: number; signal?: AbortSignal } = {}): Promise<Buffer> {
   const res = await httpsGet(url, proxy, { "accept-encoding": "gzip" }, limit.signal);
   const { statusCode = 0, headers } = res;
   if (statusCode >= 300 && statusCode < 400 && headers.location && hops > 0) {
@@ -624,7 +635,7 @@ export interface Rerouter<U> {
 
 export interface GlobalSessionOptions {
   priv: Priv;
-  server: { hostname: string; ip?: string };
+  server: { hostname: string; at?: string; via?: string; ip?: string };
   proxyHost: string;
   proxyPort: number;
   tun2socksPath: string;
@@ -688,8 +699,9 @@ export class GlobalSession {
     const other = conflictingVpn(routeOut, orig);
     if (other && !force) throw new OtherVpnError(other, await runningVpnApps(other));
     // Pin the exact IPv4 the proxy will dial, so its upstream can't loop back
-    // through the tun (Fastly is anycast; a second lookup could pick another IP).
-    const serverIp = (await lookup(server.hostname, { family: 4 })).address;
+    // through the tun (Fastly is anycast; a second lookup could pick another IP). A door's is its own (serverlist.ts).
+    // Through a bridge (bridge.ts), the bridge's: that's what the proxy dials.
+    const serverIp = await addressOf(server);
     server.ip = serverIp;
     // Guardian too, while DNS still works: renewing the pass must not need the tunnel.
     const guardianIp = (await lookup(GUARDIAN_HOST, { family: 4 })).address;
@@ -840,8 +852,9 @@ export class GlobalSession {
    * Switching country with global on: pins the new server's IP to the uplink before the proxy
    * dials it, or that dial would loop back through the tun. Earlier pins stay until stop().
    */
-  async addServer(server: { hostname: string; ip?: string }): Promise<void> {
-    const ip = (await lookup(server.hostname, { family: 4 })).address; // the current server still carries this lookup
+  async addServer(server: { hostname: string; at?: string; via?: string; ip?: string }): Promise<void> {
+    const ip = await addressOf(server); // the current server still carries this lookup; a door's is its own, a bridged one's its bridge's
+    if (server.via) server.ip = ip; // the bridge's name has many addresses: the one pinned is the one dialled
     if (this.#mac) await this.#mac.pin(ip);
     else if (!this.#pinnedIps.includes(ip)) {
       await this.#o.priv.run(pinCmd(ip, this.#orig!, "replace"));

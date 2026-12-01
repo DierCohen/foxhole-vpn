@@ -11,7 +11,7 @@ import { log } from "./log.js";
  * A location as heard here (ServerCheck.of): "ok" (its quickest server's ms, when a look timed it), "blocked" (none of
  * its servers answered), "checking" (being looked at, not heard yet).
  */
-export type Here = { s: "ok"; ms?: number } | { s: "blocked" } | { s: "checking" };
+export type Here = { s: "ok"; ms?: number; bridge?: true } | { s: "blocked" } | { s: "checking" };
 
 /**
  * What the Locations' head says (ServerCheck.summary): a look under way, `done` of its `total` servers heard so far; once
@@ -91,13 +91,26 @@ export function sortLocations<C extends Country>(list: C[], by: LocSort, here: (
 export const STALE_MS = 10 * 60_000;
 // Looks at once: a blocked server is a silence, waited out (proxy.ts KNOCK_MS), so 34 servers take two or three of those
 const EACH = 16;
+// A location with more servers than this (its doors: serverlist.ts, the nearest place's two hundred) isn't looked at
+// whole: its servers are knocked on, those that answered last time first, then those not asked yet, till this many
+// answer or SAMPLE have been asked: the ones known to answer alone, where there are that many (a look is then three
+// knocks), else MANY_EACH at once. A connect then picks among the ones that answer.
+const ENOUGH = 3;
+const MANY_EACH = 8;
+const SAMPLE = 48;
+// A location's server through the user's bridge (serverlist.ts withBridge) is looked at only once none of its own
+// answers: each knock is a request of the Worker's day. So many at once; and when the first so many all fail, the
+// bridge itself is what doesn't answer (its link's wrong, or its day's requests are spent), and the rest aren't asked.
+const BRIDGE_EACH = 6;
 // A server's time heard again within this of the one it's shown with (or a tenth of it, for the far ones) stays as
 // shown: the Fastest sort doesn't swap two rows over a few ms between looks, and the list says what it's sorted by.
 const STEADY_MS = 25;
 
 type Heard = { ok: boolean; ms?: number };
-/** A server's key in the book: its name and port (one name could serve on two). */
-const id = (s: Pick<Server, "hostname" | "port">) => `${s.hostname}:${s.port}`;
+/** A server as the book knows it: its name and port, a door's address, and its bridge where it's reached through one (serverlist.ts). */
+type Named = Pick<Server, "hostname" | "port" | "at" | "via">;
+/** A server's key in the book: its name and port (one name could serve on two); a door's, its address and port; through a bridge, another than as it is. */
+const id = (s: Named) => `${s.via ? "bridge " : ""}${s.at ?? s.hostname}:${s.port}`;
 /** The time to show for a server heard in `ms`, as it was heard before (`was`): the old one, if this isn't far from it. Pure. */
 const steady = (was: Heard | undefined, ms: number) =>
   was?.ok && was.ms !== undefined && Math.abs(ms - was.ms) < Math.max(STEADY_MS, was.ms / 10) ? was.ms : ms;
@@ -112,6 +125,8 @@ export class ServerCheck {
   #done = 0;
   #total = 0;
   #told = ""; // the last look's log line: one that heard the same isn't logged
+  #asks = 0; // knocks so far, numbered
+  #asked = new Map<string, number>(); // by the server's id, the number of its last knock: of a location's many, the longest unasked go first
   readonly #wake = new Set<() => void>(); // what waits for a look to hear a server answer (quickest)
   readonly #changed: () => void;
   readonly #knock: (s: Server) => Promise<number | null | undefined>;
@@ -132,29 +147,53 @@ export class ServerCheck {
     this.#online = online;
   }
 
-  /** Looks at `countries`' servers, each name once, if the last look is older than STALE_MS (`force`: anyway); one look at a time. */
+  /**
+   * Looks at `countries`' servers, each name once, if the last look is older than STALE_MS (`force`: anyway); one look
+   * at a time. A location with many servers (more than ENOUGH) is looked at till ENOUGH of them answer (#few); its
+   * server through a bridge, only once none of its own has (BRIDGE_EACH).
+   */
   look(countries: Country[], force = false): Promise<void> {
     if (this.#round) return this.#round;
     if (!force && this.#at && Date.now() - this.#at < STALE_MS) return Promise.resolve();
-    const usable = countries.flatMap((c) => c.servers.filter((s) => !s.quarantined).map((s) => [c.code, s] as const));
-    const servers = [...new Map(usable.map(([, s]) => [id(s), s])).values()];
-    if (!servers.length) return Promise.resolve();
-    const round: Promise<void> = this.#run(servers, new Map(usable.map(([code, s]) => [id(s), code]))).finally(() => {
+    const codes = new Map<string, string>();
+    const ones: Server[] = [];
+    const many: Server[][] = [];
+    const bridged: { own: Server[]; through: Server[] }[] = [];
+    for (const c of countries) {
+      const all = c.servers.filter((s) => !s.quarantined && !codes.has(id(s)) && !!codes.set(id(s), c.code)); // each name once
+      const own = all.filter((s) => !s.via);
+      if (own.length > ENOUGH) many.push(own);
+      else ones.push(...own);
+      if (own.length < all.length) bridged.push({ own: c.servers.filter((s) => !s.quarantined && !s.via), through: all.filter((s) => s.via) });
+    }
+    if (!codes.size) return Promise.resolve();
+    const round: Promise<void> = this.#run(ones, many, codes, bridged).finally(() => {
       if (this.#round === round) this.#round = null;
       this.#changed();
     });
     return (this.#round = round);
   }
 
-  async #run(servers: Server[], codes: Map<string, string>): Promise<void> {
+  /**
+   * A location's many servers in the order they're knocked on: those that answered last time, then those never asked,
+   * then the silent ones, the longest unasked first; within each, as the list has them (by chance: serverlist.ts).
+   */
+  #few(servers: Server[]): Server[] {
+    // one through a bridge, not known to answer: after every one of the location's own
+    const rank = (s: Server) => (this.#heard.get(id(s))?.ok ? -1 : s.via ? Infinity : (this.#asked.get(id(s)) ?? 0));
+    return servers.map((s, i) => [rank(s), i, s] as const).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(([, , s]) => s);
+  }
+
+  async #run(ones: Server[], many: Server[][], codes: Map<string, string>, bridged: { own: Server[]; through: Server[] }[] = []): Promise<void> {
     const gen = this.#gen;
-    const queue = [...servers];
     const silent: string[] = []; // not said till a server's answered, or the network's looked at: it may be down
     let answered = false;
     let cantTell = false;
+    const groups = many.map((g) => this.#few(g));
     this.#done = 0;
-    this.#total = servers.length;
-    for (const s of servers) this.#looking.add(id(s));
+    this.#total = ones.length + groups.length * ENOUGH; // a location's many count as ENOUGH, and each one asked beyond that
+    for (const s of ones) this.#looking.add(id(s));
+    for (const g of groups) for (const s of g.slice(0, ENOUGH)) this.#looking.add(id(s));
     this.#changed();
     // what's heard, said: a server's no longer being looked at
     const said = (name: string, h: Heard | null) => {
@@ -162,28 +201,74 @@ export class ServerCheck {
       if (h) this.#heard.set(name, h);
       else this.#heard.delete(name);
     };
-    const one = async (s: Server) => {
+    /** A knock on `s`; true when it answered. */
+    const one = async (s: Server): Promise<boolean> => {
+      this.#asked.set(id(s), ++this.#asks);
       let ms = await this.#knock(s).catch(() => null);
       // one that answered before, silent now: looked at once more before it's said to be blocked (a few packets lost)
       if (ms === null && gen === this.#gen && this.#heard.get(id(s))?.ok) ms = await this.#knock(s).catch(() => null);
-      if (gen !== this.#gen) return;
-      if (ms === undefined) return void ((cantTell = true), this.#looking.delete(id(s)));
+      if (gen !== this.#gen) return false;
+      if (ms === undefined) return (cantTell = true), this.#looking.delete(id(s)), false;
       this.#done++;
       if (ms === null) silent.push(id(s)); // still "checking" meanwhile
       else (answered = true), said(id(s), { ok: true, ms: steady(this.#heard.get(id(s)), ms) });
       if (answered) for (const name of silent.splice(0)) said(name, { ok: false });
       this.#changed();
       if (ms !== null) for (const wake of this.#wake) wake();
+      return ms !== null;
     };
-    await Promise.all(
-      Array.from({ length: Math.min(EACH, queue.length) }, async () => {
-        for (let s; !cantTell && gen === this.#gen && (s = queue.shift()); ) await one(s);
+    const going = () => !cantTell && gen === this.#gen;
+    const queue = [...ones];
+    /** A location's many (in #few's order): knocked on till ENOUGH answer, or SAMPLE are asked; none of those answering, the rest are taken as silent too. */
+    const few = async (group: Server[]) => {
+      let ok = 0, asked = 0;
+      const ask = async (s: Server) => {
+        if (++asked > ENOUGH) this.#total++, this.#looking.add(id(s));
+        if (await one(s)) ok++;
+      };
+      // ENOUGH known to answer: those alone first, and no more if they still do
+      if (group.slice(0, ENOUGH).filter((s) => this.#heard.get(id(s))?.ok).length === ENOUGH) await Promise.all(group.splice(0, ENOUGH).map(ask));
+      await Promise.all(
+        Array.from({ length: Math.min(MANY_EACH, group.length) }, async () => {
+          for (let s; going() && ok < ENOUGH && asked < SAMPLE && (s = group.shift()); ) await ask(s);
+        }),
+      );
+      if (!going()) return;
+      // the ones not asked: as they were, where one answers (a connect picks that one); where none does, silent as the sample
+      if (!ok) for (const s of group) if (!this.#heard.get(id(s))?.ok) silent.push(id(s));
+    };
+    await Promise.all([
+      ...Array.from({ length: Math.min(EACH, queue.length) }, async () => {
+        for (let s; going() && (s = queue.shift()); ) await one(s);
       }),
-    );
+      ...groups.map(few),
+    ]);
     if (gen !== this.#gen) return;
-    for (const s of queue) this.#looking.delete(id(s));
+    for (const s of [...queue, ...groups.flat()]) this.#looking.delete(id(s));
     // can't tell now: as it was, and looked at again on the next ask
     if (cantTell) return void silent.forEach((name) => this.#looking.delete(name));
+    // the locations none of whose own servers answered: their server through the bridge, BRIDGE_EACH at once. The
+    // first so many all failing, it's the bridge that doesn't answer: the rest aren't asked, and are silent as those
+    const across = bridged.filter((b) => !b.own.some((s) => this.#heard.get(id(s))?.ok)).flatMap((b) => b.through);
+    if (across.length && (answered || (await this.#online()))) {
+      if (gen !== this.#gen) return;
+      let ok = 0, asked = 0;
+      this.#total += across.length;
+      for (const s of across) this.#looking.add(id(s));
+      this.#changed();
+      await Promise.all(
+        Array.from({ length: Math.min(BRIDGE_EACH, across.length) }, async () => {
+          for (let s; going() && (ok > 0 || asked < BRIDGE_EACH) && (s = across.shift()); ) {
+            asked++;
+            if (await one(s)) ok++;
+          }
+        }),
+      );
+      if (gen !== this.#gen) return;
+      this.#total -= across.length; // the ones not asked
+      for (const s of across) this.#looking.delete(id(s)), this.#heard.get(id(s))?.ok || silent.push(id(s));
+      if (cantTell) return void silent.forEach((name) => this.#looking.delete(name));
+    }
     if (silent.length) {
       const online = await this.#online();
       if (gen !== this.#gen) return;
@@ -193,6 +278,41 @@ export class ServerCheck {
     }
     this.#at = Date.now();
     this.#log(codes);
+  }
+
+  /**
+   * Before a connect to `c`: where it has several servers and none is known to answer here (no look's heard one yet: a
+   * start that connects at once), they're knocked on now, EACH at once in #few's order, till one answers, so that the
+   * connect picks that one, where a pick by chance among the nearest place's two hundred would mostly be one this
+   * network drops. Those silent meanwhile are said so once one's answered (the network's up). A location with one
+   * server is left to the connect's own check; `signal` stops the wait.
+   */
+  async sure(c: Country, signal?: AbortSignal): Promise<void> {
+    const usable = c.servers.filter((s) => !s.quarantined);
+    if (usable.length < 2 || usable.some((s) => this.#heard.get(id(s))?.ok)) return;
+    const gen = this.#gen;
+    const queue = this.#few(usable).slice(0, SAMPLE);
+    const silent: string[] = [];
+    let found = false, cantTell = false;
+    let hear = () => {};
+    const first = new Promise<void>((resolve) => (hear = resolve)); // one's answered: the silent ones' knocks aren't waited out
+    const all = Promise.all(
+      Array.from({ length: Math.min(EACH, queue.length) }, async () => {
+        for (let s; !found && !cantTell && !signal?.aborted && gen === this.#gen && (s = queue.shift()); ) {
+          this.#asked.set(id(s), ++this.#asks);
+          const ms = await this.#knock(s).catch(() => null);
+          if (gen !== this.#gen) return;
+          if (ms === undefined) cantTell = true;
+          else if (ms === null) silent.push(id(s));
+          else (found = true), this.#heard.set(id(s), { ok: true, ms }), hear(); // one after the first too: a pick prefers its own to the bridged one
+        }
+      }),
+    );
+    await Promise.race([all, first]);
+    if (gen !== this.#gen || !found) return;
+    for (const name of silent) if (!this.#heard.get(name)?.ok) this.#heard.set(name, { ok: false });
+    this.#changed();
+    for (const wake of this.#wake) wake();
   }
 
   /** A look that heard otherwise than the last one is logged: which locations answer, by code. */
@@ -207,14 +327,14 @@ export class ServerCheck {
   }
 
   /** What a connect found of `server` (its check, proxy.ts checkVpn), or a look at the one in use (trouble): it answered (`ok`), or didn't. */
-  heard(server: Pick<Server, "hostname" | "port">, ok: boolean): void {
+  heard(server: Named, ok: boolean): void {
     const was = this.#heard.get(id(server));
     this.#heard.set(id(server), ok ? { ok, ms: was?.ok ? was.ms : undefined } : { ok });
     this.#changed();
   }
 
   /** Whether `server` answers here; undefined: not known. */
-  answers(server: Pick<Server, "hostname" | "port">): boolean | undefined {
+  answers(server: Named): boolean | undefined {
     return this.#heard.get(id(server))?.ok;
   }
 
@@ -222,6 +342,7 @@ export class ServerCheck {
   forget(): void {
     this.#gen++;
     this.#heard.clear();
+    this.#asked.clear();
     this.#looking.clear();
     this.#round = null;
     this.#at = 0;
@@ -234,15 +355,17 @@ export class ServerCheck {
     const usable = c.servers.filter((s) => !s.quarantined);
     let ms: number | undefined;
     let ok = false;
+    let own = false; // one of its own answers, not only the one through a bridge: its time's what's said
     let heard = 0;
     let looking = false;
     for (const s of usable) {
       const h = this.#heard.get(id(s));
       if (h) heard++;
-      if (h?.ok) (ok = true), h.ms !== undefined && (ms = Math.min(ms ?? Infinity, h.ms));
+      if (h?.ok && !s.via && !own) (own = true), (ms = undefined);
+      if (h?.ok && (!s.via || !own)) (ok = true), h.ms !== undefined && (ms = Math.min(ms ?? Infinity, h.ms));
       if (this.#looking.has(id(s))) looking = true;
     }
-    if (ok) return ms === undefined ? { s: "ok" } : { s: "ok", ms };
+    if (ok) return { s: "ok", ...(ms !== undefined && { ms }), ...(!own && { bridge: true as const }) };
     if (usable.length && heard === usable.length) return { s: "blocked" };
     return looking ? { s: "checking" } : null;
   }

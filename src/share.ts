@@ -1,4 +1,5 @@
-// Sharing Foxhole with the family's other devices, with no internet: its settings (the relay, split tunneling's sites)
+// Sharing Foxhole with the family's other devices, with no internet: its settings (the bridge and relay, with Relay's
+// switch; split tunneling's sites)
 // in a link, and on Android the app itself. The sharing device shows a QR code of its page on the local network (its
 // Wi-Fi, or its phone's hotspot): a phone's camera opens it, to download the app (from an Android phone, its own APK)
 // and to open the settings in Foxhole. The settings ride in the page link's #fragment, which a browser never sends:
@@ -8,18 +9,28 @@
 import { createReadStream, statSync } from "node:fs";
 import http from "node:http";
 import { deflateRawSync, inflateRawSync } from "node:zlib";
+import { bridgeHost } from "./bridge.js";
+import { relayEnabled } from "./httprelay.js";
 import { deploymentId, keyOk } from "./relaysetup.js";
-import { DEFAULTS, parseSettings, type Settings } from "./settings.js";
+import { DEFAULTS, bridgesOf, bridgesPatch, parseSettings, relaysOf, relaysPatch, type Settings } from "./settings.js";
 import { appOf, type Split } from "./split.js";
 
 /** The port the page waits on (the TV's sign-in has 47533). */
 export const SHARE_PORT = 47534;
 const PACKAGE = "io.github.diercohen.foxhole";
 
-/** What a link carries: split tunneling with its sites (apps are each device's own), the relay, or both. */
+/**
+ * What a link carries: split tunneling with its sites (apps are each device's own), and Bridge & Relay: the relay with
+ * Relay's switch (`relayOn`: none in an older Foxhole's link, which had no switch: on), the bridge's link; and the
+ * user's other bridges and relays after those (an older Foxhole takes the first alone).
+ */
 export interface Shared {
   split?: Split;
   relay?: { deploymentId: string; authKey: string };
+  moreRelays?: { deploymentId: string; authKey: string }[];
+  relayOn?: boolean;
+  bridge?: string;
+  moreBridges?: string[];
 }
 
 /** Split tunneling as it's shared: its sites, not its apps; null when it's as it comes, with nothing to share. Pure. */
@@ -29,11 +40,18 @@ function sharedSplit(split: Split): Split | null {
   return s.rules.length || s.smart || s.probe || s.default !== "vpn" ? s : null;
 }
 
-/** The link's data: `s`'s split tunneling and, with `relay`, its relay, deflated, in base64url; null if neither is set. Pure. */
-export function shareData(s: Settings, relay: boolean): string | null {
+/**
+ * The link's data: `s`'s split tunneling and, with `ways` ("Bridge & Relay too"), its bridge and relay with Relay's
+ * switch, deflated, in base64url; null if none is set. Pure.
+ */
+export function shareData(s: Settings, ways: boolean): string | null {
   const split = sharedSplit(s.split);
-  const shared: Shared = { ...(split && { split }), ...(relay && s.relay && { relay: s.relay }) };
-  return shared.split || shared.relay ? deflateRawSync(JSON.stringify(shared)).toString("base64url") : null;
+  const shared: Shared = {
+    ...(split && { split }),
+    ...(ways && s.relay && { relay: s.relay, ...(s.moreRelays && { moreRelays: s.moreRelays }), relayOn: relayEnabled(s) }),
+    ...(ways && s.bridge && { bridge: s.bridge, ...(s.moreBridges && { moreBridges: s.moreBridges }) }),
+  };
+  return shared.split || shared.relay || shared.bridge ? deflateRawSync(JSON.stringify(shared)).toString("base64url") : null;
 }
 
 /** The link to paste into Foxhole. Pure. */
@@ -48,10 +66,18 @@ export function parseShared(text: string): Shared | null {
     // a link may come from any web page (Android opens Foxhole with it): no more than 1 MB out of it
     const o = JSON.parse(inflateRawSync(Buffer.from(data, "base64url"), { maxOutputLength: 1 << 20 }).toString("utf8"));
     if (!o || typeof o !== "object") return null;
-    const s = parseSettings(JSON.stringify({ split: o.split, relay: o.relay })); // each part checked as the settings file's
-    if (s.relay && (deploymentId(s.relay.deploymentId) !== s.relay.deploymentId || !keyOk(s.relay.authKey))) return null; // as the setup takes them
+    // each part checked as the settings file's
+    const s = parseSettings(JSON.stringify({ split: o.split, relay: o.relay, moreRelays: o.moreRelays, bridge: o.bridge, moreBridges: o.moreBridges }));
+    if (relaysOf(s).some((r) => deploymentId(r.deploymentId) !== r.deploymentId || !keyOk(r.authKey))) return null; // as the setup takes them
     const split = o.split ? sharedSplit(s.split) : null;
-    return split || s.relay ? { ...(split && { split }), ...(s.relay && { relay: s.relay }) } : null;
+    const relayOn = s.relay && typeof o.relayOn === "boolean" ? o.relayOn : undefined;
+    return split || s.relay || s.bridge
+      ? {
+          ...(split && { split }),
+          ...(s.relay && { relay: s.relay, ...(s.moreRelays && { moreRelays: s.moreRelays }), ...(relayOn !== undefined && { relayOn }) }),
+          ...(s.bridge && { bridge: s.bridge, ...(s.moreBridges && { moreBridges: s.moreBridges }) }),
+        }
+      : null;
   } catch {
     return null;
   }
@@ -60,10 +86,16 @@ export function parseShared(text: string): Shared | null {
 /** What `sh` sets, a line each, as it would here (`mine`: what's set already). Pure. */
 export function sharedWhat(sh: Shared, mine: Settings = DEFAULTS): string[] {
   const what: string[] = [];
-  if (sh.relay) {
-    const id = sh.relay.deploymentId;
-    const same = mine.relay?.deploymentId === id && mine.relay.authKey === sh.relay.authKey;
-    what.push(`VPN relay ${id.slice(0, 8)}…${id.slice(-4)}${same ? ", yours already" : mine.relay ? ", in place of yours" : ""}`);
+  const bridges = bridgesOf(sh);
+  if (bridges.length) {
+    const same = bridges.join(" ") === bridgesOf(mine).join(" ");
+    what.push(`Bridge ${bridges.map(bridgeHost).join(", ")}${same ? ", yours already" : mine.bridge ? ", in place of yours" : ""}`);
+  }
+  const relays = relaysOf(sh);
+  if (relays.length) {
+    const same = JSON.stringify(relays) === JSON.stringify(relaysOf(mine));
+    what.push(`VPN relay ${relays.map((r) => `${r.deploymentId.slice(0, 8)}…${r.deploymentId.slice(-4)}`).join(", ")}${same ? ", yours already" : mine.relay ? ", in place of yours" : ""}`);
+    if (sh.relayOn === false) what.push("Relay switched off, as on the other device");
   }
   if (sh.split) {
     const t = sh.split, own = mine.split;
@@ -80,11 +112,11 @@ export function sharedWhat(sh: Shared, mine: Settings = DEFAULTS): string[] {
 }
 
 /**
- * `mine` with `sh` imported: its relay in place of mine, its sites with my rules (its own win), its default, its
- * country's sites direct in place of mine (none there: mine), and its save data turned on (not mine off); and what that
- * does, said. Pure.
+ * `mine` with `sh` imported: its bridge and relay in place of mine, Relay's switch as it was there (on, from an older
+ * Foxhole's link), its sites with my rules (its own win), its default, its country's sites direct in place of mine
+ * (none there: mine), and its save data turned on (not mine off); and what that does, said. Pure.
  */
-export function importPlan(mine: Settings, sh: Shared): { split?: Split; relay?: Shared["relay"]; what: string[] } {
+export function importPlan(mine: Settings, sh: Shared): Partial<Pick<Settings, "split" | "relay" | "moreRelays" | "relayOn" | "bridge" | "moreBridges">> & { what: string[] } {
   const t = sh.split, own = mine.split;
   const split: Split | undefined = t && {
     default: t.default,
@@ -93,7 +125,12 @@ export function importPlan(mine: Settings, sh: Shared): { split?: Split; relay?:
     ...((own.probe || t.probe) && { probe: true }),
     ...(own.push && { push: true }),
   };
-  return { ...(split && { split }), ...(sh.relay && { relay: sh.relay }), what: sharedWhat(sh, mine) };
+  return {
+    ...(split && { split }),
+    ...(sh.relay && { ...relaysPatch(relaysOf(sh)), relayOn: sh.relayOn ?? true }),
+    ...(sh.bridge && bridgesPatch(bridgesOf(sh))),
+    what: sharedWhat(sh, mine),
+  };
 }
 
 export interface ShareServer {
@@ -181,7 +218,7 @@ ol{max-width:30em;margin:6px auto;padding-inline-start:1.4em;text-align:start;co
 input{width:100%;box-sizing:border-box;padding:10px;border-radius:10px;border:1px solid #3a3346;background:#15121d;color:#f6f3fb;font:13px ui-monospace,monospace;direction:ltr}</style></head>
 <body><h2>${from ? t`Foxhole from ${from}` : "Foxhole"}</h2><p>${t`Firefox's free VPN, on this device too.`}</p>
 <div id="get">${get}</div>${ios}
-<div id="s" hidden><h3>${t`Settings from ${from || "Foxhole"}`}</h3><p>${t`Their VPN relay or split tunneling, for Foxhole here.`}</p>
+<div id="s" hidden><h3>${t`Settings from ${from || "Foxhole"}`}</h3><p>${t`Their bridge, VPN relay or split tunneling, for Foxhole here.`}</p>
 <a class="btn" id="open" hidden>${t`Open in Foxhole`}</a>
 <p class="fine">${t`Or copy this link, then in Foxhole: <b>Settings → Import settings</b>.`}</p>
 <input id="link" readonly><button class="btn" id="copy" type="button">${t`Copy the link`}</button></div>

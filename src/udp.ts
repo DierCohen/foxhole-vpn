@@ -16,6 +16,7 @@ import { blocked } from "./blocker.js";
 import { count } from "./traffic.js";
 import { log } from "./log.js";
 import { dialFirst, passRefused } from "./guardian.js";
+import { openBridge } from "./bridge.js";
 
 // ── Wire formats ────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -107,12 +108,16 @@ let h2: { key: string; session?: http2.ClientHttp2Session; ready: Promise<http2.
  * can't carry one.
  */
 function sessionTo(server: Server): Promise<http2.ClientHttp2Session> {
-  const key = `${server.hostname} ${server.ip ?? ""} ${server.port}`;
+  const key = `${server.hostname} ${server.ip ?? server.at ?? ""} ${server.port} ${server.via ?? ""}`;
   if (h2 && h2.key === key && !h2.session?.closed && !h2.session?.destroyed) return h2.ready;
   closeUdp();
   const mine: NonNullable<typeof h2> = {
     key,
-    ready: dialFirst(server.ip ?? server.hostname, server.port, undefined, 15_000, 4).then((socket) => {
+    // through a bridge (bridge.ts): its one connection, which the bridge carries to the server
+    ready: (server.via
+      ? openBridge(server.via, server.at ?? server.hostname, server.port, 15_000, { ip: server.ip })
+      : dialFirst(server.ip ?? server.at ?? server.hostname, server.port, undefined, 15_000, 4)
+    ).then((socket) => {
       if (h2 !== mine) {
         socket.destroy(); // closed while it dialled
         throw new Error("closed");

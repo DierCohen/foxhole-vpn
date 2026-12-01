@@ -1,6 +1,6 @@
 // Pure-function checks for the global-routing planner. No root, no network.
 import assert from "node:assert";
-import { parseDefaultRoute, isVpnDev, planSetup, planTeardown, planStaleCleanup, staleCleanupScript, planDirect, planDirectTeardown, conflictingVpn, vpnAppsIn, OtherVpnError, needsRepin, pinCmd, dialHost } from "../dist/global.js";
+import { parseDefaultRoute, isVpnDev, planSetup, planTeardown, planStaleCleanup, staleCleanupScript, planDirect, planDirectTeardown, conflictingVpn, vpnAppsIn, OtherVpnError, needsRepin, pinCmd, dialHost, addressOf } from "../dist/global.js";
 import { Connection } from "../dist/connection.js";
 
 // Real-world `ip route` with a DHCP default plus extra routes.
@@ -157,5 +157,11 @@ await conn.selectServer(country("FR", "fr.example"), async (s) => {
 assert.deepEqual([conn.server.hostname, conn.server.ip], ["fr.example", "192.0.2.7"], "then the pinned new server");
 await assert.rejects(conn.selectServer(country("NL", "nl.example"), async () => { throw new Error("pin failed"); }));
 assert.equal(conn.server.hostname, "fr.example", "a failed pin keeps the current server");
+
+// The address pinned around the tun is the one the proxy dials: a door's own, a bridge's (bridge.ts), else the name's
+assert.equal(await addressOf({ hostname: "us.m1.fastly-masque.net", at: "23.235.42.6" }), "23.235.42.6", "a door: its address, no lookup");
+assert.equal(await addressOf({ hostname: "muc139.m1.fastly-masque.net", via: "https://127.0.0.1:8443/abcdefgh" }), "127.0.0.1", "through a bridge: the bridge's, not the server's");
+assert.equal(await addressOf({ hostname: "p.m1.fastly-masque.net", at: "23.235.42.41", via: "https://127.0.0.1/abcdefgh" }), "127.0.0.1", "a door through a bridge: the bridge's too");
+assert.equal(await addressOf({ hostname: "localhost" }), "127.0.0.1", "else its name's, looked up");
 
 console.log("ok - global routing planner builds correct ip command sequences");

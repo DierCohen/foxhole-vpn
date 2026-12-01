@@ -6,7 +6,7 @@ import { execFile, type spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { lookup } from "node:dns/promises";
 import { connect } from "node:net";
-import { PRIVATE_CIDRS, DOH_HOST, isVpnDev, stopProcess, OtherVpnError, runningVpnApps, SPLIT_ROUTES, type GlobalSessionOptions, type Rerouter } from "./global.js";
+import { PRIVATE_CIDRS, DOH_HOST, isVpnDev, stopProcess, OtherVpnError, runningVpnApps, SPLIT_ROUTES, addressOf, type GlobalSessionOptions, type Rerouter } from "./global.js";
 import { GUARDIAN_HOST, pinGuardian } from "./guardian.js";
 import { currentSplit } from "./split.js";
 import { blockerDir, currentBlocker } from "./blocker.js";
@@ -211,7 +211,7 @@ export class DarwinRouting implements Rerouter<MacRoute> {
     const { stdout: netstat } = await exec("netstat", ["-rn", "-f", "inet"]);
     const other = macConflictingVpn(netstat, orig);
     if (other && !force) throw new OtherVpnError(other, await runningVpnApps(other));
-    const serverIp = (await lookup(server.hostname, { family: 4 })).address;
+    const serverIp = await addressOf(server); // a door's is its own, a bridged one's its bridge's (serverlist.ts)
     server.ip = serverIp;
     // Guardian too, while DNS still works: renewing the pass must not need the tunnel.
     const guardianIp = (await lookup(GUARDIAN_HOST, { family: 4 })).address;

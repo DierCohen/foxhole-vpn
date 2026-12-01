@@ -7,6 +7,7 @@ import type { ProxyLogin } from "./proxy.js";
 import { NO_SPLIT, appOf, parseApp, parseSite, type Split, type Via } from "./split.js";
 import { parseBlocker, type Blocker } from "./blocker.js";
 import { parseMotion, type Motion } from "./motion.js";
+import { parseBridge } from "./bridge.js";
 
 export interface Settings {
   share: boolean; // proxy reachable from other devices on this network (0.0.0.0), not just this computer
@@ -14,9 +15,24 @@ export interface Settings {
   username: string; // proxy login asked from other devices; both empty: none
   password: string;
   split: Split; // split tunneling: which sites and apps use the VPN, which go direct
-  // Optional Apps Script relay for reaching Guardian where vpn.mozilla.org is blocked (see httprelay.ts). Hand-set
-  // in this file or given via FOXHOLE_RELAY_ID/KEY; not shown or edited in the UI. The authKey is a shared secret.
+  // Optional Apps Script relay for reaching Guardian where vpn.mozilla.org is blocked (see httprelay.ts), set up in
+  // Settings → Bridge & Relay or given via FOXHOLE_RELAY_ID/KEY. The authKey is a shared secret.
   relay?: { deploymentId: string; authKey: string };
+  // More relays, after the first (relay), each on another Google account, as each account has its own day of fetches:
+  // one whose day is used up hands its calls on to the next (httprelay.ts withSpares)
+  moreRelays?: { deploymentId: string; authKey: string }[];
+  // Relay's switch (Settings → Bridge & Relay): off, the relay saved is kept and not used, nor in Locations. Unset: on
+  // for a relay saved before there was a switch, off for none (httprelay.ts relayEnabled)
+  relayOn?: boolean;
+  // Which way the Relay row goes (the window's choice on it): through the bridge's Worker, or Google's Apps Script.
+  // Unset, or one not set up: the one that is, Cloudflare where both are (httprelay.ts relayVia)
+  relayVia?: "cloudflare" | "google";
+  // A bridge's link (bridge.ts): a Cloudflare Worker of the user's own that carries the VPN's connection to the servers
+  // this network drops. A secret, as the relay's key is: who has it can use the Worker.
+  bridge?: string;
+  // More bridges, after the first (bridge), each on another Cloudflare account, as an account's Workers share its
+  // 100,000 requests a day: one found spent for the day hands its work on to the next (bridge.ts bridgeFor)
+  moreBridges?: string[];
   proxyOnly?: boolean; // connecting doesn't go on to whole-system mode, the default: the mode last picked (TUI, desktop app)
   smartDns?: boolean; // this computer is the DNS server of the home's TV, console, iPhone: blocked sites through the VPN (smartdns.ts)
   networks?: Record<string, NetRule>; // what joining a network does, by its name as netinfo.ts network() gives it
@@ -95,6 +111,33 @@ function parseRelay(v: unknown): Settings["relay"] {
     : undefined;
 }
 
+/** A relay as Settings keeps it. */
+export type Relay = NonNullable<Settings["relay"]>;
+
+/** The user's bridges, in their order: the first, then the others. Pure. */
+export const bridgesOf = (s: Pick<Settings, "bridge" | "moreBridges">): string[] => (s.bridge ? [s.bridge, ...(s.moreBridges ?? [])] : []);
+
+/** The user's relays, in their order: the first, then the others. Pure. */
+export const relaysOf = (s: Pick<Settings, "relay" | "moreRelays">): Relay[] => (s.relay ? [s.relay, ...(s.moreRelays ?? [])] : []);
+
+/** The settings' fields for `list` as the user's bridges: the first, the others after it; none, neither. Pure. */
+export const bridgesPatch = (list: readonly string[]): Pick<Settings, "bridge" | "moreBridges"> => ({ bridge: list[0], moreBridges: list.length > 1 ? list.slice(1) : undefined });
+
+/** The settings' fields for `list` as the user's relays: the first, the others after it; none, neither. Pure. */
+export const relaysPatch = (list: readonly Relay[]): Pick<Settings, "relay" | "moreRelays"> => ({ relay: list[0], moreRelays: list.length > 1 ? list.slice(1) : undefined });
+
+/** The bridges a file holds, each a bridge's link and once, the first (`bridge`) first. Pure. */
+function parseBridges(first: unknown, more: unknown): string[] {
+  const all = [first, ...(Array.isArray(more) ? more : [])].map(parseBridge).filter((l): l is string => !!l);
+  return [...new Set(all)];
+}
+
+/** The relays a file holds, each whole and once (by its Deployment ID), the first (`relay`) first. Pure. */
+function parseRelays(first: unknown, more: unknown): Relay[] {
+  const all = [first, ...(Array.isArray(more) ? more : [])].map(parseRelay).filter((r): r is Relay => !!r);
+  return all.filter((r, i) => all.findIndex((x) => x.deploymentId === r.deploymentId) === i);
+}
+
 /** Keeps only well-formed values, falling back to the defaults. Pure. */
 export function parseSettings(json: string): Settings {
   let o: Partial<Record<keyof Settings, unknown>> = {};
@@ -111,7 +154,10 @@ export function parseSettings(json: string): Settings {
     password: typeof o.password === "string" ? o.password : DEFAULTS.password,
     split: parseSplit(o.split),
     // kept so a hand-added relay survives the next save; no key at all when unset, to keep the file clean
-    ...(parseRelay(o.relay) ? { relay: parseRelay(o.relay) } : {}),
+    ...withoutNone(relaysPatch(parseRelays(o.relay, o.moreRelays))),
+    ...(typeof o.relayOn === "boolean" ? { relayOn: o.relayOn } : {}),
+    ...(o.relayVia === "cloudflare" || o.relayVia === "google" ? { relayVia: o.relayVia } : {}),
+    ...withoutNone(bridgesPatch(parseBridges(o.bridge, o.moreBridges))),
     ...(o.proxyOnly === true ? { proxyOnly: true } : {}),
     ...(o.smartDns === true ? { smartDns: true } : {}),
     ...(parseNetworks(o.networks) && { networks: parseNetworks(o.networks) }),
@@ -123,6 +169,9 @@ export function parseSettings(json: string): Settings {
     ...(parseMotion(o.motion) && { motion: parseMotion(o.motion) }),
   };
 }
+
+/** `o` without its fields that are undefined: none at all where it has none, to keep the file and the object clean. Pure. */
+const withoutNone = <T extends object>(o: T): Partial<T> => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
 
 /** The hidden sites a file holds, or undefined for none. Pure. */
 function parseHidden(v: unknown): string[] | undefined {

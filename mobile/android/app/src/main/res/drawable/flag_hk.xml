@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Made by mobile/scripts/vectors.mjs from gui/renderer/flags/hk.svg: change it there, then run the script again. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="60dp" android:height="60dp"
+    android:viewportWidth="60" android:viewportHeight="60">
+  <path android:pathData="M0,0h60v60h-60Z" android:fillColor="#FFDE2910" />
+  <group android:rotation="0" android:pivotX="30" android:pivotY="30">
+    <path android:pathData="M30 30C27.6 26.2 22.4 22.4 22.9 16.3C23.3 11.6 27.6 9.4 31.6 10.3C35.6 11.2 37.6 14.6 36.6 18.2C35.9 20.8 33.2 21.6 31.7 24C30.7 25.8 30.3 27.9 30 30Z" android:fillColor="#FFFFFFFF" />
+    <path android:pathData="M30.6 27.6Q31.8 22.8 30.5 18.8" android:strokeColor="#FFDE2910" android:strokeWidth="0.8" android:strokeLineCap="round" />
+    <path android:pathData="M30.3,13.5L30.82,15.09L32.49,15.09L31.14,16.07L31.65,17.66L30.3,16.68L28.95,17.66L29.46,16.07L28.11,15.09L29.78,15.09Z" android:fillColor="#FFDE2910" />
+  </group>
+  <group android:rotation="72" android:pivotX="30" android:pivotY="30">
+    <path android:pathData="M30 30C27.6 26.2 22.4 22.4 22.9 16.3C23.3 11.6 27.6 9.4 31.6 10.3C35.6 11.2 37.6 14.6 36.6 18.2C35.9 20.8 33.2 21.6 31.7 24C30.7 25.8 30.3 27.9 30 30Z" android:fillColor="#FFFFFFFF" />
+    <path android:pathData="M30.6 27.6Q31.8 22.8 30.5 18.8" android:strokeColor="#FFDE2910" android:strokeWidth="0.8" android:strokeLineCap="round" />
+    <path android:pathData="M30.3,13.5L30.82,15.09L32.49,15.09L31.14,16.07L31.65,17.66L30.3,16.68L28.95,17.66L29.46,16.07L28.11,15.09L29.78,15.09Z" android:fillColor="#FFDE2910" />
+  </group>
+  <group android:rotation="144" android:pivotX="30" android:pivotY="30">
+    <path android:pathData="M30 30C27.6 26.2 22.4 22.4 22.9 16.3C23.3 11.6 27.6 9.4 31.6 10.3C35.6 11.2 37.6 14.6 36.6 18.2C35.9 20.8 33.2 21.6 31.7 24C30.7 25.8 30.3 27.9 30 30Z" android:fillColor="#FFFFFFFF" />
+    <path android:pathData="M30.6 27.6Q31.8 22.8 30.5 18.8" android:strokeColor="#FFDE2910" android:strokeWidth="0.8" android:strokeLineCap="round" />
+    <path android:pathData="M30.3,13.5L30.82,15.09L32.49,15.09L31.14,16.07L31.65,17.66L30.3,16.68L28.95,17.66L29.46,16.07L28.11,15.09L29.78,15.09Z" android:fillColor="#FFDE2910" />
+  </group>
+  <group android:rotation="216" android:pivotX="30" android:pivotY="30">
+    <path android:pathData="M30 30C27.6 26.2 22.4 22.4 22.9 16.3C23.3 11.6 27.6 9.4 31.6 10.3C35.6 11.2 37.6 14.6 36.6 18.2C35.9 20.8 33.2 21.6 31.7 24C30.7 25.8 30.3 27.9 30 30Z" android:fillColor="#FFFFFFFF" />
+    <path android:pathData="M30.6 27.6Q31.8 22.8 30.5 18.8" android:strokeColor="#FFDE2910" android:strokeWidth="0.8" android:strokeLineCap="round" />
+    <path android:pathData="M30.3,13.5L30.82,15.09L32.49,15.09L31.14,16.07L31.65,17.66L30.3,16.68L28.95,17.66L29.46,16.07L28.11,15.09L29.78,15.09Z" android:fillColor="#FFDE2910" />
+  </group>
+  <group android:rotation="288" android:pivotX="30" android:pivotY="30">
+    <path android:pathData="M30 30C27.6 26.2 22.4 22.4 22.9 16.3C23.3 11.6 27.6 9.4 31.6 10.3C35.6 11.2 37.6 14.6 36.6 18.2C35.9 20.8 33.2 21.6 31.7 24C30.7 25.8 30.3 27.9 30 30Z" android:fillColor="#FFFFFFFF" />
+    <path android:pathData="M30.6 27.6Q31.8 22.8 30.5 18.8" android:strokeColor="#FFDE2910" android:strokeWidth="0.8" android:strokeLineCap="round" />
+    <path android:pathData="M30.3,13.5L30.82,15.09L32.49,15.09L31.14,16.07L31.65,17.66L30.3,16.68L28.95,17.66L29.46,16.07L28.11,15.09L29.78,15.09Z" android:fillColor="#FFDE2910" />
+  </group>
+</vector>

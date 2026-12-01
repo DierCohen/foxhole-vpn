@@ -35,6 +35,7 @@ const LINKS = {
   telegram: "https://t.me/FoxKnocks", // Foxhole's channel: its news and new versions
   relay: `${REPO_URL}#where-vpnmozillaorg-is-blocked-eg-iran`,
   gas: "https://script.google.com/home", // Google Apps Script, for the relay's setup
+  cloudflare: "https://dash.cloudflare.com/", // Cloudflare's dashboard, for the bridge's setup
   fda: FULL_DISK_ACCESS, // macOS: where the app is allowed to read Firefox's profile
   // Location, which shows apps the Wi-Fi's name (app.js wifi-modal)
   location: "ms-settings:privacy-location",
@@ -42,7 +43,7 @@ const LINKS = {
 // What the window may ask for: the Controller's actions, nothing else of it
 const ACTIONS = new Set([
   "state", "power", "connect", "disconnect", "toggleGlobal", "submitPassword", "cancelPassword", "retryOffline", "cancelOffline", "connectAnyway",
-  "setShare", "setLang", "setSmartDns", "allowRouter", "setPort", "setLogin", "setRelay", "checkRelay", "closeRelayTest", "relaySetup", "openSettings", "openSplit", "appIcons", "traffic", "hideSite", "setCounting", "motionEnv", "setReduceMotion", "motionNoticeSeen", "setSplitDefault", "setSmart", "checkSite", "shareOpen", "importCheck", "importSettings", "newsShown", "posts", "postImages", "postSeen", "badgesSeen", "badgeClicked", "setNetRule", "addRule", "toggleRule", "removeRule",
+  "setShare", "setLang", "setSmartDns", "allowRouter", "setPort", "setLogin", "setRelay", "setRelays", "setRelayOn", "setRelayVia", "checkRelay", "setBridge", "bridgeCode", "bridgeSetup", "bridgeFinish", "closeRelayTest", "relaySetup", "openSettings", "openSplit", "appIcons", "traffic", "hideSite", "setCounting", "motionEnv", "setReduceMotion", "motionNoticeSeen", "setSplitDefault", "setSmart", "checkSite", "shareOpen", "importCheck", "importSettings", "newsShown", "posts", "postImages", "postSeen", "badgesSeen", "badgeClicked", "setNetRule", "addRule", "toggleRule", "removeRule",
   "setBlockList", "addBlockRule", "toggleBlockRule", "removeBlockRule", "setYoutubeAds",
   "logs", "copy", "copyLogs", "openFirefox", "copySnippet", "reloadList", "checkServers", "setSort",
   "addAccount", "useAccount", "removeAccount", "refreshAccounts", "avatars", "dismissLow", "retrySignIn", "checkEntitled", "tvWait", "tvFind", "tvSend", "showWifiName", "phoneOpen",

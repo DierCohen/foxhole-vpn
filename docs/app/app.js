@@ -193,16 +193,18 @@ const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 // The countries with a picture in flags/ (<code>.svg; pictures, as Windows draws no flag emoji); the rest show their code.
 // Russia's is Split tunneling's (its sites direct), not a location's.
-const FLAGS = new Set("AR AT AU BE BG BR CA CL CO DE DK ES FI FR GB GH IE IR IT JP KR MX MY NL NO NZ PE PH PT RU SE SG TH US ZA".split(" "));
+const FLAGS = new Set("AR AT AU BE BG BR CA CL CO DE DK ES FI FR GB GH HK IE IR IT JP KR MX MY NL NO NZ PE PH PT RU SE SG TH US ZA".split(" "));
 const flagSrc = (code) => `flags/${code.toLowerCase()}.svg`;
 const RELAY = "RELAY"; // the Relay "location" (controller.js): the web through the user's own Apps Script
 const FASTEST = "FASTEST"; // "Fastest here" (servercheck.ts FASTEST_CODE): whichever answers here quickest, picked as it connects
+const NEAREST = "NEAREST"; // "Firefox's pick" (serverlist.ts NEAREST_CODE): wherever Firefox VPN's network sends you from here; no country's flag
 const flag = (code) =>
   code === RELAY ? `<span class="flag relay">${icon("relay")}</span>`
   : code === FASTEST ? `<span class="flag fastest">${icon("bolt")}</span>`
+  : code === NEAREST ? `<span class="flag nearest"><img src="${flagSrc(code)}" alt=""></span>` // Firefox's logo, flags/nearest.svg
   : FLAGS.has(code) ? `<span class="flag"><img src="${flagSrc(code)}" alt=""></span>` : `<span class="flag code">${esc(code)}</span>`;
-/** A small flag inside a line of text, or nothing. */
-const flagInline = (code) => (FLAGS.has(code) ? `<img class="flag-i" src="${flagSrc(code)}" alt="">` : "");
+/** A small flag inside a line of text (Firefox's logo for "Firefox's pick"), or nothing. */
+const flagInline = (code) => (FLAGS.has(code) || code === NEAREST ? `<img class="flag-i" src="${flagSrc(code)}" alt="">` : "");
 const icon = (name) => `<svg class="i"><use href="#i-${name}"/></svg>`;
 const act = (name, ...args) => fh.act(name, ...args);
 const CIRCUMFERENCE = 94.25; // the data ring's: 2π × 15
@@ -291,6 +293,7 @@ function render() {
   renderSplit();
   renderShield();
   renderSettings();
+  renderWays();
   renderNet();
   renderPassword();
   renderTrust();
@@ -341,7 +344,7 @@ function renderHeader() {
     pill.classList.toggle("busy", !!up?.phase);
     pill.style.setProperty("--p", `${up?.progress ?? 0}%`);
     // the way the download goes (updater.js): directly, else through Firefox VPN, else the relay
-    const via = up?.via === "vpn" ? t`through Firefox VPN` : up?.via === "relay" ? t`through your relay` : up?.via === "direct" ? t`directly` : "";
+    const via = up?.via === "vpn" ? t`through Firefox VPN` : up?.via === "bridge" ? t`through your bridge` : up?.via === "relay" ? t`through your relay` : up?.via === "direct" ? t`directly` : "";
     pill.title = !up ? "" : up.error ? t`Couldn't update: ${up.error}`
       : up.ready ? (WIN ? t`Foxhole ${up.version} is downloaded: install it to switch to it` : t`Foxhole ${up.version} is ready: restart to switch to it`)
       : up.phase === "downloading" && via ? t`Downloading Foxhole ${up.version} ${via}` : t`Foxhole ${up.version} is out`;
@@ -515,7 +518,7 @@ function renderHero(ph) {
   }
   // relay mode carries the web only: the rest goes direct, so it isn't "fully protected"
   else if (ph === "global" && S.relayOn) [title, sub, label] = [t`Relay, system-wide`, t`The web through your relay · the rest direct`, t`Disconnect`];
-  else if (ph === "on" && S.relayOn) [title, sub, label] = [t`Relay on`, t`Through your Google script · apps set to use the proxy`, t`Disconnect`];
+  else if (ph === "on" && S.relayOn) [title, sub, label] = [t`Relay on`, relayWay() === "cloudflare" ? t`Through your Cloudflare Worker · apps set to use the proxy` : t`Through your Google script · apps set to use the proxy`, t`Disconnect`];
   else if (ph === "global") [title, sub, label] = [t`Fully protected`, t`${where} · all of this ${DEVICE}'s traffic`, t`Disconnect`];
   else if (ph === "on") [title, sub, label] = [t`Connected`, t`${where} · apps set to use the proxy`, t`Disconnect`];
   else if (S.entitled === false) [title, sub, label] = [t`VPN not turned on`, t`Turn it on in Firefox, for this account`, t`Connect`];
@@ -624,11 +627,12 @@ function renderList() {
     for (const b of $("#loc-sort").querySelectorAll("button")) b.setAttribute("aria-checked", String(b.dataset.sort === by));
   });
   const age = ago(S.servers?.at); // "Fastest here"'s line says it: drawn again as the minutes go by
-  section("list", [S.countries, S.active, S.connecting, S.selected, S.listError, q, S.auth.stage === "ready", S.servers, age, !!S.settings?.relay], () => {
+  section("list", [S.countries, S.active, S.connecting, S.selected, S.listError, q, S.auth.stage === "ready", S.servers, age, !!S.settings?.relay, !!S.settings?.relayOn, !!S.settings?.bridge, !!S.settings?.bridge?.old, S.relayVia], () => {
     const list = $("#list");
-    // Relay first, set up or not (then dimmed: a click says what it is), then "Fastest here", a line between them and the countries
-    const relay = S.countries.find((c) => c.code === RELAY) ?? { code: RELAY, name: t`Relay`, locked: false, available: false, intro: true };
-    const heads = [relay, ...S.countries.filter((c) => c.code === FASTEST)];
+    // "Fastest here" first; Relay, where its switch is on (Settings → Bridge & Relay), after it and "Firefox's pick", set up or
+    // not (then dimmed: a click says what it is): Firefox VPN's own ways first. A line between them and the countries
+    const relay = S.countries.find((c) => c.code === RELAY) ?? (S.settings?.relayOn ? { code: RELAY, name: t`Relay`, locked: false, available: false, intro: true } : null);
+    const heads = [...S.countries.filter((c) => c.code === FASTEST), ...(relay ? [...S.countries.filter((c) => c.code === NEAREST), relay] : [])];
     const count = S.countries.filter((c) => c.code !== RELAY && c.code !== FASTEST).length;
     const shown = [...heads, ...S.countries.filter((c) => !heads.includes(c))].filter((c) => c && (!q || c.name.toLowerCase().includes(q) || c.en?.toLowerCase().includes(q) || c.code.toLowerCase() === q));
     locCount(count);
@@ -662,8 +666,8 @@ function renderList() {
 function noneNote() {
   const sv = S.servers;
   if (!sv?.looked || sv.checking || sv.ok || !sv.of || S.tv) return "";
-  const set = !!S.settings?.relay;
-  return t`<div class="loc-note"><div><b>Firefox VPN is blocked on this network</b>None of its locations answer here. Relay goes through Google instead.</div><button class="btn" data-go="${set ? "relay" : "setupRelay"}">${set ? t`Use Relay` : t`Set up Relay`}</button></div>`;
+  const set = !!S.settings?.relay || !!S.settings?.bridge;
+  return t`<div class="loc-note"><div><b>Firefox VPN is blocked on this network</b>None of its locations answer here. Relay goes through your own Cloudflare Worker or Google script instead.</div><button class="btn" data-go="${set ? "relay" : "setupRelay"}">${set ? t`Use Relay` : t`Set up Relay`}</button></div>`;
 }
 
 /** How long ago a look ended (`at`, ms since 1970), in words: nothing under a minute. */
@@ -704,26 +708,103 @@ function locCount(count) {
   btn.disabled = !!sv?.checking;
 }
 
-/** A location's row: a country, or the relay (`intro`: not set up, dimmed, and a click says what it is). */
+/** A location's row: a country, "Firefox's pick", or one of their own (fastestRow, relayRow). */
 function rowHtml(c, i, rise) {
   if (c.code === FASTEST) return fastestRow(c, i, rise);
-  const relay = c.code === RELAY;
-  const h = relay ? null : c.here; // whether its servers answer on this network (servercheck.ts), once looked at
+  if (c.code === RELAY) return relayRow(c, i, rise);
+  const h = c.here; // whether its servers answer on this network (servercheck.ts), once looked at
   const blocked = h?.s === "blocked" && c.code !== S.active;
   const cls = [c.code === S.active && "active", c.code === S.connecting && "connecting", !c.available && !c.locked && "off", blocked && "blocked", rise && "rise"].filter(Boolean).join(" ");
-  const tiers = relay ? t`<span class="tier relay">relay</span>`
-    : !c.available && !c.locked ? t`<span class="tier none">no servers</span>`
+  const tiers = !c.available && !c.locked ? t`<span class="tier none">no servers</span>`
     : c.locked ? t`<span class="tier paid">paid</span><span class="tier free">free</span>` : t`<span class="tier free">free</span>`;
-  const title = c.code === S.active ? t`Connected` : c.intro ? t`What's Relay? Set it up` : relay ? t`Browse through your own relay`
+  const title = c.code === S.active ? t`Connected`
     : blocked ? t`${esc(c.name)} is blocked on this network · try it anyway`
     : h?.s === "ok" && h.ms ? t`Connect to ${esc(c.name)} · it answers here in ${h.ms} ms`
     : t`Connect to ${esc(c.name)}`;
-  const here = h?.s === "ok" ? (h.ms ? `<span class="here ok">${t`${h.ms} ms`}</span>` : "")
+  const here = h?.s === "ok" ? (h.ms ? `<span class="here ok">${t`${h.ms} ms`}</span>` : "") + (h.bridge ? `<span class="here bridged">${t`bridge`}</span>` : "") // only through the user's bridge (bridge.ts)
     : blocked ? `<span class="here no">${t`blocked here`}</span>`
     : h?.s === "checking" ? `<span class="here wait">${t`checking…`}</span>` : "";
-  return `<button class="row ${cls}" ${c.intro ? 'id="relay-intro"' : `data-code="${esc(c.code)}"`} style="--i:${i}" title="${title}">
-    ${flag(c.code)}<span><div class="nm">${esc(c.name)}</div><div class="cd">${c.intro ? t`Not set up yet` : relay ? t`via Google · your Apps Script` : esc(c.code) + here}</div></span>
+  return `<button class="row ${cls}" data-code="${esc(c.code)}" style="--i:${i}" title="${title}">
+    ${flag(c.code)}<span><div class="nm">${esc(c.name)}</div><div class="cd">${(c.code === NEAREST ? t`No fixed country` : esc(c.code)) + here}</div></span>
     <span class="tiers">${tiers}</span><span class="state-dot"><i></i></span></button>`;
+}
+
+// ── Relay's row: the way it goes, Cloudflare or Google, picked on it ────────────────────────────────────────
+
+const VIA_NAME = { cloudflare: "Cloudflare", google: "Google" };
+const CARET = `<svg class="i caret" viewBox="0 0 24 24"><path d="m6 9.5 6 6 6-6"/></svg>`;
+let viaOpen = false; // its menu's open: kept across the list's redraws
+
+/** Which of Relay's ways are set up: Cloudflare, a bridge kept (its Worker new enough to carry Relay); Google, an Apps Script relay saved. */
+function relayWays() {
+  const b = S.settings?.bridge;
+  return { cloudflare: !!b && !b.old, google: !!S.settings?.relay };
+}
+
+/** The way the Relay row goes (controller.js #relayVia): the one picked on it while it's set up, else the one that is, Cloudflare where both are. */
+function relayWay() {
+  if (S.relayVia === "cloudflare" || S.relayVia === "google") return S.relayVia;
+  const set = relayWays();
+  return set.cloudflare || !set.google ? "cloudflare" : "google";
+}
+
+/**
+ * Relay's row: clicked, it connects as a country's does, through the way picked on it. That's a dropdown at its end:
+ * Cloudflare (the bridge's Worker) or Google (the Apps Script relay), one not set up dimmed but there to pick, which
+ * opens its place in Settings (goSetUp). `intro`: the way picked isn't set up, and a click on the row does the same.
+ */
+function relayRow(c, i, rise) {
+  const via = relayWay();
+  const set = relayWays();
+  const cls = ["relay-row", c.code === S.active && "active", c.code === S.connecting && "connecting", c.intro && "off", viaOpen && "open", rise && "rise"].filter(Boolean).join(" ");
+  const title = c.code === S.active ? t`Connected` : c.intro ? t`Set up Relay's way through ${VIA_NAME[via]}` : t`Browse through your own relay`;
+  const sub = c.intro ? t`Not set up yet` : via === "cloudflare" ? t`Your bridge's Worker` : t`Your Apps Script`;
+  const hint = {
+    cloudflare: set.cloudflare ? t`Your bridge's Worker: apps too, no certificate` : S.settings?.bridge?.old ? t`Its Worker needs updating: in Settings` : t`Not set up yet: set it up in Settings`,
+    google: set.google ? t`Your Apps Script: web pages only` : t`Not set up yet: set it up in Settings`,
+  };
+  const opts = ["cloudflare", "google"].map((v) =>
+    `<button type="button" role="option" class="via-opt${set[v] ? "" : " unset"}" data-relay-via="${v}" aria-selected="${v === via}">`
+      + `<span class="via-txt"><b>${VIA_NAME[v]}</b><small>${hint[v]}</small></span>${v === via ? icon("check") : ""}</button>`).join("");
+  return `<div class="row ${cls}" role="button" tabindex="0" ${c.intro ? 'id="relay-intro"' : `data-code="${esc(c.code)}"`} style="--i:${i}" title="${title}">
+    ${flag(c.code)}<span><div class="nm">${esc(c.name)}</div><div class="cd">${sub}</div></span>
+    <span class="tiers"><button type="button" class="via-pick" aria-haspopup="listbox" aria-expanded="${viaOpen}" title="${t`Which way Relay goes`}">${VIA_NAME[via]}${CARET}</button>`
+    + `<div class="via-menu" role="listbox" aria-label="${t`Which way Relay goes`}" title="">${opts}</div></span><span class="state-dot"><i></i></span></div>`;
+}
+
+/** Opens or closes the Relay row's menu, where it is now (the list isn't drawn again for it). */
+function viaMenu(open) {
+  viaOpen = open;
+  const row = $(".relay-row");
+  row?.classList.toggle("open", open);
+  row?.querySelector(".via-pick")?.setAttribute("aria-expanded", String(open));
+  if (open) row?.querySelector('.via-opt[aria-selected="true"]')?.focus();
+}
+
+/** A way picked on the Relay row: kept, and Relay in use goes through it; one not set up opens its place in Settings too. */
+function pickVia(via) {
+  viaMenu(false);
+  if (via !== relayWay() || !relayWays()[via]) void act("setRelayVia", via);
+  if (!relayWays()[via]) goSetUp(via);
+}
+
+/**
+ * Bridge & Relay's Manage, over Settings, the card of the way of Relay's to set up lit for a few seconds (fading in and
+ * out): Cloudflare Bridge for Cloudflare, Google Relay for Google.
+ */
+function goSetUp(via) {
+  closeSheet();
+  showSheet("settings");
+  waysOpen();
+  const card = $(via === "cloudflare" ? "#way-cf" : "#way-gs");
+  clearTimeout(goSetUp.lit);
+  for (const c of document.querySelectorAll(".way-card.lit")) c.classList.remove("lit");
+  // once the window's risen (style.css .modal .box), so it's seen: then lit for a while, and let go
+  setTimeout(() => {
+    card.classList.add("lit");
+    card.focus({ preventScroll: true });
+    goSetUp.lit = setTimeout(() => card.classList.remove("lit"), 2600);
+  }, still() ? 0 : 350);
 }
 
 /** "Fastest here"'s row: lit while it's what's connected, its line where it goes (fastestLine). */
@@ -879,7 +960,8 @@ function renderRelayTest() {
     modal.dataset.tone = r.tone ?? "busy";
     $("#relaytest-title").textContent = r.tone ? tr(r.title) : t`Checking your relay…`;
     $("#relaytest-from").textContent =
-      r.via === "device" ? (r.from ? t`Your VPN relay came from ${r.from}. First, Foxhole checks that it works, and how steadily.` : t`Your VPN relay came from another device. First, Foxhole checks that it works, and how steadily.`)
+      r.via === "device" && r.bridge ? (r.from ? t`Your bridge and VPN relay came from ${r.from}. First, Foxhole checks that the relay works, and how steadily.` : t`Your bridge and VPN relay came from another device. First, Foxhole checks that the relay works, and how steadily.`)
+      : r.via === "device" ? (r.from ? t`Your VPN relay came from ${r.from}. First, Foxhole checks that it works, and how steadily.` : t`Your VPN relay came from another device. First, Foxhole checks that it works, and how steadily.`)
       : r.via === "import" ? t`Your VPN relay came with the settings you imported. First, Foxhole checks that it works, and how steadily.`
       : t`Your VPN relay is set up. First, Foxhole checks that it works, and how steadily.`;
     $("#relaytest-steps").innerHTML = relaySteps(r);
@@ -1334,7 +1416,7 @@ const tgShare = () => S.shareTg ? t`<div class="tg-share"><svg class="tg-qr" vie
 const phoneHint = (text) => (S.phoneApp ? `<div class="hint phone-hint">${icon("phone")}<span>${text}</span></div>` : "");
 
 function renderSettings() {
-  section("settings", [S.settings.share, S.settings.port, S.settings.username, S.settings.password, S.settings.relay, S.relayOld, S.lanIp, S.fwHint, S.caOk, S.shareTg?.link, S.settings.smartDns, S.smartDns, S.smartRouter, !!S.active, S.phoneApp], () => {
+  section("settings", [S.settings.share, S.settings.port, S.settings.username, S.settings.password, S.settings.relay, S.settings.relays, S.settings.relayOn, S.settings.bridge, S.settings.bridges, S.relayOld, S.lanIp, S.fwHint, S.shareTg?.link, S.settings.smartDns, S.smartDns, S.smartRouter, !!S.active, S.phoneApp], () => {
     const s = S.settings;
     const share = $("#share");
     share.classList.toggle("on", s.share);
@@ -1353,30 +1435,15 @@ function renderSettings() {
     $("#login-form").hidden = !s.share; // the login is asked of other devices only: shown with sharing on
     drawSmartDns();
     $("#give-group").hidden = !SHARE_FOXHOLE;
-    $("#give-hint").textContent = t`Your relay and split tunneling, for the family's other devices: a QR code for a phone to scan, or a link to send.`;
+    $("#give-hint").textContent = t`Your bridge, relay and split tunneling, for the family's other devices: a QR code for a phone to scan, or a link to send.`;
     // typed values stay until saved; a change from elsewhere (a save) shows here
     if (document.activeElement !== $("#port")) $("#port").value = String(s.port);
     if (document.activeElement !== $("#username")) $("#username").value = s.username;
     if (document.activeElement !== $("#password")) $("#password").value = s.password;
-    // The relay: the auth key never reaches the window, so its field stays empty (placeholder says if one is set).
-    const r = s.relay; // { deploymentId, set } or null
-    if (document.activeElement !== $("#relay-id")) $("#relay-id").value = r?.deploymentId ?? "";
-    $("#relay-key").placeholder = r?.set ? t`•••••••• — type to replace` : t`Auth key`;
-    $("#relay-badge").className = r ? "tier on" : "tier off";
-    $("#relay-badge").textContent = r ? t`enabled` : t`disabled`;
-    $("#relay-about").innerHTML = t`Where Mozilla is blocked or refuses your country (e.g. Iran), your own free Google Apps Script reaches it for Foxhole. Once it's set up, <b>Relay</b>, first in Locations, can also carry your browsing when nothing else gets through.`;
-    $("#relay-state").innerHTML = !r
-      ? t`<strong>Off:</strong> Foxhole talks to Mozilla directly.`
-      : t`<strong>On:</strong> Firefox VPN goes through it when Mozilla can't be reached or refuses your country, and <b>Relay</b> is first in Locations.`;
-    // with a relay on, its setup isn't needed: offered again only to update a script found old (controller.js relayOld)
-    $("#relay-wizard").hidden = !!r && !S.relayOld;
-    $("#relay-wizard").innerHTML = icon("spark") + (r ? t`Update the script step by step` : t`Set up step by step`);
-    $("#relay-more").hidden = !r; // Send to a TV or phone
-    $("#cert-group").hidden = !r && !S.caOk;
-    $("#cert-state").className = S.caOk ? "ok" : "warn";
-    $("#cert-state").textContent = S.caOk ? t`Trusted on this ${DEVICE}` : t`Not trusted yet: sites won't open through the relay`;
-    $("#cert-btn").textContent = S.caOk ? t`Remove` : t`Trust it`;
-    $("#cert-btn").classList.toggle("primary", !S.caOk);
+    // Bridge & Relay, in short: what's kept of each, and what needs doing; all of it in Manage (#ways-modal, renderWays)
+    $("#ways-about").textContent = t`Your own ways through where this network blocks Firefox VPN's locations, Mozilla or Foxhole's updates. The bridge is tried first, and Relay only while it's on.`;
+    drawWaysSum();
+    $("#relay-send").hidden = !s.relay && !s.bridge; // nothing to send yet
   });
   const note = $("#settings-note");
   put(note.dataset, "tone", S.settingsNote?.tone ?? "");
@@ -1664,7 +1731,7 @@ function tvPanel() {
     ? t`<div class="hint">If the other device can't find this computer, open the port in its firewall:</div>` +
       w.fw.map((c) => `<div class="cmd"><span class="mono">${esc(c)}</span><button class="mini" data-copy="${esc(c)}" title="${t`Copy`}">${icon("copy")}</button></div>`).join("")
     : "";
-  const relayToo = t`<p class="fine relay-note">Where Mozilla is blocked or refuses your country, the other device's VPN relay comes along with the sign-in.</p>`;
+  const relayToo = t`<p class="fine relay-note">Where this network blocks Mozilla or Firefox VPN's locations, the other device's bridge and VPN relay come along with the sign-in.</p>`;
   return `<div class="tvpair">${qr}<div class="tv-how">
     <ol class="steps">${where}${t`<li><span>Scan this QR code, or type this code:</span></li>`}</ol>
     <div class="tv-code">${esc(w.code.slice(0, 3))} ${esc(w.code.slice(3))}</div>
@@ -1721,8 +1788,12 @@ function drawGive() {
   const g = S.share;
   if (!g) return void ($("#give-body").innerHTML = t`<div class="waiting"><span class="spin"></span>Getting ready…</div>`);
   if (g.error) return void ($("#give-body").innerHTML = `<div class="err-box">${esc(g.error)}</div>`);
-  const what = g.what.map((w) => `<li>${icon("check")}<span>${esc(w)}</span></li>`);
-  if (g.relay) what.push(t`<li class="warn">${icon("shield")}<span>Anyone with this code or link can use your relay, on your Google account.</span></li>`);
+  const what = g.what.map((w) => `<li>${icon("check")}<span>${esc(tr(w))}</span></li>`);
+  if (g.relay || g.bridge)
+    what.push(g.relay && g.bridge ? t`<li class="warn">${icon("shield")}<span>Anyone with this code or link can use your bridge and relay, on your Cloudflare and Google accounts.</span></li>`
+      : g.relay ? t`<li class="warn">${icon("shield")}<span>Anyone with this code or link can use your relay, on your Google account.</span></li>`
+      : t`<li class="warn">${icon("shield")}<span>Anyone with this code or link can use your bridge, on your Cloudflare account.</span></li>`);
+  if (g.bridge) what.push(t`<li class="warn">${icon("globe")}<span>Every device that takes your bridge uses the same Worker: together they get its 100,000 free requests a day.</span></li>`);
   const qr = g.host && g.qr && (g.link || g.apk)
     ? t`<svg class="give-qr" viewBox="0 0 ${g.qr.size} ${g.qr.size}" role="img" aria-label="The QR code to scan"><rect width="100%" height="100%" fill="#fff"/><path d="${g.qr.path}"/></svg>
        <p>Scan it with the other phone's camera, on this ${DEVICE}'s Wi-Fi${g.apk ? t` or its hotspot` : ""}: ${g.apk ? (g.link ? t`it gets Foxhole from this phone, and these settings in it.` : t`it gets Foxhole from this phone, with no internet.`) : t`these settings open in its Foxhole.`}</p>`
@@ -1732,9 +1803,9 @@ function drawGive() {
         ? '<div class="tv-net warn">' + icon("split") + t`<span>Too many sites for a QR code: send the link instead.</span></div>`
         : "";
   $("#give-body").innerHTML = `${qr}
-    ${g.link || g.relay ? `<ul class="give-what">${what.join("")}</ul>` : t`<p>Nothing to share yet: no relay, and split tunneling as it comes.${g.apk ? "" : t` Set them up first.`}</p>`}
-    ${g.hasRelay ? t`<div class="row-line"><div><div class="label">${icon("shield")}My VPN relay too</div><div class="hint">So the other device needs no relay of its own.</div></div>
-      <button class="switch${giveRelay ? " on" : ""}" id="give-relay" role="switch" aria-checked="${giveRelay}" aria-label="My VPN relay too"></button></div>` : ""}
+    ${g.link ? `<ul class="give-what">${what.join("")}</ul>` : t`<p>Nothing to share yet: no bridge or relay, and split tunneling as it comes.${g.apk ? "" : t` Set them up first.`}</p>`}
+    ${g.hasRelay ? t`<div class="row-line"><div><div class="label">${icon("shield")}Bridge & Relay too</div><div class="hint">So the other device needs none of its own.</div></div>
+      <button class="switch${giveRelay ? " on" : ""}" id="give-relay" role="switch" aria-checked="${giveRelay}" aria-label="Bridge & Relay too"></button></div>` : ""}
     ${g.link ? t`<div class="hint">Elsewhere? Send this link, to paste in Foxhole's <b>Settings → Import settings</b>:</div>
       <div class="addr"><span class="mono">${esc(g.link)}</span><button class="mini" data-copy="${esc(g.link)}" title="Copy the link">${icon("copy")}</button></div>` : ""}`;
 }
@@ -1770,7 +1841,7 @@ async function takeCheck() {
     const what = await act("importCheck", text);
     if (ask !== takeAsk) return;
     $("#take-what").innerHTML = what.map((w) => `<li>${icon("check")}<span>${esc(tr(w))}</span></li>`).join("") +
-      (what.some((w) => w.startsWith("VPN relay")) ? t`<li class="warn">${icon("shield")}<span>A relay sees what goes through it: take one only from someone you trust.</span></li>` : "");
+      (what.some((w) => w.startsWith("VPN relay") || w.startsWith("Bridge ")) ? t`<li class="warn">${icon("shield")}<span>A bridge or relay is run by whoever made it, and sees where your traffic goes: take one only from someone you trust.</span></li>` : "");
     $("#take-go").disabled = false;
   } catch (err) {
     if (ask === takeAsk) takeNote("error", why(err));
@@ -1829,14 +1900,14 @@ function drawFound(tvs) {
   const relay = sendMode === "relay";
   tvEmpty = tvs.length ? 0 : tvEmpty + 1;
   // a TV or phone waiting for a relay alone gets just that, from "Sign in a TV or phone" too (controller.js tvSend)
-  const names = tvs.map((tv) => (tv.want === "relay" && !relay ? t`<b>${esc(tv.name)}</b>, for a VPN relay` : `<b>${esc(tv.name)}</b>`)).join(", ");
+  const names = tvs.map((tv) => (tv.want === "relay" && !relay ? t`<b>${esc(tv.name)}</b>, for a bridge and relay` : `<b>${esc(tv.name)}</b>`)).join(", ");
   $("#tvsend-found").innerHTML = tvs.length
-    ? relay ? t`${icon("relay")}<span>Waiting for your VPN relay: ${names}</span>` : t`${icon("tv")}<span>Waiting to sign in: ${names}</span>`
+    ? relay ? t`${icon("relay")}<span>Waiting for your bridge and relay: ${names}</span>` : t`${icon("tv")}<span>Waiting to sign in: ${names}</span>`
     : tvEmpty < 3
       ? t`${icon(relay ? "relay" : "tv")}<span>Nothing's waiting here yet. Is the TV or phone showing its code, on the same network as this ${DEVICE}?</span>`
       // ~20 s of nothing: an office's, café's or hotel's Wi-Fi often keeps its devices from reaching each other
       : relay
-        ? t`${icon("relay")}<span>Still nothing. Some Wi-Fi networks (offices, cafés, hotels) keep devices from reaching each other: put both on another network for a minute, such as a phone's hotspot. Or type the relay in by hand: its Deployment ID and Auth key, from Settings → VPN relay here, go in the same place there.</span>`
+        ? t`${icon("relay")}<span>Still nothing. Some Wi-Fi networks (offices, cafés, hotels) keep devices from reaching each other: put both on another network for a minute, such as a phone's hotspot. Or type the relay in by hand: its Deployment ID and Auth key, from Settings → Bridge & Relay here, go in the same place there.</span>`
         : t`${icon("tv")}<span>Still nothing. Some Wi-Fi networks (offices, cafés, hotels) keep devices from reaching each other: put both on another network for a minute, such as a phone's hotspot.</span>`;
   $("#tvsend-found").classList.toggle("warn", !tvs.length);
   clearTimeout(tvLooking);
@@ -1844,19 +1915,21 @@ function drawFound(tvs) {
 }
 const findTvs = () => act("tvFind").then(drawFound, () => drawFound([]));
 
-let sendMode = "signin"; // the dialog's: "signin" (Sign in a TV or phone), or "relay" (Settings → VPN relay → Send to a TV or phone)
-let sendRelay = true; // Sign in a TV or phone's "My VPN relay too", as last switched: on each time it opens
+let sendMode = "signin"; // the dialog's: "signin" (Sign in a TV or phone), or "relay" (Settings → Bridge & Relay → Send to a TV or phone)
+let sendRelay = true; // Sign in a TV or phone's "Bridge & Relay too", as last switched: on each time it opens
 
-/** Sign in a TV or phone's "My VPN relay too": shown when there's one here to send. */
+/** Sign in a TV or phone's "Bridge & Relay too": shown when there's either here to send. */
 function drawRelayToo() {
-  $("#tvsend-relay-wrap").hidden = sendMode === "relay" || !S.settings.relay;
+  $("#tvsend-relay-wrap").hidden = sendMode === "relay" || !(S.settings.relay || S.settings.bridge);
   $("#tvsend-relay").classList.toggle("on", sendRelay);
   $("#tvsend-relay").setAttribute("aria-checked", String(sendRelay));
+  // the bridge going along: the other device uses the same Worker, and its requests a day
+  $("#tvsend-bridge").hidden = !S.settings.bridge || (sendMode !== "relay" && !sendRelay);
 }
 
 /**
- * The "Sign in a TV or phone" dialog, for a computer waiting too (`mode` "relay": sends this device's relay to a TV
- * or phone instead).
+ * The "Sign in a TV or phone" dialog, for a computer waiting too (`mode` "relay": sends this device's bridge and relay
+ * to a TV or phone instead).
  */
 function tvSendOpen(mode = "signin") {
   sendMode = mode;
@@ -1864,9 +1937,9 @@ function tvSendOpen(mode = "signin") {
   const relay = mode === "relay";
   $("#tvsend-modal .box").classList.toggle("relay-send", relay);
   $("#tvsend-orb").innerHTML = icon(relay ? "relay" : "tv");
-  $("#tvsend-title").textContent = relay ? t`Send your VPN relay` : t`Sign in a TV or phone`;
+  $("#tvsend-title").textContent = relay ? t`Send your bridge and relay` : t`Sign in a TV or phone`;
   $("#tvsend-intro").textContent = relay
-    ? t`On the TV or phone, open Foxhole, then Settings → VPN relay → Get it: it shows a QR code and a 6-character code. Scan the QR code, or type the code.`
+    ? t`On the TV or phone, open Foxhole, then Settings → Bridge & Relay → Get them: it shows a QR code and a 6-character code. Scan the QR code, or type the code.`
     : t`Open Foxhole on the TV: it shows a QR code and a 6-character code. On a phone or computer, pick Sign in from another device, where it asks to sign in. Scan the QR code, or type the code.`;
   $("#tvsend-go").textContent = relay ? t`Send` : t`Sign in`;
   const accts = S.accounts.filter((a) => a.send);
@@ -1898,18 +1971,23 @@ async function tvSend(to) {
   const relay = sendMode === "relay";
   const btn = $("#tvsend-form button");
   btn.disabled = true;
-  tvNote("", relay ? t`Sending your VPN relay…` : t`Signing it in…`);
+  tvNote("", relay ? t`Sending your bridge and relay…` : t`Signing it in…`);
   try {
     const got = await act("tvSend", to, id || null, { relayOnly: relay, withRelay: sendRelay });
     if (!got.account) {
-      // what a TV waiting for one alone got: the relay's dialog, in its purple
-      $("#tvsend-title").textContent = t`Send your VPN relay`;
+      // what a TV waiting for them alone got: Bridge & Relay's dialog, in its purple
+      $("#tvsend-title").textContent = t`Send your bridge and relay`;
       $("#tvsend-modal .box").classList.add("relay-send");
       $("#tvsend-orb").innerHTML = icon("relay");
     }
-    tvNote("ok", !got.account ? t`${got.name} has your VPN relay now.` : got.relay ? t`${got.name} is signed in, with your VPN relay.` : t`${got.name} is signed in.`);
-    // Foxhole on your phone, under it: done with too, once the phone's signed in
-    setTimeout(() => (tvSendClose(), got.account && $("#phone-modal").classList.contains("on") && phoneClose()), 2500);
+    const both = got.bridge && got.relay;
+    tvNote("ok", (!got.account
+      ? both ? t`${got.name} has your bridge and VPN relay now.` : got.relay ? t`${got.name} has your VPN relay now.` : t`${got.name} has your bridge now.`
+      : both ? t`${got.name} is signed in, with your bridge and VPN relay.` : got.relay ? t`${got.name} is signed in, with your VPN relay.` : got.bridge ? t`${got.name} is signed in, with your bridge.` : t`${got.name} is signed in.`)
+      // an older Foxhole there took the relay (or the sign-in), and left the bridge
+      + (got.old ? ` ${t`Its Foxhole is older and left the bridge: update Foxhole there, then send again.`}` : ""));
+    // Foxhole on your phone, under it: done with too, once the phone's signed in (an older one's note: time to read it)
+    setTimeout(() => (tvSendClose(), got.account && $("#phone-modal").classList.contains("on") && phoneClose()), got.old ? 8000 : 2500);
   } catch (err) {
     tvNote("error", why(err));
   }
@@ -1997,10 +2075,16 @@ function renderPhone() {
   put($("#phone-new"), "hidden", seen);
   const card = S.phoneApp && !seen && kept("phoneCard") !== "closed" && S.auth.stage === "ready" && connectedDays().length >= PHONE_DAYS;
   for (const c of ["#c-phone", "#l-phone"]) put($(c), "hidden", !card); // the cards' or the Locations', by the window's width (style.css)
-  section("phonehint", [!!S.settings.relay], () => {
-    $("#phone-hint").textContent = t`The Android app, over the Wi-Fi from here: the phone needs no VPN to get it, and Foxhole here signs it in${S.settings.relay ? t`, with your VPN relay` : ""}.`;
+  section("phonehint", [!!S.settings.relay, !!S.settings.bridge], () => {
+    $("#phone-hint").textContent = t`The Android app, over the Wi-Fi from here: the phone needs no VPN to get it, and Foxhole here signs it in${waysWith()}.`;
   });
-  section("phone", [S.phone, S.net, S.accounts.map((a) => a.send), !!S.settings.relay], () => $("#phone-modal").classList.contains("on") && drawPhone());
+  section("phone", [S.phone, S.net, S.accounts.map((a) => a.send), !!S.settings.relay, !!S.settings.bridge], () => $("#phone-modal").classList.contains("on") && drawPhone());
+}
+
+/** What a sign-in sent from here brings along (controller.js tvSend): the bridge and relay set up here, in words. */
+function waysWith() {
+  const { relay, bridge } = S.settings;
+  return relay && bridge ? t`, with your bridge and VPN relay` : relay ? t`, with your VPN relay` : bridge ? t`, with your bridge` : "";
 }
 
 /** The dialog: the page's QR code for the phone's camera, the Android app's download here, then the phone signed in from here. */
@@ -2034,7 +2118,7 @@ function drawPhone() {
     ? `<svg class="tv-qr" viewBox="0 0 ${p.qr.size} ${p.qr.size}" role="img" aria-label="${esc(t`The QR code for your phone's camera`)}"><rect width="100%" height="100%" fill="#fff"/><path d="${p.qr.path}"/></svg>`
     : "";
   const send = S.accounts.some((x) => x.send); // an account here that can sign the phone in (controller.js tvSend)
-  const relay = S.settings.relay ? t`, with your VPN relay` : "";
+  const relay = waysWith();
   const steps = `<ol class="steps">${t`<li><span>Scan this QR code with your Android phone's camera, on the same Wi-Fi as this ${DEVICE}.</span></li>`}${t`<li><span>Download Foxhole on the phone and install it. It comes from this ${DEVICE}, so the phone needs no VPN to get it.</span></li>`}${send
     ? t`<li><span>Open Foxhole on the phone and tap <b>Sign in from another device</b>. Then sign it in from here${relay}.</span></li>`
     : t`<li><span>Open Foxhole on the phone and sign in to your Mozilla account there.</span></li>`}</ol>`;
@@ -2043,7 +2127,7 @@ function drawPhone() {
     ? t`<div class="tv-net warn">${icon("wifi")}<span>This ${DEVICE} isn't on a network: connect it to the Wi-Fi first.</span></div>`
     : t`<div class="tv-net">${on[0]}<span>This ${DEVICE} is on <b>${on[1]}</b> · ${on[2]}${on[3]}. The other device must be on it too.</span></div>`;
   // the app here: the newest, coming (by which way, how far), or why not; the page on the phone waits for it
-  const via = a.via === "vpn" ? t`through Firefox VPN` : a.via === "relay" ? t`through your relay` : a.via === "direct" ? t`directly` : "";
+  const via = a.via === "vpn" ? t`through Firefox VPN` : a.via === "bridge" ? t`through your bridge` : a.via === "relay" ? t`through your relay` : a.via === "direct" ? t`directly` : "";
   const coming = a.version == null ? t`Looking for the newest Foxhole for Android…`
     : a.progress == null ? t`Getting Foxhole ${esc(a.version)} for Android here…`
     : via ? t`Getting Foxhole ${esc(a.version)} for Android here ${via} · ${a.progress}%`
@@ -2345,16 +2429,32 @@ function renderPosts() {
   showPost(up);
 }
 
-// ── The relay's setup, step by step ────────────────────────────────────────────────────────
+// ── The relay's setup, step by step, or the bridge's ─────────────────────────────────────────
 
-const wz = { step: 0, shot: 0, key: "", id: "", setup: null }; // setup: the steps and the script's tokens (controller.relaySetup); shot: a step of several clicks' line shown
+// kind: "relay" or "bridge"; setup: the steps and the code's tokens (controller.js relaySetup, bridgeSetup), each kept
+// once asked; shot: a step of several clicks' line shown; id: the last step's input (the Deployment ID, the Worker's address)
+const wz = { kind: "relay", step: 0, shot: 0, key: "", id: "", setup: null, setups: {}, bridgeKey: null }; // bridgeKey: the bridge wizard's, kept till a bridge is kept with it
 
 /** A strong random key: 32 URL-safe characters, as relaysetup.ts newAuthKey(). */
 const newKey = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(24)))).replace(/\+/g, "-").replace(/\//g, "_");
 
-async function openWizard() {
-  wz.setup ??= await act("relaySetup");
-  Object.assign(wz, { step: 0, shot: 0, key: newKey(), id: "" });
+/**
+ * The setup step by step: the relay's (Google Apps Script), or with `kind` "bridge" the bridge's (a Cloudflare Worker).
+ * Each has a key made here, shown in its code and copied with it. The bridge's stays till a bridge is kept with it, so
+ * closed and opened again, the wizard still fits a Worker already deployed with its code.
+ */
+async function openWizard(kind = "relay") {
+  wz.kind = kind === "bridge" ? "bridge" : "relay";
+  wz.setup = wz.setups[wz.kind] ??= await act(wz.kind === "bridge" ? "bridgeSetup" : "relaySetup");
+  const key = wz.kind === "bridge" ? (wz.bridgeKey ??= newKey()) : newKey();
+  Object.assign(wz, { step: 0, shot: 0, key, id: "", update: wz.kind === "relay" && !!S.relayOld }); // update: in place of the relay whose script's older
+  const bridge = wz.kind === "bridge";
+  $("#wizard").classList.toggle("bridge", bridge); // in its card's colors (Manage): Cloudflare's orange, or Relay's purple
+  $("#wizard").classList.toggle("relay", !bridge);
+  $("#wizard").setAttribute("aria-label", bridge ? t`Set up your bridge` : t`Set up the VPN relay`);
+  $("#wz-badge").innerHTML = `<svg class="brand"><use href="#i-${bridge ? "cloudflare" : "google"}"/></svg>`;
+  $("#wz-title").textContent = bridge ? t`Set up your bridge` : t`Set up the VPN relay`;
+  $("#wz-sub").textContent = bridge ? t`A few minutes, free, on your own Cloudflare account.` : t`A few minutes, free, on your own Google account.`;
   drawWizard();
   $("#wizard").classList.add("on");
 }
@@ -2363,17 +2463,22 @@ const closeWizard = () => $("#wizard").classList.remove("on");
 /** The script, highlighted, a line to a row (numbered by CSS), the key marked where it goes. */
 function codeHtml() {
   let html = "";
+  const key = wz.key;
   for (const [kind, text] of wz.setup.tokens) {
     const keyed = text.includes(wz.setup.placeholder);
     html += text.split("\n").map((part) => {
       if (!part) return "";
-      const h = keyed ? esc(part).replace(wz.setup.placeholder, `<mark>${esc(wz.key)}</mark>`) : esc(part);
+      const h = keyed ? esc(part).replace(wz.setup.placeholder, `<mark>${esc(key)}</mark>`) : esc(part);
       return kind ? `<span class="${kind}">${h}</span>` : h;
     }).join("\n");
   }
   return html.split("\n").map((l) => `<span class="ln">${l}</span>`).join("");
 }
 const showKey = () => document.querySelectorAll("#wz-code mark").forEach((m) => (m.textContent = wz.key));
+/** The step with the key: the key (typed, or ↻ for a new one), and the code with it in, to copy. The relay's and the bridge's. */
+const keyAndCode = () => t`<div class="label">Your secret key</div>
+     <div class="input-row"><input id="wz-key" class="mono" value="${esc(wz.key)}" spellcheck="false" autocomplete="off" aria-label="Your secret key"><button class="mini big" type="button" id="wz-newkey" title="Make a new key">${icon("refresh")}</button></div>
+     <div class="code"><pre id="wz-code">${codeHtml()}</pre><button class="btn" type="button" id="wz-copy">${icon("copy")}Copy code</button></div>`;
 
 function drawWizard() {
   const { steps } = wz.setup;
@@ -2382,11 +2487,17 @@ function drawWizard() {
   const many = st.shots.length > 1; // a screenshot a line: Next goes through them
   $("#wz-stepper").innerHTML = steps.map((s, i) =>
     `<li class="${i < wz.step ? "done" : i === wz.step ? "on" : ""}"><span>${i < wz.step ? icon("check") : i + 1}</span>${esc(tr(s.short))}</li>`).join("");
-  const widget = [
+  const widget = wz.kind === "bridge" ? [
+    t`<div class="buttons"><button class="btn primary" data-open="cloudflare">${icon("external")}Open dash.cloudflare.com</button></div>` +
+      `<div class="hint">${t`Each connection is one of the Worker's 100,000 free requests a day. Cloudflare's terms don't allow a VPN or proxy on its services: the account is yours, and so is the call.`}</div>`,
+    "",
+    keyAndCode(),
+    `<input id="wz-id" class="mono" placeholder="https://photo-notes.your-account.workers.dev/YOUR_KEY" value="${esc(wz.id)}" spellcheck="false" autocomplete="off" aria-label="${t`The Worker's address`}">` +
+      `<div class="wz-acct" id="wz-acct" aria-live="polite"></div>` +
+      `<div class="hint">${t`Anyone who has your key, or this bridge's link, can browse any site through your Worker, on your Cloudflare account: keep both to yourself, and send the bridge only to devices you trust.`}</div>`,
+  ][wz.step] : [
     t`<div class="buttons"><button class="btn primary" data-open="gas">${icon("external")}Open script.google.com</button></div>`,
-    t`<div class="label">Your secret key</div>
-     <div class="input-row"><input id="wz-key" class="mono" value="${esc(wz.key)}" spellcheck="false" autocomplete="off" aria-label="Your secret key"><button class="mini big" type="button" id="wz-newkey" title="Make a new key">${icon("refresh")}</button></div>
-     <div class="code"><pre id="wz-code">${codeHtml()}</pre><button class="btn" type="button" id="wz-copy">${icon("copy")}Copy code</button></div>`,
+    keyAndCode(),
     "",
     "",
     `<input id="wz-id" class="mono" placeholder="${t`Paste the Deployment ID or web app URL`}" value="${esc(wz.id)}" spellcheck="false" autocomplete="off" aria-label="Deployment ID">`,
@@ -2394,19 +2505,41 @@ function drawWizard() {
   $("#wz-body").innerHTML = `<div class="wz-top">
       <div><h3>${wz.step + 1}. ${esc(tr(st.title))}</h3><ol class="steps${many ? " clicks" : ""}">${st.lines.map((l, i) =>
         `<li${many ? ` data-shot="${i}" class="${i === wz.shot ? "on" : i < wz.shot ? "done" : ""}"` : ""}><span>${esc(tr(l)).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>")}</span></li>`).join("")}</ol></div>
-      <figure class="wz-shot" title="${t`Click to enlarge`}"><img src="../dist/assets/relay/${st.shots[wz.shot]}" alt="${t`Step ${wz.step + 1}`}">${many ? t`<figcaption>${wz.shot + 1} of ${st.shots.length}</figcaption>` : ""}</figure>
+      <figure class="wz-shot" title="${t`Click to enlarge`}"><img src="../dist/assets/${wz.kind}/${st.shots[wz.shot]}" alt="${t`Step ${wz.step + 1}`}">${many ? t`<figcaption>${wz.shot + 1} of ${st.shots.length}</figcaption>` : ""}</figure>
     </div>${widget}`;
   $("#wz-body img").addEventListener("error", (e) => e.target.parentElement.remove()); // no screenshot for this step
   $("#wz-prev").disabled = wz.step === 0 && wz.shot === 0;
   $("#wz-next").innerHTML = last ? t`${icon("check")}Finish` : t`Next${icon("chevron")}`;
   $("#wz-note").textContent = "";
   $("#wz-key")?.addEventListener("input", (e) => {
-    e.target.value = e.target.value.replace(/[^\w-]/g, ""); // a plain JS string in the script: nothing to escape
+    e.target.value = e.target.value.replace(/[^\w-]/g, "").slice(0, 128); // a plain JS string in the code: nothing to escape; a bridge's link takes 128
     wz.key = e.target.value;
+    if (wz.kind === "bridge") wz.bridgeKey = wz.key;
     showKey();
   });
-  $("#wz-id")?.addEventListener("input", (e) => (wz.id = e.target.value));
+  $("#wz-id")?.addEventListener("input", (e) => ((wz.id = e.target.value), wzAccount()));
+  $("#wz-next").disabled = false;
+  wzAccount();
   $("#wz-id")?.focus();
+}
+
+/**
+ * The bridge's last step, as its address is typed: its Cloudflare account, shown; and on one a bridge kept is on
+ * already, why it won't do (as controller.js bridgeFinish refuses it, and Manage's table: its Workers share its day),
+ * the address lit red and Finish held back till it's on another.
+ */
+function wzAccount() {
+  const out = $("#wz-acct");
+  if (!out) return;
+  const f = wz.kind === "bridge" ? accountIn(wz.id) : null;
+  const host = (/^\s*(?:https?:\/\/)?([^/\s:?#]+)/i.exec(wz.id)?.[1] ?? "").toLowerCase();
+  const mate = f && (S.settings.bridges ?? []).find((b) => b.account === f.name && b.host.toLowerCase() !== host);
+  out.dataset.tone = mate ? "error" : "";
+  out.innerHTML = !f ? ""
+    : mate ? `${icon("close")}<span>${t`Your bridge ${esc(mate.host)} is on this Cloudflare account already, ${esc(f.name)}: its Workers share its 100,000 requests a day, so a second one there adds none. Sign in to Cloudflare with another account, and make this Worker there.`}</span>`
+    : `${icon("check")}<span>${t`Cloudflare account: ${`<mark>${esc(f.name)}</mark>`}`}</span>`;
+  $("#wz-id").classList.toggle("bad", !!mate);
+  $("#wz-next").disabled = !!mate;
 }
 
 /** As relaysetup.ts: a Deployment ID (alone, or in the web app's URL), or null; and a key the setup would make. */
@@ -2418,13 +2551,30 @@ const keyOk = (key) => /^[\w-]{16,}$/.test(key.trim());
 
 async function wizardNext() {
   const note = (text) => (($("#wz-note").textContent = text), replay($("#wz-note"), "shake"));
-  if (wz.step === 1 && !keyOk(wz.key)) return note(t`The key needs at least 16 letters, digits, - or _. Press ↻ for a new one.`);
+  const keyStep = wz.kind === "bridge" ? 2 : 1; // the step with the key and the code
+  if (wz.step === keyStep && !keyOk(wz.key)) return note(t`The key needs at least 16 letters, digits, - or _. Press ↻ for a new one.`);
   if (wz.shot < wz.setup.steps[wz.step].shots.length - 1) return void (wz.shot++, drawWizard());
   if (wz.step < wz.setup.steps.length - 1) return void (wz.step++, (wz.shot = 0), drawWizard());
+  if (wz.kind === "bridge") return bridgeFinish(note);
   const id = deploymentId(wz.id);
   if (!id) return note(wz.id.trim() ? t`That isn't a Deployment ID or web app URL: copy it again from Google.` : t`Paste the Deployment ID first.`);
-  if (await act("setRelay", id, wz.key, "wizard")) closeWizard(); // the controller tests it at once: its dialog says how it went
+  if (await act("setRelay", id, wz.key, wz.update ? "update" : "wizard")) closeWizard(); // the controller tests it at once: its dialog says how it went
   else note(t`Couldn't save it: see the note in Settings.`);
+}
+
+/** The bridge's last step: its address, the wizard's key put after it and the bridge asked (controller.js bridgeFinish); kept, it's done. */
+async function bridgeFinish(note) {
+  if (!wz.id.trim()) return note(t`Paste the Worker's address first.`);
+  const next = $("#wz-next");
+  if (next.disabled) return;
+  next.disabled = true;
+  $("#wz-note").dataset.tone = "";
+  $("#wz-note").textContent = t`Checking the bridge…`;
+  const r = await act("bridgeFinish", wz.id, wz.key).catch((err) => ({ why: why(err) }));
+  next.disabled = false;
+  $("#wz-note").dataset.tone = "error";
+  if (r === true) return void ((wz.bridgeKey = null), closeWizard()); // Settings says it's kept; another bridge, another key
+  note(tr(r.why));
 }
 
 /** Previous: the line before in a step of several clicks, else the step before (on its last line). */
@@ -2477,7 +2627,8 @@ fh.onLog((lines) => {
 // ── Events ─────────────────────────────────────────────────────────────────────────────────
 
 document.addEventListener("click", async (e) => {
-  const btn = e.target.closest("button, .link, #toast");
+  if (viaOpen && !e.target.closest(".via-menu, .via-pick")) viaMenu(false); // a click anywhere else closes the Relay row's menu
+  const btn = e.target.closest("button, .link, #toast, .relay-row");
   // an account's row (not its button): use it
   const row = !btn && e.target.closest("[data-use]");
   if (row && S) {
@@ -2511,6 +2662,12 @@ document.addEventListener("click", async (e) => {
     return btn.dataset.arg === undefined ? act(btn.dataset.act) : act(btn.dataset.act, btn.dataset.arg);
   }
   if (btn.dataset.open) return fh.open(btn.dataset.open);
+  if (btn.dataset.wtDel !== undefined) return waysRemove(btn); // Manage's tables: a bridge or relay removed
+  if (btn.dataset.wtUndo) return waysUndo(btn.dataset.wtUndo);
+  if (btn.dataset.checkRelay !== undefined) { // a relay's Check: as it's typed in its row, saved or not
+    const row = btn.closest(".wt-row");
+    return checkRelay(row.querySelector('[data-field="id"]').value, row.querySelector('[data-field="key"]').value);
+  }
   if (btn.hasAttribute("data-play")) return playVideo(btn); // a post's video
   if (btn.dataset.post) {
     const p = posts.find((x) => x.id === btn.dataset.post); // Settings → News: one of its posts
@@ -2520,6 +2677,8 @@ document.addEventListener("click", async (e) => {
     act("copy", btn.dataset.copy);
     return flash(btn, icon("check"));
   }
+  if (btn.classList.contains("via-pick")) return viaMenu(!viaOpen); // the Relay row's way
+  if (btn.dataset.relayVia) return pickVia(btn.dataset.relayVia);
   if (btn.dataset.code) {
     locationsClicked();
     closeSheet(); // a narrow window's Locations sheet: the orb behind it shows the connecting
@@ -2593,6 +2752,7 @@ document.addEventListener("click", async (e) => {
     case "copy-logs": return (await act("copyLogs")) && flash(btn, t`${icon("check")}Copied`);
     case "share": return act("setShare", !S.settings.share);
     case "smart-dns": return act("setSmartDns", !S.settings.smartDns);
+    case "relay-on": return act("setRelayOn", !S.settings.relayOn);
     case "autostart": return drawAutostart(await act("autostart", !btn.classList.contains("on")));
     case "probe": return act("setSmart", "ir", !S.split.probe); // save data: Iran's
     case "reveal": {
@@ -2600,19 +2760,16 @@ document.addEventListener("click", async (e) => {
       pw.type = pw.type === "password" ? "text" : "password";
       return;
     }
-    case "relay-reveal": {
-      const k = $("#relay-key");
-      k.type = k.type === "password" ? "text" : "password";
-      return;
-    }
-    case "relay-wizard": return openWizard();
+    case "ways-manage": return waysOpen();
+    case "ways-close": return waysClose();
+    case "way-cf": return openWizard("bridge");
+    case "way-gs": return openWizard();
     case "relay-send": return tvSendOpen("relay");
     case "tvsend-relay":
       sendRelay = !sendRelay;
       return drawRelayToo();
-    case "relay-check": return checkRelay();
     case "relaytest-ok": return act("closeRelayTest");
-    case "relaytest-again": return checkRelay(S.settings.relay?.deploymentId ?? "", "", S.relayTest?.via);
+    case "relaytest-again": return checkRelay(S.relayTest?.of ?? S.settings.relay?.deploymentId ?? "", "", S.relayTest?.via);
     case "relaytest-update":
       void act("closeRelayTest");
       return openWizard();
@@ -2621,9 +2778,10 @@ document.addEventListener("click", async (e) => {
     case "wz-next": return wizardNext();
     case "wz-newkey":
       $("#wz-key").value = wz.key = newKey();
+      if (wz.kind === "bridge") wz.bridgeKey = wz.key;
       return showKey();
     case "wz-copy":
-      act("copy", wz.setup.tokens.map((tk) => tk[1]).join("").replace(wz.setup.placeholder, wz.key));
+      act("copy", wz.setup.tokens.map((tk) => tk[1]).join("").replace(wz.setup.placeholder, wz.key)); // the code, its key in it
       return flash(btn, t`${icon("check")}Copied`);
     case "add-account": return addAccount();
     case "wifi-later": return $("#wifi-modal").classList.remove("on");
@@ -2695,7 +2853,7 @@ document.addEventListener("click", async (e) => {
     case "blocked-setup":
       $("#blocked-modal").classList.remove("on");
       return openWizard();
-    case "relay-intro": return $("#relay-modal").classList.add("on");
+    case "relay-intro": return goSetUp(relayWay()); // Relay's row, its way not set up: where it's set up
     case "relay-later": return $("#relay-modal").classList.remove("on");
     case "relay-setup":
       $("#relay-modal").classList.remove("on");
@@ -2736,48 +2894,366 @@ $("#login-form").addEventListener("submit", async (e) => {
   if (await act("setLogin", $("#username").value, $("#password").value)) flash(btn, t`${icon("check")}Saved`);
 });
 
-// The relay's fields save themselves when typing stops, once there's a Deployment ID and a key (typed, or else the saved
-// one: the window never gets that); the ID field left empty turns the relay off.
-let relayTimer = null;
-let keySaved = false; // the key field still shows the key it saved, having had focus: emptied once it's left
+// ── Bridge & Relay: Settings' summary, and Manage (#ways-modal): each way's card, and those kept, a table each ─────────
 
-/** Saves the relay's fields, then checks them. */
-async function saveRelay() {
-  clearTimeout(relayTimer);
-  relayTimer = null;
-  const id = $("#relay-id").value;
-  const field = $("#relay-key");
-  const key = field.value;
-  if (!(await act("setRelay", id, key))) return;
-  if (document.activeElement === field) keySaved = field.value === key;
-  else if (field.value === key) field.value = ""; // the key isn't kept in the window
-  // a new relay's tested by the controller as it's saved (controller.js setRelay): its answer comes under Check
-  relayInline = null;
+/** Settings' Bridge & Relay, in short: how many of each are kept and this device's requests through them today; what needs doing. */
+function drawWaysSum() {
+  const s = S.settings;
+  const bridges = s.bridges ?? []; // each { link, host, account, old, today, day, spent }
+  const relays = s.relays ?? []; // each { deploymentId, authKey, today, day, spent }
+  const on = !!s.relayOn;
+  const today = (list) => list.reduce((n, x) => n + (x.today || 0), 0).toLocaleString("en-US");
+  const row = (logo, name, line, lit) =>
+    `<svg class="brand"><use href="#i-${logo}"/></svg><div><b>${name}</b><span>${line}</span></div><span class="tier ${lit ? "on" : "off"}">${lit ? t`enabled` : t`disabled`}</span>`;
+  $("#ways-sum-bridge").innerHTML = row("cloudflare", t`Cloudflare Bridge`,
+    !bridges.length ? t`Not set up yet` : bridges.length === 1 ? t`1 Worker · ${today(bridges)} requests today` : t`${bridges.length} Workers · ${today(bridges)} requests today`, bridges.length > 0);
+  $("#ways-sum-relay").innerHTML = row("google", t`Google Relay`,
+    !relays.length ? t`Not set up yet` : !on ? t`Kept, and not used while Relay is off` : relays.length === 1 ? t`1 script · ${today(relays)} fetches today` : t`${relays.length} scripts · ${today(relays)} fetches today`, relays.length > 0 && on);
+  const old = bridges.find((x) => x.old);
+  const spent = bridges.length > 0 && bridges.every((x) => x.spent);
+  $("#ways-warn").textContent = old ? t`${old.host}'s Worker is an older one: update it in Manage.`
+    : S.relayOld ? t`Your Apps Script has older code: update it in Manage.`
+    : spent ? t`Your bridges' requests are used up for today: back at ${clock(Math.min(...bridges.map((x) => x.spent)))}.` : "";
 }
 
-for (const f of ["#relay-id", "#relay-key"])
-  $(f).addEventListener("input", () => {
-    relayHidden = S.relayTest?.id ?? 0;
-    relayInline = null;
-    renderRelayTest();
-    keySaved = false;
-    clearTimeout(relayTimer);
-    const ready = deploymentId($("#relay-id").value) && ($("#relay-key").value.trim() || S.settings.relay?.set);
-    relayTimer = ready ? setTimeout(saveRelay, 800) : null;
-  });
-$("#relay-id").addEventListener("blur", (e) => {
-  if (relayTimer) return void saveRelay(); // left before it saved: now
-  // left empty: the relay off (not when it's the window that's left, as to copy another ID)
-  if (!e.target.value.trim() && S.settings.relay && document.hasFocus()) void saveRelay();
-});
-$("#relay-key").addEventListener("blur", (e) => {
-  if (relayTimer) return void saveRelay(); // left before it saved: now
-  if (keySaved) e.target.value = "";
-  keySaved = false;
-});
+// Each table's own: what it shows (its lines as saved, when it was drawn), a save waiting for typing to stop (timer) or
+// under way (busy, again: another asked meanwhile), a row's removal being saved (removing), and the list before it (undo)
+const WT = { bridge: { shown: null, timer: 0, busy: false, again: false, removing: false, undo: null, said: 0 }, relay: { shown: null, timer: 0, busy: false, again: false, removing: false, undo: null, said: 0 } };
+const WAIT_MS = 900; // typing stopped this long: saved
 
-/** The relay's Check (relaymode.ts relayVerdict) of the ID and key in its fields, the answer beside the button. */
-async function checkRelay(id = $("#relay-id").value, key = $("#relay-key").value, via) {
+/** A table's lines as kept (controller.js setBridge, setRelays take them so): a bridge's link; a relay's ID, a space, its key. */
+const savedLines = (kind) => (kind === "bridge" ? (S.settings.bridges ?? []).map((x) => x.link) : (S.settings.relays ?? []).map((x) => `${x.deploymentId} ${x.authKey}`));
+
+/** Manage: opened from Settings, or at a way's card (goSetUp); each table drawn from what's kept. */
+let waysFrom = null; // what had the keyboard before Manage opened: it has it again once it's closed
+function waysOpen() {
+  for (const k of ["bridge", "relay"]) Object.assign(WT[k], { shown: null, undo: null }), waysSay(k, "");
+  drawn.delete("ways");
+  if (!$("#ways-modal").classList.contains("on")) waysFrom = document.activeElement;
+  $("#ways-modal").classList.add("on");
+  renderWays();
+  $("#way-cf").focus({ preventScroll: true });
+}
+/** Manage closed: what's typed and waiting is saved now. */
+function waysClose() {
+  for (const k of ["bridge", "relay"]) if (WT[k].timer) void waysSave(k);
+  $("#ways-modal").classList.remove("on");
+  if (waysFrom?.isConnected && waysFrom.offsetParent) waysFrom.focus({ preventScroll: true });
+  waysFrom = null;
+}
+
+/** An element's HTML, set only where it's another than it was set to (its HTML read back is the browser's, never the same text). */
+function setHtml(el, html) {
+  if (el.waysHtml === html) return;
+  el.waysHtml = html;
+  el.innerHTML = html;
+}
+
+/** Manage, while it's open: its cards, Relay's switch and certificate, and the tables (drawn anew only when idle). */
+function renderWays() {
+  if (!$("#ways-modal").classList.contains("on")) return;
+  const s = S.settings;
+  section("ways", [s.bridges, s.relays, s.relayOn, S.relayOld, S.caOk], () => {
+    const nb = s.bridges?.length ?? 0;
+    const nr = s.relays?.length ?? 0;
+    const points = (list) => list.map((p) => `<span>${icon("check")}<span>${p}</span></span>`).join("");
+    $("#way-cf-lead").textContent = t`A free Worker on your own Cloudflare account carries Firefox VPN to the locations this network blocks, and Mozilla's sign-in and Foxhole's updates where they're blocked.`;
+    $("#way-cf-points").innerHTML = points([t`All of Firefox VPN, for every app: no certificate`, t`Firefox VPN's connection stays encrypted through it`, t`100,000 free requests a day for each account`]);
+    $("#way-cf-go").innerHTML = (nb ? t`Set up another step by step` : t`Set up step by step`) + icon("chevron");
+    $("#way-gs-lead").textContent = t`A free Apps Script on your own Google account reaches Mozilla for Foxhole where neither Mozilla nor the bridge answers, or Mozilla refuses your country.`;
+    $("#way-gs-points").innerHTML = points([t`Web pages only, through Foxhole's own certificate`, t`Your script reads the pages it carries`, t`About 20,000 free fetches a day for each account`]);
+    $("#way-gs-go").innerHTML = (S.relayOld ? t`Update the script step by step` : nr ? t`Set up another step by step` : t`Set up step by step`) + icon("chevron");
+    // Relay's switch: off, the relays are kept and not used, and Relay isn't in Locations
+    const relayOn = !!s.relayOn;
+    const sw = $("#relay-on");
+    sw.classList.toggle("on", relayOn);
+    sw.setAttribute("aria-checked", String(relayOn));
+    $("#relay-about").innerHTML = (relayOn
+      ? t`<strong>On:</strong> Firefox VPN goes through it when neither Mozilla nor the bridge answers, or Mozilla refuses your country, and <b>Relay</b> is in Locations.`
+      : t`<strong>Off:</strong> your relays are kept, and not used. <b>Relay</b> isn't in Locations.`)
+      + ` ${t`Relay in Locations goes through your bridge's Worker or one of these scripts: pick which on its row.`}`;
+    $("#bridge-foot").innerHTML = `${t`This device's requests through each today. Cloudflare gives each account 100,000 a day, from midnight UTC: when one's are spent, Foxhole goes on with the next.`} ${t`Cloudflare's terms don't allow a VPN or proxy on its services: the account is yours, and so is the call.`}`;
+    $("#relay-foot").textContent = t`This device's fetches through each today. Google gives each account about 20,000 a day: when one's are used up, Foxhole goes on with the next.`;
+    // its certificate: for sites Relay opens here (Relay through Cloudflare too), or to remove it
+    $("#cert-group").hidden = !((nr || nb) && relayOn) && !S.caOk;
+    $("#cert-state").className = S.caOk ? "ok" : "warn";
+    $("#cert-state").textContent = S.caOk ? t`Trusted on this ${DEVICE}` : t`Not trusted yet: sites won't open through the relay`;
+    $("#cert-btn").textContent = S.caOk ? t`Remove` : t`Trust it`;
+    $("#cert-btn").classList.toggle("primary", !S.caOk);
+  });
+  for (const k of ["bridge", "relay"]) drawTable(k);
+}
+
+/**
+ * A table: drawn anew from what's kept when that changed since and it isn't being typed in or saved (the field typed in
+ * keeps its place and caret); else only each row's account, day and buttons, around what's typed.
+ */
+function drawTable(kind) {
+  const W = WT[kind];
+  const kept = savedLines(kind).join("\n");
+  if (W.shown !== kept && !W.timer && !W.busy) {
+    const box = $(`#${kind}-rows`);
+    const at = document.activeElement;
+    const was = box.contains(at) && at.tagName === "INPUT" ? { row: at.closest(".wt-row").dataset.row, field: at.dataset.field, from: at.selectionStart, to: at.selectionEnd, n: W.shown?.split("\n").filter(Boolean).length ?? 0 } : null;
+    // one more typed in the last row and found wrong (so not saved with the rest): it stays there, with why
+    const add = box.querySelector('.wt-row.add[data-why]:not([data-why=""])');
+    const waiting = add && { values: [...add.querySelectorAll("input")].map((i) => i.value), why: add.dataset.why };
+    box.innerHTML = kind === "bridge" ? bridgeRowsHtml() : relayRowsHtml();
+    W.shown = kept;
+    if (waiting) {
+      const row = box.querySelector(".wt-row.add");
+      row.querySelectorAll("input").forEach((i, n) => (i.value = waiting.values[n] ?? ""));
+      rowWhy(row, waiting.why);
+    }
+    if (was) {
+      // a link just added from the last row: the caret's in its own row now
+      const now = kept.split("\n").filter(Boolean).length;
+      const row = was.row === "add" && now > was.n ? String(now - 1) : was.row;
+      const el = box.querySelector(`.wt-row[data-row="${row}"] input[data-field="${was.field}"]`);
+      el?.focus();
+      if (el && was.from !== null) el.setSelectionRange(Math.min(was.from, el.value.length), Math.min(was.to, el.value.length));
+    }
+  }
+  fillRows(kind);
+}
+
+const TH = (cells) => `<div class="wt-row wt-th" role="row">${cells.map((c) => `<span role="columnheader">${c}</span>`).join("")}</div>`;
+const field = (name, value, label, placeholder = "") =>
+  `<input class="mono" data-field="${name}" value="${esc(value)}" placeholder="${esc(placeholder)}" aria-label="${esc(label)}" dir="ltr" spellcheck="false" autocomplete="off" autocapitalize="off">`;
+const delBtn = (i) => `<button class="mini wt-del" type="button" data-wt-del="${i}" title="${t`Remove`}" aria-label="${t`Remove`}">${icon("trash")}</button>`;
+
+/** The bridges: a link a row (its Cloudflare account and day beside it, filled by fillRows), then a row for one more. */
+function bridgeRowsHtml() {
+  const rows = (S.settings.bridges ?? []).map((b, i) =>
+    `<div class="wt-row" role="row" data-row="${i}" data-was="${esc(b.link)}"><span class="n" role="cell">${i + 1}</span>`
+      + `<span class="wt-cell wt-main" role="cell">${field("link", b.link, t`Bridge ${i + 1}'s link`)}</span>`
+      + `<span class="wt-cell wt-acct" role="cell"></span><span class="wt-cell wt-day" role="cell"></span><span class="wt-cell wt-acts" role="cell"></span><div class="wt-err" hidden></div></div>`);
+  return TH(["#", t`Worker's link`, t`Account`, t`Today`, ""])
+    + (rows.length ? rows.join("") : `<div class="wt-empty">${t`No bridges yet: set one up with Cloudflare Bridge above, or paste a link you have below.`}</div>`)
+    + `<div class="wt-row add" role="row" data-row="add"><span class="n" role="cell">${icon("plus")}</span>`
+    + `<span class="wt-cell wt-main" role="cell">${field("link", "", t`Another bridge's link`, t`Paste a bridge's link: https://<worker>.<account>.workers.dev/<key>`)}</span>`
+    + `<span class="wt-cell wt-acct" role="cell"></span><span class="wt-cell wt-day" role="cell"></span><span class="wt-cell wt-acts" role="cell"></span><div class="wt-err" hidden></div></div>`;
+}
+
+/** The relays: a Deployment ID and its auth key a row (its day beside them), then a row for one more. */
+function relayRowsHtml() {
+  const rows = (S.settings.relays ?? []).map((r, i) =>
+    `<div class="wt-row" role="row" data-row="${i}" data-was="${esc(`${r.deploymentId} ${r.authKey}`)}"><span class="n" role="cell">${i + 1}</span>`
+      + `<span class="wt-cell wt-main" role="cell">${field("id", r.deploymentId, t`Relay ${i + 1}'s Deployment ID`)}</span>`
+      + `<span class="wt-cell wt-key" role="cell">${field("key", r.authKey, t`Relay ${i + 1}'s auth key`)}</span>`
+      + `<span class="wt-cell wt-day" role="cell"></span><span class="wt-cell wt-acts" role="cell"></span><div class="wt-err" hidden></div></div>`);
+  return TH(["#", "Deployment ID", t`Auth key`, t`Today`, ""])
+    + (rows.length ? rows.join("") : `<div class="wt-empty">${t`No relays yet: set one up with Google Relay above, or type one you have below.`}</div>`)
+    + `<div class="wt-row add" role="row" data-row="add"><span class="n" role="cell">${icon("plus")}</span>`
+    + `<span class="wt-cell wt-main" role="cell">${field("id", "", t`Another relay's Deployment ID`, t`Deployment ID or web app URL`)}</span>`
+    + `<span class="wt-cell wt-key" role="cell">${field("key", "", t`Another relay's auth key`, t`Its auth key`)}</span>`
+    + `<span class="wt-cell wt-day" role="cell"></span><span class="wt-cell wt-acts" role="cell"></span><div class="wt-err" hidden></div></div>`;
+}
+
+/** A row's text as its table saves it: a link; a Deployment ID, a space, its key ("" for a row left empty). */
+function rowText(kind, row) {
+  const v = (f) => row.querySelector(`input[data-field="${f}"]`)?.value.trim() ?? "";
+  return kind === "bridge" ? v("link") : [v("id"), v("key")].filter(Boolean).join(" ");
+}
+
+/** The rows of a table with something in them, in order: the last one's (one more) only when typed in. */
+const filledRows = (kind) => [...$(`#${kind}-rows`).querySelectorAll(".wt-row:not(.wt-th)")].filter((r) => rowText(kind, r));
+
+/** Each row's account (a bridge's), its day as kept, and its buttons: from what's typed in it, and what's kept. */
+function fillRows(kind) {
+  const kept = kind === "bridge" ? S.settings.bridges ?? [] : S.settings.relays ?? [];
+  const keyOf = (x) => (kind === "bridge" ? x.link : `${x.deploymentId} ${x.authKey}`);
+  const mates = kind === "bridge" ? sameAccount() : null;
+  for (const row of $(`#${kind}-rows`).querySelectorAll(".wt-row:not(.wt-th)")) {
+    const text = rowText(kind, row);
+    const x = kept.find((k) => keyOf(k) === row.dataset.was);
+    const changed = row.dataset.row === "add" ? !!text : text !== row.dataset.was;
+    if (kind === "bridge") {
+      const f = accountIn(text);
+      const dup = !!f && mates.has(f.name);
+      setHtml(row.querySelector(".wt-acct"), f ? `<mark class="acct${dup ? " dup" : ""}">${esc(f.name)}</mark>` : text ? `<span class="none">${t`Not a workers.dev address`}</span>` : "");
+    }
+    const day = row.querySelector(".wt-day");
+    if (!x || changed) setHtml(day, row.dataset.row === "add" ? "" : `<span class="used">${t`Not saved yet`}</span>`);
+    else {
+      const part = Math.min(100, (x.today / x.day) * 100);
+      row.classList.toggle("low", !x.spent && part >= 80);
+      row.classList.toggle("spent", !!x.spent);
+      setHtml(day, (x.spent ? `<span class="used">${t`Spent today · back at ${clock(x.spent)}`}</span>`
+        : `<span class="used" title="${t`Since midnight UTC, from this device: other devices using it aren't counted here.`}">${t`${x.today.toLocaleString("en-US")} of ${x.day.toLocaleString("en-US")}`}</span>`)
+        + `<span class="bar"><i style="width:${x.spent ? 100 : part.toFixed(1)}%"></i></span>`);
+    }
+    if (row.dataset.row === "add") continue;
+    const i = row.dataset.row;
+    const more = kind === "bridge"
+      ? x?.old && !changed ? `<button class="mini-btn" type="button" data-act="bridgeCode" data-arg="${esc(x.host)}" data-copied>${icon("copy")}${t`Copy its code`}</button>` : ""
+      : `<button class="mini-btn" type="button" data-check-relay="${i}">${icon("plug")}${t`Check`}</button>`;
+    setHtml(row.querySelector(".wt-acts"), more + delBtn(i));
+    row.classList.toggle("old", kind === "bridge" && !!x?.old && !changed);
+  }
+}
+
+/** The Cloudflare accounts more than one row of the bridges' table is on, by what's typed in them. */
+function sameAccount() {
+  const seen = new Map();
+  for (const r of filledRows("bridge")) {
+    const f = accountIn(rowText("bridge", r));
+    if (f) seen.set(f.name, (seen.get(f.name) ?? 0) + 1);
+  }
+  return new Set([...seen].filter(([, n]) => n > 1).map(([name]) => name));
+}
+
+/**
+ * What's wrong with each row of a table, as the core would refuse it (controller.js setBridge, setRelays): `live`, as
+ * it's typed, only what can't become right by typing on (two on one Cloudflare account, the same relay twice); else
+ * all of it, once typing has stopped. Each said on its row; true where none is.
+ */
+function checkRows(kind, live = false) {
+  const rows = filledRows(kind);
+  const seen = new Map(); // a bridge's account, or a relay's script → its row's number
+  let ok = true;
+  for (const [i, row] of rows.entries()) {
+    const text = rowText(kind, row);
+    let why = "";
+    if (kind === "bridge") {
+      const f = accountIn(text);
+      if (f && seen.has(f.name)) why = t`On the same Cloudflare account as row ${seen.get(f.name)}, ${f.name}: its Workers share its 100,000 requests a day, so a second one there adds none. Make each bridge on another account.`;
+      else if (f) seen.set(f.name, i + 1);
+      if (!why && !live && !/^(?:https?:\/\/)?[^/\s]+\.[^/\s]+(?:\/[A-Za-z0-9_-]*)?\/?$/i.test(text)) why = t`That isn't a bridge's link: it's the Worker's address with its key after it.`;
+    } else {
+      const [idText = "", key = ""] = [row.querySelector('[data-field="id"]').value.trim(), row.querySelector('[data-field="key"]').value.trim()];
+      const id = deploymentId(idText);
+      if (id && seen.has(id)) why = t`The same relay as row ${seen.get(id)}: put each script in once.`;
+      else if (id) seen.set(id, i + 1);
+      if (!why && !live) why = !id ? t`That isn't a Deployment ID or web app URL: copy it again from Google.` : !key ? t`Type its auth key too.` : !keyOk(key) ? t`An auth key is 16 or more letters, digits, - or _, as in the script.` : "";
+    }
+    // typing on: a row's error from before it stopped stays till it's checked again, unless it was one of these
+    if (live && !why && row.dataset.why && row.dataset.live !== "1") continue;
+    rowWhy(row, why, live);
+    if (why) ok = false;
+  }
+  return ok;
+}
+
+/** A row's error said under it (and its fields lit red), or taken away. */
+function rowWhy(row, why, live = false) {
+  row.classList.toggle("bad", !!why);
+  row.dataset.why = why;
+  row.dataset.live = live && why ? "1" : "";
+  const err = row.querySelector(".wt-err");
+  err.hidden = !why;
+  err.textContent = why;
+}
+
+/** A table's word on its saving, by its head: under way, saved (for a few seconds), or removed with its Undo. */
+function waysSay(kind, what) {
+  const el = $(`#${kind}-saved`);
+  clearTimeout(WT[kind].said);
+  el.dataset.tone = what;
+  el.innerHTML = what === "busy" ? `<span class="spin"></span>${kind === "bridge" ? t`Checking and saving…` : t`Saving…`}`
+    : what === "saved" ? `${icon("check")}${t`Your changes are saved`}`
+    : what === "removed" ? `${icon("check")}${t`Removed`}<button class="wt-undo" type="button" data-wt-undo="${kind}">${t`Undo`}</button>`
+    : "";
+  if (what === "saved" || what === "removed") WT[kind].said = setTimeout(() => waysSay(kind, ""), what === "removed" ? 8000 : 3500);
+}
+
+/**
+ * A table saved as it's typed: what's in its rows, in their order, once each row kept is right (else each one wrong says
+ * why, and nothing's saved; one more, typed in the last row, waits there till it's right); the core asks a bridge that's
+ * new before keeping it, and tests a relay that's new (its answer under the table). A row it refuses says why. Saves
+ * asked for while one is under way make one more after it.
+ */
+async function waysSave(kind) {
+  const W = WT[kind];
+  clearTimeout(W.timer);
+  W.timer = 0;
+  if (W.busy) return void (W.again = true);
+  const removing = W.removing;
+  W.removing = false;
+  checkRows(kind);
+  const rows = filledRows(kind).filter((r) => !(r.dataset.row === "add" && r.dataset.why));
+  if (rows.some((r) => r.dataset.why)) return void (waysSay(kind, ""), fillRows(kind));
+  const text = rows.map((r) => rowText(kind, r)).join("\n");
+  if (text === savedLines(kind).join("\n")) return void (fillRows(kind), drawTable(kind)); // as kept: nothing to save
+  W.busy = true;
+  waysSay(kind, "busy");
+  if (kind === "relay") (relayHidden = S.relayTest?.id ?? 0), (relayInline = null), renderRelayTest(); // the answer of before isn't this one's
+  const r = await act(kind === "bridge" ? "setBridge" : "setRelays", text).catch((err) => ({ why: why(err) }));
+  W.busy = false;
+  if (r === true) waysSay(kind, removing ? "removed" : "saved");
+  else {
+    waysSay(kind, "");
+    const row = rows[(r?.line ?? 1) - 1] ?? rows[0];
+    if (row) rowWhy(row, tr(r?.why ?? S.settingsNote?.text ?? "Couldn't save."));
+  }
+  if (r !== true || !removing) W.undo = null; // Undo is for the removal just saved
+  if (W.again) return void ((W.again = false), waysSave(kind));
+  drawTable(kind);
+}
+
+/** A row's Remove: gone from its table, which is saved at once; Undo, by its word, puts the list back as it was. */
+function waysRemove(btn) {
+  const row = btn.closest(".wt-row");
+  const kind = row.closest("#bridge-rows") ? "bridge" : "relay";
+  WT[kind].undo = savedLines(kind).join("\n");
+  WT[kind].removing = true;
+  row.classList.add("leaving");
+  setTimeout(() => {
+    row.remove();
+    void waysSave(kind);
+  }, still() ? 0 : 220);
+}
+async function waysUndo(kind) {
+  const W = WT[kind];
+  if (W.undo === null || W.busy) return;
+  const text = W.undo;
+  W.undo = null;
+  W.busy = true;
+  waysSay(kind, "busy");
+  const r = await act(kind === "bridge" ? "setBridge" : "setRelays", text).catch(() => false);
+  W.busy = false;
+  W.shown = null; // drawn again from what's kept
+  waysSay(kind, r === true ? "saved" : "");
+  drawTable(kind);
+}
+
+// typed in a table: what can't become right said at once, the rest once typing stops; saved then, or as the field's left
+$("#ways-modal").addEventListener("input", (e) => {
+  const row = e.target.closest?.(".wt-row");
+  if (!row || e.target.tagName !== "INPUT") return;
+  const kind = row.closest("#bridge-rows") ? "bridge" : "relay";
+  if (row.dataset.live !== "1") rowWhy(row, ""); // what was wrong with it is checked again when typing stops
+  checkRows(kind, true);
+  fillRows(kind);
+  waysSay(kind, "");
+  clearTimeout(WT[kind].timer);
+  WT[kind].timer = setTimeout(() => waysSave(kind), WAIT_MS);
+});
+$("#ways-modal").addEventListener("focusout", (e) => {
+  const row = e.target.closest?.(".wt-row");
+  if (!row || e.target.tagName !== "INPUT" || row.contains(e.relatedTarget)) return; // to the row's other field: not left yet
+  const kind = row.closest("#bridge-rows") ? "bridge" : "relay";
+  if (WT[kind].timer) void waysSave(kind);
+});
+$("#ways-modal").addEventListener("keydown", (e) => {
+  const row = e.target.closest?.(".wt-row");
+  if (e.key !== "Enter" || !row || e.target.tagName !== "INPUT") return;
+  e.preventDefault();
+  void waysSave(row.closest("#bridge-rows") ? "bridge" : "relay");
+});
+$("#ways-modal").addEventListener("click", (e) => e.target === e.currentTarget && waysClose()); // around its box
+
+/** The Cloudflare account in a bridge's link (or a Worker's address alone), with where it is in it; null for another address. */
+function accountIn(line) {
+  const m = /^(\s*(?:https?:\/\/)?[^./\s]+\.)([^./\s]+)(\.workers\.dev)(?=[/:\s]|$)/i.exec(line);
+  return m ? { at: m[1].length, name: m[2].toLowerCase(), len: m[2].length } : null;
+}
+
+/** The time `ms` is, here: "03:30", as the window's clock reads it. */
+const clock = (ms) => new Date(ms).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+
+/** The relay's Check (relaymode.ts relayVerdict) of an ID and key, the answer under its table in Manage. */
+async function checkRelay(id, key, via) {
   relayInline = null;
   relayHidden = 0;
   const v = await act("checkRelay", id, key, via).catch((err) => ({ tone: "error", text: why(err) }));
@@ -2795,6 +3271,15 @@ $("#pw-form").addEventListener("submit", (e) => {
 $("#search").addEventListener("input", () => S && renderList());
 
 document.addEventListener("keydown", (e) => {
+  // the Relay row is a div (its dropdown's a button in it): Enter and Space click it as a button's do
+  if ((e.key === "Enter" || e.key === " ") && e.target.classList?.contains("relay-row")) return void (e.preventDefault(), e.target.click());
+  if (viaOpen && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+    const opts = [...document.querySelectorAll(".relay-row .via-opt")];
+    const at = opts.indexOf(document.activeElement);
+    e.preventDefault();
+    return void opts[(at + (e.key === "ArrowDown" ? 1 : opts.length - 1)) % opts.length]?.focus();
+  }
+  if (e.key === "Escape" && viaOpen) return void (viaMenu(false), $(".relay-row .via-pick")?.focus());
   if (e.key === "Escape") {
     if (S?.pw) return void act("cancelPassword");
     if (S?.trustAsk) return void act("dismissTrust");
@@ -2818,6 +3303,7 @@ document.addEventListener("keydown", (e) => {
     if ($("#count-modal").classList.contains("on")) return $("#count-modal").classList.remove("on");
     if ($("#add-modal").classList.contains("on")) return $("#add-modal").classList.remove("on");
     if ($("#low-modal").classList.contains("on")) return $("#low-modal").classList.remove("on");
+    if ($("#ways-modal").classList.contains("on")) return waysClose(); // under the dialogs it opens
     if (pickerOn()) return closePicker();
     if (postOpen) return closePost(); // one of the news: under any other dialog, over its list
     if (openSheet) return closeSheet();

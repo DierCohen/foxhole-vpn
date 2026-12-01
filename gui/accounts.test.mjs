@@ -2,7 +2,8 @@
 // session is kept); another one is added. Sessions are made up: Mozilla turns them down, which changes nothing here.
 // Then a sign-in another device sends (tvAccept): one here already, its sign-in good, stays as it is (its sender's
 // told; an alert says so, with the relay that came with it); one whose sign-in has ended is replaced, and signed out;
-// a new one is added, and in use. Then signing out: the account in use disconnected first, and an alert says so.
+// a new one is added, and in use, with a bridge and a relay switched off as they were there; and Bridge & Relay's Send
+// sends both, Relay's switch as it's here. Then signing out: the account in use disconnected first, and an alert says so.
 import assert from "node:assert";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -74,7 +75,7 @@ else {
   // u2's sign-in has ended: the sent one takes its place, and the old one's signed out
   w = await waiting();
   alive.add(tok("e"));
-  assert.deepEqual(await sendToTv(w.tv, { code: w.code }, { account: { uid: "u2", email: "two@example.com", refreshToken: tok("e") } }, "Phone"), { account: true, relay: false });
+  assert.deepEqual(await sendToTv(w.tv, { code: w.code }, { account: { uid: "u2", email: "two@example.com", refreshToken: tok("e") } }, "Phone"), { account: true, relay: false, bridge: false });
   assert.equal(c.state().notice.title, "Signed in");
   assert.deepEqual(loadAccounts().own.find((x) => x.uid === "u2"), { uid: "u2", email: "two@example.com", refreshToken: tok("e") }, "in its place");
   assert.equal(loadAccounts().current, "u2");
@@ -83,7 +84,7 @@ else {
 
   // a new one: added, and in use
   w = await waiting();
-  assert.deepEqual(await sendToTv(w.tv, { code: w.code }, { account: { uid: "u3", email: "three@example.com", refreshToken: tok("d") } }, "Phone"), { account: true, relay: false });
+  assert.deepEqual(await sendToTv(w.tv, { code: w.code }, { account: { uid: "u3", email: "three@example.com", refreshToken: tok("d") } }, "Phone"), { account: true, relay: false, bridge: false });
   assert.match(c.state().notice.text, /You're signed in with three@example\.com, sent from Phone, and it's the account in use now\./);
   assert.deepEqual(c.state().accounts.map((a) => a.email), ["Me@Example.com", "two@example.com", "three@example.com"]);
   assert.equal(loadAccounts().current, "u3");
@@ -92,9 +93,34 @@ else {
   // account server turns the relay away): taken all the same, and in use with it (auth.ts RefreshAuth)
   w = await waiting();
   const first = { token: "first", expires: Date.now() + 3600_000 };
-  assert.deepEqual(await sendToTv(w.tv, { code: w.code }, { account: { uid: "u4", email: "four@example.com", refreshToken: tok("9"), access: first } }, "Phone"), { account: true, relay: false });
+  assert.deepEqual(await sendToTv(w.tv, { code: w.code }, { account: { uid: "u4", email: "four@example.com", refreshToken: tok("9"), access: first } }, "Phone"), { account: true, relay: false, bridge: false });
   assert.match(c.state().notice.text, /You're signed in with four@example\.com, sent from Phone/);
   assert.equal(loadAccounts().current, "u4");
+
+  // with a bridge and a relay switched off there: both saved, Relay's switch kept off (no relay test then), in use
+  // (the bridge's a closed port here: asked, nothing answers, nothing leaves this computer)
+  w = await waiting();
+  const bridge = "https://127.0.0.1:9/" + "b".repeat(32);
+  alive.add(tok("f"));
+  const both = { account: { uid: "u5", email: "five@example.com", refreshToken: tok("f") }, relay, relayOn: false, bridge };
+  assert.deepEqual(await sendToTv(w.tv, { code: w.code }, both, "Phone"), { account: true, relay: true, bridge: true });
+  assert.match(c.state().notice.text, /You're signed in with five@example\.com, sent from Phone, with its bridge and VPN relay, and it's the account in use now\./);
+  assert.equal(loadSettings().bridge, bridge, "the bridge saved");
+  assert.equal(loadSettings().relayOn, false, "Relay switched off, as it was there");
+  assert.equal(c.state().settings.relayOn, false);
+  assert.equal(c.state().relayTest, null, "a relay that's off isn't tested");
+
+  // Bridge & Relay → Send to a TV or phone: to a phone waiting for them alone (by its QR code's link), both, and
+  // Relay's switch as it's here; one with an older Foxhole, a bridge alone isn't sent to (it takes a relay only)
+  const { waitForSignIn } = await import("./dist/tvpair.js");
+  const took = [];
+  const phone = await waitForSignIn({ name: "Phone", want: "relay", host: () => "127.0.0.1", port: 47597, accept: async (a) => void took.push(a), changed: () => {} });
+  assert.deepEqual(await c.tvSend({ link: phone.waiting().link }, null, { relayOnly: true }), { name: "Phone", account: false, relay: true, bridge: true, old: false });
+  assert.deepEqual(took.pop(), { account: null, relay, relayOn: false, bridge, moreRelays: [], moreBridges: [] }, "both, the switch as it's here");
+  await c.setRelay("", "");
+  assert.deepEqual(await c.tvSend({ link: phone.waiting().link }, null, { relayOnly: true }), { name: "Phone", account: false, relay: false, bridge: true, old: false });
+  assert.deepEqual(took.pop(), { account: null, relay: null, relayOn: null, bridge, moreRelays: [], moreBridges: [] }, "the bridge alone");
+  phone.stop();
 }
 
 // ── Signing out (Settings → Accounts, its button): the account in use is disconnected first, while it's still the one

@@ -16,8 +16,11 @@ const split = {
   smart: true,
 };
 const mine = { ...DEFAULTS, relay, split };
+const bridge = "https://foxhole-bridge.someone.workers.dev/" + "b".repeat(32);
 
-// there and back: sites, not apps; the relay only when asked for
+const z = (o) => shareLink(deflateRawSync(typeof o === "string" ? o : JSON.stringify(o)).toString("base64url"));
+
+// there and back: sites, not apps; the bridge and relay only when asked for
 const data = shareData(mine, false);
 assert.deepEqual(parseShared(shareLink(data)), { split: { ...split, rules: [split.rules[0], split.rules[2]] } }, "sites only, no relay");
 const both = shareData(mine, true);
@@ -25,13 +28,19 @@ assert.deepEqual(parseShared(shareLink(both)).relay, relay);
 assert.deepEqual(parseShared(`http://192.168.1.5:47534/#${both}`), parseShared(shareLink(both)), "the page's link");
 assert.deepEqual(parseShared(` ${both.slice(0, 20)}\n${both.slice(20)} `), parseShared(both), "its data alone, broken into lines");
 assert.equal(shareData(DEFAULTS, true), null, "nothing to share");
-assert.deepEqual(parseShared(shareData({ ...DEFAULTS, relay }, true)), { relay }, "the relay alone");
+assert.deepEqual(parseShared(shareData({ ...DEFAULTS, relay }, true)), { relay, relayOn: true }, "the relay alone, with Relay's switch");
+// Bridge & Relay: the bridge with the relay, Relay's switch as it's here (none set: on, as the relay is saved), or the bridge alone
+assert.deepEqual(parseShared(shareData({ ...DEFAULTS, relay, relayOn: false, bridge }, true)), { relay, relayOn: false, bridge }, "both, Relay switched off");
+assert.deepEqual(parseShared(shareData({ ...DEFAULTS, bridge }, true)), { bridge }, "the bridge alone");
+assert.equal(shareData({ ...DEFAULTS, bridge }, false), null, "nor without Bridge & Relay too");
+assert.deepEqual(parseShared(z({ relay, bridge: "http://example.com/" + "b".repeat(32) })), { relay }, "a link that isn't a bridge's isn't taken");
+assert.deepEqual(parseShared(z({ relay, relayOn: "no" })), { relay }, "nor a switch that isn't one");
+assert.deepEqual(parseShared(z({ bridge, relayOn: false })), { bridge }, "nor a switch without a relay");
 const length = shareLink(shareData({ ...mine, split: { ...split, rules: Array.from({ length: 20 }, (_, i) => ({ match: `site${i}.example.com`, via: "direct" })) } }, true)).length;
 assert.ok(length < 700, `20 sites and the relay in a short link (${length})`);
 
 // not a link
 for (const bad of ["", "hello", "foxhole://settings?d=", "foxhole://settings?d=%%%", shareLink(Buffer.from("not deflated").toString("base64url"))]) assert.equal(parseShared(bad), null, bad);
-const z = (o) => shareLink(deflateRawSync(typeof o === "string" ? o : JSON.stringify(o)).toString("base64url"));
 assert.equal(parseShared(z({ relay: { deploymentId: "x", authKey: 5 } })), null, "a relay that can't be one");
 assert.equal(parseShared(z({ relay: { deploymentId: "short", authKey: "k".repeat(32) } })), null, "an ID the setup wouldn't take");
 assert.equal(parseShared(z({ relay: { deploymentId: relay.deploymentId + "/../x", authKey: "k".repeat(32) } })), null, "nor one that leaves its path");
@@ -57,6 +66,14 @@ assert.equal(importPlan(mine, { split: { ...theirs.split, push: true } }).split.
 assert.equal(importPlan({ ...mine, split: { ...mine.split, push: true } }, theirs).split.push, true, "mine kept");
 assert.deepEqual(plan.what, ["VPN relay AKfycbxa…D4Zz, in place of yours", "Split tunneling: Save data, 2 sites"]);
 assert.deepEqual(importPlan(mine, { relay }).what, ["VPN relay AKfycbxa…D4Zz, yours already"]);
+// Bridge & Relay's: Relay's switch as it was there (an older Foxhole's link has none: on), the bridge in place of mine
+assert.equal(importPlan(mine, { relay }).relayOn, true, "an older link's relay: on");
+const off = importPlan({ ...mine, bridge: "https://other.workers.dev/" + "c".repeat(32) }, { relay, relayOn: false, bridge });
+assert.equal(off.relayOn, false);
+assert.equal(off.bridge, bridge);
+assert.deepEqual(off.what, ["Bridge foxhole-bridge.someone.workers.dev, in place of yours", "VPN relay AKfycbxa…D4Zz, yours already", "Relay switched off, as on the other device"]);
+assert.deepEqual(importPlan({ ...DEFAULTS, bridge }, { bridge }).what, ["Bridge foxhole-bridge.someone.workers.dev, yours already"]);
+assert.deepEqual(sharedWhat({ bridge }), ["Bridge foxhole-bridge.someone.workers.dev"], "the host alone: never its key");
 assert.equal(importPlan(mine, { relay }).split, undefined, "no split tunneling: mine as it is");
 assert.deepEqual(importPlan(DEFAULTS, { split: { default: "direct", rules: [{ match: "x.com", via: "vpn" }] } }).what, ["Split tunneling: only the sites listed use the VPN, 1 site"]);
 assert.deepEqual(sharedWhat({ split: { ...split, rules: [split.rules[0]] } }), ["Split tunneling: Iranian sites direct, 1 site"], "the sharer's own view");

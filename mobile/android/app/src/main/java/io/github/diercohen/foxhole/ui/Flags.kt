@@ -3,7 +3,7 @@ package io.github.diercohen.foxhole.ui
 
 import io.github.diercohen.foxhole.R
 
-/** The locations with a flag (res/drawable/flag_<code>.xml), by their code; the rest show their code. */
+/** The locations with a flag (res/drawable/flag_<code>.xml; Firefox's pick's logo a picture, drawable-nodpi), by their code; the rest show their code. */
 val FLAGS: Map<String, Int> = mapOf(
   "AR" to R.drawable.flag_ar,
   "AT" to R.drawable.flag_at,
@@ -21,6 +21,7 @@ val FLAGS: Map<String, Int> = mapOf(
   "FR" to R.drawable.flag_fr,
   "GB" to R.drawable.flag_gb,
   "GH" to R.drawable.flag_gh,
+  "HK" to R.drawable.flag_hk,
   "IE" to R.drawable.flag_ie,
   "IR" to R.drawable.flag_ir,
   "IT" to R.drawable.flag_it,
@@ -28,6 +29,7 @@ val FLAGS: Map<String, Int> = mapOf(
   "KR" to R.drawable.flag_kr,
   "MX" to R.drawable.flag_mx,
   "MY" to R.drawable.flag_my,
+  "NEAREST" to R.drawable.flag_nearest,
   "NL" to R.drawable.flag_nl,
   "NO" to R.drawable.flag_no,
   "NZ" to R.drawable.flag_nz,

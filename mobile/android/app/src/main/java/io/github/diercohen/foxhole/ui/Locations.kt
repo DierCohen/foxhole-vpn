@@ -94,17 +94,20 @@ fun ColumnScope.Locations(s: State, nav: Nav) {
   val p = LocalPalette.current
   val screen = LocalScreen.current
   val q = nav.search.trim().lowercase()
-  // the relay first, set up or not; none on a TV (its apps don't trust relay mode's certificate: controller.js NO_RELAY)
+  // Relay, where its switch is on (Settings → Bridge & Relay), set up or not; none on a TV (its apps don't trust relay
+  // mode's certificate: controller.js NO_RELAY)
   val relay = if (screen.tv) null
   else s.countries.firstOrNull { it.code == RELAY }?.let { Spot(it.code, it.name, it.en, it.locked, it.available) }
-    ?: Spot(RELAY, w.t("Relay"), "Relay", locked = false, available = false, intro = true)
+    ?: if (s.settings.relayOn) Spot(RELAY, w.t("Relay"), "Relay", locked = false, available = false, intro = true) else null
   val count = s.countries.count { it.code != RELAY && it.code != FASTEST }
-  // then "Fastest here" (the core sends it after the relay), then the countries
-  val all = listOfNotNull(relay) + s.countries.filter { it.code != RELAY }.map { Spot(it.code, it.name, it.en, it.locked, it.available, here = it.here, to = it.to) }
+  // "Fastest here" first, then the relay after "Firefox's pick" (app.js renderList: Firefox VPN's own ways first), then the countries
+  val spots = s.countries.filter { it.code != RELAY }.map { Spot(it.code, it.name, it.en, it.locked, it.available, here = it.here, to = it.to) }
+  val heads = spots.filter { it.code == FASTEST } + (if (relay != null) spots.filter { it.code == NEAREST } + relay else emptyList())
+  val all = heads + spots.filter { it !in heads }
   val focus = LocalFocusManager.current
   val shown = all.filter { q.isEmpty() || it.name.lowercase().contains(q) || it.en.lowercase().contains(q) || it.code.lowercase() == q }
-  // the line goes under the last of the relay and "Fastest here" shown, when countries follow
-  val lastHead = shown.indexOfLast { it.code == RELAY || it.code == FASTEST }
+  // the line goes under the last of "Fastest here", "Firefox's pick" and the relay (when they're at the top) shown, when countries follow
+  val lastHead = shown.indexOfLast { it in heads }
   Column(
     Modifier.weight(1f).fillMaxWidth().windowInsetsPadding(WindowInsets.ime)
       .then(if (screen.phone) Modifier.padding(start = 8.dp, end = 8.dp, top = 18.dp, bottom = 10.dp) else Modifier.padding(start = 14.dp, end = 14.dp, top = 22.dp, bottom = 14.dp)),
@@ -281,7 +284,7 @@ private fun LocRow(c: Spot, s: State, onClick: () -> Unit) {
           when {
             c.intro -> AnnotatedString(w.t("Not set up yet"))
             relay -> AnnotatedString(w.t("via Google · your Apps Script"))
-            else -> codeLine(c.code, here, blocked, w, p.ink3, p.ink4)
+            else -> codeLine(if (c.code == NEAREST) w.t("No fixed country") else c.code, here, blocked, w, p.ink3, p.ink4)
           },
           Modifier.padding(top = 1.dp),
           style = baseText().css(11f, color = p.ink3, spacing = if (LocalType.current.rtl) 0f else 0.08f), maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -300,6 +303,7 @@ private fun LocRow(c: Spot, s: State, onClick: () -> Unit) {
 /** Soft red: a location blocked here, and none answering (style.css .here.no, #loc-count.none). */
 /** What says a location is blocked here: its row, the Locations' head, the home screen's Location card (Home.kt). */
 internal val BlockedText = Color(0xFFFF8A99)
+internal val BridgeText = Color(0xFF45B6FF) // the window's --sky: a location that answers only through the user's bridge
 
 /**
  * A country's code, then how quickly it answers here, or that it doesn't, or that it's being looked at (app.js rowHtml's
@@ -317,6 +321,10 @@ private fun codeLine(code: String, here: Here?, blocked: Boolean, w: Words, ink3
   append("\u2068")
   withStyle(SpanStyle(color = ink4, letterSpacing = 0.em)) { append(" · ") }
   withStyle(SpanStyle(color = color, letterSpacing = 0.02.em)) { append(said) }
+  if (here?.ok == true && here.bridge) { // only through the user's bridge (style.css .here.bridged)
+    withStyle(SpanStyle(color = ink4, letterSpacing = 0.em)) { append(" · ") }
+    withStyle(SpanStyle(color = BridgeText, letterSpacing = 0.02.em)) { append(w.t("bridge")) }
+  }
   append("\u2069")
 }
 

@@ -13,9 +13,11 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync } from "node:fs";
 import dns from "node:dns";
-import { dialFirst, fetchPass, fetchUsage, mozillaFetch, pinGuardian, useDial, useDirect, useRelay, useTunnel, GuardianBlocked, GuardianError } from "../dist/guardian.js";
+import { dialFirst, fetchPass, fetchUsage, mozillaFetch, pinGuardian, useBridgeTo, useDial, useDirect, useRelay, useTunnel, GuardianBlocked, GuardianError } from "../dist/guardian.js";
 import { fetchServerList } from "../dist/serverlist.js";
+process.env.HOME = mkdtempSync(path.join(os.tmpdir(), "foxhole-vpn-home-")); // the relay's day counts (usage.ts) not in the user's home
 
+useBridgeTo(async () => null); // the bridge this computer's own settings may have: these tests set theirs
 setTimeout(() => {
   console.error("FAIL - test timed out");
   process.exit(1);
@@ -124,6 +126,29 @@ assert.ok(Date.now() - t0 >= 5_900, "after its 6 s");
 silent.close();
 useTunnel(null);
 
+// Where vpn.mozilla.org doesn't connect, the user's bridge (bridge.ts) before the relay: TLS to its name on it, the call as
+// it was, not relayed. A 451 through the bridge too (its Worker's region refused) goes on to the relay
+{
+  const guardianPort = port;
+  port = 1; // directly: nothing answers
+  const asked = [];
+  useBridgeTo(async (host) => (host === "vpn.mozilla.org" ? async (h, p) => (asked.push(`${h}:${p}`), net.connect(guardianPort, "127.0.0.1")) : null));
+  const r = relayed.length;
+  assert.strictEqual((await fetchUsage("good")).remaining, 40n, "the usage, through the bridge");
+  assert.deepStrictEqual(asked, ["vpn.mozilla.org:443"]);
+  assert.deepStrictEqual(seen.at(-1), { sni: "vpn.mozilla.org", host: "vpn.mozilla.org", auth: "Bearer good" }, "the hostname's TLS, on the bridge");
+  assert.strictEqual(relayed.length, r, "not relayed");
+  await fetchPass("region");
+  assert.strictEqual(relayed.length, r + 1, "a 451 through the bridge too: the relay");
+  useRelay(null);
+  await assert.rejects(fetchPass("region"), (err) => err instanceof GuardianBlocked && err.region, "and with no relay, what's needed");
+  useBridgeTo(async () => async () => Promise.reject(new Error("the bridge doesn't answer")));
+  await assert.rejects(fetchUsage("good"), (err) => !(err instanceof GuardianBlocked) && err.message === "can't reach vpn.mozilla.org", "a bridge that fails, and no relay: as with none (here Google doesn't answer either: offline)");
+  useRelay({ url: `http://127.0.0.1:${relayServer.address().port}/exec`, key: "k" });
+  port = guardianPort;
+  useBridgeTo(async () => null);
+}
+
 // Mozilla's other hosts directly (mozillaFetch): every address of the host dialled at once, the request on the first
 // whose TLS handshake to the host's name is done: localhost's ::1 takes the TCP connection and says nothing after (as
 // the filter answers some of Fastly's addresses itself), 127.0.0.1 answers. The first TCP one would be ::1's, and hang
@@ -165,6 +190,22 @@ useTunnel(async () => Promise.reject(new Error("the VPN's server refused the pas
 await mozillaFetch(fxaUrl, { method: "POST", headers: {}, body: "{}" });
 assert.strictEqual(relayed.length, before2 + 2, "a tunnel that fails: the usual way");
 useTunnel(null);
+// a host that doesn't connect: the user's bridge before the relay, TLS to its name on it, the request as it was; one
+// that fails, the relay after it
+{
+  const asked = [];
+  useBridgeTo(async () => async (h, p) => (asked.push(`${h}:${p}`), net.connect(port, "127.0.0.1")));
+  const r = relayed.length;
+  const viaBridge = await mozillaFetch(fxaUrl, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+  assert.deepStrictEqual(await viaBridge.json(), { method: "POST", type: "application/json", body: "{}" }, "through the bridge");
+  assert.deepStrictEqual(asked, ["api.accounts.firefox.com:443"]);
+  assert.deepStrictEqual(seen.at(-1), { sni: "api.accounts.firefox.com", host: "api.accounts.firefox.com", auth: undefined }, "the host's TLS and name, on the bridge");
+  assert.strictEqual(relayed.length, r, "not relayed");
+  useBridgeTo(async () => async () => Promise.reject(new Error("the bridge doesn't answer")));
+  assert.strictEqual((await mozillaFetch(fxaUrl, { method: "POST", headers: {}, body: "{}" })).status, 200);
+  assert.strictEqual(relayed.length, r + 1, "a bridge that fails: the relay");
+  useBridgeTo(async () => null);
+}
 useRelay(null);
 await assert.rejects(
   mozillaFetch("https://firefox.settings.services.mozilla.com/v1/records"),
@@ -184,7 +225,9 @@ await assert.rejects(fetchServerList(undefined, false), listBlocked, "the doctor
 globalThis.fetch = plainFetch;
 
 relayServer.close();
+relayServer.closeAllConnections(); // the relay's keep-alive ones: they'd keep the test running for their idle 5 s
 guardian.close();
+guardian.closeAllConnections();
 port = 1; // nothing listens there
 await assert.rejects(
   fetchPass("good"),

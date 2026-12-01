@@ -2,7 +2,7 @@
 import net from "node:net";
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { fetchServerList } from "./serverlist.js";
+import { fetchServerList, NEAREST_CODE } from "./serverlist.js";
 import { findAccount, openBrowser, FULL_DISK_ACCESS, type AccountState, type ProfileAccessError } from "./profile.js";
 import { FirefoxAuth, StaticAuth, type Authenticator, type FxaError } from "./auth.js";
 import { FIREFOX, authFor, loadAccounts, peekFirefox, saveAccounts, withFirefox, withOwn, without } from "./accounts.js";
@@ -19,7 +19,8 @@ import { useSplit, splitSummary, type Split } from "./split.js";
 import { useBlocker, blockerOf, refreshBlocker } from "./blocker.js";
 import { useYoutube } from "./youtube.js";
 import { runGlobal, directPriv, isPrivileged, dialHost, staleCleanupScript, parseDefaultRoute } from "./global.js";
-import { loadSettings, proxyHost, loginFor, type Settings } from "./settings.js";
+import { loadSettings, saveSettings, proxyHost, loginFor, type Settings } from "./settings.js";
+import { askBridge, bridgeHost, bridgeKey, bridgeWorker, newBridgeKey, parseBridge, BRIDGE_VERSION } from "./bridge.js";
 import { restoreWindows, serveElevated, HELPER_CMD } from "./global-win32.js";
 import { planMacRestore, parseRouteGet } from "./global-darwin.js";
 import { freePort } from "./restore.js";
@@ -320,11 +321,12 @@ async function cmdCountries() {
   const list = await fetchServerList();
   const free = list.filter((c) => !c.locked);
   console.log(bold(`\n${list.length} countries (${free.length} on the free tier):\n`));
+  const wide = Math.max(...list.map((c) => c.code.length)); // "Firefox's pick"'s code is a word, NEAREST (serverlist.ts)
   for (const c of list) {
     const name = countryName(c.code, c.name);
     const tier = c.locked ? dim("paid") : green("free");
     const status = c.available ? "" : red(" (no servers)");
-    console.log(`  ${flag(c.code)}  ${c.code}  ${name.padEnd(22)} ${tier}${status}`);
+    console.log(`  ${flag(c.code)}  ${c.code.padEnd(wide)}  ${name.padEnd(22)} ${tier}${status}`);
   }
   console.log();
 }
@@ -544,6 +546,21 @@ async function fromDevice(): Promise<boolean> {
   }
 }
 
+/** Which servers answer on this network, as this run has heard: "fastest"'s look, and a location's doors' (selectHere). */
+const here = new ServerCheck(() => {});
+
+/**
+ * `country`'s server for `conn`: of its several (its doors: serverlist.ts), one that answers on this network, looked for
+ * now where "fastest"'s look hasn't heard one; with none known to, one by chance, as before. Null (no --country):
+ * Firefox's recommended, its nearest place, which is the "Firefox's pick" location: the catch-all's own server or another of
+ * its addresses, where this network drops that one; the catch-all by its name when there's no list.
+ */
+async function selectHere(conn: Connection, country: Awaited<ReturnType<typeof findCountry>>) {
+  const to = country ?? (await fetchServerList().catch(() => [])).find((c) => c.code === NEAREST_CODE) ?? null;
+  if (to) await here.sure(to);
+  return conn.selectServer(to, undefined, (s) => here.answers(s));
+}
+
 /**
  * `--country`'s location: its code, or "fastest" (the apps' "Fastest here"): the quickest of them that answers on this
  * network, looked at now (servercheck.ts). None answering, that's said, and it ends.
@@ -551,13 +568,102 @@ async function fromDevice(): Promise<boolean> {
 async function pickCountry(code: string): Promise<Awaited<ReturnType<typeof findCountry>>> {
   if (code.toUpperCase() !== FASTEST_CODE) return findCountry(code);
   console.error(dim("finding the quickest location here…"));
-  const pick = await new ServerCheck(() => {}).quickest(await fetchServerList());
+  const pick = await here.quickest(await fetchServerList());
   if (!pick) {
-    console.error(red("none of Firefox VPN's locations answer on this network") + dim(" · a relay gets through: run foxhole, then s for Settings → VPN relay"));
+    console.error(red("none of Firefox VPN's locations answer on this network") + dim(" · a relay gets through: run foxhole, then s for Settings → Bridge & Relay"));
     process.exit(1);
   }
   console.error(dim(`the quickest here: ${countryName(pick.code, pick.name)}`));
   return pick;
+}
+
+/**
+ * `foxhole bridge`: the user's bridge (bridge.ts), a Cloudflare Worker of their own that carries the VPN's connection
+ * to the servers this network drops, and Mozilla's and GitHub's hosts where they're blocked. Alone: whether one's kept
+ * (asked whether it answers, and whether its Worker is an older one), and how one's made. `new`: the Worker's code to
+ * paste, a key made for it put in (the code on stdout, to copy or keep; what to do with it beside it). `update`: the
+ * code with the kept link's own key, to paste over its Worker's old code: the link stays. A link: checked, and kept in
+ * the settings, which the apps read as they start. `off`: forgotten.
+ */
+async function cmdBridge() {
+  const what = process.argv.slice(2).filter((a) => a !== "--verbose")[1];
+  const settings = loadSettings();
+  const terms = dim("Cloudflare's terms don't allow a VPN or proxy on its services: the account is yours, and so is the call.");
+  if (what === "new") {
+    const key = newBridgeKey();
+    process.stdout.write(bridgeWorker(key));
+    console.error(
+      [
+        "",
+        bold("Your bridge's code is above") + dim(" (foxhole bridge new > worker.js keeps it in a file)."),
+        "1. dash.cloudflare.com → Workers & Pages → Create → Start with Hello World → Deploy",
+        "2. Edit code: paste this over what's there → Deploy",
+        `3. foxhole bridge https://${under("<the worker's name>.<yours>")}.workers.dev/${key}`,
+        terms,
+      ].join("\n"),
+    );
+    return;
+  }
+  if (what === "update") {
+    if (!settings.bridge) {
+      console.error(red("There's no bridge to update") + dim(": foxhole bridge new makes one"));
+      process.exit(1);
+    }
+    process.stdout.write(bridgeWorker(bridgeKey(settings.bridge)));
+    console.error(
+      [
+        "",
+        bold("Your bridge's new code is above") + dim(`, with its own key: ${bridgeHost(settings.bridge)}'s link stays the same.`),
+        "1. dash.cloudflare.com → Workers & Pages → your bridge's Worker → Edit code",
+        "2. Paste this over what's there → Deploy",
+        "3. foxhole bridge: it says whether it's the new one",
+      ].join("\n"),
+    );
+    return;
+  }
+  if (what === "off") {
+    const { bridge: _, ...rest } = settings;
+    saveSettings(rest);
+    return void console.log(settings.bridge ? "The bridge is forgotten." : "There was no bridge.");
+  }
+  if (!what) {
+    if (!settings.bridge) console.log(`${dim("○")} No bridge.`);
+    else {
+      const a = await askBridge(settings.bridge);
+      console.log(
+        !a.ok ? `${yellow("●")} A bridge is kept: ${bridgeHost(settings.bridge)}${dim(` · but ${a.why}`)}`
+        : a.version < BRIDGE_VERSION ? `${yellow("●")} A bridge is kept, and answers: ${bridgeHost(settings.bridge)}${dim(" · its Worker is an older one: foxhole bridge update")}`
+        : `${green("●")} A bridge is kept, and answers: ${bridgeHost(settings.bridge)}`,
+      );
+    }
+    console.log(
+      dim(
+        [
+          "A bridge is a Cloudflare Worker of your own that carries the VPN's connection to the locations",
+          "this network blocks, and Mozilla's sign-in and Foxhole's updates where they're blocked: Foxhole",
+          "uses it only for those. Each connection is one of its 100,000 requests a day.",
+          "  foxhole bridge new      its code to paste, and the three steps",
+          "  foxhole bridge update   its new code, with its own key, to paste over the old",
+          "  foxhole bridge <link>   keep it (checked first)",
+          "  foxhole bridge off      forget it",
+        ].join("\n"),
+      ),
+    );
+    return;
+  }
+  const link = parseBridge(what);
+  if (!link) {
+    console.error(red("That isn't a bridge's link") + dim(": https://<the worker's name>.<yours>.workers.dev/<its key>"));
+    process.exit(1);
+  }
+  const a = await askBridge(link);
+  if (!a.ok) {
+    console.error(red(`Not kept: ${a.why}`));
+    process.exit(1);
+  }
+  saveSettings({ ...settings, bridge: link });
+  console.log(green(`The bridge answers, and is kept: ${bridgeHost(link)}`) + dim(" · Foxhole uses it where something this network blocks doesn't answer (restart the app if it's open)"));
+  if (a.version < BRIDGE_VERSION) console.log(yellow("Its Worker is an older one") + dim(": foxhole bridge update gives its new code, and Mozilla's sign-in and Foxhole's updates go through it too"));
 }
 
 async function cmdProxy() {
@@ -574,7 +680,7 @@ async function cmdProxy() {
     console.error(red(`Unknown country code: ${code}`));
     process.exit(1);
   }
-  const server = await conn.selectServer(country);
+  const server = await selectHere(conn, country);
   if (auth instanceof StaticAuth) noteTokenTtl();
   const where = country ? `${flag(country.code)} ${countryName(country.code, country.name)}` : "recommended";
   const settings = loadSettings();
@@ -585,7 +691,7 @@ async function cmdProxy() {
   const handle = await startProxy(conn, host, port, (address) => loginFor(settings, address));
   console.log(green(`\nProxy on ${bold(`${host}:${handle.port}`)} (SOCKS5 and HTTP)  →  ${where}`));
   splitNote(settings.split);
-  console.log(dim(`upstream ${server.hostname}:${server.port}`));
+  console.log(dim(`upstream ${server.hostname}${server.at ? ` at ${server.at}` : ""}:${server.port}`));
   if (host === "0.0.0.0") {
     // listening on all addresses: other devices use this computer's LAN address
     console.log(`Other devices on this network: ${bold(cyan(`${lanIp() ?? "this computer's IP"}:${handle.port}`))}`);
@@ -633,7 +739,7 @@ async function cmdGlobal() {
     console.error(red(`Unknown country code: ${code}`));
     process.exit(1);
   }
-  await conn.selectServer(country);
+  await selectHere(conn, country);
   await notice();
   const settings = loadSettings();
   useSplit(() => settings.split); // the rules set in the TUI's Split tunneling popup
@@ -718,10 +824,15 @@ ${bold("Commands:")}
   login                Sign in to the Firefox browser (its VPN needs it)
   proxy [--country XX] [--port N] [--host H]
                        Run a local SOCKS5 + HTTP proxy through the VPN
-                       (--country fastest: the quickest that answers on this network)
+                       (--country fastest: the quickest that answers on this network;
+                        nearest: Firefox's pick, the place Firefox VPN chooses)
   global [--country XX] [--force]
                        Route ALL system traffic through the VPN
                        (${WIN ? "Administrator" : "asks for your password once, for the network helper"})
+  bridge [new|update|<link>|off]
+                       Your own Cloudflare Worker that carries the VPN to the locations
+                       this network blocks, and Mozilla and updates where they're blocked:
+                       its code to paste (new, or over the old), keep its link, forget it
   restore [--port N]   Put the network back as before Foxhole (routes, DNS, tun2socks)
                        and free the proxy's port, stopping a Foxhole that holds it
                        (${WIN ? "Administrator" : "asks for your password"})
@@ -803,6 +914,9 @@ async function main() {
       break;
     case "restore":
       await cmdRestore();
+      break;
+    case "bridge":
+      await cmdBridge();
       break;
     case "help":
     case "--help":

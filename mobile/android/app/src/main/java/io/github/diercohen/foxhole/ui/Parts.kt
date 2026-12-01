@@ -216,7 +216,9 @@ fun Flag(code: String?, size: Dp = 36.dp, active: Boolean = false, modifier: Mod
       code == FASTEST -> Ico(R.drawable.ic_bolt, size = size * 0.53f, tint = Color(0xFF08100D))
       res == null -> CssText(code.orEmpty(), style = baseText().css(12f * size.value / 36f, 800, p.ink2, spacing = 0.04f))
       else -> {
-        Image(painterResource(res), null, Modifier.fillMaxSize().graphicsLayer { scaleX = 1.04f; scaleY = 1.04f })
+        // "Firefox's pick" has Firefox's logo (flag_nearest.png): not zoomed in as a flag is, which would cut its rim
+        val zoom = if (code == NEAREST) 1f else 1.04f
+        Image(painterResource(res), null, Modifier.fillMaxSize().graphicsLayer { scaleX = zoom; scaleY = zoom })
         // light from the top left, shade underneath, a bright rim
         Box(
           Modifier.fillMaxSize()
@@ -235,6 +237,9 @@ const val RELAY = "RELAY"
 
 /** "Fastest here" (src/servercheck.ts FASTEST_CODE): whichever location answers here quickest, picked as it connects. */
 const val FASTEST = "FASTEST"
+
+/** "Firefox's pick" (src/serverlist.ts NEAREST_CODE): wherever Firefox VPN's network sends you from here. A location as the countries are. */
+const val NEAREST = "NEAREST"
 
 /** A small flag inside a line of text (style.css .flag-i), 1.2 of the text's height. */
 @Composable

@@ -35,8 +35,9 @@ export const EMOJI = process.env.FOXHOLE_EMOJI ? process.env.FOXHOLE_EMOJI !== "
 /** e where the TUI shows emoji (EMOJI), else alt. */
 export const emoji = (e: string, alt = "") => (EMOJI ? e : alt);
 
-/** ISO 3166-1 alpha-2 → regional-indicator flag emoji. */
+/** ISO 3166-1 alpha-2 → regional-indicator flag emoji; "Firefox's pick" (serverlist.ts NEAREST_CODE), no country's: a globe. */
 export function flag(code: string): string {
+  if (code === "NEAREST") return "🌐";
   if (code.length !== 2) return "  ";
   const A = 0x1f1e6;
   return String.fromCodePoint(A + (code.charCodeAt(0) - 65), A + (code.charCodeAt(1) - 65));
@@ -50,8 +51,8 @@ const displayNames =
 /** Friendly country name for a code, falling back to the given name. */
 export function countryName(code: string, fallback: string): string {
   try {
-    // Fedora's Node has a minimal ICU: no names, so it echoes the code back
-    const name = displayNames?.of(code);
+    // Fedora's Node has a minimal ICU: no names, so it echoes the code back. Hong Kong's is "Hong Kong SAR China" there
+    const name = displayNames?.of(code)?.replace(/ SAR China$/, "");
     return name && name !== code ? name : fallback;
   } catch {
     return fallback;

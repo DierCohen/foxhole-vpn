@@ -60,7 +60,7 @@ data class Usage(
 @Immutable data class Country(val code: String, val name: String, val en: String, val locked: Boolean, val available: Boolean, val here: Here? = null, val to: String? = null)
 
 /** Whether a location's servers answer here: "ok" (`ms`: its quickest's, 0 when a connect heard it, not a look), "blocked", "checking". */
-@Immutable data class Here(val s: String, val ms: Int = 0) {
+@Immutable data class Here(val s: String, val ms: Int = 0, val bridge: Boolean = false) { // bridge: it answers only through the user's bridge (src/bridge.ts)
   val ok: Boolean get() = s == "ok"
   val blocked: Boolean get() = s == "blocked"
   val checking: Boolean get() = s == "checking"
@@ -129,6 +129,9 @@ data class Settings(
   val relay: Relay?,
   val lang: String?,
   val sort: String = "speed", // how the Locations are listed (controller.js setSort): "speed" (the default), "free" or "name"
+  val bridge: String? = null, // the user's bridge (src/bridge.ts): its Worker's name, never its link; null: none
+  val bridgeOld: Boolean = false, // its Worker's code older than this Foxhole's (controller.js #askBridge): to update
+  val relayOn: Boolean = false, // Relay's switch (Settings → Bridge & Relay), as it's in force (httprelay.ts relayEnabled)
 )
 
 @Immutable data class ShareTg(val link: String, val qr: Qr?)
@@ -175,6 +178,7 @@ data class RelayTest(
   val closed: Boolean,
   val unsaved: Boolean,
   val old: Boolean,
+  val bridge: Boolean = false, // a bridge came with it (controller.js #tvAccept)
 )
 
 /** A run of the update's notes, as GitHub set it (update.ts Span). */
@@ -374,7 +378,7 @@ data class State(
         countries = o.optJSONArray("countries").map { c ->
           Country(
             c.optString("code"), c.optString("name"), c.optString("name"), c.optBoolean("locked"), c.optBoolean("available"),
-            c.obj("here")?.let { h -> Here(h.optString("s"), h.optInt("ms")) }, c.str("to"),
+            c.obj("here")?.let { h -> Here(h.optString("s"), h.optInt("ms"), h.optBoolean("bridge")) }, c.str("to"),
           )
         },
         servers = o.obj("servers")?.let {
@@ -416,6 +420,9 @@ data class State(
         settings = Settings(
           st.optBoolean("share"), st.optInt("port", 1080), st.optString("username"), st.optString("password"),
           st.obj("relay")?.let { Relay(it.optString("deploymentId"), it.optBoolean("set")) }, st.str("lang"), st.str("sort") ?: "speed",
+          st.obj("bridge")?.optString("host")?.takeIf { it.isNotEmpty() },
+          st.obj("bridge")?.optBoolean("old") ?: false,
+          st.optBoolean("relayOn"),
         ),
         lanIp = o.str("lanIp"),
         shareTg = o.obj("shareTg")?.let { ShareTg(it.optString("link"), Qr.of(it.obj("qr"))) },
@@ -448,7 +455,7 @@ data class State(
         relayTest = o.obj("relayTest")?.let { r ->
           RelayTest(
             r.optInt("id"), r.str("via"), r.str("from"), r.optJSONArray("steps").map { RelayStep(it.optString("text"), it.str("tone")) },
-            r.str("tone"), r.optString("title"), r.optString("text"), r.optBoolean("closed"), r.optBoolean("unsaved"), r.optBoolean("old"),
+            r.str("tone"), r.optString("title"), r.optString("text"), r.optBoolean("closed"), r.optBoolean("unsaved"), r.optBoolean("old"), r.optBoolean("bridge"),
           )
         },
         relayOld = o.optBoolean("relayOld"),

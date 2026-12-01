@@ -13,22 +13,108 @@
 // HtmlService wraps that reply in a bootstrap page that calls goog.script.init("<JS-escaped JSON>", …) whose
 // userHtml field is our envelope; parseEnvelope() unwraps it.
 import { gunzipSync } from "node:zlib";
-import type { Settings } from "./settings.js";
+import { relaysOf, type Relay, type Settings } from "./settings.js";
+import { count, isSpent, markSpent } from "./usage.js";
 
-/** A configured relay: the Apps Script /exec endpoint and its shared secret. */
+/**
+ * A configured relay: the Apps Script /exec endpoint and its shared secret; `spares`, the user's others, in their
+ * order, which its calls go on to once its day is used up (withSpares).
+ */
 export interface RelayConfig {
   url: string;
   key: string;
+  spares?: RelayConfig[];
+}
+
+/** A relay in the day's counts (usage.ts): by its Deployment ID, which shows in Settings, not its key. Pure. */
+export const relayWay = (r: Pick<RelayConfig, "url">): string => `gs:${/\/macros\/s\/([^/]+)/.exec(r.url)?.[1] ?? r.url}`;
+
+/** Google's fetches a day for a consumer account's scripts: each request a relay makes for Foxhole is one. */
+export const RELAY_DAY = 20_000;
+
+/**
+ * Whether `msg`, a relay call's failure, is Google's quota used up: for the day ("Service invoked too many times for
+ * one day", or the day's bandwidth), or for now ("…in a short time"). Pure.
+ */
+export const quotaSpent = (msg: string): "day" | "now" | null =>
+  /invoked too many times for one day|bandwidth quota exceeded|quota.*(day|daily)/i.test(msg) ? "day" : /invoked too many times|quota/i.test(msg) ? "now" : null;
+
+// Google doesn't say when an account's day starts again (24 hours from... its own count): one used up is tried again an
+// hour on, and one too busy for now, a minute on
+const SPENT_FOR = { day: 60 * 60_000, now: 60_000 };
+
+/** The relays a call through `relay` goes to, in turn: it, then its spares, those used up left out (unless all are). */
+export function relaysFor(relay: RelayConfig): RelayConfig[] {
+  const { spares = [], ...first } = relay;
+  const all = [first, ...spares];
+  const left = all.filter((r) => !isSpent(relayWay(r)));
+  return left.length ? left : all.slice(0, 1);
+}
+
+/**
+ * `call` with `relay`, or where its quota's used up, with the next of its spares, and so on (relaysFor): one that
+ * answers so is left out a while (SPENT_FOR), and the last's answer is the call's. Each answer of a script's, of `n`
+ * fetches, is counted against its day (usage.ts); a call that doesn't reach Google isn't.
+ */
+export async function withSpares<T>(relay: RelayConfig, n: number, call: (r: RelayConfig) => Promise<T>): Promise<T> {
+  const list = relaysFor(relay);
+  for (let i = 0; ; i++) {
+    try {
+      const out = await call(list[i]);
+      count(relayWay(list[i]), n);
+      return out;
+    } catch (err) {
+      const msg = (err as Error).message;
+      const spent = quotaSpent(msg);
+      if (!spent) {
+        if (/^relay:/.test(msg)) count(relayWay(list[i]), n); // the script's own answer: it ran
+        throw err;
+      }
+      markSpent(relayWay(list[i]), Date.now() + SPENT_FOR[spent]);
+      if (i + 1 >= list.length) throw err;
+    }
+  }
 }
 
 /** The web-app endpoint for an Apps Script deployment id. */
 export const relayUrl = (deploymentId: string): string => `https://script.google.com/macros/s/${deploymentId}/exec`;
 
-/** The relay from the FOXHOLE_RELAY_ID / FOXHOLE_RELAY_KEY env vars or the saved settings; null when not set up. */
-export function loadRelay(settings?: Pick<Settings, "relay"> | null): RelayConfig | null {
-  const id = process.env.FOXHOLE_RELAY_ID?.trim() || settings?.relay?.deploymentId;
-  const key = process.env.FOXHOLE_RELAY_KEY?.trim() || settings?.relay?.authKey;
-  return id && key ? { url: relayUrl(id), key } : null;
+/**
+ * Whether Relay's switch is on (Settings → Bridge & Relay): as it was set; else on for a relay saved before there was a
+ * switch, so nothing changes for those who had one, and off for none. Pure.
+ */
+export const relayEnabled = (s?: Pick<Settings, "relay" | "relayOn"> | null): boolean => s?.relayOn ?? !!s?.relay;
+
+/**
+ * Which way the Relay row goes: the one picked on it (settings.relayVia) while that one's set up; else the one that is,
+ * Cloudflare (the bridge's Worker) where both are; with neither, the one picked, Cloudflare where none is. `google`: an
+ * Apps Script relay saved; `bridge`: a bridge kept. Pure.
+ */
+export function relayVia(picked: Settings["relayVia"], google: boolean, bridge: boolean): "cloudflare" | "google" {
+  if (picked === "google" && google) return "google";
+  if (picked === "cloudflare" && bridge) return "cloudflare";
+  if (bridge) return "cloudflare";
+  if (google) return "google";
+  return picked ?? "cloudflare";
+}
+
+/** A relay as Settings keeps it, to call. Pure. */
+export const relayConfig = (r: Relay): RelayConfig => ({ url: relayUrl(r.deploymentId), key: r.authKey });
+
+/**
+ * The relay in use: the FOXHOLE_RELAY_ID / FOXHOLE_RELAY_KEY env vars' (both: whatever the switch), or the saved
+ * settings' first while Relay's switch is on, the others its spares; null when not set up, or switched off.
+ */
+export function loadRelay(settings?: Pick<Settings, "relay" | "moreRelays" | "relayOn"> | null): RelayConfig | null {
+  const envId = process.env.FOXHOLE_RELAY_ID?.trim();
+  const envKey = process.env.FOXHOLE_RELAY_KEY?.trim();
+  if (envId && envKey) return { url: relayUrl(envId), key: envKey };
+  if (!relayEnabled(settings)) return null;
+  const id = envId || settings?.relay?.deploymentId;
+  const key = envKey || settings?.relay?.authKey;
+  if (!id || !key) return null;
+  const spares = settings ? relaysOf(settings).slice(1).map(relayConfig) : [];
+  return { url: relayUrl(id), key, ...(spares.length && { spares }) };
 }
 
 const tryJson = (s: string): Record<string, unknown> | null => {
@@ -97,9 +183,19 @@ export function envelopeResponse(env: Envelope): Response {
 
 /**
  * Relays one request through the Apps Script and returns the target's response. Throws only when the relay itself
- * fails (network, wrong key, quota); a target HTTP error (401, 429, …) comes back as a normal non-ok Response.
+ * fails (network, wrong key, quota); a target HTTP error (401, 429, …) comes back as a normal non-ok Response. With its
+ * quota used up, the request goes through the relay's spares (withSpares).
  */
-export async function relayRequest(
+export function relayRequest(
+  relay: RelayConfig,
+  req: { method: string; url: string; headers?: Record<string, string>; body?: string; contentType?: string },
+  signal?: AbortSignal,
+): Promise<Response> {
+  return withSpares(relay, 1, (r) => relayOne(r, req, signal));
+}
+
+/** relayRequest through `relay` alone. */
+async function relayOne(
   relay: RelayConfig,
   req: { method: string; url: string; headers?: Record<string, string>; body?: string; contentType?: string },
   signal?: AbortSignal,

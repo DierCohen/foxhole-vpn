@@ -17,7 +17,7 @@ import { randomBytes } from "node:crypto";
 import { basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startDnsForwarder, type DnsForwarder } from "./dns.js";
-import { PRIVATE_CIDRS, DOH_HOST, stopProcess, directPriv, OtherVpnError, runningVpnApps, SPLIT_ROUTES, type GlobalSessionOptions, type Priv, type Rerouter } from "./global.js";
+import { PRIVATE_CIDRS, DOH_HOST, stopProcess, directPriv, OtherVpnError, runningVpnApps, SPLIT_ROUTES, addressOf, type GlobalSessionOptions, type Priv, type Rerouter } from "./global.js";
 import { GUARDIAN_HOST, pinGuardian } from "./guardian.js";
 import { logStream } from "./log.js";
 
@@ -333,7 +333,7 @@ export class WindowsRouting implements Rerouter<WinWatch> {
     }
     await restoreWindows(priv); // a crashed earlier run must not stack on top of this one
 
-    const serverIp = (await lookup(server.hostname, { family: 4 })).address;
+    const serverIp = await addressOf(server); // a door's is its own, a bridged one's its bridge's (serverlist.ts)
     server.ip = serverIp;
     // Guardian too, while DNS still works: renewing the pass must not need the tunnel.
     const guardianIp = (await lookup(GUARDIAN_HOST, { family: 4 })).address;

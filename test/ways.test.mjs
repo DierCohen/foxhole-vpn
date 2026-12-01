@@ -22,6 +22,7 @@ setTimeout(() => {
 
 const listen = (srv) => new Promise((r) => srv.listen(0, "127.0.0.1", () => r(srv.address().port)));
 const dir = mkdtempSync(path.join(os.tmpdir(), "foxhole-ways-"));
+process.env.HOME = process.env.USERPROFILE = mkdtempSync(path.join(os.tmpdir(), "foxhole-home-")); // the day counts (usage.ts) not in the user's
 execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", path.join(dir, "k.pem"), "-out", path.join(dir, "c.pem"), "-days", "1", "-subj", "/CN=localhost"], { stdio: "ignore" });
 const cert = { key: readFileSync(path.join(dir, "k.pem")), cert: readFileSync(path.join(dir, "c.pem")) };
 
@@ -132,6 +133,26 @@ assert.deepEqual(vias(updateWays({ conn: null, relay })), ["direct", "relay"], "
 assert.deepEqual(vias(updateWays({ conn: account, relay: { relay: null, server: null } })), ["direct", "vpn"], "no relay set: none");
 assert.equal(triedText(updateWays({ conn: account, relay })), "directly, through Firefox VPN or through your relay");
 assert.equal(wayName({ via: "relay" }), "through your relay");
+// with a bridge (bridge.ts): Firefox VPN opened over it too, after it's opened as it is (unless the server it opens is
+// reached through the bridge already), then the bridge straight to GitHub, then the relay; said as one Firefox VPN
+{
+  const bridge = "https://fox.me.workers.dev/abcdefgh";
+  assert.deepEqual(vias(updateWays({ conn: account, relay, bridge })), ["direct", "vpn", "vpn", "bridge", "relay"], "off: directly, Firefox VPN, it over the bridge, the bridge, the relay");
+  assert.deepEqual(vias(updateWays({ vpn: proxy, conn: account, relay, bridge })), ["vpn", "direct", "bridge", "relay"], "on: the proxy carries Firefox VPN already, over the bridge or not");
+  assert.deepEqual(vias(updateWays({ conn: null, bridge })), ["direct", "bridge"], "not signed in: the bridge alone");
+  const bridged = { get anyServer() { return { hostname: "de1.m1.fastly-masque.net", port: 2499, quarantined: false, via: bridge }; }, currentPass: async () => ({ token: "t" }) };
+  assert.deepEqual(vias(updateWays({ conn: bridged, bridge })), ["direct", "vpn", "bridge"], "the server it'd open is through the bridge already: Firefox VPN once");
+  assert.equal(triedText(updateWays({ conn: account, relay, bridge })), "directly, through Firefox VPN, through your bridge or through your relay");
+  assert.equal(triedText(updateWays({ vpn: proxy, bridge })), "through Firefox VPN, directly or through your bridge");
+  assert.equal(triedText(updateWays({ bridge })), "directly or through your bridge");
+  assert.equal(wayName({ via: "bridge" }), "through your bridge");
+  // every order updateWays makes is said: each has words in the window
+  for (const vpn of [proxy, null]) for (const conn of [account, null]) for (const r of [relay, null]) for (const b of [bridge, null])
+    assert.ok(triedText(updateWays({ vpn, conn, relay: r, bridge: b })), JSON.stringify(vias(updateWays({ vpn, conn, relay: r, bridge: b }))));
+  // what the bridge doesn't carry to (npm's registry) isn't asked of it: refused here, no request spent on the Worker's 403
+  const straight = updateWays({ bridge }).find((w) => w.via === "bridge");
+  await assert.rejects(straight.tunnel("registry.npmjs.org", 443), /doesn't carry to registry\.npmjs\.org/);
+}
 
 // throughWays: a way's failure goes on to the next; the server's answer (a status) is the last one tried
 const seen = [];

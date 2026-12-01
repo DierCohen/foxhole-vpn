@@ -4,11 +4,12 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { dirname, join } from "node:path";
 import { hostname } from "node:os";
 import { userHome, findAccount } from "./profile.js";
-import { fetchServerList, type Country } from "./serverlist.js";
+import { bridgeInUse, fetchServerList, useBridge, withBridge, NEAREST_CODE, type Country } from "./serverlist.js";
+import { askBridge, bridgeAccount, bridgeHost, bridgeKey, bridgeWorker, newBridgeKey, parseBridge, BRIDGE_VERSION } from "./bridge.js";
 import { Connection, RELAY_CODE, CONNECT_LIMIT_MS, timeUp, unlessStopped } from "./connection.js";
 import { GuardianError, GuardianBlocked, GUARDIAN_HOST, useRelay } from "./guardian.js";
 import { network, publicIp, lanIp, firewallHint, WIFI_HIDDEN } from "./netinfo.js";
-import { loadSettings, saveSettings, proxyHost, validPort, loginFor, telegramLink, onJoin, withHidden, type Settings } from "./settings.js";
+import { bridgesOf, bridgesPatch, relaysOf, relaysPatch, loadSettings, saveSettings, proxyHost, validPort, loginFor, telegramLink, onJoin, withHidden, type Settings } from "./settings.js";
 import { motionView, systemWas } from "./motion.js";
 import { qrLines } from "./qr.js";
 import { SHARE_PORT, serveShare, shareData, shareLink, parseShared, sharedWhat, importPlan, type ShareServer } from "./share.js";
@@ -33,15 +34,17 @@ import { hot, onHot } from "./hot.js";
 import { TERMINAL, onNews, postList, postSeen, postUp, type PostView } from "./news.js";
 import { checkUpdate, canUpdate, canDownload, downloadUpdate, runUpdate, restart, versionLines, latestVersion, fetchNotes, updateHint, UPDATE_COMMAND, VERSION, type Notes, type Block, type Span } from "./update.js";
 import { updateWays, wayName, triedText, type Way } from "./ways.js";
-import { bold, dim, under, italic, strike, green, red, yellow, cyan, lit, unlit, purple, litPurple, flag, EMOJI, emoji, countryName, gb, shortDate, vw, fit, box, grid, centerIn, draw, overlay, repoLink, channelLink, REPO_URL, linkAt, linked, openUrl, copyText } from "./ui.js";
+import { bold, dim, under, italic, strike, green, red, yellow, cyan, lit, purple, litPurple, flag, EMOJI, emoji, countryName, gb, shortDate, vw, fit, box, grid, centerIn, draw, overlay, repoLink, channelLink, REPO_URL, linkAt, linked, openUrl, copyText } from "./ui.js";
 import { fox, FOX_W, FOX_H, type Mood } from "./fox.js";
-import { loadRelay, type RelayConfig } from "./httprelay.js";
+import { loadRelay, relayEnabled, type RelayConfig } from "./httprelay.js";
 import { newAuthKey } from "./relaysetup.js";
 import { RelayWizard, GRAPHICS, CELL_QUERY, cellSize, pictureAt, wrap } from "./relaywizard.js";
+import { BridgeWizard } from "./bridgewizard.js";
+import { bridgeFromAddress } from "./bridgesetup.js";
 import { relayCheck, relayTest, relayStats, onRelayNotice, onRelaySplit, type RelayReport } from "./relaymode.js";
 import { caTrusted, setCaTrust } from "./catrust.js";
 import { startGateway } from "./gateway.js";
-import { TV_PORT, findTvs, normalizeCode, sendToTv, waitForSignIn, type TvAccount, type TvRelay, type TvSignIn } from "./tvpair.js";
+import { TV_PORT, findTvs, normalizeCode, sendToTv, waitForSignIn, type TvAccount, type TvRelay, type TvSignIn, type TvWays } from "./tvpair.js";
 import { FxaError, SessionAuth, destroyToken } from "./auth.js";
 
 const ESC = "\x1b[";
@@ -87,27 +90,38 @@ const ALL_SETTINGS = [
   { key: "news", label: "News" },
   { key: "give", label: "Share settings" },
   { key: "take", label: "Import settings" },
-  { key: "relaySetup", label: "Set up" }, // these last ones in the VPN relay box
+  { key: "bridge", label: "Bridge" }, // these last ones in the Bridge & Relay box: the bridge first, as it's tried first
+  { key: "bridgeSetup", label: "Set up" }, // a new bridge's, step by step: shown with none kept (#setRows)
+  { key: "bridgeCode", label: "Worker's code" },
+  { key: "relayOn", label: "Relay" },
+  { key: "relaySetup", label: "Set up" }, // Relay's own, shown with its switch on (#setRows)
   { key: "relayId", label: "Deployment ID" },
   { key: "relayKey", label: "Auth key" },
   { key: "relayCheck", label: "Check" },
   { key: "relayCert", label: "Certificate" },
 ] as const;
 const SETTINGS = ALL_SETTINGS.filter((it) => shown(it.key));
-/** Where the relay's rows start: the last ones, in a purple box of their own. */
 /** A Smart DNS device's Telegram, with this computer as its router (gateway.ts): macOS's for now. */
 const GATEWAY = process.platform === "darwin";
-const RELAY_AT = SETTINGS.findIndex((it) => it.key.startsWith("relay"));
+/** Where Bridge & Relay's rows start: the last ones, in a purple box of their own. */
+const RELAY_AT = SETTINGS.findIndex((it) => it.key === "bridge");
+/** Relay's own rows: shown with its switch on (its certificate also once it's trusted, to remove it). */
+const RELAY_OWN = new Set<string>(["relaySetup", "relayId", "relayKey", "relayCheck", "relayCert"]);
 
-/** The Relay "location", first in the list once a relay is set up: the web through the user's own Apps Script (relaymode.ts). */
+/**
+ * The Relay "location", once a relay is set up and its switch is on (Settings → Bridge & Relay): the web through the
+ * user's own Apps Script (relaymode.ts). After "Fastest here" and "Firefox's pick": Firefox VPN's own ways first.
+ */
 const RELAY_ROW: Country = { code: RELAY_CODE, name: "Relay", locked: false, available: true, servers: [] };
-/** Its row before one is set up, dimmed: Enter says what it is (#relayIntro), with the setup a key away. */
+/** Its row before one is set up (its switch on), dimmed: Enter says what it is (#relayIntro), with the setup a key away. */
 const RELAY_SETUP: Country = { code: "RELAY-SETUP", name: "Relay", locked: false, available: false, servers: [] };
 /**
- * "Fastest here", under the relay: whichever location answers here quickest, picked as it connects (servercheck.ts
+ * "Fastest here", first in the list: whichever location answers here quickest, picked as it connects (servercheck.ts
  * quickest), and again by itself if that one's blocked here later (#serverTrouble). The window's and the phone's too.
  */
 const FASTEST_ROW: Country = { code: FASTEST_CODE, name: "Fastest here", locked: false, available: true, servers: [] };
+/** A Settings note in lines that fit the popup (66, less its sides), in a color. */
+const said = (text: string, paint: (s: string) => string): string => wrap(text, 62).map(paint).join("\n");
 /** A connect to "Fastest here" whose pick is blocked here tries the next quickest, this many in all (controller.js's). */
 const FASTEST_TRIES = 3;
 /** What the status line offers on n (controller.js #message's act): a location that works here, the relay, or its setup. */
@@ -295,15 +309,19 @@ export class Tui {
   #dataShowHidden = false; // the Data popup's "show hidden sites" switch: off each time it opens
   #dataAsk = false; // c pressed: its question, turn off the usage monitor till Foxhole restarts or always
   #countPaused = false; // Usage monitor, off till Foxhole restarts (settings' countSites: for good)
-  #wizard: RelayWizard | null = null; // the relay's setup, over Settings
+  #wizard: RelayWizard | BridgeWizard | null = null; // the relay's setup, or the bridge's, over Settings
   #blocked = false; // the popup saying vpn.mozilla.org is blocked here, with the relay's setup a key away
   #blockedHost = GUARDIAN_HOST; // ...or another of Mozilla's (guardian.ts mozillaFetch): its account server, the server list
   #blockedRegion = false; // ...or that Mozilla refuses this country (451)
   #blockedTold = false; // said once already: a background check doesn't say it again, a connect does
   #relayIntro = false; // the popup saying what Relay is (its row, before one is set up), with the setup a key away
+  #bridgeOld = false; // the bridge kept is an older Worker (#askBridgeOld): to update
+  #bridgeKey: string | null = null; // the key in the Worker's code last copied: the Worker's address alone is then its link
+  #wizardKey: string | null = null; // the bridge wizard's key, kept till a bridge is kept with it
+  #newBridgeKey: string | null = null; // the key made for a new Worker, the same this session
   #setSel = 0;
-  #edit: { key: "port" | "username" | "password" | "relayId" | "relayKey" | "take" | "tv"; text: string } | null = null; // the setting being typed
-  #tvRelay = true; // Sign in a TV or phone sends the relay too (tab while typing its code): on each time it's typed
+  #edit: { key: "port" | "username" | "password" | "relayId" | "relayKey" | "take" | "tv" | "bridge"; text: string } | null = null; // the setting being typed
+  #tvRelay = true; // Sign in a TV or phone sends the bridge and relay too (tab while typing its code): on each time it's typed
   #tvNote: { tone: "ok" | "error" | "busy"; text: string } | null = null; // how the last Sign in a TV or phone went
   readonly #login = (address: string | undefined) => loginFor(this.#settings, address); // live: a change applies to the next client
   #settingsNote = "";
@@ -312,7 +330,7 @@ export class Tui {
   #proxyAt = ""; // the address the running proxy was started on
   #list: Country[] = []; // the server list's countries
   #servers = new ServerCheck(() => this.#renderSoon()); // which of their servers answer on this network (servercheck.ts)
-  #countries: Country[] = []; // the Locations shown: the relay first (RELAY_SETUP until one is set up), "Fastest here", then #list
+  #countries: Country[] = []; // the Locations shown: "Fastest here", the relay with its switch on (RELAY_SETUP until one is set up) after "Firefox's pick", then #list (#heads)
   #sel = 0;
   // the cursor put on the top by itself (no location picked before, or a sort just chosen): it stays on the top as the
   // countries move (sorted by speed, as they're heard), till it's moved; else it stays on its country
@@ -466,6 +484,7 @@ export class Tui {
     this.#message = dim("loading…");
     this.#render();
     await this.#loadList();
+    void this.#askBridgeOld();
     if (this.#startBlocked && !this.#blockedTold) this.#saysBlocked(this.#startBlocked); // as keys work (the loop below)
     this.#refreshUsage();
     setInterval(() => this.#refreshUsage(), 3 * 60_000).unref(); // also after each connect and disconnect
@@ -1035,22 +1054,26 @@ export class Tui {
   }
 
   /**
-   * What another device sent: its relay, saved (in place of one here) and in use at once; a sign-in, checked with
-   * Mozilla (through that relay where Mozilla's blocked), then added and in use. What's thrown, the sender is told. As
+   * What another device sent: its bridge and relay, saved (in place of those here, Relay's switch as it was there) and
+   * in use at once; a sign-in, checked with Mozilla (through them where Mozilla's blocked), then added and in use. What's thrown, the sender is told. As
    * the desktop app's tvAccept (gui/controller.js): an account that's on the list already, its sign-in still good,
    * stays as it is (accounts.ts takeSent), and Accounts opens on it.
    */
-  async #deviceTake(d: DeviceIn, { account, relay }: { account: TvAccount | null; relay: TvRelay | null }, from: string): Promise<void> {
+  async #deviceTake(d: DeviceIn, { account, relay, relayOn, bridge, moreRelays, moreBridges }: { account: TvAccount | null } & TvWays, from: string): Promise<void> {
     const who = from || "another device";
-    const came = relay ? wrap(`✓ Your VPN relay came from ${who}.`, 58).map(purple) : [];
+    const off = !!relay && relayOn === false ? ", Relay switched off as it was there" : "";
+    const came = relay || bridge ? wrap(`✓ Your ${bridge && relay ? "bridge and VPN relay" : relay ? "VPN relay" : "bridge"} came from ${who}${off}.`, 58).map(purple) : [];
     const gone = () => new Refused("the other device stopped waiting", "this computer had stopped waiting.");
     try {
       if (this.#deviceIn !== d) throw gone();
       await this.#idle();
-      if (relay) {
-        await this.#changeSetting({ relay }); // Mozilla's reached through it at once, where it's blocked
-        if (this.#settings.relay !== relay) throw new Refused("couldn't save the relay", "the relay couldn't be saved on this computer."); // as the desktop app says it
-        void this.#testRelay("device", from || null); // first, whether it works: its popup, step by step
+      if (relay || bridge) {
+        // Mozilla's reached through them at once, where it's blocked; the sender's others with each, in place of these
+        await this.#changeSetting({ ...(bridge && bridgesPatch([bridge, ...moreBridges])), ...(relay && { ...relaysPatch([relay, ...moreRelays]), relayOn: relayOn ?? true }) });
+        if ((relay && this.#settings.relay !== relay) || (bridge && this.#settings.bridge !== bridge))
+          throw new Refused("couldn't save the bridge and relay", "the bridge and relay couldn't be saved on this computer."); // as the desktop app says it
+        if (bridge) void this.#askBridgeOld();
+        if (relay && relayEnabled(this.#settings)) void this.#testRelay("device", from || null); // first, whether it works: its popup, step by step
       }
       if (!account) return void ((d.note = [...came, dim("Still waiting for the sign-in…")]), this.#render());
       const took = await takeSent(this.#accounts, account);
@@ -1062,7 +1085,8 @@ export class Tui {
       await this.#use(account.uid);
       this.#deviceClose(false);
       this.#acctSel = Math.max(0, this.#ids().indexOf(account.uid));
-      this.#acctNote = wrap(`✓ Signed in with ${account.email}${from ? `, sent from ${from}` : ""}${relay ? ", with its VPN relay" : ""}: it's the account in use now.`, 58).map(green).join("\n");
+      const along = bridge && relay ? ", with its bridge and VPN relay" : relay ? ", with its VPN relay" : bridge ? ", with its bridge" : "";
+      this.#acctNote = wrap(`✓ Signed in with ${account.email}${from ? `, sent from ${from}` : ""}${along}: it's the account in use now.`, 58).map(green).join("\n");
       this.#render();
     } catch (err) {
       if (err instanceof AlreadySignedIn && this.#deviceIn === d) {
@@ -1206,7 +1230,7 @@ export class Tui {
           else if (key.name === "c") void this.#copyLogs();
           return;
         }
-        if (this.#wizard) return this.#wizardKey(s, key);
+        if (this.#wizard) return this.#wizardKeys(s, key);
         if (this.#relayTest?.open) return this.#relayTestKey(key);
         if (this.#blocked || this.#relayIntro) {
           if (key.name === "return") this.#wizard = new RelayWizard(() => this.#render());
@@ -1276,8 +1300,8 @@ export class Tui {
             return;
           case "r":
             // the relay, from anywhere in the list
-            if (this.#countries[0] !== RELAY_ROW) break;
-            this.#sel = 0;
+            if (!this.#countries.includes(RELAY_ROW)) break;
+            this.#sel = this.#countries.indexOf(RELAY_ROW);
             this.#selTop = false;
             void this.#connectInMode();
             return;
@@ -1330,7 +1354,7 @@ export class Tui {
     const fx = x - h.left, fy = y - h.top;
     if (this.#settingsOpen && !this.#tgOpen && !this.#give) {
       const k = fy - h.setTop, i = k > RELAY_AT ? k - 1 : k; // the relay's box takes a line above its rows
-      if (this.#edit || k === RELAY_AT || i < 0 || i >= SETTINGS.length || fx < h.setX || fx >= h.setX + h.setW) return;
+      if (this.#edit || k === RELAY_AT || i < 0 || i >= this.#setRows().length || fx < h.setX || fx >= h.setX + h.setW) return;
       this.#setSel = i;
       return press("return");
     }
@@ -1445,12 +1469,15 @@ export class Tui {
         for (const tried: Country[] = []; ; ) {
           const to: Country = country;
           try {
+            // of its several servers (its doors: serverlist.ts), one that answers here, looked for now where no look has heard one
+            if (!signal.aborted) step = `looking for a server of ${to.code}'s that answers here`;
+            await unlessStopped(signal, this.#servers.sure(to, signal));
             await unlessStopped(
               signal,
               conn.selectServer(
                 to.locked ? to : to.available ? to : null,
                 async (s) => {
-                  if (!signal.aborted) step = `checking the internet through ${s.hostname}`;
+                  if (!signal.aborted) step = `checking the internet through ${s.at ?? s.hostname}`;
                   await session?.addServer(s);
                   // what it found, the table says too: blocked here, or not
                   await checkVpn(conn, s).then(
@@ -1890,6 +1917,9 @@ export class Tui {
           const code = normalizeCode(e.text);
           if (!code) this.#tvNote = { tone: "error", text: "The code is 6 letters and digits, as on the other screen." };
           else return void ((this.#edit = null), this.#tvSend(code));
+        } else if (e.key === "bridge") {
+          this.#edit = null;
+          return void this.#setBridge(e.text);
         } else if (e.key === "take") {
           const shared = parseShared(e.text);
           if (!shared) this.#settingsNote = red("That isn't a Foxhole settings link: copy all of it again.");
@@ -1902,7 +1932,7 @@ export class Tui {
             // turned on, or another one: first, whether it works, on the Check row
             const r = this.#settings.relay;
             if (!r?.deploymentId || !r.authKey || (r.deploymentId === was?.deploymentId && r.authKey === was?.authKey)) return;
-            this.#setSel = SETTINGS.findIndex((it) => it.key === "relayCheck");
+            this.#setSel = this.#setRows().findIndex((it) => it.key === "relayCheck");
             void this.#checkRelay();
           };
           return void this.#changeSetting(
@@ -1924,6 +1954,8 @@ export class Tui {
         else if (s && /^[\w-]+$/.test(s) && e.text.length + s.length <= 8) e.text += s.toUpperCase();
       } else if (e.key === "take") {
         if (s && /^[\x21-\x7e]+$/.test(s) && e.text.length + s.length <= 8192) e.text += s; // a link: no spaces, nothing else
+      } else if (e.key === "bridge") {
+        if (s && /^[\x21-\x7e]+$/.test(s) && e.text.length + s.length <= 2048) e.text += s;
       } else if (s && s.length === 1 && s >= " " && !key.ctrl && !key.meta && Buffer.byteLength(e.text + s) <= 255) {
         // HTTP Basic splits the username from the password at the first ":"
         if (e.key === "username" && s === ":") this.#settingsNote = red("A username can't contain “:”.");
@@ -1931,7 +1963,9 @@ export class Tui {
       }
       return this.#render();
     }
-    if (s === "a" && SETTINGS[this.#setSel].key === "smartDns") return void this.#askRouter();
+    const rows = this.#setRows();
+    this.#setSel = Math.min(this.#setSel, rows.length - 1); // Relay's rows gone with its switch
+    if (s === "a" && rows[this.#setSel].key === "smartDns") return void this.#askRouter();
     switch (key.name) {
       case "escape":
       case "s":
@@ -1939,16 +1973,20 @@ export class Tui {
         break;
       case "up":
       case "k":
-        this.#setSel = (this.#setSel - 1 + SETTINGS.length) % SETTINGS.length;
+        this.#setSel = (this.#setSel - 1 + rows.length) % rows.length;
         break;
       case "down":
       case "j":
-        this.#setSel = (this.#setSel + 1) % SETTINGS.length;
+        this.#setSel = (this.#setSel + 1) % rows.length;
         break;
       case "return":
       case "space": {
-        const item = SETTINGS[this.#setSel].key;
+        const item = rows[this.#setSel].key;
         if (item === "share") return void this.#changeSetting({ share: !this.#settings.share });
+        if (item === "relayOn") return void this.#changeSetting({ relayOn: !relayEnabled(this.#settings) });
+        if (item === "bridgeCode") return void this.#copyBridgeCode();
+        if (item === "bridgeSetup")
+          return void ((this.#wizard = new BridgeWizard(() => this.#render(), (code) => this.#wizardBridgeCode(code), (this.#wizardKey ??= newBridgeKey()))), this.#render());
         if (item === "smartDns")
           return void this.#changeSetting({ smartDns: !this.#settings.smartDns || undefined }).then(() => this.#smartDnsTurn).then(() => this.#askRouter());
         // with a relay on, its setup isn't needed: only to update a script found old
@@ -1960,6 +1998,7 @@ export class Tui {
         if (item === "news") return void ((this.#settingsOpen = false), this.#openNews(false));
         if (item === "give") return this.#giveOpen();
         // typed in place: the username and relay id start from the current value, the rest from scratch
+        // (a bridge's link is a secret: typed or pasted from scratch, shown masked)
         this.#edit = { key: item, text: item === "username" ? this.#settings.username : item === "relayId" ? (this.#settings.relay?.deploymentId ?? "") : "" };
         this.#settingsNote = "";
         if (item === "tv") (this.#tvRelay = true), (this.#tvNote = null);
@@ -1968,21 +2007,131 @@ export class Tui {
     this.#render();
   }
 
+  /** Settings' rows as shown: Relay's own (#RELAY_OWN) with its switch on; its certificate also once trusted, to remove it. */
+  #setRows(): (typeof SETTINGS)[number][] {
+    const on = relayEnabled(this.#settings);
+    return SETTINGS.filter((it) => (it.key !== "bridgeSetup" || !this.#settings.bridge) && (on || !RELAY_OWN.has(it.key) || (it.key === "relayCert" && this.#caOk)));
+  }
+
+  /**
+   * Settings' bridge (bridge.ts), as the window's (controller.js setBridge): its link, kept once it answers as one from
+   * here (asked now); the Worker's address alone, typed after its code was copied, is that code's link; empty: none.
+   */
+  async #setBridge(text: string): Promise<string | null> {
+    const typed = text.trim();
+    if (!typed) {
+      const had = !!this.#settings.bridge;
+      await this.#changeSetting(bridgesPatch([]));
+      this.#settingsNote = had ? dim("The bridge is forgotten.") : "";
+      this.#render();
+      return null;
+    }
+    const full = /^https?:\/\//i.test(typed) ? typed : `https://${typed}`;
+    const link = parseBridge(full) ?? (this.#bridgeKey ? parseBridge(`${full.replace(/\/+$/, "")}/${this.#bridgeKey}`) : null);
+    if (!link) {
+      const why = "That isn't a bridge's link: it's the Worker's address with its key after it.";
+      this.#settingsNote = said(why, red);
+      this.#render();
+      return why;
+    }
+    // in place of the first of the user's bridges, the others kept: each on its own Cloudflare account, as Settings in the window has them
+    const others = bridgesOf(this.#settings).slice(1).filter((l) => l !== link);
+    const account = bridgeAccount(link);
+    if (account && others.some((l) => bridgeAccount(l) === account)) {
+      const why = `Another of your bridges is on the same Cloudflare account, ${account}: its Workers share its 100,000 requests a day. Make each on another account.`;
+      this.#settingsNote = said(why, red);
+      this.#render();
+      return why;
+    }
+    this.#settingsNote = dim("Checking the bridge…");
+    this.#render();
+    const a = await askBridge(link);
+    if (!a.ok) {
+      const why = `The bridge isn't kept: ${a.why}.`;
+      this.#settingsNote = said(why, red);
+      this.#render();
+      return why;
+    }
+    this.#bridgeOld = a.version < BRIDGE_VERSION;
+    await this.#changeSetting(bridgesPatch([link, ...others]));
+    this.#settingsNote = this.#bridgeOld
+      ? said("The bridge answers, and is kept. Its Worker is an older one: copy the Worker's code (the row below), paste it over the old code at Cloudflare, and Deploy.", yellow)
+      : said("✓ The bridge answers, and is kept: the locations this network blocks are tried through it.", green);
+    this.#render();
+    return null;
+  }
+
+  /** Whether the bridge kept is a Worker older than this Foxhole's code: asked once a start (one of its requests), quietly. */
+  async #askBridgeOld(): Promise<void> {
+    const link = this.#settings.bridge;
+    if (!link) return;
+    const a = await askBridge(link);
+    if (a.ok && this.#settings.bridge === link && this.#bridgeOld !== a.version < BRIDGE_VERSION) {
+      this.#bridgeOld = a.version < BRIDGE_VERSION;
+      this.#render();
+    }
+  }
+
+  /**
+   * Copies the Worker's code to paste at Cloudflare (controller.js bridgeCode): with a bridge kept, its own key (pasted
+   * over its Worker's old code, that updates it, and the link stays); else a key made for it, the same this session.
+   */
+  /** The Worker's code with its key: the bridge's kept, else one made for it (the same this session), as the link will need. */
+  #bridgeCode(): { code: string; kept: boolean } {
+    const kept = this.#settings.bridge ? bridgeKey(this.#settings.bridge) : "";
+    this.#bridgeKey = kept || (this.#newBridgeKey ??= newBridgeKey());
+    return { code: bridgeWorker(this.#bridgeKey), kept: !!kept };
+  }
+
+  /**
+   * The bridge wizard's Copy code (its key in it): on the clipboard; without a clipboard tool, in a file only this user
+   * can read, to copy it from. What to say of it.
+   */
+  async #wizardBridgeCode(code: string): Promise<{ ok: boolean; text: string }> {
+    if (await copyText(code)) return { ok: true, text: "✓ Copied, with your key in it. Paste it into Cloudflare's editor." };
+    const file = join(userHome(), ".config", "foxhole-vpn", "bridge-worker.js");
+    try {
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, code, { mode: 0o600 });
+      return { ok: false, text: `No clipboard here: copy it from ${file}` };
+    } catch (err) {
+      return { ok: false, text: `Couldn't copy: ${(err as Error).message}` };
+    }
+  }
+
+  #copyBridgeCode(): void {
+    const { code, kept } = this.#bridgeCode();
+    void copyText(code).then((ok) => {
+      this.#settingsNote = ok
+        ? green(kept ? "✓ copied its code, with its own key: paste it over the old" : "✓ copied the Worker's code, with a key made for it")
+        : said(process.platform === "linux" ? "couldn't copy: install wl-clipboard or xclip, or run  foxhole bridge new" : "couldn't copy: run  foxhole bridge new", yellow);
+      this.#render();
+    });
+  }
+
   /** The relay to hand on: both its parts set, or none. */
   #fullRelay() {
     const r = this.#settings.relay;
     return r?.deploymentId && r.authKey ? r : null;
   }
 
+  /** What Sign in a TV or phone can send along: the bridge, and the relay with Relay's switch; null for neither. */
+  #ways(): { relay?: TvRelay; moreRelays?: TvRelay[]; relayOn?: boolean; bridge?: string; moreBridges?: string[] } | null {
+    const relay = this.#fullRelay(), bridge = this.#settings.bridge;
+    const { moreRelays, moreBridges } = this.#settings;
+    return relay || bridge ? { ...(relay && { relay, moreRelays, relayOn: relayEnabled(this.#settings) }), ...(bridge && { bridge, moreBridges }) } : null;
+  }
+
   /**
-   * Sign in a TV or phone: the account in use (a VPN-only sign-in of its own: auth.ts refreshToken), with the relay as ticked,
-   * to the TV (or the phone or computer waiting as one) on this network with that `code`; a TV or phone waiting for a relay alone gets just the relay.
+   * Sign in a TV or phone: the account in use (a VPN-only sign-in of its own: auth.ts refreshToken), with the bridge and
+   * relay as ticked, to the TV (or the phone or computer waiting as one) on this network with that `code`; a TV or phone
+   * waiting for those alone gets just them, and an older Foxhole leaves the bridge (it's said).
    * As the desktop app's tvSend (gui/controller.js).
    */
   async #tvSend(code: string): Promise<void> {
     this.#tvNote = { tone: "busy", text: "looking for it on this network…" };
     this.#render();
-    const relay = this.#fullRelay();
+    const ways = this.#ways();
     let account: TvAccount | null = null;
     const signIn = async () => {
       if (account) return account;
@@ -2005,11 +2154,14 @@ export class Tui {
       for (const tv of tvs)
         try {
           const alone = tv.want === "relay";
-          if (alone && !relay) throw new Error("It's waiting for a VPN relay, and this computer has none: set one up first (VPN relay → Set up).");
-          const what: { account?: TvAccount; relay?: TvRelay } = alone ? { relay: relay! } : { account: await signIn(), ...(this.#tvRelay && relay && { relay }) };
+          if (alone && !ways) throw new Error("It's waiting for a bridge or VPN relay, and this computer has neither: set them up first (Settings → Bridge & Relay).");
+          if (alone && !ways!.relay && !tv.ways) throw new Error(`Foxhole on ${tv.name} is older: it takes a VPN relay but not a bridge, and only a bridge is here. Update Foxhole there first.`);
+          const what: { account?: TvAccount; relay?: TvRelay; relayOn?: boolean; bridge?: string } = alone ? ways! : { account: await signIn(), ...(this.#tvRelay && ways) };
           const took = await sendToTv(tv, { code }, what, hostname().replace(/\.local$/, ""));
-          if (what.account && !took.account) void destroyToken(what.account.refreshToken); // it came to wait for a relay alone meanwhile
-          this.#tvNote = { tone: "ok", text: took.account ? `✓ ${tv.name} is signed in with ${what.account!.email}${took.relay ? ", with your VPN relay" : ""}` : `✓ ${tv.name} has your VPN relay now` };
+          if (what.account && !took.account) void destroyToken(what.account.refreshToken); // it came to wait for them alone meanwhile
+          const along = took.bridge && took.relay ? "your bridge and VPN relay" : took.relay ? "your VPN relay" : took.bridge ? "your bridge" : "";
+          const old = what.bridge && !took.bridge ? " Its Foxhole is older and left the bridge: update Foxhole there, then send again." : "";
+          this.#tvNote = { tone: "ok", text: (took.account ? `✓ ${tv.name} is signed in with ${what.account!.email}${along && `, with ${along}`}` : `✓ ${tv.name} has ${along} now`) + old };
           return;
         } catch (err) {
           lastErr = err;
@@ -2035,14 +2187,14 @@ export class Tui {
     this.#render();
   }
 
-  /** Keystrokes in Share settings: r the relay in it or not, c copies the link, esc closes it (and its page). */
+  /** Keystrokes in Share settings: r the bridge and relay in it or not, c copies the link, esc closes it (and its page). */
   #giveKey(s: string, key: readline.Key): void {
     const g = this.#give!;
     const data = shareData(this.#settings, g.relay);
     if (key.name === "escape") {
       void g.server.then((server) => server?.close());
       this.#give = null;
-    } else if (s === "r" && this.#settings.relay) (g.relay = !g.relay), (g.note = "");
+    } else if (s === "r" && (this.#settings.relay || this.#settings.bridge)) (g.relay = !g.relay), (g.note = "");
     else if (s === "c" && data) {
       void copyText(shareLink(data)).then((ok) => {
         g.note = ok ? green("✓ copied the link") : yellow(process.platform === "linux" ? "couldn't copy: install wl-clipboard or xclip" : "couldn't copy to the clipboard");
@@ -2071,32 +2223,40 @@ export class Tui {
     const body = g.error
       ? wrap(g.error, 62).map(red)
       : !data
-        ? [yellow("Nothing to share yet: no relay, and split tunneling as it comes.")]
+        ? [yellow("Nothing to share yet: no bridge or relay, and split tunneling as it comes.")]
         : [
             ...(fits
               ? ["", ...qr.map(center), "", "Scan it with the phone's camera, on this Wi-Fi: it opens these", "settings in Foxhole."]
               : [dim(!lan ? "Not on a network: no QR code to scan." : wide ? "A taller terminal shows its QR code." : "Its QR code is too big for a terminal: send the link instead.")]),
             "",
             ...sharedWhat(parseShared(data)!).map((w) => `${green("✓")} ${w}`),
-            ...(g.relay ? [yellow("Anyone with this code or link can use your relay.")] : []),
+            ...(g.relay && (this.#settings.relay || this.#settings.bridge)
+              ? [yellow(this.#settings.relay && this.#settings.bridge ? "Anyone with this code or link can use your bridge and relay." : this.#settings.relay ? "Anyone with this code or link can use your relay." : "Anyone with this code or link can use your bridge.")]
+              : []),
+            ...(g.relay && this.#settings.bridge ? wrap("Every device that takes your bridge uses the same Worker: together they get its 100,000 free requests a day.", 62).map(yellow) : []),
             "",
             dim("Elsewhere? Send this link, to paste in Foxhole's Import settings:"),
             ...linkLines.map((l) => cyan(l)),
           ];
-    const keys = [this.#settings.relay && (g.relay ? "r without your relay" : "r with your relay too"), data && "c copy the link", "esc back"].filter(Boolean).join(" · ");
+    const keys = [(this.#settings.relay || this.#settings.bridge) && (g.relay ? "r without Bridge & Relay" : "r with Bridge & Relay too"), data && "c copy the link", "esc back"].filter(Boolean).join(" · ");
     return box([...body, "", ...(g.note ? [g.note] : []), dim(keys)], { title: bold(cyan("⇪ Share settings")), width: 66 });
   }
 
-  /** Imports a settings link pasted (share.ts): its relay in place of this one, its sites with these rules, its switches on. */
+  /**
+   * Imports a settings link pasted (share.ts): its bridge and relay in place of these (Relay's switch as it was there),
+   * its sites with these rules, its switches on.
+   */
   async #import(text: string): Promise<void> {
     const shared = parseShared(text);
     this.#take = null;
     if (!shared) return;
     const plan = importPlan(this.#settings, shared);
     if (plan.split) this.#saveSplit(plan.split);
-    if (plan.relay) await this.#changeSetting({ relay: plan.relay });
-    if (plan.relay && this.#settings.relay === plan.relay) void this.#testRelay("import");
-    const saved = (!plan.split || this.#settings.split === plan.split) && (!plan.relay || this.#settings.relay === plan.relay);
+    const { what: _, split: __, ...ways } = plan;
+    if (plan.relay || plan.bridge) await this.#changeSetting(ways);
+    if (plan.bridge && this.#settings.bridge === plan.bridge) void this.#askBridgeOld();
+    if (plan.relay && plan.relayOn && this.#settings.relay === plan.relay) void this.#testRelay("import");
+    const saved = (!plan.split || this.#settings.split === plan.split) && (!plan.relay || this.#settings.relay === plan.relay) && (!plan.bridge || this.#settings.bridge === plan.bridge);
     this.#settingsNote = saved ? green("✓ Imported: foxhole uses them from now on.") : this.#settingsNote || red("Couldn't save the settings file.");
     this.#render();
   }
@@ -2180,17 +2340,48 @@ export class Tui {
     );
   }
 
-  /** Keystrokes while the relay's setup is open; it finishes by saving the relay, back in Settings. */
-  #wizardKey(s: string, key: readline.Key): void {
-    const done = this.#wizard!.key(s, key);
+  /**
+   * Keystrokes while the relay's setup is open; it finishes by saving the relay, back in Settings. The bridge's
+   * finishes once the bridge at the address pasted (the wizard's key after it, as in the code) answers, and is kept.
+   */
+  #wizardKeys(s: string, key: readline.Key): void {
+    const w = this.#wizard!;
+    if (w instanceof BridgeWizard) {
+      const done = w.key(s, key);
+      this.#wizardKey = w.secret; // closed and opened again: the same key, so a Worker deployed with its code still fits
+      if (done === "close") this.#wizard = null;
+      else if (done) {
+        this.#bridgeKey = done.key; // the Worker's address alone, typed in Settings next, is its link too
+        const link = bridgeFromAddress(done.address, done.key);
+        if (!link) w.refused("That isn't the Worker's address: copy it again from Cloudflare (it ends in .workers.dev)."); // the key's always one
+        else {
+          w.asking();
+          void this.#setBridge(link).then((why) => {
+            if (this.#wizard !== w) return; // closed meanwhile: Settings says how it went
+            if (why) w.refused(why);
+            else {
+              // kept: Settings, on the bridge's row, says so; another bridge's setup makes another key
+              this.#wizard = null;
+              this.#wizardKey = null;
+              this.#settingsOpen = true;
+              this.#setSel = Math.max(0, this.#setRows().findIndex((it) => it.key === "bridge"));
+            }
+            this.#render();
+          });
+        }
+      }
+      return this.#render();
+    }
+    const done = w.key(s, key);
     if (done) this.#wizard = null;
     if (done && done !== "close") {
-      return void this.#changeSetting({ relay: done }).then(() => {
+      // in place of the first of the user's relays, the others kept
+      return void this.#changeSetting({ ...relaysPatch([done, ...relaysOf(this.#settings).slice(1).filter((r) => r.deploymentId !== done.deploymentId)]), relayOn: true }).then(() => {
         if (!this.#settings.relay) return this.#render();
         // whether it works, at once, step by step (from the blocked popup too); then Settings, on the check's row
         this.#message = purple("✓ Relay set up");
         this.#settingsOpen = true;
-        this.#setSel = SETTINGS.findIndex((it) => it.key === "relayCheck");
+        this.#setSel = this.#setRows().findIndex((it) => it.key === "relayCheck");
         this.#relayCheck = null;
         void this.#testRelay("wizard");
       });
@@ -2449,15 +2640,27 @@ export class Tui {
     }
     this.#settings = next;
     this.#settingsNote = "";
-    if ("relay" in patch) {
-      this.#relayOld = false; // another relay, or none: what's known of the old one's script is no more
-      if (!next.relay) (this.#relayTests++, (this.#relayTest = null));
+    if ("relay" in patch || "relayOn" in patch) {
+      if ("relay" in patch) this.#relayOld = false; // another relay, or none: what's known of the old one's script is no more
+      if ("relay" in patch && !next.relay) (this.#relayTests++, (this.#relayTest = null));
       useRelay(loadRelay(next)); // takes effect at once, no restart
       this.#setList(this.#list);
       // relay mode follows: through the new relay, or off without one
       if (this.#active === RELAY_ROW) void (loadRelay(next) ? this.#connect(RELAY_ROW) : this.#disconnect());
       // what a blocked Mozilla held up comes through it now: the server list, and the VPN's token (the data row fills in)
       if (loadRelay(next)) {
+        if (!this.#list.length && !this.#loading) void this.#loadList().then(() => this.#render());
+        this.#refreshUsage();
+      }
+    }
+    if ("bridge" in patch) {
+      // at once, no restart: each location's server through it is in the list (or gone from it), and looked at
+      useBridge(bridgesOf(next));
+      if (!next.bridge) this.#bridgeOld = false;
+      this.#setList(withBridge(this.#list));
+      void this.#servers.look(this.#list, true);
+      // what a blocked Mozilla held up may come through it now: the server list, and the VPN's token
+      if (next.bridge) {
         if (!this.#list.length && !this.#loading) void this.#loadList().then(() => this.#render());
         this.#refreshUsage();
       }
@@ -2598,17 +2801,24 @@ export class Tui {
       this.#newsValue(),
       dim("⏎ QR code and link"),
       e?.key === "take" ? (e.text.length > 23 ? "…" + e.text.slice(-22) : e.text) + cursor : this.#take ? yellow("⏎ import") : dim("⏎ paste a link"),
-      s.relay ? green("on") + (this.#relayOld ? yellow("  ⏎ update the script") : "") : dim("off") + dim("  ⏎ step by step"),
+      // the bridge's link is a secret: its Worker's name alone, and what's typed masked
+      e?.key === "bridge" ? (e.text ? "•".repeat(Math.min(e.text.length, 23)) : "") + cursor
+        : s.bridge ? green(fit(bridgeHost(s.bridge), this.#bridgeOld ? 11 : 25)) + (this.#bridgeOld ? yellow("  older Worker") : "") : dim("off") + dim("  ⏎ paste its link"),
+      dim("⏎ step by step"),
+      s.bridge && this.#bridgeOld ? yellow("⏎ copy the update") : dim("⏎ copy it"),
+      onOff(relayEnabled(s)) + (s.relay && !relayEnabled(s) ? dim("  yours is kept") : ""),
+      s.relay ? green("set up") + (this.#relayOld ? yellow("  ⏎ update it") : "") : dim("none") + dim("  ⏎ step by step"),
       relayVal(e?.key === "relayId" ? e.text : s.relay?.deploymentId ?? "", e?.key === "relayId", false),
       relayVal(e?.key === "relayKey" ? e.text : s.relay?.authKey ?? "", e?.key === "relayKey", true),
       !rc ? dim("⏎ check") : rc.tone === "busy" ? dim("checking…") : { ok: purple("✓ works"), warn: yellow("old script"), error: red("✗ not working") }[rc.tone] + dim("  ⏎ again"),
       this.#caOk === undefined ? dim("…") : this.#caOk ? green("trusted") + dim("  ⏎ remove") : yellow("not trusted") + dim("  ⏎ trust"),
     ].filter((_, i) => shown(ALL_SETTINGS[i].key));
+    const setRows = this.#setRows();
     const w = Math.max(...SETTINGS.map((it) => it.label.length));
-    const rows = SETTINGS.map((it, i) => {
+    const rows = setRows.map((it, i) => {
       const here = i === this.#setSel;
       const label = it.label.padEnd(i < RELAY_AT ? w : w - 2); // in the relay's box too, the values line up
-      return `${here ? cyan("❯") : " "} ${here ? bold(label) : label}   ${values[i]}`;
+      return `${here ? cyan("❯") : " "} ${here ? bold(label) : label}   ${values[SETTINGS.indexOf(it)]}`;
     });
     const loginHelp = (what: string) =>
       e?.key === what
@@ -2618,7 +2828,9 @@ export class Tui {
       dim("Blocked vpn.mozilla.org (Iran)? Make your own free relay on"),
       dim("Google Apps Script: “Set up” above walks you through it."),
     ];
-    const relayOn = [green("Relay on: Firefox VPN uses it when vpn.mozilla.org is blocked,"), dim("and Relay, first in Locations, browses through it. Clear both to remove.")];
+    const lines = (text: string, paint = dim) => wrap(text, 62).map(paint);
+    const relayOn = [green("Relay on."), ...lines("Firefox VPN uses it where neither Mozilla nor the bridge answers, and Relay in Locations browses through it. Clear both to remove.")];
+    const bridgeAbout = lines("Your own free Cloudflare Worker: it carries Firefox VPN to the locations this network blocks, and Mozilla's sign-in and Foxhole's updates where they're blocked. Tried before Relay.");
     const help = {
       share: s.share
         ? [
@@ -2662,21 +2874,49 @@ export class Tui {
       shield: [dim("Blocks ads, trackers, malware and more before they load, in"), dim("every app in Whole system mode, else in apps using the proxy.")],
       tv: [
         ...(e?.key === "tv"
-          ? [dim("Type the 6-character code on its screen · enter send · esc cancel"), ...(this.#fullRelay() ? [`${this.#tvRelay ? green("✓") : dim("✗")} ${this.#tvRelay ? "My VPN relay too" : dim("My VPN relay too")}${dim("  tab change")}`] : [])]
-          : [dim("A TV, phone or computer on this Wi-Fi, showing Foxhole's code"), dim("(a phone or computer: Sign in from another device): send it"), dim(`a sign-in of the account in use${this.#fullRelay() ? ", with your VPN relay" : ""}.`)]),
+          ? [
+              dim("Type the 6-character code on its screen · enter send · esc cancel"),
+              ...(this.#ways() ? [`${this.#tvRelay ? green("✓") : dim("✗")} ${this.#tvRelay ? "Bridge & Relay too" : dim("Bridge & Relay too")}${dim("  tab change")}`] : []),
+              // the bridge going along: the other device uses the same Worker, and its requests a day
+              ...(this.#tvRelay && this.#settings.bridge ? lines("Every device you send your bridge to uses the same Worker: together they get its 100,000 free requests a day.") : []),
+            ]
+          : [dim("A TV, phone or computer on this Wi-Fi, showing Foxhole's code"), dim("(a phone or computer: Sign in from another device): send it"), dim(`a sign-in of the account in use${this.#ways() ? ", with Bridge & Relay" : ""}.`)]),
         ...(this.#tvNote ? wrap(this.#tvNote.text, 62).map({ ok: green, error: red, busy: dim }[this.#tvNote.tone]) : []),
       ],
       news: [dim("What's new around Foxhole, from its developer. A new post is"), dim("said once, under the buttons; all of them stay here.")],
-      give: [dim("Your relay and split tunneling, for the family's other devices:"), dim("a QR code for a phone to scan, or a link to send.")],
+      give: [dim("Your bridge, relay and split tunneling, for the family's other"), dim("devices: a QR code for a phone to scan, or a link to send.")],
       take: e?.key === "take"
         ? [dim("Paste a Foxhole settings link · enter check · esc cancel")]
         : this.#take
           ? [
               ...this.#take.what.map((w) => `${green("✓")} ${w}`),
-              ...(this.#take.what.some((w) => w.startsWith("VPN relay")) ? wrap("A relay sees what goes through it: take one only from someone you trust.", 62).map(yellow) : []),
+              ...(this.#take.what.some((w) => w.startsWith("VPN relay") || w.startsWith("Bridge "))
+                ? wrap("A bridge or relay is run by whoever made it, and sees where your traffic goes: take one only from someone you trust.", 62).map(yellow)
+                : []),
               dim("enter import · esc cancel"),
             ]
           : [dim("Settings someone shared with you: paste their link"), dim("(foxhole://settings…), see what it changes, then import it.")],
+      bridge: e?.key === "bridge"
+        ? lines("Paste its link, or the Worker's address once its code is copied · enter check and keep (empty: forget it) · esc cancel")
+        : [
+            ...bridgeAbout,
+            s.bridge ? green(fit(`On: ${bridgeHost(s.bridge)}`, 62)) : dim("Off: a location this network blocks stays blocked."),
+            ...(s.bridge && this.#bridgeOld ? lines("Its Worker is an older one: copy its code below, paste it over the old code at Cloudflare, and Deploy. The link stays the same.", yellow) : []),
+          ],
+      bridgeSetup: lines("Walks you through making your bridge at Cloudflare, a step at a time: a few minutes, free, on your own account. Copy the Worker's code there, and paste its address at the end."),
+      bridgeCode: [
+        ...lines(
+          s.bridge
+            ? "Copies its code with its own key: pasted over its Worker's old code, that updates it. For a new one, forget this bridge first."
+            : "Copies its code with a key made for it. At dash.cloudflare.com: Workers & Pages → Create → Start with Hello World → Deploy → Edit code: paste it over what's there → Deploy. Then paste the Worker's address in Bridge.",
+        ),
+        ...lines("Each connection is one of its 100,000 free requests a day."),
+        ...lines("Cloudflare's terms don't allow a VPN or proxy on its services: the account is yours, and so is the call.", yellow),
+      ],
+      relayOn: lines(
+        "Your own free Google Apps Script: where neither Mozilla nor the bridge answers, or Mozilla refuses your country, it reaches Mozilla for Foxhole; Relay in Locations can browse through it."
+          + (s.relay && !relayEnabled(s) ? " Yours is kept, and not used while this is off." : ""),
+      ),
       relaySetup: s.relay ? relayOn : relayGuide,
       relayId: e?.key === "relayId"
         ? [dim("Paste your Apps Script deployment id · enter save · esc cancel")]
@@ -2693,10 +2933,10 @@ export class Tui {
         dim("certificates from foxhole's own authority, made here alone."),
         `Terminal tools: ${cyan(process.platform === "win32" ? "foxhole env | iex" : 'eval "$(foxhole env)"')}`,
       ],
-    }[SETTINGS[this.#setSel].key];
+    }[setRows[Math.min(this.#setSel, setRows.length - 1)].key];
     return box(
-      // the relay's rows in purple, its own part of foxhole (as in the desktop app), with whether it's on; 62: the popup's 66 less this box's sides
-      ["", ...rows.slice(0, RELAY_AT), ...box(rows.slice(RELAY_AT), { width: 62, color: purple, title: `${bold(purple("VPN relay"))} ${s.relay ? lit(" ENABLED ") : unlit(" DISABLED ")}` }), "", ...help, this.#settingsNote, dim("↑↓ select · enter change · esc close")],
+      // Bridge & Relay's rows in purple, its own part of foxhole (as in the desktop app); 62: the popup's 66 less this box's sides
+      ["", ...rows.slice(0, RELAY_AT), ...box(rows.slice(RELAY_AT), { width: 62, color: purple, title: bold(purple("Bridge & Relay")) }), "", ...help, ...this.#settingsNote.split("\n"), dim("↑↓ select · enter change · esc close")],
       { title: bold(cyan("⚙ Settings")), width: 66 },
     );
   }
@@ -2969,17 +3209,18 @@ export class Tui {
       const speed = !c.available ? dim("—")
         : heard?.s === "ok" ? green(heard.ms ? `${heard.ms} ms` : "ok")
         : blocked ? red("blocked") : heard?.s === "checking" ? dim("…") : dim("—");
+      const code = c.code === NEAREST_CODE ? "" : c.code; // no country's: its name says it, and its code would widen the column
       return [
         `${here ? cyan("❯") : " "} ${mark}`,
-        here ? bold(c.code) : dim(c.code),
+        here ? bold(code) : dim(code),
         by === "speed" ? speed : blocked ? red("blocked") : c.locked ? `${dim(strike("paid"))} ${green("free")}` : green("free"),
-        here ? bold(cyan(label(c))) : blocked ? dim(label(c)) : label(c),
+        (here ? bold(cyan(label(c))) : blocked ? dim(label(c)) : label(c)) + (heard?.s === "ok" && heard.bridge ? dim(" · bridge") : ""), // only through the user's bridge (bridge.ts)
       ];
     });
     if (!this.#list.length) body.push(["   ", "", "", dim("loading…")]);
     // a line between the relay and "Fastest here" and the countries (grid's null), under the last of those shown: `sep`,
     // its line in the table (#mouse), -1 for none
-    const heads = this.#countries.filter((c) => c === RELAY_ROW || c === RELAY_SETUP || c === FASTEST_ROW).length;
+    const heads = this.#heads().length;
     const last = heads - 1 - start;
     let sep = -1;
     if (last >= 0 && last < body.length - 1) body.splice((sep = last + 1), 0, null);
@@ -3281,25 +3522,30 @@ export class Tui {
     this.#list = list;
     this.#countries = [...this.#heads(), ...this.#sorted()];
     const i = this.#countries.findIndex((c) => c.code === at);
-    this.#sel = i >= 0 ? i : this.#countries[0] === RELAY_SETUP && list.length ? 1 : 0; // else the first to connect to
+    this.#sel = i >= 0 ? i : 0; // else the first: "Fastest here"
     if (i < 0) this.#selTop = true;
   }
 
-  /** The rows before the countries: the relay (its setup's, till one's set up), and "Fastest here" once there are countries. */
+  /**
+   * The rows before the countries: "Fastest here" once there are countries; with Relay's switch on (Settings → Bridge &
+   * Relay), "Firefox's pick" and then the relay (its setup's, till one's set up): Firefox VPN's own ways first.
+   */
   #heads(): Country[] {
-    return [loadRelay(this.#settings) ? RELAY_ROW : RELAY_SETUP, ...(this.#list.length ? [FASTEST_ROW] : [])];
+    const fastest = this.#list.length ? [FASTEST_ROW] : [];
+    const relay = loadRelay(this.#settings) ? RELAY_ROW : relayEnabled(this.#settings) ? RELAY_SETUP : null;
+    return relay ? [...fastest, ...this.#list.filter((c) => c.code === NEAREST_CODE), relay] : fastest;
   }
 
-  /** The countries in Settings' sort (servercheck.ts sortLocations), by their names as the list shows them. */
-  #sorted(): Country[] {
-    return sortLocations(this.#list, this.#settings.sort ?? "speed", (c) => this.#servers.of(c), (c) => countryName(c.code, c.name));
+  /** The countries (but those in #heads) in Settings' sort (servercheck.ts sortLocations), by their names as the list shows them. */
+  #sorted(heads = this.#heads()): Country[] {
+    return sortLocations(this.#list.filter((c) => !heads.includes(c)), this.#settings.sort ?? "speed", (c) => this.#servers.of(c), (c) => countryName(c.code, c.name));
   }
 
   /** The countries put in their sort again (the quickest's change as their servers are heard): the selection stays on its row. */
   #arrange(): void {
-    const heads = this.#countries.filter((c) => c === RELAY_ROW || c === RELAY_SETUP || c === FASTEST_ROW);
-    const sorted = this.#sorted();
-    if (sorted.every((c, i) => this.#countries[i + heads.length] === c)) return;
+    const heads = this.#heads();
+    const sorted = this.#sorted(heads);
+    if (heads.every((c, i) => this.#countries[i] === c) && sorted.every((c, i) => this.#countries[i + heads.length] === c)) return;
     const at = this.#countries[this.#sel];
     this.#countries = [...heads, ...sorted];
     if (!this.#selTop) this.#sel = Math.max(0, this.#countries.indexOf(at)); // put on the top by itself: there it stays
@@ -3334,7 +3580,7 @@ export class Tui {
   #updateWays(): Way[] {
     const relay = loadRelay(this.#settings);
     const vpn = this.#proxy && this.#active && this.#active !== RELAY_ROW ? { host: dialHost(this.#host), port: this.#proxy.port } : null;
-    return updateWays({ vpn, conn: this.#conn, relay: this.#relayOn() ? this.#conn : relay && { relay, server: null } });
+    return updateWays({ vpn, conn: this.#conn, relay: this.#relayOn() ? this.#conn : relay && { relay, server: null }, bridge: bridgeInUse() });
   }
 
   /** The update popup's Enter: the new version's package, downloaded here by the update's ways; then npm installs it, as the TUI quits. */
@@ -3366,7 +3612,7 @@ export class Tui {
 
   /** After a failure Firefox VPN can't get past: where a relay is set up, how to browse through it instead. */
   #relayHint(): string {
-    return this.#countries[0] === RELAY_ROW && !this.#relayOn() ? dim(" · R: browse through your relay") : "";
+    return this.#countries.includes(RELAY_ROW) && !this.#relayOn() ? dim(" · R: browse through your relay") : "";
   }
 
   /** The status line, and what n does while it's on screen (Offer): the window's toast and its button. */
@@ -3382,10 +3628,14 @@ export class Tui {
     if (!o || o.for !== this.#message || this.#busy) return;
     this.#offer = null;
     if (o.kind === "setupRelay") return void ((this.#relayIntro = true), this.#render());
-    const to = o.kind === "relay" ? this.#countries.find((c) => c === RELAY_ROW) : this.#list.find((c) => c.code === o.code);
-    if (!to) return;
-    this.#netPaused = null; // the user's choice from now on
-    void this.#connect(to);
+    // the relay, its switch off: on first, and its row back
+    const on = o.kind === "relay" && !loadRelay(this.#settings) && this.#settings.relay ? this.#changeSetting({ relayOn: true }) : Promise.resolve();
+    void on.then(() => {
+      const to = o.kind === "relay" ? this.#countries.find((c) => c === RELAY_ROW) : this.#list.find((c) => c.code === o.code);
+      if (!to) return;
+      this.#netPaused = null; // the user's choice from now on
+      void this.#connect(to);
+    });
   }
 
   /** None of the locations answers here, as the last look heard (not one under way). */
@@ -3394,9 +3644,9 @@ export class Tui {
     return !!sv?.looked && !sv.checking && sv.ok === 0;
   }
 
-  /** With Firefox VPN blocked here: n's offer, the relay, or its setup when there's none yet. */
+  /** With Firefox VPN blocked here: n's offer, the relay (one saved, its switch off too: n turns it on), or its setup when there's none yet. */
   #relayAct(): Offer {
-    return loadRelay(this.#settings) ? { kind: "relay" } : { kind: "setupRelay" };
+    return loadRelay(this.#settings) || this.#settings.relay ? { kind: "relay" } : { kind: "setupRelay" };
   }
 
   /**
@@ -3438,7 +3688,7 @@ export class Tui {
     if (!found || found.kind === "fine" || this.#active !== country || this.#busy || this.#conn.server !== server) return;
     const name = countryName(country.code, country.name);
     if (found.kind === "server") {
-      log(`server: ${server.hostname} doesn't answer on this network now; another of ${country.code}'s does`);
+      log(`server: ${server.at ?? server.hostname} doesn't answer on this network now; another of ${country.code}'s does`);
       return void this.#connect(this.#viaFastest ? FASTEST_ROW : country);
     }
     if (found.to && this.#viaFastest) {

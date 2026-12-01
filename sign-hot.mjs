@@ -11,6 +11,11 @@
 //   "fallback": { "146.75.": ["151.101.1.", "151.101.65.", "151.101.129.", "151.101.193."] }
 //                        addresses to try after DNS's for Mozilla's hosts, in place of that built-in rule: one starting
 //                        with a key adds each value, with its last number when the value ends in "."
+//   "doors": { "US": ["23.235.42.6"], "HK": ["23.235.42.41"], "NEAREST": ["23.235.42.42-254"] }
+//                        Firefox VPN's addresses that no name of Mozilla's list has, by the location each goes to, in
+//                        place of the built-in ones (serverlist.ts DOORS: all of them, not only what's changed): an
+//                        address, or a range of a block's last numbers. Ask a page through one before naming it:
+//                        where a connection exits is its address's alone
 //   "fronted": ["example.google.com"]   more of Google's sites relay mode sends straight to Google
 //   "youtube": { "keys": ["adBreakParams"], "hide": ["ytd-new-ad-renderer"] }
 //                        Shield's YouTube switch (youtube.ts), data only: more keys of YouTube's answers to rename as

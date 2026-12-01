@@ -10,8 +10,8 @@ import { STEPS, KEY_PLACEHOLDER, KEY_CHARS, keyOk, newAuthKey, relayScript, rela
 import { bold, dim, cyan, green, yellow, red, magenta, useColor, fit, pad, box, openUrl, copyText } from "./ui.js";
 import { userHome } from "./profile.js";
 
-const IMG_W = 30, IMG_H = 9; // a 16:9 screenshot in cells: 30 × 18 pixels
-const PIC_W = 40, PIC_H = 12; // a real picture: as wide as fits beside the text, 16:9 in cells about twice as tall as wide
+export const IMG_W = 30, IMG_H = 9; // a 16:9 screenshot in cells: 30 × 18 pixels
+export const PIC_W = 40, PIC_H = 12; // a real picture: as wide as fits beside the text, 16:9 in cells about twice as tall as wide
 
 /** Where the real picture goes, in the popup's lines (its border included); null when it's half blocks or none. */
 export interface Picture { file: string; row: number; col: number; cols: number; rows: number }
@@ -180,12 +180,12 @@ export class RelayWizard {
 
 const TONE: Record<Token[0], (s: string) => string> = { "": (s) => s, c: dim, s: green, re: yellow, n: yellow, kw: magenta, fn: cyan };
 
-/** The tokens as colored lines (each line opens and closes its own colors); the key bold in the script. */
-function colorLines(tokens: Token[], key: string): string[] {
+/** The tokens as colored lines (each line opens and closes its own colors); `key` bold in `placeholder`'s place. */
+export function colorLines(tokens: Token[], key: string, placeholder = KEY_PLACEHOLDER): string[] {
   let all = "";
   for (const [kind, text] of tokens) {
-    const tone = text.includes(KEY_PLACEHOLDER) ? (s: string) => bold(yellow(s)) : TONE[kind];
-    all += text.replace(KEY_PLACEHOLDER, key).split("\n").map((p) => (p ? tone(p) : p)).join("\n");
+    const tone = text.includes(placeholder) ? (s: string) => bold(yellow(s)) : TONE[kind];
+    all += text.replace(placeholder, key).split("\n").map((p) => (p ? tone(p) : p)).join("\n");
   }
   return all.split("\n");
 }
@@ -347,7 +347,7 @@ const png = (file: string) => {
 };
 
 /** Whether file is drawn as the real picture here. */
-const canDraw = (file: string) => !!GRAPHICS && (GRAPHICS !== "sixel" || !!cell) && !!png(file);
+export const canDraw = (file: string) => !!GRAPHICS && (GRAPHICS !== "sixel" || !!cell) && !!png(file);
 
 let kittyShown = false; // a kitty picture is on the screen: kitty keeps it over whatever text comes, until it's deleted
 const kittyIds = new Map<string, number>(); // the pictures sent to kitty, kept there to place again by their number

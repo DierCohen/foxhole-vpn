@@ -332,8 +332,8 @@ fun tvPanel(s: State, w: Words, tv: Boolean): String {
   val qr = if (t.qr != null) "<x-qr></x-qr>" else ""
   val where = if (tv) w.t("""<li><span>On your phone or computer, open <b>Foxhole</b>, then <b>Settings</b> → <b>Sign in a TV or phone</b>.</span></li>""")
   else w.t("""<li><span>On your computer, or a phone or TV that's signed in, open <b>Foxhole</b>, then <b>Settings</b> → <b>Sign in a TV or phone</b>.</span></li>""")
-  val relayToo = if (tv) w.t("""<p class="fine relay-note">Where Mozilla is blocked or refuses your country, the VPN relay on your phone or computer comes along with the sign-in.</p>""")
-  else w.t("""<p class="fine relay-note">Where Mozilla is blocked or refuses your country, the other device's VPN relay comes along with the sign-in.</p>""")
+  val relayToo = if (tv) w.t("""<p class="fine relay-note">Where this network blocks Mozilla or Firefox VPN's locations, the bridge and VPN relay on your phone or computer come along with the sign-in.</p>""")
+  else w.t("""<p class="fine relay-note">Where this network blocks Mozilla or Firefox VPN's locations, the other device's bridge and VPN relay come along with the sign-in.</p>""")
   val remote = if (tv) w.t("""<p class="fine">Or <span class="link" data-act="addAccount" data-arg="mozilla">sign in on the TV, with the remote</span>.</p>""") else ""
   return """<div class="tvpair">$qr<div class="tv-how">
     <ol class="steps">$where${w.t("""<li><span>Scan this QR code, or type this code:</span></li>""")}</ol>
@@ -343,10 +343,13 @@ fun tvPanel(s: State, w: Words, tv: Boolean): String {
   </div></div>$relayToo"""
 }
 
-/** A TV or phone waiting for a relay from a computer or phone (app.js relayPanel): as HTML, its QR code <x-qr>. */
+/**
+ * A TV or phone waiting for a bridge and relay from a computer or phone (app.js relayPanel), with Relay's switch as it
+ * is there: as HTML, its QR code <x-qr>.
+ */
 fun relayPanel(s: State, w: Words, tv: Boolean): String {
   val t = s.tvWait?.takeIf { it.want == "relay" }
-  val intro = w.t("""<p>Make the relay on a computer, where Foxhole shows each click: <b>Settings</b> → <b>VPN relay</b> → <b>Set up step by step</b>. Then send it here from that computer, or from a phone that has it.</p>""")
+  val intro = w.t("""<p>Make the bridge and relay on a computer, in Foxhole there: <b>Settings</b> → <b>Bridge &amp; Relay</b>. Then send them here from that computer, or from a phone that has them.</p>""")
   if (t?.error != null) return """$intro<div class="err-box">${esc(t.error)}</div>"""
   if (t == null) return intro + w.t("""<div class="waiting"><span class="spin"></span>Getting a code…</div>""")
   val net = if (t.host != null) {
@@ -356,7 +359,7 @@ fun relayPanel(s: State, w: Words, tv: Boolean): String {
   return intro + w.t(
     """<div class="tvpair">{}<div class="tv-how">
     <ol class="steps">
-      <li><span>On that computer or phone, open <b>Foxhole</b>, then <b>Settings</b> → <b>VPN relay</b> → <b>Send to a TV or phone</b>.</span></li>
+      <li><span>On that computer or phone, open <b>Foxhole</b>, then <b>Settings</b> → <b>Bridge &amp; Relay</b> → <b>Send to a TV or phone</b>.</span></li>
       <li><span>Scan this QR code, or type this code:</span></li>
     </ol>
     <div class="tv-code">{} {}</div>
@@ -496,13 +499,13 @@ private fun ColumnScope.TvWait(s: State, nav: Nav) {
   LinkPill(w.t("Cancel")) { nav.hide(DialogId.TV_WAIT) }
 }
 
-/** Get the VPN relay from a computer or phone (app.js relayWait), in the relay's purple. */
+/** Get the bridge and relay from a computer or phone (app.js relayWait), in the relay's purple. */
 @Composable
 private fun ColumnScope.RelayWait(s: State, nav: Nav) {
   val w = LocalWords.current
   val tv = LocalTv.current
   LockOrb(R.drawable.ic_relay, relay = true)
-  Title(w.t("Get your VPN relay"), BlockLook.DIALOG)
+  Title(w.t("Get your bridge and relay"), BlockLook.DIALOG)
   // its body (#relaywait-body): its how-to, then the code, 14px apart
   Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
     Panel(relayPanel(s, w, tv), s, relay = true, look = BlockLook.DIALOG, rise = null) { signInTap(it, nav, tv) }
@@ -612,9 +615,9 @@ private fun ColumnScope.Blocked(s: State, nav: Nav) {
     style = text,
   )
   CssText(w.t("A relay gets around it: a free script on your own Google account that asks Mozilla for Foxhole, from Google. It's made on a computer, then brought here:"), style = text)
-  val steps = w.t("<li><span>On a computer with Foxhole (Windows, Mac or Linux): <b>Settings</b> → <b>VPN relay</b> → <b>Set up step by step</b>. It takes a few minutes, and Foxhole shows each click.</span></li>") +
-    if (tv) w.t("<li><span>Pick <b>Get it from your phone or computer</b>: this TV shows a QR code and a 6-character code. On the computer, or a phone that has the relay, open <b>Settings</b> → <b>VPN relay</b> → <b>Send to a TV or phone</b>, then scan the QR code or type the code.</span></li>")
-    else w.t("<li><span>Tap <b>Get it from your computer</b>: this phone shows a 6-character code. On the computer, open <b>Settings</b> → <b>VPN relay</b> → <b>Send to a TV or phone</b>, and type it.</span></li>")
+  val steps = w.t("<li><span>On a computer with Foxhole (Windows, Mac or Linux): <b>Settings</b> → <b>Bridge &amp; Relay</b> → <b>Set up step by step</b>. It takes a few minutes, and Foxhole shows each click.</span></li>") +
+    if (tv) w.t("<li><span>Pick <b>Get it from your phone or computer</b>: this TV shows a QR code and a 6-character code. On the computer, or a phone that has the relay, open <b>Settings</b> → <b>Bridge &amp; Relay</b> → <b>Send to a TV or phone</b>, then scan the QR code or type the code.</span></li>")
+    else w.t("<li><span>Tap <b>Get it from your computer</b>: this phone shows a 6-character code. On the computer, open <b>Settings</b> → <b>Bridge &amp; Relay</b> → <b>Send to a TV or phone</b>, and type it.</span></li>")
   Steps(parseHtml(steps).filterIsInstance<El>().map { li -> li.elements.firstOrNull { it.tag == "span" }?.inner ?: li.inner }, relay = true)
   WrapActions(
     { Btn(w.t("Not now"), it) { nav.hide(DialogId.BLOCKED) } },

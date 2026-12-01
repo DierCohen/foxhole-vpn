@@ -5,7 +5,8 @@
 // said only once a server's answered (or the network's found up), a network that's down saying nothing, one look at a
 // time and not again till it's old, what a connect heard, another network, the head's count and when, the quickest that
 // answers, steady times, a second knock before a server that answered is called blocked, "Fastest here"'s pick, the
-// server in use failing, the log, and a pick among a country's servers by what's heard.
+// server in use failing, the log, a location with many servers (its doors) knocked on till three answer, the knock
+// before a connect to one, and a pick among a country's servers by what's heard.
 process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0"; // the stand-in server's own certificate
 
 import assert from "node:assert/strict";
@@ -296,6 +297,148 @@ void STALE_MS;
   assert.equal(await check.trouble(LIST, LIST[0], server("nl")), null, "the network's gone meanwhile: nothing known, null");
 }
 
+// ── a location with many servers (its doors: serverlist.ts): knocked on till three answer, not all of them
+{
+  const door = (n) => ({ hostname: "any", port: 2499, quarantined: false, at: `10.0.0.${n}` });
+  const near = { code: "NEAREST", name: "Firefox's pick", locked: false, available: true, servers: [server("any"), ...Array.from({ length: 11 }, (_, i) => door(i + 1))] };
+  const list = [country("NL", "nl"), near];
+  const say = { nl: null, any: null, "10.0.0.2": 80, "10.0.0.5": 60, "10.0.0.7": 70, "10.0.0.10": 90 };
+  const asked = [];
+  // a silence is waited out (here 150 ms), an answer comes sooner: .2's, then .5's, then .7's
+  const after = (n) => ({ "10.0.0.2": 10, "10.0.0.5": 30, "10.0.0.7": 50 })[n] ?? 150;
+  const check = new ServerCheck(() => {}, async (s) => (asked.push(s.at ?? s.hostname), await wait(after(s.at ?? s.hostname)), say[s.at ?? s.hostname] ?? null), async () => true);
+  await check.look(list);
+  const first = asked.filter((n) => n !== "nl");
+  assert.deepEqual(first, ["any", ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `10.0.0.${n}`)], "eight at once, as the list has them, and one more as each of the first two answers; the third answers, and no more are asked");
+  assert.deepEqual(check.of(near), { s: "ok", ms: 60 }, "it answers: its quickest door's time");
+  assert.equal(check.answers(door(5)), true, "a door by its address");
+  assert.equal(check.answers(door(1)), false);
+  assert.equal(check.answers(server("any")), false, "its own server, by its name: another than its doors");
+  assert.equal(check.answers(door(10)), undefined, "one not asked: not known");
+  assert.deepEqual(check.of(list[0]), { s: "blocked" });
+  const { at: _, ...head } = check.summary(list);
+  assert.deepEqual(head, { checking: false, done: 11, total: 11, looked: true, ok: 1, of: 2 }, "the head counts what was asked");
+  assert.match(logLines.at(-1), /servers: 1 of 2 locations answer on this network \(NEAREST\); it blocks the rest$/);
+  // a pick among them: one that answers
+  for (let i = 0; i < 20; i++) assert.ok(["10.0.0.2", "10.0.0.5", "10.0.0.7"].includes(pickServer(near, (s) => check.answers(s)).at), "a connect picks a door that answers");
+
+  // the next look: the three that answer, alone
+  asked.length = 0;
+  await check.look(list, true);
+  assert.deepEqual(asked.filter((n) => n !== "nl").sort(), ["10.0.0.2", "10.0.0.5", "10.0.0.7"], "the three known to answer, and no more");
+  // one of them silent now: knocked again, then on to those never asked, before the ones that were silent
+  say["10.0.0.2"] = null;
+  asked.length = 0;
+  await check.look(list, true);
+  const next = asked.filter((n) => n !== "nl");
+  assert.deepEqual(next.slice(0, 3).sort(), ["10.0.0.2", "10.0.0.5", "10.0.0.7"]);
+  assert.equal(next.filter((n) => n === "10.0.0.2").length, 2, "one that answered, silent now: knocked once more");
+  assert.deepEqual(next.slice(4, 6), ["10.0.0.10", "10.0.0.11"], "then those never asked, before the silent ones");
+  assert.deepEqual(next.slice(6, 9), ["any", "10.0.0.1", "10.0.0.3"], "and the silent ones, the longest unasked first");
+  assert.equal(check.answers(door(2)), false);
+  assert.equal(check.answers(door(10)), true);
+  assert.deepEqual(check.of(near), { s: "ok", ms: 60 });
+
+  // none of a sample answers: blocked, the ones not asked taken as silent too; the next look asks those first
+  const big = { code: "NEAREST", name: "Firefox's pick", locked: false, available: true, servers: Array.from({ length: 60 }, (_, i) => door(i + 1)) };
+  const quiet = [];
+  const none = new ServerCheck(() => {}, async (s) => (quiet.push(s.at), null), async () => true);
+  await none.look([big]);
+  assert.equal(quiet.length, 48, "a sample of them, not all sixty");
+  assert.deepEqual(none.of(big), { s: "blocked" }, "none of the sample answers: blocked here");
+  quiet.length = 0;
+  await none.look([big], true);
+  assert.deepEqual(quiet.slice(0, 12).sort(), Array.from({ length: 12 }, (_, i) => `10.0.0.${i + 49}`).sort(), "the next look: the ones not asked yet first");
+  // the network down: nothing said of them
+  const down = new ServerCheck(() => {}, async () => null, async () => false);
+  await down.look([big]);
+  assert.equal(down.of(big), null, "the network's down: nothing known of its doors");
+
+  // before a connect (sure): none known to answer, they're knocked on now, and the first to answer isn't kept waiting
+  const knocks = [];
+  const sure = new ServerCheck(() => {}, async (s) => (knocks.push(s.at ?? s.hostname), await wait(s.at === "10.0.0.5" ? 20 : 400), s.at === "10.0.0.5" ? 55 : null), async () => true);
+  t0 = Date.now();
+  await sure.sure(near);
+  assert.ok(Date.now() - t0 < 300, "the silent ones' knocks aren't waited out");
+  assert.equal(sure.answers(door(5)), true);
+  assert.equal(pickServer(near, (s) => sure.answers(s)).at, "10.0.0.5", "the connect's pick: the one that answered");
+  knocks.length = 0;
+  await sure.sure(near);
+  assert.deepEqual(knocks, [], "one's known to answer: no knock");
+  await sure.sure(list[0]);
+  assert.deepEqual(knocks, [], "a location with one server: left to the connect's own check");
+  await wait(450); // the knocks still under way end
+  const never = new ServerCheck(() => {}, async () => null, async () => true);
+  await never.sure(near);
+  assert.equal(never.of(near), null, "none answered: nothing said (the network may be down), the connect's check says why");
+}
+
+// ── a location's server through the user's bridge (serverlist.ts withBridge): looked at only once none of its own answers
+{
+  const B = "https://fox.me.workers.dev/abcdefgh";
+  const across = (hostname) => ({ hostname, port: 2499, quarantined: false, via: B });
+  const withB = (code, name) => ({ code, name, locked: false, available: true, servers: [server(name), across(name)] });
+  const list = [withB("NL", "nl"), withB("DE", "de"), withB("JP", "jp"), withB("TH", "th")];
+  const key = (s) => `${s.via ? "bridge " : ""}${s.hostname}`;
+  const say = { nl: 40, de: null, jp: null, th: null, "bridge de": 300, "bridge jp": 420, "bridge th": null, "bridge nl": 500 };
+  const asked = [];
+  const check = new ServerCheck(() => {}, async (s) => (asked.push(key(s)), await wait(5), say[key(s)] ?? null), async () => true);
+  await check.look(list);
+  assert.deepEqual(asked.slice(0, 4).sort(), ["de", "jp", "nl", "th"], "first, each location's own");
+  assert.deepEqual(asked.slice(4).sort(), ["bridge de", "bridge jp", "bridge th"], "then the bridged one of those whose own didn't answer, and of no other");
+  assert.deepEqual(check.of(list[0]), { s: "ok", ms: 40 }, "its own answers: as ever");
+  assert.deepEqual(check.of(list[1]), { s: "ok", ms: 300, bridge: true }, "only through the bridge: said so, with the time through it");
+  assert.deepEqual(check.of(list[3]), { s: "blocked" }, "neither its own nor through the bridge: blocked");
+  assert.equal(check.answers(across("de")), true);
+  assert.equal(check.answers(server("de")), false, "its own, another than the bridged one");
+  assert.equal(check.answers(across("nl")), undefined, "one not asked: not known");
+  const { at: _, ...head } = check.summary(list);
+  assert.deepEqual(head, { checking: false, done: 7, total: 7, looked: true, ok: 3, of: 4 }, "the head counts the bridged ones asked");
+  assert.match(logLines.at(-1), /servers: 3 of 4 locations answer on this network \(DE JP NL\); it blocks the rest$/);
+  for (let i = 0; i < 20; i++) {
+    assert.deepEqual(pickServer(list[1], (s) => check.answers(s)), list[1].servers[1], "a connect's pick: the bridged one, where it alone answers");
+    assert.deepEqual(pickServer(list[0], (s) => check.answers(s)), list[0].servers[0], "its own, where that answers");
+  }
+  // its own answers again: the bridged one isn't asked, and the location's time is its own
+  say.de = 90;
+  asked.length = 0;
+  await check.look(list, true);
+  assert.ok(!asked.includes("bridge de") && asked.includes("bridge jp"));
+  assert.deepEqual(check.of(list[1]), { s: "ok", ms: 90 }, "its own time, though the bridged one answered before");
+  assert.deepEqual(pickServer(list[1], (s) => check.answers(s)), list[1].servers[0]);
+  assert.equal(check.best(list)?.code, "NL");
+
+  // the bridge itself doesn't answer: its first six knocks fail, and the rest aren't asked
+  const many = Array.from({ length: 12 }, (_, i) => withB(`C${i}`, `c${i}`));
+  const quiet = [];
+  const dead = new ServerCheck(() => {}, async (s) => (quiet.push(key(s)), await wait(s.via ? 20 : 2), null), async () => true);
+  await dead.look(many);
+  assert.equal(quiet.filter((k) => k.startsWith("bridge ")).length, 6, "six at once, all silent: no more asked");
+  assert.ok(many.every((c) => dead.of(c)?.s === "blocked"), "each blocked, the ones not asked too");
+  assert.equal(dead.summary(many).total, dead.summary(many).done, "the head's count: what was asked");
+  // one of the first answers: all of them are asked
+  quiet.length = 0;
+  const alive = new ServerCheck(() => {}, async (s) => (quiet.push(key(s)), await wait(s.via ? 20 : 2), key(s) === "bridge c3" ? 200 : null), async () => true);
+  await alive.look(many);
+  assert.equal(quiet.filter((k) => k.startsWith("bridge ")).length, 12, "one answers: the bridge is there, and each is asked");
+  assert.deepEqual(alive.of(many[3]), { s: "ok", ms: 200, bridge: true });
+  // the network down: the bridge isn't asked, and nothing's said
+  quiet.length = 0;
+  const down = new ServerCheck(() => {}, async (s) => (quiet.push(key(s)), null), async () => false);
+  await down.look(many);
+  assert.ok(!quiet.some((k) => k.startsWith("bridge ")), "no server answers and the network's down: the Worker isn't asked");
+  assert.equal(down.of(many[0]), null);
+
+  // before a connect (sure): its own silent, the bridged one answers, and the connect picks it without the silence waited out
+  const sure = new ServerCheck(() => {}, async (s) => (await wait(s.via ? 30 : 400), s.via ? 250 : null), async () => true);
+  t0 = Date.now();
+  await sure.sure(list[2]);
+  assert.ok(Date.now() - t0 < 300);
+  assert.deepEqual(pickServer(list[2], (s) => sure.answers(s)), list[2].servers[1]);
+  assert.deepEqual(sure.of(list[2]), { s: "ok", ms: 250, bridge: true });
+  await wait(420);
+}
+
 // ── the Locations' sorts (sortLocations): Firefox's way, by name, the quickest here first
 {
   const c = (code, name, { locked = false, available = true } = {}) => ({ code, name, locked, available, servers: [] });
@@ -332,4 +475,4 @@ assert.ok(["us1", "us2"].includes(pickServer(us, () => false)?.hostname), "all b
 assert.ok(["us1", "us2"].includes(pickServer(us)?.hostname), "nothing heard: any");
 assert.equal(pickServer(LIST[3], () => true), null, "none: none");
 
-console.log("servercheck: knocks, looks, what's heard and said, steady times, the second knock, the quickest, trouble and the pick all ok");
+console.log("servercheck: knocks, looks, what's heard and said, steady times, the second knock, the quickest, trouble, a location's many servers and the pick all ok");

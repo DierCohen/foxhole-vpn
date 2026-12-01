@@ -1,5 +1,6 @@
 import net from "node:net";
 import tls from "node:tls";
+import type { Duplex } from "node:stream";
 import { createHash, timingSafeEqual } from "node:crypto";
 import dns from "node:dns";
 import { lookup } from "node:dns/promises";
@@ -15,9 +16,11 @@ import { appFor } from "./apps.js";
 import { answers } from "./restore.js";
 import { nameOf, DOH_HOST } from "./dns.js";
 import { IP_HOST, TRACE_HOST } from "./netinfo.js";
-import { relayServe, fakeName, realIp, setDirectTo, setDirectDial, setAroundTun, type AroundTun } from "./relaymode.js";
+import { relayServe, workerServe, fakeName, realIp, setDirectTo, setDirectDial, setAroundTun, type AroundTun } from "./relaymode.js";
 import { udpAssociate, closeUdp } from "./udp.js";
 import { passRefused, useTunnel, tunnelInUse } from "./guardian.js";
+import { dialBridge } from "./bridge.js";
+import { dialled } from "./serverlist.js";
 
 // Throttled stderr: a browser opens many connections, so don't repeat the same
 // failure more than once every few seconds.
@@ -138,7 +141,9 @@ function replyFailure(socket: net.Socket): void {
 interface Upstream {
   hostname: string;
   port: number;
-  ip?: string;
+  at?: string; // a door's address (serverlist.ts): dialled as it is, its name never looked up
+  via?: string; // the bridge it's reached through (bridge.ts): the connection's made to that, which opens the server's
+  ip?: string; // global mode's pinned address: the server's, or its bridge's
 }
 
 // Each new connection to a VPN server takes one of the network's routes to it, which one set by its port numbers, and
@@ -177,17 +182,21 @@ function addressesOf(host: string, family: number, ms: number): Promise<string[]
 /**
  * A TLS connection to the VPN server, made the same way for each of the proxy's connections (connectTls) and for a
  * look at whether it answers here (knockServer), so the two can't disagree: each of its addresses (its pinned one in
- * global mode), ROUTES connections to each, all dialled at once; the handshake on the first to connect, the quickest
+ * global mode; a door's own, serverlist.ts), ROUTES connections to each, all dialled at once; the handshake on the first to connect, the quickest
  * route, and if that one's hello isn't answered within HELLO_MS, on the next connected too, and so on; the first done
  * wins, the rest are closed. Within `ms`, its lookup too. `local`: the sockets' own options (a look's way around global
  * mode's tun). SNI and the certificate by its name. `timed`: the server's hello timed too (a look's), from the
  * handshake's start to TLS's first secret, which comes with it: the round trip, not the certificate's download.
+ * A server reached through a bridge (bridge.ts): one connection, to the bridge, which opens the server's and says
+ * so (its "connect"); the handshake is the server's own through it, as above. One, not ROUTES: each is a request of the
+ * Worker's day, and the routes that differ are this network's to the server, which this one doesn't take.
  */
 async function dialServer(server: Upstream, ms: number, local: SocketOpts = {}, timed = false): Promise<Dialled> {
   const start = Date.now();
-  const addresses = await addressesOf(server.ip ?? server.hostname, local.family ?? 0, ms);
+  const { via } = server;
+  const addresses = via ? [""] : await addressesOf(server.ip ?? server.at ?? server.hostname, local.family ?? 0, ms);
   return new Promise<Dialled>((resolve, reject) => {
-    type Route = { raw: net.Socket; up?: tls.TLSSocket; tcp?: number; hello?: number; dead?: boolean; fail?: (err: Error) => void };
+    type Route = { raw: Duplex; up?: tls.TLSSocket; tcp?: number; hello?: number; dead?: boolean; fail?: (err: Error) => void };
     const routes: Route[] = [];
     const ready: Route[] = []; // connected, their handshake not begun
     let shaking = 0; // handshakes under way
@@ -231,9 +240,9 @@ async function dialServer(server: Upstream, ms: number, local: SocketOpts = {}, 
       stall = setTimeout(() => ((hurry = true), next()), HELLO_MS);
     };
     for (const host of addresses)
-      for (let i = 0; i < ROUTES; i++) {
+      for (let i = 0; i < (via ? 1 : ROUTES); i++) {
         const t0 = Date.now();
-        const r: Route = { raw: net.connect({ host, port: server.port, ...local }) };
+        const r: Route = { raw: via ? dialBridge(via, server.at ?? server.hostname, server.port, { ip: server.ip, local }) : net.connect({ host, port: server.port, ...local }) };
         routes.push(r);
         r.raw.once("connect", () => {
           r.tcp = Date.now() - t0;
@@ -308,7 +317,7 @@ const WARM_GRACE_MS = 2000;
 const warm = new Set<tls.TLSSocket>();
 let warmFor = ""; // the server they're to: one at a time, the one in use
 let warming = 0;
-const serverKey = (s: Upstream) => `${s.hostname} ${s.ip ?? ""} ${s.port}`;
+const serverKey = (s: Upstream) => `${s.hostname} ${s.ip ?? s.at ?? ""} ${s.port} ${s.via ?? ""}`;
 
 /** Makes ready connections to `server` up to WARM, closing those to another. */
 function topUp(server: Upstream): void {
@@ -473,7 +482,7 @@ async function dial(conn: Connection, target: Target): Promise<tls.TLSSocket | n
  */
 function ownTunnel(conn: Connection, target: Target): Promise<tls.TLSSocket | null> {
   const server = conn.server, pass = conn.passInHand;
-  return !server || conn.relay || !pass ? Promise.resolve(null) : openUpstream(server, pass.token, target);
+  return !server || relayed(conn) || !pass ? Promise.resolve(null) : openUpstream(server, pass.token, target);
 }
 
 /**
@@ -564,7 +573,7 @@ export async function checkVpn(conn: Pick<Connection, "currentPass">, server: Up
       : reached
         ? new VpnCheckError(`Firefox VPN's server took the connection, but nothing came back through it (${reached.code ?? reached.message})`, true)
         : new VpnCheckError(`Firefox VPN's server doesn't answer on this network (${tried[0].code ?? tried[0].message}): it seems blocked here`, false);
-    log(`vpn check: ${server.hostname}${server.ip ? ` (${server.ip})` : ""}:${server.port}: ${why.message}`);
+    log(`vpn check: ${server.hostname}${server.ip ?? server.at ? ` (${server.ip ?? server.at})` : ""}:${server.port}: ${why.message}`);
     throw why;
   }
 }
@@ -585,8 +594,9 @@ export async function knockServer(server: Upstream, ms = KNOCK_MS): Promise<numb
   let target = server;
   let around: AroundTun = { local: {}, done: async () => {} };
   if (tunUp()) {
-    // around the tun by its address, as global mode pins a server's (global.ts addServer): an IPv4 one
-    const ip = server.ip ?? (await lookup(server.hostname, { family: 4 }).then((a) => a.address, () => undefined));
+    // around the tun by its address, as global mode pins a server's (global.ts addServer): an IPv4 one; its bridge's, through one
+    const at = dialled(server);
+    const ip = server.ip ?? (net.isIP(at) ? at : await lookup(at, { family: 4 }).then((a) => a.address, () => undefined));
     if (!ip) return null; // no address: as a connect, it can't be reached
     const way = await wayAround(ip).catch(() => null);
     if (!way) return undefined;
@@ -853,7 +863,7 @@ export async function serveByName(socket: net.Socket, conn: Connection, port: nu
   const name = chat ? "g.whatsapp.net" : sniffHost(hello);
   if (name && blocked(name)) return void socket.destroy(); // Shield
   // the relay can't: it reads the web with foxhole's own certificate, which a TV doesn't trust
-  const up = name && !socket.destroyed && !conn.relay ? sent(await dial(conn, { host: name, port: chat ? 443 : port }), name, "vpn", hello) : null;
+  const up = name && !socket.destroyed && !relayed(conn) ? sent(await dial(conn, { host: name, port: chat ? 443 : port }), name, "vpn", hello) : null;
   if (!up) return void socket.destroy();
   splice(socket, up);
 }
@@ -1076,7 +1086,11 @@ function dialed(ok: boolean): void {
 const PHONE = process.platform === "android";
 const appOf = (socket: net.Socket, target: Target) => (!PHONE && appsOn() ? appFor(socket, target) : Promise.resolve(undefined));
 
-// ── Relay mode (relaymode.ts): the web through the user's Apps Script; what isn't HTTP goes direct.
+// ── Relay mode (relaymode.ts): the web through the user's Apps Script; what isn't HTTP goes direct. Or through the
+// user's bridge Worker (Cloudflare): what's on 80 and 443 through it, the rest direct.
+
+/** In relay mode, through Google or Cloudflare: not Firefox VPN. */
+const relayed = (conn: Pick<Connection, "relay" | "relayWorker">): boolean => !!(conn.relay || conn.relayWorker);
 
 // macOS global mode: an address must be routed out the uplink before a direct connection to it (global.ts sets this)
 let pinDirect: ((ip: string) => Promise<void>) | null = null;
@@ -1143,9 +1157,12 @@ async function relayOpen(conn: Connection, socket: net.Socket, target: Target, e
   if (blocked(name, ip)) return void socket.destroy(); // Shield
   const tlsHello = first[0] === 0x16;
   const web = tlsHello || /^[A-Z]{3,7} \S+ HTTP\/1\.[01]\r\n/.test(first.toString("latin1", 0, 2100));
-  if (web && !LOCAL.test(name) && (OWN_HOSTS.has(name) || route(name, ip, app) !== "direct")) {
-    return relayServe(conn, socket, first, { host: name, port: target.port, tls: tlsHello });
+  const relayIt = !LOCAL.test(name) && (OWN_HOSTS.has(name) || route(name, ip, app) !== "direct");
+  // Cloudflare: whatever's on the web's ports goes through the Worker as it is, the web or not
+  if (conn.relayWorker && relayIt && (target.port === 443 || target.port === 80)) {
+    return workerServe(conn, socket, first, { host: name, port: target.port, tls: tlsHello, web });
   }
+  if (web && relayIt && !conn.relayWorker) return relayServe(conn, socket, first, { host: name, port: target.port, tls: tlsHello });
   const up = await relayDirect(conn, target, name);
   if (!up) return void socket.destroy();
   if (first.length) up.write(first);
@@ -1226,11 +1243,11 @@ async function handleSocks(socket: net.Socket, conn: Connection, greeting: Buffe
   const target = await readRequest(socket);
   if (target.udp) {
     // the relay carries only the web: as before UDP was carried at all, an app's UDP finds no way and it falls back
-    if (conn.relay) return void socket.end(Buffer.from([SOCKS_VERSION, 0x07, 0x00, ATYP_IPV4, 0, 0, 0, 0, 0, 0]));
+    if (relayed(conn)) return void socket.end(Buffer.from([SOCKS_VERSION, 0x07, 0x00, ATYP_IPV4, 0, 0, 0, 0, 0, 0]));
     return udpAssociate(socket, conn, pastTun);
   }
   if (probing && target.host === PROBE.host && target.port === PROBE.port) return void ((probeSeen = true), socket.destroy());
-  if (conn.relay) {
+  if (relayed(conn)) {
     replySuccess(socket); // the first bytes, which say where it goes, come only after
     return relayOpen(conn, socket, target, Buffer.alloc(0));
   }
@@ -1301,7 +1318,7 @@ async function handleHttp(socket: net.Socket, conn: Connection, first: Buffer, l
     if (!m) return httpError(socket, "400 Bad Request");
     target = { host: m[1] ?? m[2], port: Number(m[3]) };
     if (blocked(target.host)) return httpError(socket, "403 Forbidden"); // Shield
-    if (conn.relay) {
+    if (relayed(conn)) {
       socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
       return relayOpen(conn, socket, target, rest);
     }
@@ -1316,7 +1333,7 @@ async function handleHttp(socket: net.Socket, conn: Connection, first: Buffer, l
     target = { host: u.hostname.replace(/^\[|\]$/g, ""), port: Number(u.port || 80) };
     if (blocked(target.host)) return httpError(socket, "403 Forbidden"); // Shield
     // relay mode: the request as it came, absolute URL and all (it says where each one on this connection goes)
-    if (conn.relay && !LOCAL.test(target.host) && (OWN_HOSTS.has(target.host) || route(target.host, undefined, await appOf(socket, target)) !== "direct")) {
+    if (relayed(conn) && !LOCAL.test(target.host) && (OWN_HOSTS.has(target.host) || route(target.host, undefined, await appOf(socket, target)) !== "direct")) {
       return relayServe(conn, socket, head, { ...target, tls: false });
     }
     const headers = lines.slice(1).filter((l) => !/^(proxy-[^:]*|connection|keep-alive):/i.test(l));
@@ -1327,7 +1344,7 @@ async function handleHttp(socket: net.Socket, conn: Connection, first: Buffer, l
   }
 
   const yt = !request && target.port === 443 && TAKEN_OVER.has(target.host) && youtubeHere(socket); // Shield's YouTube switch
-  if (yt || (!request && !conn.relay && probeOn() && (target.port === 443 || target.port === 80))) {
+  if (yt || (!request && !relayed(conn) && probeOn() && (target.port === 443 || target.port === 80))) {
     // saving data: the client's first bytes try the direct way (probe), and they come only after the 200; YouTube's say
     // whether it's taken over
     const app = await appOf(socket, target);
@@ -1345,10 +1362,10 @@ async function handleHttp(socket: net.Socket, conn: Connection, first: Buffer, l
     if (!up) return void socket.destroy();
     return splice(socket, up);
   }
-  const up = conn.relay ? await relayDirect(conn, target, target.host) : await open(conn, target, undefined, await appOf(socket, target), request);
+  const up = relayed(conn) ? await relayDirect(conn, target, target.host) : await open(conn, target, undefined, await appOf(socket, target), request);
   if (!up) return httpError(socket, "502 Bad Gateway");
   if (request) {
-    if (conn.relay) up.write(request); // open sent it already
+    if (relayed(conn)) up.write(request); // open sent it already
   } else {
     socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
     if (rest.length) up.write(rest);

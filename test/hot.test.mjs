@@ -35,6 +35,10 @@ assert.deepEqual(parseHot(signed({ ...data, youtube: yt }), publicKey).youtube, 
 assert.equal(parseHot(signed({ ...data, youtube: { keys: ["a|b"], hide: ["x{color:red}"] } }), publicKey).youtube, undefined, "a key that isn't a word, a rule of its own: dropped");
 assert.deepEqual(parseHot(signed({ ...data, youtube: { keys: ["adBreakParams"], hide: ["</style><script>"] } }), publicKey).youtube, { keys: ["adBreakParams"] });
 assert.deepEqual(parseHot(signed({ issued: data.issued, notice: 5, fallback: { "146.75.": [1] }, fronted: "x.com" }), publicKey), { issued: data.issued }, "fields that aren't what they should be are dropped");
+// the VPN's other addresses, by location (serverlist.ts DOORS, which they replace)
+const doors = { US: ["23.235.42.6"], NEAREST: ["23.235.42.42-254"] };
+assert.deepEqual(parseHot(signed({ ...data, doors }), publicKey).doors, doors);
+for (const bad of [["23.235.42.6"], { us: ["23.235.42.6"] }, { US: "23.235.42.6" }, { US: [6] }, "US"]) assert.equal(parseHot(signed({ ...data, doors: bad }), publicKey).doors, undefined, `doors that aren't codes with their addresses: dropped (${JSON.stringify(bad)})`);
 const repoFile = readFileSync(new URL("../hot.json", import.meta.url), "utf8");
 assert.ok(parseHot(repoFile), "the repo's hot.json is signed with the key src/hot.ts trusts");
 

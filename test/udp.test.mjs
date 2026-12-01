@@ -14,6 +14,8 @@ import { varint, readVarint, capsule, takeCapsules, parseUdpRequest, udpReply } 
 import { startProxy } from "../dist/proxy.js";
 import { useSplit } from "../dist/split.js";
 import { shouldRotate } from "../dist/guardian.js";
+import { acceptOf } from "../dist/bridge.js";
+import https from "node:https";
 process.env.HOME = process.env.USERPROFILE = mkdtempSync(path.join(os.tmpdir(), "foxhole-home-")); // the data counts (traffic.json) go here, not in ~/.config
 
 setTimeout(() => {
@@ -194,10 +196,66 @@ c2.write(Buffer.from([5, 3, 0, 1, 0, 0, 0, 0, 0, 0]));
 assert.equal((await read(c2))[1], 7, "relay mode: UDP ASSOCIATE not supported");
 c2.destroy();
 
+// A server reached through the user's bridge (bridge.ts): UDP's connection goes through it as the others do. The
+// stand-in bridge speaks as assets/bridge/worker.js does, and carries to the fake Fastly above.
+{
+  const carried = [];
+  const bridge = https.createServer({ key: readFileSync(key), cert: readFileSync(cert) });
+  bridge.on("upgrade", (req, socket) => {
+    socket.on("error", () => {});
+    carried.push(decodeURIComponent(req.url.split("/")[2] ?? ""));
+    const tcp = net.connect(port, "127.0.0.1");
+    tcp.on("error", () => socket.destroy());
+    socket.on("close", () => tcp.destroy());
+    socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${acceptOf(req.headers["sec-websocket-key"])}\r\n\r\n`);
+    let buf = Buffer.alloc(0);
+    socket.on("data", (d) => {
+      buf = Buffer.concat([buf, d]);
+      for (;;) { // the client's frames, masked: their bytes on to the server
+        if (buf.length < 2) return;
+        let len = buf[1] & 0x7f, at = 2;
+        if (len === 126) (len = buf.length >= 4 ? buf.readUInt16BE(2) : Infinity), (at = 4);
+        else if (len === 127) (len = buf.length >= 10 ? Number(buf.readBigUInt64BE(2)) : Infinity), (at = 10);
+        if (buf.length < at + 4 + len) return;
+        const data = Buffer.from(buf.subarray(at + 4, at + 4 + len));
+        for (let i = 0; i < len; i++) data[i] ^= buf[at + (i & 3)];
+        if ((buf[0] & 0x0f) === 2) tcp.write(data);
+        buf = buf.subarray(at + 4 + len);
+      }
+    });
+    tcp.on("data", (d) => socket.write(Buffer.concat([d.length < 126 ? Buffer.from([0x82, d.length]) : Buffer.from([0x82, 126, d.length >> 8, d.length & 255]), d]))); // a chunk is under 64 KB
+  });
+  await new Promise((r) => bridge.listen(0, "127.0.0.1", r));
+  const across = await startProxy({ ...conn, server: { hostname: "localhost", port, via: `https://127.0.0.1:${bridge.address().port}/the-key-0123` } }, "127.0.0.1", 0);
+  const c3 = net.connect(across.port, "127.0.0.1");
+  c3.on("error", () => {});
+  await new Promise((r) => c3.once("connect", r));
+  c3.write(Buffer.from([5, 1, 0]));
+  await read(c3);
+  c3.write(Buffer.from([5, 3, 0, 1, 0, 0, 0, 0, 0, 0]));
+  const rep3 = await read(c3);
+  assert.equal(rep3[1], 0, "through a bridge: UDP ASSOCIATE accepted");
+  const app3 = dgram.createSocket("udp4");
+  await new Promise((r) => app3.bind(0, "127.0.0.1", r));
+  const got = [];
+  app3.on("message", (m) => got.push(parseUdpRequest(m)));
+  const before = opened.length;
+  useSplit(() => ({ default: "vpn", rules: [] }));
+  app3.send(udpReply("1.2.3.4", 3478, Buffer.from("over the bridge")), rep3.readUInt16BE(8), "127.0.0.1");
+  assert.ok(await until(() => got.length === 1), "a datagram's answer comes back through the bridge");
+  assert.deepEqual([got[0].host, got[0].port, got[0].data.toString()], ["1.2.3.4", 3478, "echo:over the bridge"]);
+  assert.ok(carried.includes(`localhost:${port}`), "the bridge was asked for the server, by its name and port");
+  assert.equal(opened.length, before + 1, "and the server got its connect-udp, as ever");
+  c3.destroy();
+  app3.close();
+  await across.close();
+  bridge.close();
+}
+
 app.close();
 echo.close();
 await proxy.close();
 await relayProxy.close();
 server.close();
-console.log("ok - UDP through the VPN: SOCKS5 UDP ASSOCIATE to connect-udp, QUIC and refused ports dropped, direct rules, a refused pass renewed, relay mode refused");
+console.log("ok - UDP through the VPN: SOCKS5 UDP ASSOCIATE to connect-udp, QUIC and refused ports dropped, direct rules, a refused pass renewed, relay mode refused, a server through a bridge");
 process.exit(0);

@@ -76,7 +76,7 @@ const POSTS = [
       { kind: "p", depth: 0, spans: [{ text: "Where Mozilla is blocked, Foxhole reaches it through " }, { text: "your own", i: true }, { text: " Google Apps Script. Ten minutes, once:" }] },
       { kind: "video", depth: 0, spans: [], site: "aparat", id: "jipxd7j", href: "https://www.aparat.com/v/jipxd7j", alt: "The relay's setup, step by step", src: POSTER, w: 480, h: 270 },
       { kind: "h", depth: 0, spans: [{ text: "In short" }] },
-      { kind: "li", depth: 1, mark: "1.", spans: [{ text: "Open " }, { text: "Settings → VPN relay", b: true }, { text: " and press " }, { text: "Set up", code: true }, { text: "." }] },
+      { kind: "li", depth: 1, mark: "1.", spans: [{ text: "Open " }, { text: "Settings → Bridge & Relay", b: true }, { text: " and press " }, { text: "Set up", code: true }, { text: "." }] },
       { kind: "li", depth: 1, mark: "2.", spans: [{ text: "Paste the script at " }, { text: "script.google.com", href: "https://script.google.com/home" }, { text: " and deploy it." }] },
       { kind: "li", depth: 2, mark: "•", spans: [{ text: "Anyone", b: true }, { text: " must be able to reach it, " }, { text: "not only you", s: true }, { text: "." }] },
       { kind: "li", depth: 1, mark: "3.", spans: [{ text: "Copy its deployment ID back into Foxhole." }] },
@@ -152,7 +152,7 @@ function base() {
     proxy: null,
     splitSummary: null, // state(): from the split, as src/split.ts says it
     helper: null,
-    settings: { share: false, port: 1080, username: "fox", password: "hunter22", relay: null, lang: "en" },
+    settings: { share: false, port: 1080, username: "fox", password: "hunter22", relay: null, relayOn: false, lang: "en" },
     lanIp: "192.168.1.23",
     shareTg: null,
     smartDns: null,
@@ -215,7 +215,7 @@ const STATES = {
   relay: {
     countries: [RELAY_ROW, ...COUNTRIES], active: "RELAY", selected: "RELAY", global: "RELAY", globalOn: true, proxy,
     relayOn: true, relayStats: { relayed: 1234, fronted: 5678 }, caOk: true,
-    settings: { share: false, port: 1080, username: "fox", password: "hunter22", relay: { deploymentId: "AKfycbx-stand-in-deployment", set: true }, lang: "en" },
+    settings: { share: false, port: 1080, username: "fox", password: "hunter22", relay: { deploymentId: "AKfycbx-stand-in-deployment", set: true }, relayOn: true, lang: "en" },
   },
   offline: { offline: { code: "DE", why: "offline", tries: 2, quiet: false, id: 1, checking: false } },
   cut: { offline: { code: "DE", why: "cut", tries: 1, quiet: false, id: 2, checking: false } },
@@ -353,14 +353,16 @@ function lay(s, over) {
 }
 
 /**
- * The list in Settings' sort, as the core's (controller.js #shownRows, servercheck.ts sortLocations): the relay first;
- * the quickest here first (the default), or by name. Firefox's way is the order the states have, as are a speed's ties.
+ * The list in Settings' sort, as the core's (controller.js #shownRows, servercheck.ts sortLocations): the quickest here
+ * first (the default), or by name; the relay, where it's on, after "Firefox's pick" ("Fastest here" goes first: state()).
+ * Firefox's way is the order the states have, as are a speed's ties.
  */
 function sortedAs(list, by = "speed") {
-  if (by !== "name" && by !== "speed") return list;
   const speed = (c) => (!c.available ? 4 : c.here?.s === "ok" ? (c.here.ms ?? 1e6) / 1e7 : c.here?.s === "blocked" ? 3 : 2);
-  const rest = list.filter((c) => c.code !== "RELAY").sort((a, b) => (by === "speed" ? speed(a) - speed(b) : a.name.localeCompare(b.name)));
-  return [...list.filter((c) => c.code === "RELAY"), ...rest];
+  const rest = list.filter((c) => c.code !== "RELAY");
+  if (by === "name" || by === "speed") rest.sort((a, b) => (by === "speed" ? speed(a) - speed(b) : a.name.localeCompare(b.name)));
+  const relay = list.filter((c) => c.code === "RELAY");
+  return relay.length ? [...rest.filter((c) => c.code === "NEAREST"), ...relay, ...rest.filter((c) => c.code !== "NEAREST")] : rest;
 }
 
 /** The log, as src/log.ts keeps it: "HH:MM:SS  text", its last 1000 lines. */
@@ -514,13 +516,14 @@ export class Controller extends EventEmitter {
     }
     s.motion ??= this.#motionView(); // a state's own (still, …), else as the stand-in keeps it
     s.splitSummary = splitSummary(s.split);
+    // Relay's row with its switch on (Settings → Bridge & Relay) and one set up, as the core's #relayRow
+    if (!s.settings?.relayOn || !s.settings?.relay) s.countries = s.countries.filter((c) => c.code !== "RELAY");
     s.countries = sortedAs(s.countries, s.settings?.sort);
-    // "Fastest here" after the relay (controller.js #heads, #rowView): the one connected through it, else the quickest heard
+    // "Fastest here" first (controller.js #heads, #rowView): the one connected through it, else the quickest heard
     const quickest = s.countries.filter((c) => c.here?.s === "ok").sort((a, b) => a.here.ms - b.here.ms)[0];
     const to = s.viaFastest && s.active ? s.countries.find((c) => c.code === s.active) : quickest;
     const here = to ? to.here : s.servers?.checking ? { s: "checking" } : s.servers?.looked ? { s: "blocked" } : null;
-    const at = s.countries[0]?.code === "RELAY" ? 1 : 0;
-    s.countries.splice(at, 0, { code: FASTEST, name: "Fastest here", locked: false, available: true, here, to: to?.code ?? null });
+    s.countries.splice(0, 0, { code: FASTEST, name: "Fastest here", locked: false, available: true, here, to: to?.code ?? null });
     delete s.viaFastest;
     return s;
   }
@@ -680,15 +683,20 @@ export class Controller extends EventEmitter {
   async removeBlockRule(match) {
     return this.#blockRules(this.#s.shield.rules.filter((r) => r.match !== match));
   }
-  // Settings → VPN relay, as controller.js setRelay and checkRelay: its test ticks off a step at a time
+  // Settings → Bridge & Relay, as controller.js setRelay and checkRelay: its test ticks off a step at a time
   #relayTests = 0;
   async setRelay(id, key) {
     const text = String(id ?? "").trim();
     const was = this.#s.settings.relay;
     if (text && !(String(key ?? "").trim() || was)) return this.#set({ settingsNote: { tone: "error", text: "Enter both the deployment ID and the auth key, or clear both to turn the relay off." } });
     if (text && !/^[\w-]{20,}$/.test(text)) return this.#set({ settingsNote: { tone: "error", text: "That isn't a Deployment ID or web app URL: copy it again from Google." } });
-    this.#set({ settings: { relay: text ? { deploymentId: text, set: true } : null }, settingsNote: null, ...(text ? {} : { relayTest: null }) });
+    this.#set({ settings: { relay: text ? { deploymentId: text, set: true } : null, ...(text && { relayOn: true }) }, settingsNote: null, ...(text ? {} : { relayTest: null }) });
     if (text && text !== was?.deploymentId) void this.#testRelay("settings", false);
+    return true;
+  }
+  // Relay's switch, as controller.js setRelayOn: off, the relay's kept but not used, nor in Locations
+  async setRelayOn(on) {
+    this.#set({ settings: { relayOn: !!on }, settingsNote: null });
     return true;
   }
   async checkRelay(id, key) {
@@ -739,8 +747,8 @@ export class Controller extends EventEmitter {
   async tvSend({ code, link } = {}, id, { relayOnly = false, withRelay = true } = {}) {
     await new Promise((r) => setTimeout(r, 1200));
     if (code && code !== "K7Q9XP") throw new Error("No TV or phone on this network shows that code: check it, and that both are on the same Wi-Fi.");
-    const relay = !!this.#s.settings.relay && (relayOnly || withRelay);
-    return { name: "Living room TV", account: !relayOnly, relay };
+    const ways = relayOnly || withRelay; // the bridge and relay, as the real one sends them
+    return { name: "Living room TV", account: !relayOnly, relay: !!this.#s.settings.relay && ways, bridge: !!this.#s.settings.bridge && ways, old: false };
   }
   // On this network, as controller.js setNetRule
   async setNetRule(net, rule) {

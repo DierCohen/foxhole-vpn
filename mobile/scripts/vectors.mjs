@@ -217,9 +217,13 @@ for (const s of all(sprite, "symbol")) {
   icons++;
 }
 
-// the flags
+// the flags. Firefox's pick's (nearest.svg, Firefox's logo) is soft gradients and shadows, more than a vector drawable
+// draws: it's a picture, res/drawable-nodpi/flag_nearest.png, that SVG drawn 192 px square. After changing it:
+// rsvg-convert -w 192 -h 192 gui/renderer/flags/nearest.svg -o mobile/android/app/src/main/res/drawable-nodpi/flag_nearest.png
+const PICTURES = new Set(["nearest"]);
 const flags = readdirSync(join(root, "gui/renderer/flags")).filter((f) => f.endsWith(".svg"));
 for (const f of flags) {
+  if (PICTURES.has(f.slice(0, -4))) continue;
   const svg = parse(readFileSync(join(root, "gui/renderer/flags", f), "utf8")).kids[0];
   writeFileSync(join(out, `flag_${f.slice(0, -4)}.xml`), vector(svg, {}, {}, 60, `gui/renderer/flags/${f}`));
 }
@@ -233,7 +237,7 @@ package io.github.diercohen.foxhole.ui
 
 import io.github.diercohen.foxhole.R
 
-/** The locations with a flag (res/drawable/flag_<code>.xml), by their code; the rest show their code. */
+/** The locations with a flag (res/drawable/flag_<code>.xml; Firefox's pick's logo a picture, drawable-nodpi), by their code; the rest show their code. */
 val FLAGS: Map<String, Int> = mapOf(
 ${codes.map((c) => `  "${c.toUpperCase()}" to R.drawable.flag_${c},`).join("\n")}
 )

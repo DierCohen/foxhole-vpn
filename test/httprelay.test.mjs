@@ -4,7 +4,14 @@ import assert from "node:assert";
 import { gzipSync } from "node:zlib";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
-import { parseEnvelope, envelopeResponse, relayUrl, loadRelay } from "../dist/httprelay.js";
+import { parseEnvelope, envelopeResponse, relayUrl, loadRelay, relayEnabled, relayVia } from "../dist/httprelay.js";
+import { parseSettings } from "../dist/settings.js";
+import { mkdtempSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+// the relays' day counts (usage.ts) go to a home of the test's own, not the user's
+process.env.HOME = process.env.USERPROFILE = mkdtempSync(path.join(os.tmpdir(), "foxhole-home-"));
 
 // A plain JSON envelope (as script.googleusercontent.com can serve it directly).
 const plain = parseEnvelope('{"s":200,"h":{"Content-Type":"application/json"},"b":"' + Buffer.from('{"token":"abc"}').toString("base64") + '"}');
@@ -64,9 +71,34 @@ delete process.env.FOXHOLE_RELAY_ID;
 delete process.env.FOXHOLE_RELAY_KEY;
 assert.equal(loadRelay(null), null, "no env, no settings: no relay");
 assert.deepEqual(loadRelay({ relay: { deploymentId: "DID", authKey: "KEY" } }), { url: relayUrl("DID"), key: "KEY" }, "from settings");
+// Relay's switch (Settings → Bridge & Relay): unset, on for a relay saved before there was one, off for none
+const did = { deploymentId: "DID", authKey: "KEY" };
+assert.equal(relayEnabled({ relay: did }), true, "one saved before the switch: on, as it was");
+assert.equal(relayEnabled({}), false, "none: off");
+assert.equal(relayEnabled(null), false);
+assert.equal(relayEnabled({ relayOn: true }), true, "on with none saved yet: its fields show");
+assert.equal(loadRelay({ relayOn: true }), null, "on, none saved: none to use");
+assert.equal(relayEnabled({ relay: did, relayOn: false }), false);
+assert.equal(loadRelay({ relay: did, relayOn: false }), null, "switched off: kept, not used");
+assert.deepEqual(loadRelay({ relay: did, relayOn: true }), { url: relayUrl("DID"), key: "KEY" });
 process.env.FOXHOLE_RELAY_ID = "ENVID";
 process.env.FOXHOLE_RELAY_KEY = "ENVKEY";
 assert.deepEqual(loadRelay({ relay: { deploymentId: "DID", authKey: "KEY" } }), { url: relayUrl("ENVID"), key: "ENVKEY" }, "env wins");
+assert.deepEqual(loadRelay({ relay: did, relayOn: false }), { url: relayUrl("ENVID"), key: "ENVKEY" }, "the env's both: whatever the switch");
+assert.deepEqual(loadRelay(null), { url: relayUrl("ENVID"), key: "ENVKEY" });
 for (const [k, v] of Object.entries(saved)) v === undefined ? delete process.env[k] : (process.env[k] = v);
 
-console.log("ok - Apps Script relay parsing and config");
+// the Relay row's way: the one picked while it's set up; else the one that is, Cloudflare where both are
+assert.equal(relayVia("google", true, true), "google", "picked, and set up");
+assert.equal(relayVia("cloudflare", true, true), "cloudflare");
+assert.equal(relayVia(undefined, true, true), "cloudflare", "none picked: Cloudflare where both are");
+assert.equal(relayVia("google", false, true), "cloudflare", "Google picked but not set up: the bridge, which is");
+assert.equal(relayVia("cloudflare", true, false), "google", "Cloudflare picked, no bridge: the script");
+assert.equal(relayVia(undefined, true, false), "google");
+assert.equal(relayVia("google", false, false), "google", "neither set up: the one picked, to set up");
+assert.equal(relayVia(undefined, false, false), "cloudflare");
+assert.equal(parseSettings(JSON.stringify({ relayVia: "google" })).relayVia, "google", "kept in the settings");
+assert.equal(parseSettings(JSON.stringify({ relayVia: "carrier pigeon" })).relayVia, undefined, "another: not kept");
+assert.ok(!("relayVia" in parseSettings("{}")), "none: no key at all");
+
+console.log("ok - Apps Script relay parsing and config, and Relay's switch and its two ways");

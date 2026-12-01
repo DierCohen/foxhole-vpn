@@ -6,6 +6,12 @@
 // Host header ("fronting"), which Google's front ends route by. The script is reached the same way, and YouTube's
 // videos come from its caches the same way too (viaCache). proxy.ts sends what isn't HTTP direct: a script can't carry it. Ported from MasterHttpRelayVPN's client
 // (https://github.com/masterking32/MasterHttpRelayVPN), whose Code.gs this talks to.
+//
+// Or through Cloudflare (conn.relayWorker, the Relay row's other way): the user's bridge Worker carries each connection
+// on 80 and 443 as it is (its any-site route, workerServe), TLS end to end, no certificate; a site on Cloudflare, which
+// a Worker can't open so, is opened here as through the script and each request fetched by the Worker (its /fetch,
+// viaWorker), a site's WebSocket too. Not one that shows Cloudflare's bot check: Cloudflare won't run it for a Worker,
+// so that page offers to send the site direct (botCheck), as through the script.
 import http from "node:http";
 import https from "node:https";
 import net from "node:net";
@@ -13,13 +19,14 @@ import { lookup } from "node:dns/promises";
 import tls from "node:tls";
 import { brotliDecompressSync, gunzipSync, inflateSync } from "node:zlib";
 import type { Connection } from "./connection.js";
-import { parseEnvelope } from "./httprelay.js";
+import { parseEnvelope, withSpares, type RelayConfig } from "./httprelay.js";
 import { siteContext } from "./mitm.js";
 import { DOH_HOST, question, answerAddrs, nxdomain } from "./dns.js";
 import { viaOf, currentSplit, type Split } from "./split.js";
 import { blocked } from "./blocker.js";
 import { YOUTUBE, answerEdited, editedText, readable, youtubeWanted } from "./youtube.js";
 import { log } from "./log.js";
+import { bridgeFor, bridgeSpent, cloudflareSpent, countBridge, openBridge, SPENT, type BridgeError } from "./bridge.js";
 import { hot } from "./hot.js";
 import { SERVERLIST_URL } from "./serverlist.js";
 
@@ -61,7 +68,7 @@ interface Way {
  * What relay mode needs of a Connection: the relay, and where Google's front is (none yet: looked up). A check's in
  * global mode (checking) goes its own way around the tun, on sockets of its own.
  */
-type Conn = Pick<Connection, "relay" | "server"> & { way?: Promise<Way>; agent?: https.Agent };
+type Conn = Pick<Connection, "relay" | "server"> & { relayWorker?: string | null; way?: Promise<Way>; agent?: https.Agent };
 
 /** Where Google's front is dialed: its address pinned in global mode, else looked up. */
 const frontAt = (conn: Conn) => conn.server?.ip ?? conn.server?.hostname ?? FRONT_AT;
@@ -73,7 +80,7 @@ const frontAgent = new https.Agent({ keepAlive: true, maxSockets: 48, timeout: 3
 const cacheAgent = new https.Agent({ keepAlive: true, maxSockets: 16, timeout: 30_000 });
 
 /** Relay calls this session (each counts against the script's daily quota) and requests sent to Google directly. */
-export const relayStats = { relayed: 0, fronted: 0 };
+export const relayStats = { relayed: 0, fronted: 0, fetched: 0 }; // fetched: by the Worker's /fetch, through Cloudflare
 
 // ── Problems the user should hear about ─────────────────────────────────────────────────────
 
@@ -90,7 +97,7 @@ export function relayProblem(msg: string): string | null {
   if (/HTTP (302|401|403)/.test(msg)) return "Relay: the deployment isn't open to everyone. In Apps Script deploy it with Who has access: Anyone.";
   if (/function not found|doPost/i.test(msg)) return "Relay: the script isn't foxhole's. Paste the relay code into Apps Script again (Settings → set up).";
   // older Code.gs sent what sites' headers hold (Link: <…>) as HTML, which Apps Script refuses as malformed (in any language)
-  if (/Exception:.*HTML/.test(msg)) return "Relay: your Apps Script has older code that fails on many sites. Update it: Settings → VPN relay → Update the script step by step.";
+  if (/Exception:.*HTML/.test(msg)) return "Relay: your Apps Script has older code that fails on many sites. Update it: Settings → Bridge & Relay → Update the script step by step.";
   return null;
 }
 
@@ -128,10 +135,16 @@ interface Reply {
   e?: string;
 }
 
-/** One POST to the script through Google's front; its envelope, or why not. */
-async function callScript(conn: Conn, payload: object): Promise<Reply & { q?: Reply[] }> {
+/** One POST to the script through Google's front, or its spares' once its quota's used up (withSpares); its envelope, or why not. */
+function callScript(conn: Conn, payload: object): Promise<Reply & { q?: Reply[] }> {
   const relay = conn.relay;
-  if (!relay) throw new Error("relay mode is off");
+  if (!relay) return Promise.reject(new Error("relay mode is off"));
+  const q = (payload as { q?: unknown }).q; // a batch: each of its requests is one of the day's fetches
+  return withSpares(relay, Array.isArray(q) ? q.length : 1, (r) => callOne(conn, r, payload));
+}
+
+/** callScript through `relay` alone. */
+async function callOne(conn: Conn, relay: RelayConfig, payload: object): Promise<Reply & { q?: Reply[] }> {
   const way = conn.way && (await conn.way); // a check's in global mode: around the tun
   const body = JSON.stringify({ k: relay.key, ...payload });
   return new Promise((resolve, reject) => {
@@ -296,8 +309,9 @@ export function dnsAnswer(q: Buffer, end: number, ips: string[], ttl: number): B
   return Buffer.concat([head, q.subarray(12, end), ...answers]);
 }
 
-/** A real answer to a DNS query, through the relay. */
+/** A real answer to a DNS query, through the relay (or the Worker's /fetch: the lookup service is on Cloudflare). */
 async function realLookup(conn: Conn, q: Buffer): Promise<Buffer> {
+  if (conn.relayWorker) return workerBody(conn, `https://${DOH_HOST}/dns-query`, "POST", { accept: "application/dns-message", "content-type": "application/dns-message", "content-length": q.length }, q);
   const item = { m: "POST", u: `https://${DOH_HOST}/dns-query`, h: { accept: "application/dns-message" }, r: false as const, b: q.toString("base64"), ct: "application/dns-message" };
   return bodyOf(await relayFetch(conn, item, false));
 }
@@ -386,14 +400,20 @@ function fail(res: http.ServerResponse, status: number, msg: string): void {
 
 const DIRECT = "/.foxhole/direct"; // the bot-check page's button, on the site's own address
 
-/** Cloudflare's bot check, which never passes through the relay: why, and the way round it (openDirect). */
-function botCheck(res: http.ServerResponse, url: URL): void {
+/**
+ * Cloudflare's bot check, which never passes through the relay, either way: why, and the way round it (openDirect).
+ * Through the script it starts over forever; to a Worker, Cloudflare won't even give the check's own script (a 403,
+ * as challenges.cloudflare.com's too), so the page would sit blank on "Just a moment...".
+ */
+function botCheck(res: http.ServerResponse, url: URL, worker: boolean): void {
   const host = esc(url.hostname);
   page(
     res,
     403,
     `${host} checks for bots`,
-    `<p>The relay can't pass that check: Google fetches each page for you as a script, from a different address each time, so the check would start over forever.</p>` +
+    (worker
+      ? `<p>Your Worker can't pass that check: Cloudflare doesn't let a Worker load it at all, so the page would stay on “Just a moment...” forever.</p>`
+      : `<p>The relay can't pass that check: Google fetches each page for you as a script, from a different address each time, so the check would start over forever.</p>`) +
       `<form method="post" action="${DIRECT}"><input type="hidden" name="u" value="${esc(url.pathname + url.search)}"><button style="font:inherit;color:#fff;background:#7c3aed;border:0;border-radius:8px;padding:.5em 1.2em;cursor:pointer">Open it directly</button></form>` +
       `<p style="color:#666;font-size:13px">Through your own connection, not the relay. Foxhole tries it first; if ${host} opens, it's added to Split tunneling as Direct. Your internet provider can see that you visit it.</p>` +
       `<p>Or use Firefox VPN for it: pick a country in Locations.</p>`,
@@ -461,7 +481,7 @@ async function viaRelay(c: Ctx, req: http.IncomingMessage, res: http.ServerRespo
   }
   // a bot check (Cloudflare's "Performing security verification") never passes here: the page would check and reload forever
   if (req.headers["sec-fetch-mode"] === "navigate" && Object.entries(reply.h ?? {}).some(([k, v]) => k.toLowerCase() === "cf-mitigated" && /challenge/.test(String(v)))) {
-    return botCheck(res, url);
+    return botCheck(res, url, false);
   }
   let out = bodyOf(reply);
   const status = reply.s ?? 200;
@@ -678,6 +698,8 @@ async function onRequest(req: http.IncomingMessage, res: http.ServerResponse): P
       return fail(res, 502, (err as Error).message);
     }
   }
+  if (url.pathname === DIRECT && req.method === "POST") return openDirect(c, req, res, url);
+  if (c.conn.relayWorker) return viaWorker(c, req, res, url);
   const music = host === "music.youtube.com" || req.headers.origin === "https://music.youtube.com";
   if (host.endsWith(".googlevideo.com")) return music ? viaRelay(c, req, res, url) : viaCache(c, req, res, url);
   if (host === "music.youtube.com" && req.method === "GET" && req.headers["sec-fetch-dest"] === "document") return viaTranslate(c, req, res, url);
@@ -687,21 +709,25 @@ async function onRequest(req: http.IncomingMessage, res: http.ServerResponse): P
   }
   if (fronted(host) || GOOGLE_DIRECT.has(host)) return viaFront(c, req, res, url);
   if (req.method === "OPTIONS") return preflight(req, res, host);
-  if (url.pathname === DIRECT && req.method === "POST") return openDirect(c, req, res, url);
   return viaRelay(c, req, res, url);
 }
 
 const server = http.createServer({ maxHeaderSize: 64 * 1024 }, (req, res) => void onRequest(req, res).catch((err: Error) => fail(res, 502, err.message)));
 server.keepAliveTimeout = 30_000;
-// WebSockets can't go through a script: say so, and the page falls back to polling where it can.
-// ponytail: no WebSockets at all; they'd need a long-poll pair of calls per message, too slow for the daily quota
-server.on("upgrade", (_req, sock: net.Socket) => sock.end("HTTP/1.1 501 Not Implemented\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"));
+// WebSockets can't go through a script: say so, and the page falls back to polling where it can. The Worker's /fetch
+// carries them.
+// ponytail: no WebSockets through the script; they'd need a long-poll pair of calls per message, too slow for the daily quota
+server.on("upgrade", (req: http.IncomingMessage, sock: net.Socket, head: Buffer) => {
+  const c = ctxOf.get(sock);
+  if (c?.conn.relayWorker) return workerUpgrade(c, req, sock, head);
+  sock.end("HTTP/1.1 501 Not Implemented\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+});
 server.on("clientError", (err: Error & { code?: string }, sock: net.Socket) => {
   // an app that doesn't trust Foxhole's certificate ends the handshake with an alert
   if (/alert (unknown ca|bad certificate|certificate unknown)/i.test(err.message)) {
     const host = ctxOf.get(sock)?.host ?? "a site";
     log(`relay: an app refused Foxhole's certificate for ${host}`);
-    tell("Relay: an app refused Foxhole's certificate. Trust it once: Settings → VPN relay → Certificate.");
+    tell("Relay: an app refused Foxhole's certificate. Trust it once: Settings → Bridge & Relay → Certificate.");
   }
   sock.destroy();
 });
@@ -712,7 +738,7 @@ server.on("clientError", (err: Error & { code?: string }, sock: net.Socket) => {
  */
 export function relayServe(conn: Conn, client: net.Socket, first: Buffer, to: { host: string; port: number; tls: boolean }): void {
   client.on("error", () => client.destroy());
-  if (to.tls && GOOGLE_DIRECT.has(to.host)) {
+  if (to.tls && GOOGLE_DIRECT.has(to.host) && !conn.relayWorker) {
     // Google itself: its own TLS, untouched, to the front
     const up = net.connect({ host: frontAt(conn), port: frontPort(conn) });
     up.once("connect", () => {
@@ -740,6 +766,169 @@ export function relayServe(conn: Conn, client: net.Socket, first: Buffer, to: { 
   });
   ctxOf.set(sock, c);
   server.emit("connection", sock);
+}
+
+// ── Through Cloudflare: the user's bridge Worker ─────────────────────────────────────────────
+
+// Sites the Worker couldn't open as a connection (on Cloudflare: its 502), whose pages go by its /fetch for a while
+const fetchOnly = new Map<string, number>();
+const FETCH_ONLY_MS = 30 * 60_000;
+
+/**
+ * Carries a connection on 80 or 443 through the Worker as it is (its any-site route): the site's own TLS, end to end.
+ * One the Worker can't open (a site on Cloudflare) is opened here as through the script, and each request fetched by
+ * the Worker (viaWorker), if it's the web (`web`); else it's dropped. `first`: the client's first bytes, sent first.
+ */
+export function workerServe(conn: Conn, client: net.Socket, first: Buffer, to: { host: string; port: number; tls: boolean; web: boolean }): void {
+  client.on("error", () => client.destroy());
+  const fetched = (): void => void (to.web ? relayServe(conn, client, first, to) : client.destroy());
+  if (to.host === DOH_HOST || (fetchOnly.get(to.host) ?? 0) > Date.now()) return fetched(); // DoH: global mode's lookups, answered here
+  const host = net.isIPv6(to.host) ? `[${to.host}]` : to.host;
+  openBridge(conn.relayWorker!, host, to.port, 20_000, { ip: conn.server?.ip }).then(
+    (up) => {
+      if (client.destroyed) return void up.destroy();
+      up.on("error", () => client.destroy());
+      up.on("close", () => client.destroy());
+      client.on("close", () => up.destroy());
+      if (first.length) up.write(first);
+      client.pipe(up).pipe(client);
+      client.resume();
+    },
+    (err: BridgeError) => {
+      if (client.destroyed) return;
+      if (err.status !== 502) return (log(`relay: your Worker didn't open ${to.host}:${to.port}: ${err.message}`), client.destroy());
+      fetchOnly.set(to.host, Date.now() + FETCH_ONLY_MS);
+      log(`relay: ${to.host} doesn't open through your Worker (it's on Cloudflare, or down): its pages go by the Worker's fetch`);
+      fetched();
+    },
+  );
+}
+
+const workerAgent = new https.Agent({ keepAlive: true, maxSockets: 32, timeout: 30_000 });
+
+/**
+ * A request to the Worker's /fetch (worker.js fetchFor) for `url`: to its pinned address in global mode, else by its
+ * name. The user's next bridge's, where this one's day is spent (bridge.ts bridgeFor); its answer's counted against
+ * that day, unless it's Cloudflare's 429 (workerSpent).
+ */
+function toWorker(conn: Conn, url: string, method: string, headers: http.OutgoingHttpHeaders): http.ClientRequest & { bridge: string } {
+  const at = bridgeFor(conn.relayWorker!);
+  const link = new URL(at);
+  const req = https.request({
+    host: conn.server?.ip ?? link.hostname,
+    servername: link.hostname,
+    port: Number(link.port) || 443,
+    path: `${link.pathname.replace(/\/+$/, "")}/fetch`,
+    method,
+    headers: { ...headers, host: link.host, "foxhole-url": url },
+    agent: workerAgent,
+  });
+  req.on("response", (r) => r.statusCode !== 429 && countBridge(at));
+  return Object.assign(req, { bridge: at });
+}
+
+/**
+ * Whether a 429 from the Worker's /fetch, its body `got`, is Cloudflare's (its 1027: the bridge's day spent), not the
+ * site's own: then `bridge` is left out till midnight UTC, and what's asked next goes to the user's next one.
+ */
+function workerSpent(bridge: string, status: number | undefined, got: Buffer): boolean {
+  if (!cloudflareSpent(status, got.toString("utf8", 0, 4096))) return false;
+  bridgeSpent(bridge);
+  log(`relay: ${new URL(bridge).host}'s requests for today are spent${bridgeFor(bridge) !== bridge ? `: on through ${new URL(bridgeFor(bridge)).host}` : ""}`);
+  return true;
+}
+
+/** `url`'s body through the Worker's /fetch, whole; throws on anything but a 2xx. */
+function workerBody(conn: Conn, url: string, method: string, headers: http.OutgoingHttpHeaders, body?: Buffer): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const req = toWorker(conn, url, method, headers);
+    req.setTimeout(15_000, () => req.destroy(new Error("your Worker didn't answer")));
+    req.on("response", (r) => {
+      const parts: Buffer[] = [];
+      r.on("data", (d: Buffer) => parts.push(d));
+      r.on("end", () => {
+        const got = Buffer.concat(parts);
+        const status = r.statusCode ?? 0;
+        if (status >= 200 && status < 300) resolve(got);
+        else if (workerSpent(req.bridge, status, got)) reject(new Error(SPENT));
+        else reject(new Error(`your Worker answered ${status}${r.headers["foxhole-error"] ? ` (${r.headers["foxhole-error"]})` : ""}`));
+      });
+      r.on("error", reject);
+    });
+    req.on("error", reject);
+    req.end(body);
+  });
+}
+
+// Hop-by-hop: not passed on (the body goes as it is, with its length and encoding)
+const HOP_REQ = new Set(["host", "connection", "keep-alive", "proxy-connection", "proxy-authorization", "te", "trailer", "transfer-encoding", "upgrade", "priority", "http2-settings"]);
+const HOP_RES = new Set(["connection", "keep-alive", "proxy-connection", "transfer-encoding", "upgrade", "trailer", "alt-svc"]); // alt-svc: no HTTP/3, it's UDP
+
+/** A request of a site on Cloudflare, fetched by the Worker: both bodies streamed as they come, the site's answer as it gave it. */
+function viaWorker(c: Ctx, req: http.IncomingMessage, res: http.ServerResponse, url: URL): void {
+  const headers: http.OutgoingHttpHeaders = {};
+  for (const [k, v] of Object.entries(req.headers)) if (!HOP_REQ.has(k) && v !== undefined) headers[k] = v;
+  const up = toWorker(c.conn, url.href, req.method ?? "GET", headers);
+  up.on("response", (r) => {
+    const why = r.headers["foxhole-error"];
+    if (why) {
+      r.resume();
+      return fail(res, r.statusCode ?? 502, why === "unreachable" ? `${url.host} can't be reached through your Worker.` : `Your Worker won't fetch ${url.host}${url.port ? `:${url.port}` : ""}.`);
+    }
+    // Cloudflare's bot check, for a page: never passes here (botCheck); a script's request gets it as it is
+    if (req.headers["sec-fetch-mode"] === "navigate" && /challenge/.test(String(r.headers["cf-mitigated"] ?? ""))) {
+      r.resume();
+      return botCheck(res, url, true);
+    }
+    const pass = (body?: Buffer): void => {
+      relayStats.fetched++;
+      for (const [k, v] of Object.entries(r.headers)) {
+        if (HOP_RES.has(k) || v === undefined || (body && k === "content-length")) continue;
+        try {
+          res.setHeader(k, v);
+        } catch {
+          /* a value Node won't send: left out */
+        }
+      }
+      res.writeHead(r.statusCode ?? 502);
+      if (body) res.end(body);
+      else r.pipe(res);
+    };
+    if (r.statusCode !== 429) return pass();
+    // a 429: the site's own, or Cloudflare's for the Worker's day spent, which its words tell
+    const parts: Buffer[] = [];
+    r.on("data", (d: Buffer) => parts.push(d));
+    r.on("end", () => {
+      const got = Buffer.concat(parts);
+      if (!workerSpent(up.bridge, 429, got)) return pass(got);
+      const next = bridgeFor(up.bridge);
+      fail(res, 503, next !== up.bridge ? `Your Worker's requests for today are spent. Load the page again: it goes through your next bridge, ${new URL(next).host}.` : `Your Worker's requests for today are spent: it works again after midnight UTC (03:30 in Tehran).`);
+    });
+    r.on("error", () => res.destroy());
+  });
+  up.on("error", (err) => (problem(err, url.host), res.headersSent ? res.destroy() : fail(res, 502, `Couldn't reach your Worker: ${err.message}`)));
+  req.pipe(up);
+}
+
+/** A site's WebSocket, through the Worker's /fetch: its request as the page sent it, then both ways as they come (the Worker's 101 too). */
+function workerUpgrade(c: Ctx, req: http.IncomingMessage, client: net.Socket, head: Buffer): void {
+  const at = bridgeFor(c.conn.relayWorker!);
+  const link = new URL(at);
+  const raw = req.url ?? "/";
+  const url = /^https?:\/\//i.test(raw) ? raw : `${c.scheme}://${req.headers.host ?? c.host}${raw}`;
+  const lines = [`${req.method ?? "GET"} ${link.pathname.replace(/\/+$/, "")}/fetch HTTP/1.1`, `Host: ${link.host}`, `Foxhole-Url: ${url}`];
+  for (let i = 0; i < req.rawHeaders.length; i += 2) if (!/^(host|proxy-.*|foxhole-.*)$/i.test(req.rawHeaders[i])) lines.push(`${req.rawHeaders[i]}: ${req.rawHeaders[i + 1]}`);
+  const up = tls.connect({ host: c.conn.server?.ip ?? link.hostname, port: Number(link.port) || 443, servername: link.hostname, ALPNProtocols: ["http/1.1"] });
+  up.once("secureConnect", () => {
+    countBridge(at);
+    up.write(`${lines.join("\r\n")}\r\n\r\n`);
+    if (head.length) up.write(head);
+    up.pipe(client).pipe(up);
+  });
+  up.on("error", () => client.destroy());
+  up.on("close", () => client.destroy());
+  client.on("error", () => up.destroy());
+  client.on("close", () => up.destroy());
 }
 
 /**
@@ -823,7 +1012,7 @@ async function verdict(conn: Conn): Promise<{ tone: "ok" | "warn" | "error"; tex
         (err: Error) => (/Exception:.*HTML/.test(err.message) ? "old" : err.message.includes("<foxhole>") ? "current" : ""),
       ),
     ]);
-    if (code === "old") return { tone: "warn", text: "The deployment ID and auth key are right, but your Apps Script has older code that fails on many sites. Update it: Settings → VPN relay → Set up step by step." };
+    if (code === "old") return { tone: "warn", text: "The deployment ID and auth key are right, but your Apps Script has older code that fails on many sites. Update it: Settings → Bridge & Relay → Set up step by step." };
     const current = code === "current" ? ", and the script is up to date" : "";
     return { tone: "ok", text: `Relay works: the deployment ID and auth key are right${current} (answered in ${((Date.now() - t) / 1000).toFixed(1)} s).` };
   } catch (err) {
@@ -917,7 +1106,7 @@ async function test(conn: Conn, progress: (r: RelayReport) => void): Promise<Rel
       ? "Update the script step by step, so sites open through it."
       : warned
         ? "Foxhole uses it, but it may fail now and then, or be slow."
-        : "Foxhole reaches Mozilla through it where Mozilla is blocked, and Relay is first in Locations.",
+        : "Foxhole reaches Mozilla through it where neither Mozilla nor the bridge answers, and Relay is in Locations.",
     c === "old",
   );
 }

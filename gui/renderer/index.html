@@ -60,6 +60,9 @@
   <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.7-4.4L4 8"/><path d="M4 3.5V8h4.5"/><path d="M4 13a8 8 0 0 0 14.7 4.4L20 16"/><path d="M20 20.5V16h-4.5"/></symbol>
   <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-8.5 8.5"/><path d="M18 14v3.5a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 4 17.5v-9A2.5 2.5 0 0 1 6.5 6H10"/></symbol>
   <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 19.5 6v5.6c0 4.4-3.1 8.2-7.5 9.4-4.4-1.2-7.5-5-7.5-9.4V6z"/><path d="m8.8 12 2.3 2.3 4.3-4.6"/></symbol>
+  <!-- the two ways' own logos, in their colors (style.css .brand): Cloudflare's cloud, Google's G -->
+  <symbol id="i-cloudflare" viewBox="0 0 24 24"><path fill="#f38020" d="M16.5088 16.8447c.1475-.5068.0908-.9707-.1553-1.3154-.2246-.3164-.6045-.499-1.0615-.5205l-8.6592-.1123a.1559.1559 0 0 1-.1333-.0713c-.0283-.042-.0351-.0986-.021-.1553.0278-.084.1123-.1484.2036-.1562l8.7359-.1123c1.0351-.0489 2.1601-.8868 2.5537-1.9136l.499-1.3013c.0215-.0561.0293-.1128.0147-.168-.5625-2.5463-2.835-4.4453-5.5499-4.4453-2.5039 0-4.6284 1.6177-5.3876 3.8614-.4927-.3658-1.1187-.5625-1.794-.499-1.2026.119-2.1665 1.083-2.2861 2.2856-.0283.31-.0069.6128.0635.894C1.5683 13.171 0 14.7754 0 16.752c0 .1748.0142.3515.0352.5273.0141.083.0844.1475.1689.1475h15.9814c.0909 0 .1758-.0645.2032-.1553l.12-.4268z"/><path fill="#faae40" d="M19.2656 11.2813c-.0771 0-.1611 0-.2383.0112-.0566 0-.1054.0415-.127.0976l-.3378 1.1744c-.1475.5068-.0918.9707.1543 1.3164.2256.3164.6055.498 1.0625.5195l1.8437.1133c.0557 0 .1055.0263.1329.0703.0283.043.0351.1074.0214.1562-.0283.084-.1132.1485-.204.1553l-1.921.1123c-1.041.0488-2.1582.8867-2.5527 1.914l-.1406.3585c-.0283.0713.0215.1416.0986.1416h6.5977c.0771 0 .1474-.0489.169-.126.1122-.4082.1757-.837.1757-1.2803 0-2.6025-2.125-4.727-4.7344-4.727"/></symbol>
+  <symbol id="i-google" viewBox="0 0 48 48"><path fill="#ea4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285f4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#fbbc05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34a853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></symbol>
   <symbol id="i-relay" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.2"/><path d="M8.2 8.2a5.4 5.4 0 0 0 0 7.6M15.8 8.2a5.4 5.4 0 0 1 0 7.6"/><path d="M5.2 5.2a9.6 9.6 0 0 0 0 13.6M18.8 5.2a9.6 9.6 0 0 1 0 13.6"/></symbol>
   <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12.5" rx="2.5"/><path d="M8.5 20.5h7M12 16.5v4"/></symbol>
   <symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.8"/><path d="M11 18.5h2"/></symbol>
@@ -172,7 +175,7 @@
   </section>
 
   <aside class="locations glass spot rise" id="sheet-locations" style="--d:2">
-    <div class="loc-head"><h2>Locations<span class="tier new" data-badge="locations" hidden></span></h2><span class="loc-here"><span id="loc-count"></span><button class="mini" type="button" id="loc-check" title="Check which locations work on this network" aria-label="Check which locations work on this network" hidden><svg class="i"><use href="#i-refresh"/></svg></button></span><button class="icon-btn close" data-close title="Close"><svg class="i"><use href="#i-close"/></svg></button></div>
+    <div class="loc-head"><h2>Locations<span class="tier new" data-badge="locations" hidden></span></h2><span class="loc-here"><span id="loc-count"></span><button class="icon-btn" type="button" id="loc-check" title="Check which locations work on this network" aria-label="Check which locations work on this network" hidden><svg class="i"><use href="#i-refresh"/></svg></button></span><button class="icon-btn close" data-close title="Close"><svg class="i"><use href="#i-close"/></svg></button></div>
     <label class="search"><svg class="i"><use href="#i-search"/></svg><input id="search" dir="auto" placeholder="Search countries" spellcheck="false" autocomplete="off"></label>
     <!-- how they're listed (controller.js setSort): Firefox's way, by name, or the quickest here first -->
     <div class="seg small three" id="loc-sort" role="radiogroup" aria-label="Sort locations" data-v="2"><span class="thumb"></span><button type="button" role="radio" data-sort="free" title="Free locations first, then paid, each by name">Free first</button><button type="button" role="radio" data-sort="name" title="All locations by name">A–Z</button><button type="button" role="radio" data-sort="speed" title="Those that work on this network first, the quickest first">Fastest</button></div>
@@ -330,28 +333,22 @@
       </div>
       <div class="share-box" id="dns-box"></div>
     </div>
-    <div class="relay-zone">
-      <form class="group" id="relay-form">
-        <div class="label"><svg class="i"><use href="#i-shield"/></svg>VPN relay<span class="tier" id="relay-badge"></span></div>
-        <div class="hint" id="relay-about"></div>
-        <div class="hint" id="relay-state"></div>
-        <input id="relay-id" placeholder="Apps Script deployment ID" autocomplete="off" spellcheck="false">
-        <div class="pw-wrap"><input id="relay-key" type="password" placeholder="Auth key" autocomplete="off"><button class="mini" type="button" id="relay-reveal" title="Show"><svg class="i"><use href="#i-eye"/></svg></button></div>
-        <div class="cert-line">
-          <button class="btn primary wizard-btn" type="button" id="relay-wizard"><svg class="i"><use href="#i-spark"/></svg>Set up step by step</button>
-          <button class="btn" type="button" id="relay-check"><svg class="i"><use href="#i-plug"/></svg>Check</button>
+    <!-- Bridge & Relay: the user's own ways through where Firefox VPN, Mozilla or Foxhole's updates are blocked, in short:
+         the bridge (bridge.ts), tried first for every job, and Relay (httprelay.ts, relaymode.ts) behind its switch. Manage
+         opens them all (#ways-modal); Send gives both to a TV or phone (app.js tvSendOpen "relay") -->
+    <div class="relay-zone" id="ways-zone">
+      <div class="group" id="ways-head">
+        <div class="label"><svg class="i"><use href="#i-shield"/></svg>Bridge &amp; Relay</div>
+        <div class="hint" id="ways-about"></div>
+        <div class="ways-sum">
+          <div class="way-sum cf" id="ways-sum-bridge"></div>
+          <div class="way-sum gs" id="ways-sum-relay"></div>
         </div>
-        <div class="row-btns" id="relay-more">
-          <button class="btn" type="button" id="relay-send"><svg class="i"><use href="#i-share"/></svg>Send to a TV or phone</button>
+        <div class="note" id="ways-warn" data-tone="warn"></div>
+        <div class="row-btns fit">
+          <button class="btn primary" type="button" id="ways-manage"><svg class="i"><use href="#i-sliders"/></svg>Manage</button>
+          <button class="btn" type="button" id="relay-send" hidden><svg class="i"><use href="#i-share"/></svg>Send to a TV or phone</button>
         </div>
-        <div class="note" id="relay-check-state"></div>
-      </form>
-      <div class="group" id="cert-group">
-        <div class="label"><svg class="i"><use href="#i-lock"/></svg>Relay certificate</div>
-        <div class="hint">The relay can only fetch web pages, so Foxhole opens each site's encryption on this computer, with certificates from its own authority: made here, and never sent anywhere. Browsers and apps trust it once.</div>
-        <div class="cert-line"><span id="cert-state"></span><button class="btn" type="button" id="cert-btn"></button></div>
-        <div class="hint">Terminal tools (npm, pip, git, curl…) keep their own list: paste this into a terminal and they trust it too, and use the proxy.</div>
-        <button class="btn" type="button" data-act="copyEnv" data-copied><svg class="i"><use href="#i-copy"/></svg>Copy terminal setup</button>
       </div>
     </div>
     <div class="note" id="settings-note"></div>
@@ -436,6 +433,67 @@
 </div>
 
 <!-- An update downloaded and installed: restart into it now, or later -->
+<!-- Bridge & Relay, all of it (Settings → Manage; app.js waysOpen): a card for each way, its setup step by step (#wizard);
+     then those kept, a table each, saved as they're typed (app.js waysSave); Relay's switch and its certificate. First of
+     the modals, so the ones it opens (a relay's test, the certificate's) come over it -->
+<div class="modal backdrop" id="ways-modal" role="dialog" aria-modal="true" aria-labelledby="ways-title">
+  <div class="box glass">
+    <header>
+      <span class="badge"><svg class="i"><use href="#i-shield"/></svg></span>
+      <div><h2 id="ways-title">Bridge &amp; Relay</h2><p>Your own ways through, free, on your own accounts.</p></div>
+      <button class="icon-btn" type="button" id="ways-close" title="Close"><svg class="i"><use href="#i-close"/></svg></button>
+    </header>
+    <div class="ways-body">
+      <div class="way-cards">
+        <button class="way-card cf" type="button" id="way-cf">
+          <span class="way-top"><span class="way-logo"><svg class="brand"><use href="#i-cloudflare"/></svg></span><span class="tier rec">Recommended</span></span>
+          <span class="way-name">Cloudflare Bridge</span>
+          <span class="way-lead" id="way-cf-lead"></span>
+          <span class="way-points" id="way-cf-points"></span>
+          <span class="way-go" id="way-cf-go"></span>
+        </button>
+        <button class="way-card gs" type="button" id="way-gs">
+          <span class="way-top"><span class="way-logo"><svg class="brand"><use href="#i-google"/></svg></span></span>
+          <span class="way-name">Google Relay</span>
+          <span class="way-lead" id="way-gs-lead"></span>
+          <span class="way-points" id="way-gs-points"></span>
+          <span class="way-go" id="way-gs-go"></span>
+        </button>
+      </div>
+      <!-- the bridges kept: a link a row, each Worker's Cloudflare account beside it, two on one account in red -->
+      <section class="way-table cf" id="bridge-table">
+        <div class="wt-head">
+          <div class="label"><svg class="brand"><use href="#i-cloudflare"/></svg>Your bridges</div>
+          <span class="wt-saved" id="bridge-saved" aria-live="polite"></span>
+        </div>
+        <div class="wt" role="table" aria-label="Your bridges" id="bridge-rows"></div>
+        <div class="hint" id="bridge-foot"></div>
+      </section>
+      <!-- the relays kept: a Deployment ID and its auth key a row; Relay's switch over them -->
+      <section class="way-table gs" id="relay-table">
+        <div class="wt-head">
+          <div class="label"><svg class="brand"><use href="#i-google"/></svg>Your relays</div>
+          <span class="wt-saved" id="relay-saved" aria-live="polite"></span>
+        </div>
+        <div class="row-line wt-switch">
+          <div><div class="label">Relay</div><div class="hint" id="relay-about"></div></div>
+          <button class="switch" type="button" id="relay-on" role="switch" aria-checked="false" aria-label="Relay"></button>
+        </div>
+        <div class="wt" role="table" aria-label="Your relays" id="relay-rows"></div>
+        <div class="note" id="relay-check-state"></div>
+        <div class="hint" id="relay-foot"></div>
+      </section>
+      <div class="group" id="cert-group">
+        <div class="label"><svg class="i"><use href="#i-lock"/></svg>Relay certificate</div>
+        <div class="hint">The relay can only fetch web pages, so Foxhole opens each site's encryption on this computer, with certificates from its own authority: made here, and never sent anywhere. Browsers and apps trust it once.</div>
+        <div class="cert-line"><span id="cert-state"></span><button class="btn" type="button" id="cert-btn"></button></div>
+        <div class="hint">Terminal tools (npm, pip, git, curl…) keep their own list: paste this into a terminal and they trust it too, and use the proxy.</div>
+        <button class="btn" type="button" data-act="copyEnv" data-copied><svg class="i"><use href="#i-copy"/></svg>Copy terminal setup</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- vpn.mozilla.org doesn't connect while Google does: blocked here; a relay gets around it -->
 <!-- One of Foxhole's news (news.ts; app.js showPost): its words, pictures and videos, with its own buttons. It comes up
      by itself once, with nothing else on screen, and from Settings → News; any other dialog is over it -->
@@ -640,9 +698,11 @@
     </div>
     <label class="tv-acct" id="tvsend-acct-wrap">Account to sign in with <select id="tvsend-acct"></select></label>
     <div class="row-line" id="tvsend-relay-wrap" hidden>
-      <div><div class="label"><svg class="i"><use href="#i-relay"/></svg>My VPN relay too</div><div class="hint">Where Mozilla is blocked or refuses your country, the other device needs it to connect.</div></div>
-      <button class="switch on" type="button" id="tvsend-relay" role="switch" aria-checked="true" aria-label="My VPN relay too"></button>
+      <div><div class="label"><svg class="i"><use href="#i-relay"/></svg>Bridge &amp; Relay too</div><div class="hint">Where this network blocks Mozilla or Firefox VPN's locations, the other device needs them to connect.</div></div>
+      <button class="switch on" type="button" id="tvsend-relay" role="switch" aria-checked="true" aria-label="Bridge &amp; Relay too"></button>
     </div>
+    <!-- a bridge sent on: one Worker for both devices, and its requests a day (app.js drawRelayToo) -->
+    <p class="fine" id="tvsend-bridge" hidden>Every device you send your bridge to uses the same Worker: together they get its 100,000 free requests a day.</p>
     <div class="tv-cam" id="tvsend-cam" hidden><video id="tvsend-video" muted playsinline></video><i></i></div>
     <form class="tv-code-form" id="tvsend-form">
       <input id="tvsend-code" placeholder="ABC 234" maxlength="7" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="The code on the other screen">
@@ -740,11 +800,12 @@
 </div>
 
 <!-- The relay's setup, step by step (relaysetup.ts has the wording and the script) -->
+<!-- the relay's setup, step by step, or the bridge's (app.js openWizard) -->
 <div class="modal wizard" id="wizard" aria-label="Set up the VPN relay">
   <div class="box glass">
     <header>
-      <span class="badge"><svg class="i"><use href="#i-shield"/></svg></span>
-      <div><h2>Set up the VPN relay</h2><p>A few minutes, free, on your own Google account.</p></div>
+      <span class="badge" id="wz-badge"><svg class="i"><use href="#i-shield"/></svg></span>
+      <div><h2 id="wz-title">Set up the VPN relay</h2><p id="wz-sub">A few minutes, free, on your own Google account.</p></div>
       <button class="icon-btn" type="button" id="wz-close" title="Close"><svg class="i"><use href="#i-close"/></svg></button>
     </header>
     <ol class="wz-stepper" id="wz-stepper"></ol>

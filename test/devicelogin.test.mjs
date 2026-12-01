@@ -36,7 +36,7 @@ const beside = lines.map((l) => plain(l).slice(48).trimEnd()).join("\n");
 assert.match(beside.replace(/\n/g, " "), /open Settings → Sign in a TV or phone, and scan this QR code or type this code:/);
 assert.ok(beside.includes(CODE), "the code, a letter at a time");
 assert.match(beside.replace(/\n/g, " "), /This computer is on Wi-Fi · Home · 192\.168\.1\.23: the other device must be on it too\./);
-assert.match(beside.replace(/\n/g, " "), /the other device's VPN relay comes along/);
+assert.match(beside.replace(/\n/g, " "), /the other device's bridge and VPN relay come along/);
 
 // a narrow but tall one: the QR code under the code
 lines = deviceLines(waiting, { width: 62, height: 45, net, fw: ["sudo ufw allow 47533/tcp"] });
@@ -103,7 +103,7 @@ let code = await w.code();
 assert.match(w.out(), /Sign in from another device/);
 assert.match(w.out(), /Waiting for the sign-in · press q or Ctrl\+C to cancel/);
 assert.ok(w.said[0].split("\n").some((l) => QR.test(l)), "110 columns by 40: its QR code too");
-assert.deepEqual(await sendToTv(await w.tv(), { code }, { account, relay }, "Phone"), { account: true, relay: true });
+assert.deepEqual(await sendToTv(await w.tv(), { code }, { account, relay }, "Phone"), { account: true, relay: true, bridge: false });
 assert.equal(await w.done, "me@example.com", "signed in");
 assert.deepEqual(loadAccounts(), { current: "u1", firefox: false, own: [account], lowSeen: {} }, "the account in use; Firefox's, which didn't work, off the list");
 assert.deepEqual(loadSettings().relay, relay, "its relay saved");
@@ -122,31 +122,38 @@ assert.match(w.out(), /✓ me@example\.com is signed in here already: it's the a
 alive.delete(tok("c"));
 w = wait(47594);
 code = await w.code();
-assert.deepEqual(await sendToTv(await w.tv(), { code }, { account: { ...account, refreshToken: tok("d") } }, "Phone"), { account: true, relay: false });
+assert.deepEqual(await sendToTv(await w.tv(), { code }, { account: { ...account, refreshToken: tok("d") } }, "Phone"), { account: true, relay: false, bridge: false });
 assert.equal(await w.done, "me@example.com");
 assert.deepEqual(loadAccounts().own, [{ ...account, refreshToken: tok("d") }], "the new sign-in in its place");
 for (let i = 0; !destroyed.length && i < 50; i++) await sleep(20);
 assert.deepEqual(destroyed, [tok("c")], "the ended one, signed out");
 
-// one Mozilla turns down isn't taken, and it goes on waiting; a relay alone is, and it goes on waiting too
+// one Mozilla turns down isn't taken, and it goes on waiting; a relay alone is, and it goes on waiting too, as do a
+// bridge and a relay switched off
 w = wait(47593);
 code = await w.code();
 await assert.rejects(sendToTv(await w.tv(), { code }, { account: { uid: "u9", email: "nine@example.com", refreshToken: tok("e") } }, "Laptop"), /This sign-in has ended/);
 assert.match(w.out(), /The sign-in from Laptop wasn't taken: This sign-in has ended/);
 assert.equal(loadAccounts().current, "u1", "nothing changed");
 const other = { deploymentId: "AKfycb" + "y".repeat(40), authKey: "another key" };
-assert.deepEqual(await sendToTv(await w.tv(), { code }, { relay: other }, "Laptop"), { account: false, relay: true });
+assert.deepEqual(await sendToTv(await w.tv(), { code }, { relay: other }, "Laptop"), { account: false, relay: true, bridge: false });
 assert.deepEqual(loadSettings().relay, other, "in place of the one here");
+assert.equal(loadSettings().relayOn, true, "on: from an older Foxhole, which sends no switch");
 assert.match(w.out(), /✓ Your VPN relay came from Laptop\.\nStill waiting for the sign-in…/);
+const bridge = "https://foxhole-bridge.someone.workers.dev/" + "b".repeat(32);
+assert.deepEqual(await sendToTv(await w.tv(), { code }, { relay: other, relayOn: false, bridge }, "Laptop"), { account: false, relay: true, bridge: true });
+assert.equal(loadSettings().bridge, bridge, "its bridge saved");
+assert.equal(loadSettings().relayOn, false, "Relay switched off, as it was there");
+assert.match(w.out(), /✓ Your bridge and VPN relay came from Laptop, Relay switched off as it was there\.\nStill waiting for the sign-in…/);
 // wrong codes: after five a new one, on the terminal again
 for (let i = 0; i < 5; i++) await sendToTv(await w.tv(), { code: code === "222222" ? "333333" : "222222" }, { account }, "x").catch(() => {});
 const renewed = await w.code(code);
 assert.equal(w.said.filter((t) => t.includes("Sign in from another device")).length, 2, "shown again, once");
-assert.deepEqual(await sendToTv(await w.tv(), { code: renewed }, { relay }, "Laptop"), { account: false, relay: true }, "the new code is the one that works");
+assert.deepEqual(await sendToTv(await w.tv(), { code: renewed }, { relay }, "Laptop"), { account: false, relay: true, bridge: false }, "the new code is the one that works");
 
 // another Foxhole here waits already (its window's dialog): said, not waited for
 await assert.rejects(wait(47593).done, /Another app on this computer is using Foxhole's sign-in port \(47593\)/);
 w.stop.abort(); // q
 assert.equal(await w.done, null, "cancelled");
 
-console.log("ok - sign in from another device, in the terminal: the QR code beside or under the code where it fits; a sign-in and its relay taken, one that's here used, one Mozilla refuses not");
+console.log("ok - sign in from another device, in the terminal: the QR code beside or under the code where it fits; a sign-in and its bridge and relay taken (Relay's switch as it was there), one that's here used, one Mozilla refuses not");

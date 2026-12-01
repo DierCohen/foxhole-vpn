@@ -19,7 +19,9 @@ routing**, on Linux, macOS, Windows and Android (phones and TVs). A desktop app,
 
 - 🌍 **Free VPN servers**: US, Germany, Japan, Australia, Argentina, South Africa
 - 🚦 **Which locations work here**: Foxhole tries each location's server in the background, the way a connect does (a TLS handshake: no data counted), and Locations marks the ones this network blocks, with how quickly the others answer and how long ago it looked. **Sorted** the fastest here first, or free first (Firefox's way), or A–Z. A connect to a blocked one offers one that works, a click away (in the tray too, and in a notification when the window's behind); when none works here, it offers Relay. In the app, on Android and in the terminal (`c` checks again, `f` sorts, `n` takes what's offered)
-- ⚡ **Fastest here**: first in Locations (after Relay, once that's set up), it connects to whichever location answers quickest on this network, and to the next if that one's blocked by then. New installs start on it; on the command line, `--country fastest`
+- 🚪 **More ways in**: Firefox VPN has more addresses than its list names, and a network that blocks a location's own may not block another that goes to the same place. **Firefox's pick**, first in Locations, is wherever Firefox VPN's network sends you: its nearest place to you (from Iran: the Netherlands, now and then Belgium), or, through a bridge, to Cloudflare's machine, so no country is promised; it's reached by any of some 200 addresses; the **US** has one more; and **Hong Kong**, which isn't on Firefox's list, is reached by one. Foxhole knocks on them as it does on the list's servers and connects by one that answers: on an Iranian network where Thailand's was the only one of the list's 34 servers to answer, Firefox's pick, the US and Hong Kong did too. On the command line, `--country nearest`
+- 🌉 **A bridge of your own** (experimental): a location the network still blocks can be reached through a free Cloudflare Worker on your own account, which passes Foxhole's encrypted connection on to Firefox VPN's server. Foxhole uses it only where a location doesn't answer by itself, and Locations says `bridge` on those; it also reaches Mozilla and Foxhole's updates where they're blocked, before the relay. See [A bridge for blocked locations](#a-bridge-for-blocked-locations-experimental)
+- ⚡ **Fastest here**: first in Locations, it connects to whichever location answers quickest on this network, and to the next if that one's blocked by then. New installs start on it; on the command line, `--country fastest`
 - 🚧 **Blocked while you're on it**: when this network starts blocking the location in use, Foxhole looks again and says so, with **Switch to** one that works (on Android, in its notification too); through Fastest here, it moves on by itself
 - 🧦 **SOCKS5 and HTTP proxy on one port** (`127.0.0.1:1080`) for any app
 - 🛡️ **Whole-system mode** (TUN) with DNS over HTTPS inside the tunnel and IPv6/QUIC leak protection
@@ -34,7 +36,7 @@ routing**, on Linux, macOS, Windows and Android (phones and TVs). A desktop app,
 - 📺 **Smart DNS for a TV or console**: set its DNS to your computer, and YouTube and blocked or sanctioned sites open on it, with no app
 - 🧱 **Shield**: malware, ads and trackers blocked before they load, and at a switch social networks, porn, gambling, clickbait, other VPNs and crypto miners, with rules of your own; and **YouTube's ads** taken out in your browsers
 <!-- Share Foxhole: hidden for now
-- 📲 **Share Foxhole** with the family, no internet needed: your relay and split tunneling by QR code or link, and from an Android phone the app itself to a phone nearby -->
+- 📲 **Share Foxhole** with the family, no internet needed: your bridge, relay and split tunneling by QR code or link, and from an Android phone the app itself to a phone nearby -->
 - 🧮 **Look like a calculator** (Android): for a phone that may be searched, Foxhole's icon and name become a calculator's that works as one, and your code, then =, opens Foxhole. Android's own Settings still list Foxhole, and while it's connected Android shows its VPN
 - 🔘 **Quick Settings tile and a widget** on Android: on or off without opening the app, and the month's data left on the home screen
 - 🗣️ **In Persian too** (فارسی), right to left: the desktop and phone apps, with the tray, the notification, the tile and the widget, by Settings → Language. **In Russian too** (Русский), by the same setting. The terminal UI and the CLI stay in English
@@ -103,6 +105,7 @@ foxhole countries           # list countries
 foxhole usage               # data left this month
 foxhole doctor              # check login, server list, entitlement
 foxhole restore             # undo whole-system routing if foxhole was killed
+foxhole bridge              # your bridge, for what this network blocks: new | update | <link> | off
 ```
 
 In the TUI: pick a location and press **Enter** to connect (it starts disconnected; **⚡ Fastest here**,
@@ -168,9 +171,9 @@ as it is, ads and all: Foxhole notices the first refusal and lets them be. When 
 
 ## Where Firefox VPN is blocked (e.g. Iran)
 
-Set up a **relay**: a free Google Apps Script on your own account. Use
-**Settings → VPN relay → Set up step by step** (in the app, or `s` in the TUI);
-it shows each click with a screenshot. The relay:
+Set up a **relay**: a free Google Apps Script on your own account. In the desktop app it's
+**Settings → Bridge & Relay → Manage**, then the **Google Relay** card; in the TUI, `s`, turn **Relay** on, then
+**Set up step by step** under it. It shows each click with a screenshot. The relay:
 
 - reaches `vpn.mozilla.org` for foxhole when it's blocked, or refuses your
   country ("VPN not available in this region"): only small control calls,
@@ -182,16 +185,36 @@ it shows each click with a screenshot. The relay:
   each next token through Firefox VPN while it's connected, and a TV or phone
   signed in from another device gets its first token with the sign-in.
   Without a relay, foxhole says which one is blocked and offers the setup; and
-- can carry your browsing itself: pick **Relay** at the top of Locations.
+- can carry your browsing itself: pick **Relay** in Locations, after **Fastest here** and **Firefox's pick**.
+  In the desktop app its row has a dropdown for the way it goes: **Cloudflare**, through your
+  [bridge](#a-bridge-for-blocked-locations-experimental)'s Worker (the default where you have both), or **Google**,
+  through this script. One you haven't set up is dimmed; picking it opens **Manage** (below) with its card lit for a
+  few seconds.
 
-**On an Android phone or TV**, make the relay on a computer (Apps Script's setup needs one), then bring it over on
-the same Wi-Fi: on the phone or TV, **Settings → VPN relay → Get it from your computer** shows a QR code and a
-6-character code; on the computer, or a phone that has the relay, **Settings → VPN relay → Send to a TV or phone**
-scans the QR code or takes the code. A TV signed in from a phone or computer (**Settings → Sign in a TV or phone**) gets its
-relay with the sign-in, and so does a phone or computer that picks **Sign in from another device** where it asks to sign in;
-in the terminal UI, **Settings → Sign in a TV or phone** takes the code and sends both (tab leaves
-the relay out), and a TV or phone waiting for a relay alone gets just the relay. On a TV the relay only reaches Mozilla: a TV's apps don't trust relay mode's certificate, so it has
-no **Relay** location.
+A [bridge](#a-bridge-for-blocked-locations-experimental), where you have one, is tried before the relay for all of
+these but browsing. The relay has a switch of its own in **Settings → Bridge & Relay** (in the desktop app, in its
+**Manage** window, over your relays): off, the relay is kept but not used, and isn't in Locations. It's on for a relay
+set up before there was a switch, and turns on as one is set up or comes from another device.
+
+In the desktop app, **Settings → Bridge & Relay** shows both in short (how many of each, and this device's requests
+through them today), with **Manage** and **Send to a TV or phone**. **Manage** has a card for each way, **Cloudflare
+Bridge** (recommended) and **Google Relay**, each opening its setup step by step, and under them your bridges and
+relays, a table each: a row for each, with this device's requests through it today, to change or remove (with Undo),
+saved as you type, and one more pasted in its last row. You can keep several of each: when one's requests for the day
+are spent, Foxhole goes on with the next. Each bridge needs its own Cloudflare account, as an account's Workers share
+its 100,000 requests a day: two on one account are refused on their rows, as you type them.
+
+**On an Android phone or TV**, make the bridge and relay on a computer (Cloudflare's and Apps Script's setups need
+one), then bring them over on the same Wi-Fi, both at once, with the relay's switch as it is there: on the phone or TV,
+**Settings → Bridge & Relay → Get them from your computer** shows a QR code and a 6-character code; on the computer,
+or a phone that has them, **Settings → Bridge & Relay → Send to a TV or phone** scans the QR code or takes the code.
+A TV signed in from a phone or computer (**Settings → Sign in a TV or phone**) gets the bridge and relay with the
+sign-in (**Bridge & Relay too** leaves them out), and so does a phone or computer that picks **Sign in from another
+device** where it asks to sign in; in the terminal UI, **Settings → Sign in a TV or phone** takes the code and sends
+them too (tab leaves them out), and a TV or phone waiting for them alone gets just them. Every device you send the
+bridge to shares its Worker's 100,000 free requests a day; the dialogs say so. A device with an older
+Foxhole takes the relay but not the bridge: the sender says so, and to update Foxhole there. On a TV the relay only
+reaches Mozilla: a TV's apps don't trust relay mode's certificate, so it has no **Relay** location.
 
 **Split tunneling → Your country's sites direct** sends them around the VPN: pick **Iran** or **Russia**
 (or **Off**). Iran's go by name (`.ir`, and 57,000 more from [iran-hosted-domains](https://github.com/bootmortis/iran-hosted-domains))
@@ -222,16 +245,16 @@ and 443 for root: `sudo sysctl -w net.ipv4.ip_unprivileged_port_start=53` lets F
 `/etc/sysctl.d/` to keep it).
 
 <!-- Share Foxhole: hidden for now
-**Settings → Share Foxhole** gives the family's other devices your split tunneling's sites and, if you tick it, your
-relay, so nobody else has to set one up. A phone on the same Wi-Fi scans its QR code with the camera and opens them in
+**Settings → Share Foxhole** gives the family's other devices your split tunneling's sites and, if you tick **Bridge &
+Relay too**, your bridge and relay (with the relay's switch), so nobody else has to set them up. A phone on the same Wi-Fi scans its QR code with the camera and opens them in
 Foxhole; or send the link (`foxhole://settings?d=…`), and they paste it into **Settings → Import settings**, which
 shows what it changes first. From an Android phone the same QR code also gives a phone without Foxhole the app itself,
 over the Wi-Fi or the phone's hotspot, with no internet (Android asks to let the browser install apps). Anyone with
-the code or link can use your relay. Rules for apps stay each device's own.
+the code or link can use your bridge and relay. Rules for apps stay each device's own.
 -->
 
 **Fixes without an update:** when the filtering changes, foxhole picks up the workaround (other addresses for
-Mozilla's servers, more Google sites for relay mode to reach directly) and a short notice from [`hot.json`](hot.json),
+Mozilla's servers and for the VPN's locations, more Google sites for relay mode to reach directly) and a short notice from [`hot.json`](hot.json),
 which it checks against the developer's signing key. It fetches the file at start and every 6 hours from GitHub,
 jsDelivr and githack, through the VPN when connected and through your relay when nothing else answers. A file that
 doesn't verify, or is older than the one it has, is ignored.
@@ -245,8 +268,63 @@ opens it in the video's own app or the browser; the terminal shows its address.
 Relay mode is web-only, slower, has no country choice and **doesn't hide your IP**
 (Google forwards it). Sites with bot checks (Cloudflare, Reddit, ChatGPT) refuse
 it. It needs foxhole's certificate trusted; foxhole asks after your first connect.
+
+Through Cloudflare it's quicker and carries more: every app's connections on ports 80 and 443 go through your
+Worker as they are, each site's own encryption end to end, and sites see Cloudflare's address, not yours. A site on
+Cloudflare, which a Worker can't open that way, is opened by foxhole (with its certificate, as above) and each request
+fetched by the Worker, its WebSockets too. Each connection, and each request fetched, is one of the Worker's 100,000 a
+day. The rest (other ports, UDP) goes direct, as with the script. It needs the Worker's code from foxhole 2.0 or later
+(for an older one, `foxhole bridge update`, or **Copy its code** on its row in **Manage**).
 Command-line tools: `eval "$(foxhole env)"`. The script is in
 [`assets/relay/Code.gs`](assets/relay/Code.gs).
+
+### A bridge for blocked locations (experimental)
+
+Some networks drop the addresses of most of Firefox VPN's locations, though the VPN itself works: one in Iran leaves
+Thailand, and the [other ways in](#features). A **bridge** carries Foxhole's connection to the rest. It's a small
+Cloudflare Worker on **your own** free Cloudflare account, at an address (`*.workers.dev`) such a network lets through.
+
+```sh
+foxhole bridge new > worker.js   # the Worker's code, with a key made for it; the steps are printed
+# dash.cloudflare.com → Workers & Pages → Create → Start with Hello World → Deploy → Edit code:
+# paste worker.js over what's there → Deploy
+foxhole bridge https://<the worker's name>.<yours>.workers.dev/<its key>   # checked from here, then kept
+```
+
+In the desktop app it's **Settings → Bridge & Relay → Manage**, then the **Cloudflare Bridge** card: a few minutes,
+each step with a picture of Cloudflare's page; it copies the Worker's code with its key, and at the end takes the
+Worker's address alone, checks it and keeps it (one on the Cloudflare account of a bridge you have is refused as you
+type it). In the terminal UI it's the **Set up** row under `s`, the same steps; without them, **Worker's code** there,
+make the Worker as above, then type its address. Or paste a bridge's link in the last row of Manage's bridges. On Android, Settings has the same field for a bridge
+made on a computer: its link is the Worker's address, then `/` and the `KEY` in its code.
+
+- **Only where it's needed**: Foxhole looks at each location's own servers first, and tries the bridge for the ones
+  that don't answer. Locations says `bridge` on those; a location that works by itself never goes through it.
+- **Mozilla and updates too**: where `vpn.mozilla.org`, Mozilla's account server or GitHub (Foxhole's updates, its
+  news and fixes) don't answer directly, Foxhole goes to them through the bridge, before the [relay](#where-firefox-vpn-is-blocked-eg-iran).
+  Mozilla took a sign-in, a token and the VPN's pass through a Worker in a test from Iran (2026-11-29).
+- **A blind pipe**: Foxhole's TLS runs inside it, each site's certificate checked as ever, so Cloudflare sees which
+  of these you reach and how much you send, not what. Foxhole sends it only Firefox VPN's servers, Mozilla's three
+  hosts and GitHub's four (port 443).
+- **Keep the link to yourself**: the Worker opens Firefox VPN's servers and any site on ports 80 and 443 for whoever
+  has the key in its link, and fetches a page itself for a site on Cloudflare, which a Worker can't open as a
+  connection (its `/fetch`: that request it sees whole, as the relay's script does). Anyone with the link can browse
+  through your Worker, on your account and its daily requests.
+- **100,000 requests a day**, on Cloudflare's free plan: each connection an app opens through a bridged location is
+  one. When they're spent, Foxhole goes on with your next bridge, if you have one; else those locations stop answering
+  until midnight UTC. Every device you send the bridge to
+  (Bridge & Relay too) uses the same Worker, so they all share those 100,000 requests.
+- **Cloudflare's terms**: its Self-Serve Subscription Agreement (2.2.1 (j)) doesn't allow using its services "to
+  provide a virtual private network or other similar proxy services", and it can suspend an account that does. The
+  account is yours, and so is the call.
+- **Whole-system mode**: the bridge's address goes around the tunnel, as a server's does. It's one of Cloudflare's
+  shared addresses, though, so other sites that live on that same address are then reached directly, not through the
+  VPN. The proxy by itself (Global TUN unticked) has no such gap.
+- **An older Worker**: Foxhole asks the bridge's version as it starts, and says so when its code is older (one that
+  carries Firefox VPN's servers alone). `foxhole bridge update`, or **Copy its code** on its row in **Manage**,
+  gives the new code with the bridge's own key: pasted over the old code at Cloudflare, the link stays the same.
+- `FOXHOLE_BRIDGE=<link>` uses one without keeping it; `foxhole bridge off` forgets the one kept. The Worker's code is
+  [`assets/bridge/worker.js`](assets/bridge/worker.js).
 
 ## In a sandbox (Docker)
 

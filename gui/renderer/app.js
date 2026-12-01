@@ -72,8 +72,11 @@ function countryName(c) {
 }
 /** The state's words from the core in the window's language, as it comes; what's matched or sent back (S.net, a rule) stays. */
 function localize(s) {
+  // the Relay location is "Relay & Bridge" in the window (the core's "Relay" stays its English, for the search and texts)
+  for (const c of s?.countries ?? []) if (c.code === RELAY) (c.en ??= c.name), (c.name = t`Relay & Bridge`);
   if (!WORDS || !s) return s;
   for (const c of s.countries ?? []) {
+    if (c.code === RELAY) continue;
     c.en ??= c.name;
     c.name = countryName(c);
     if (COUNTRIES.get(c.en) !== c.name) COUNTRIES.set(c.en, c.name), trDone.clear(); // the texts with it, anew
@@ -499,9 +502,11 @@ function renderHero(ph) {
   const fast = l?.code === FASTEST;
   const blocked = l?.here?.s === "blocked" && l.code !== S.active;
   const line = fast ? fastestLine(l) : blocked ? t`Blocked on this network` : t`Click to change`;
-  section("loc-here", [line, blocked], () => {
-    $("#c-loc .s").innerHTML = fast ? line : esc(line);
+  const viaBridge = bridged(fast ? country(l.to) : l); // "· bridge" after it, as its row has ("Fastest here": where it goes now)
+  section("loc-here", [line, blocked, viaBridge], () => {
+    $("#c-loc .s").innerHTML = (fast ? line : esc(line)) + (viaBridge ? bridgeTag() : "");
     $("#c-loc .s").classList.toggle("no", blocked);
+    retip();
   });
   let title, sub, label;
   if (S.restoring) [title, sub, label] = [t`Restoring…`, t`Putting your routes and DNS back`, t`Wait`];
@@ -631,7 +636,7 @@ function renderList() {
     const list = $("#list");
     // "Fastest here" first; Relay, where its switch is on (Settings → Bridge & Relay), after it and "Firefox's pick", set up or
     // not (then dimmed: a click says what it is): Firefox VPN's own ways first. A line between them and the countries
-    const relay = S.countries.find((c) => c.code === RELAY) ?? (S.settings?.relayOn ? { code: RELAY, name: t`Relay`, locked: false, available: false, intro: true } : null);
+    const relay = S.countries.find((c) => c.code === RELAY) ?? (S.settings?.relayOn ? { code: RELAY, name: t`Relay & Bridge`, en: "Relay", locked: false, available: false, intro: true } : null);
     const heads = [...S.countries.filter((c) => c.code === FASTEST), ...(relay ? [...S.countries.filter((c) => c.code === NEAREST), relay] : [])];
     const count = S.countries.filter((c) => c.code !== RELAY && c.code !== FASTEST).length;
     const shown = [...heads, ...S.countries.filter((c) => !heads.includes(c))].filter((c) => c && (!q || c.name.toLowerCase().includes(q) || c.en?.toLowerCase().includes(q) || c.code.toLowerCase() === q));
@@ -655,6 +660,7 @@ function renderList() {
     const last = shown.findLastIndex((c) => heads.includes(c));
     const sep = last >= 0 && last < shown.length - 1 ? `<div class="sep${rise ? " rise" : ""}" style="--d:2"></div>` : "";
     list.innerHTML = noneNote() + shown.map((c, i) => rowHtml(c, i, rise) + (i === last ? sep : "")).join("");
+    retip();
   });
   reveal();
 }
@@ -721,12 +727,48 @@ function rowHtml(c, i, rise) {
     : blocked ? t`${esc(c.name)} is blocked on this network · try it anyway`
     : h?.s === "ok" && h.ms ? t`Connect to ${esc(c.name)} · it answers here in ${h.ms} ms`
     : t`Connect to ${esc(c.name)}`;
-  const here = h?.s === "ok" ? (h.ms ? `<span class="here ok">${t`${h.ms} ms`}</span>` : "") + (h.bridge ? `<span class="here bridged">${t`bridge`}</span>` : "") // only through the user's bridge (bridge.ts)
+  const here = h?.s === "ok" ? (h.ms ? `<span class="here ok">${t`${h.ms} ms`}</span>` : "") + (h.bridge ? bridgeTag() : "") // only through the user's bridge (bridge.ts)
     : blocked ? `<span class="here no">${t`blocked here`}</span>`
     : h?.s === "checking" ? `<span class="here wait">${t`checking…`}</span>` : "";
   return `<button class="row ${cls}" data-code="${esc(c.code)}" style="--i:${i}" title="${title}">
     ${flag(c.code)}<span><div class="nm">${esc(c.name)}</div><div class="cd">${(c.code === NEAREST ? t`No fixed country` : esc(c.code)) + here}</div></span>
     <span class="tiers">${tiers}</span><span class="state-dot"><i></i></span></button>`;
+}
+
+// ── The Bridge tag: a location that answers here only through the user's bridge (servercheck.ts `bridge`) ──────
+
+/** The tag (HTML): "· bridge" and its info mark, after the code in its row and in the Location card's line; its note (#bridge-tip) says why. */
+const bridgeTag = () => `<span class="here bridged bridge-tag">${t`bridge`}${icon("info")}</span>`;
+/** Whether a location's servers answer here only through the user's bridge. */
+const bridged = (c) => c?.here?.s === "ok" && !!c.here.bridge;
+
+let tipTag = null; // the Bridge tag whose note is open
+/**
+ * The Bridge tag's note, open while the pointer's on the tag (or after a tap on it), as the brand's popover is placed:
+ * under it, or over it where the window ends first.
+ */
+function bridgeTip(tag) {
+  const tip = $("#bridge-tip");
+  tipTag = tag?.isConnected ? tag : null;
+  if (tipTag) {
+    tip.classList.remove("above");
+    placeTip(tip, tipTag);
+    const b = tipTag.getBoundingClientRect();
+    if (b.bottom + 15 + tip.offsetHeight > innerHeight - 12) (tip.style.top = `${b.top - 15 - tip.offsetHeight}px`), tip.classList.add("above");
+  }
+  tip.classList.toggle("on", !!tipTag);
+}
+document.addEventListener("pointerover", (e) => {
+  if (e.pointerType !== "mouse") return; // a tap opens and closes it (the click handler)
+  const tag = e.target.closest?.(".bridge-tag") ?? null;
+  if (tag !== tipTag) bridgeTip(tag);
+});
+document.addEventListener("scroll", () => tipTag && bridgeTip(null), true); // the list or the page scrolled from under it
+/** Drawn anew: the open note on the same tag's new copy (its row's, or the Location card's), or closed. */
+function retip() {
+  if (!tipTag || tipTag.isConnected) return;
+  const code = tipTag.closest(".row")?.dataset.code;
+  bridgeTip(code ? $(`#list .row[data-code="${CSS.escape(code)}"] .bridge-tag`) : $("#c-loc .bridge-tag"));
 }
 
 // ── Relay's row: the way it goes, Cloudflare or Google, picked on it ────────────────────────────────────────
@@ -766,7 +808,7 @@ function relayRow(c, i, rise) {
   const opts = ["cloudflare", "google"].map((v) =>
     `<button type="button" role="option" class="via-opt${set[v] ? "" : " unset"}" data-relay-via="${v}" aria-selected="${v === via}">`
       + `<span class="via-txt"><b>${VIA_NAME[v]}</b><small>${hint[v]}</small></span>${v === via ? icon("check") : ""}</button>`).join("");
-  return `<div class="row ${cls}" role="button" tabindex="0" ${c.intro ? 'id="relay-intro"' : `data-code="${esc(c.code)}"`} style="--i:${i}" title="${title}">
+  return `<div class="row ${cls}" role="button" tabindex="0" ${c.intro ? 'id="relay-intro"' : `data-code="${esc(c.code)}"`} data-via="${via}" style="--i:${i}" title="${title}">
     ${flag(c.code)}<span><div class="nm">${esc(c.name)}</div><div class="cd">${sub}</div></span>
     <span class="tiers"><button type="button" class="via-pick" aria-haspopup="listbox" aria-expanded="${viaOpen}" title="${t`Which way Relay goes`}">${VIA_NAME[via]}${CARET}</button>`
     + `<div class="via-menu" role="listbox" aria-label="${t`Which way Relay goes`}" title="">${opts}</div></span><span class="state-dot"><i></i></span></div>`;
@@ -2628,6 +2670,10 @@ fh.onLog((lines) => {
 
 document.addEventListener("click", async (e) => {
   if (viaOpen && !e.target.closest(".via-menu, .via-pick")) viaMenu(false); // a click anywhere else closes the Relay row's menu
+  // the Bridge tag: its note, not its row's connect or the card's sheet; a click anywhere else closes a tapped one
+  const tag = e.target.closest(".bridge-tag");
+  if (tag) return void bridgeTip(tag === tipTag && e.pointerType !== "mouse" ? null : tag); // tapped again: closed
+  if (tipTag) bridgeTip(null);
   const btn = e.target.closest("button, .link, #toast, .relay-row");
   // an account's row (not its button): use it
   const row = !btn && e.target.closest("[data-use]");

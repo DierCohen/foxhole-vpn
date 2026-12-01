@@ -19,7 +19,8 @@ import net from "node:net";
 import tls from "node:tls";
 
 const { startProxy } = await import("../dist/proxy.js");
-const { loadCa } = await import("../dist/mitm.js");
+const { loadCa, CA_NAME } = await import("../dist/mitm.js");
+const { useYoutube } = await import("../dist/youtube.js");
 loadCa(); // made before relay mode starts, as the app does
 const { acceptOf } = await import("../dist/bridge.js");
 const { relayStats, setDirectDial, onRelaySplit, onRelayNotice } = await import("../dist/relaymode.js");
@@ -45,6 +46,7 @@ const site = (req, res) => {
     got.push({ method: req.method, url: req.url, host: req.headers.host, headers: req.headers });
     if (req.url === "/hello") return res.writeHead(200, { "content-type": "text/plain", "alt-svc": 'h3=":443"', "set-cookie": ["a=1; Path=/", "b=2; Path=/"] }).end(`hello from ${req.headers.host}`);
     if (req.url === "/echo") return res.end(`${req.method} ${req.headers["content-type"]} ${body}`);
+    if (req.url.startsWith("/youtubei/v1/player")) return res.writeHead(200, { "content-type": "application/json" }).end('{"adPlacements":[1],"videoDetails":{}}');
     // Cloudflare's bot check, as it answers a Worker: its page, whose script Cloudflare then won't give a Worker
     if (req.url.startsWith("/challenge")) return res.writeHead(403, { "cf-mitigated": "challenge", "content-type": "text/html" }).end("<title>Just a moment...</title>");
     res.writeHead(404).end("nope");
@@ -322,6 +324,22 @@ assert.match(r.body, /won't fetch cf\.example/);
   assert.ok(notices.some((m) => /cf\.example goes direct/.test(m)), "and the app says so");
   assert.equal(fetched.length, before, "the button is Foxhole's own: never sent to the Worker");
   useSplit(() => ({ default: "vpn", rules: [] }));
+}
+
+// 7c. Shield's YouTube switch, the certificate trusted: YouTube's pages opened here and their ads taken out, YouTube
+// itself reached through the Worker as a connection (its own TLS, checked by Foxhole); switched off, as it is
+{
+  useYoutube(() => true, () => true);
+  r = await httpsVia("www.youtube.com", "POST", "/youtubei/v1/player?prettyPrint=false", "{}");
+  assert.equal(r.status, 200);
+  assert.ok(r.cert.issuer.includes(`CN=${CA_NAME}`), "Foxhole's certificate: it opened the page");
+  assert.equal(r.body, '{"no_ads":[1],"videoDetails":{}}', "the player's answer without its ads");
+  assert.equal(asked.at(-1), "www.youtube.com:443", "YouTube asked of the Worker as a connection");
+  assert.equal(got.at(-1).url, "/youtubei/v1/player?prettyPrint=false");
+  useYoutube(() => false, () => true);
+  r = await httpsVia("www.youtube.com", "POST", "/youtubei/v1/player", "{}");
+  assert.equal(r.cert.fingerprint256, SITE_CERT, "switched off: YouTube's own certificate, through the Worker as it is");
+  assert.equal(r.body, '{"adPlacements":[1],"videoDetails":{}}');
 }
 
 // 8. a port that isn't the web's: not asked of the Worker (it goes direct, as relay mode's rest does)

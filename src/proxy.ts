@@ -16,7 +16,7 @@ import { appFor } from "./apps.js";
 import { answers } from "./restore.js";
 import { nameOf, DOH_HOST } from "./dns.js";
 import { IP_HOST, TRACE_HOST } from "./netinfo.js";
-import { relayServe, workerServe, fakeName, realIp, setDirectTo, setDirectDial, setAroundTun, type AroundTun } from "./relaymode.js";
+import { relayServe, workerServe, workerOpen, fakeName, realIp, setDirectTo, setDirectDial, setAroundTun, type AroundTun } from "./relaymode.js";
 import { udpAssociate, closeUdp } from "./udp.js";
 import { passRefused, useTunnel, tunnelInUse } from "./guardian.js";
 import { dialBridge } from "./bridge.js";
@@ -1158,8 +1158,10 @@ async function relayOpen(conn: Connection, socket: net.Socket, target: Target, e
   const tlsHello = first[0] === 0x16;
   const web = tlsHello || /^[A-Z]{3,7} \S+ HTTP\/1\.[01]\r\n/.test(first.toString("latin1", 0, 2100));
   const relayIt = !LOCAL.test(name) && (OWN_HOSTS.has(name) || route(name, ip, app) !== "direct");
-  // Cloudflare: whatever's on the web's ports goes through the Worker as it is, the web or not
+  // Cloudflare: whatever's on the web's ports goes through the Worker as it is, the web or not; but YouTube's pages,
+  // under Shield's YouTube switch, are opened here and their ads taken out, their own connections through the Worker
   if (conn.relayWorker && relayIt && (target.port === 443 || target.port === 80)) {
+    if (target.port === 443 && youtubeHere(socket) && takesOver(first, name)) return serveYoutube(socket, first, name, (host) => workerOpen(conn, host, 443));
     return workerServe(conn, socket, first, { host: name, port: target.port, tls: tlsHello, web });
   }
   if (web && relayIt && !conn.relayWorker) return relayServe(conn, socket, first, { host: name, port: target.port, tls: tlsHello });

@@ -11,12 +11,15 @@
 // on 80 and 443 as it is (its any-site route, workerServe), TLS end to end, no certificate; a site on Cloudflare, which
 // a Worker can't open so, is opened here as through the script and each request fetched by the Worker (its /fetch,
 // viaWorker), a site's WebSocket too. Not one that shows Cloudflare's bot check: Cloudflare won't run it for a Worker,
-// so that page offers to send the site direct (botCheck), as through the script.
+// so that page offers to send the site direct (botCheck), as through the script. YouTube's pages, under Shield's YouTube
+// switch, are opened here too (youtube.ts, from proxy.ts relayOpen), their ads taken out, each of their own connections
+// through the Worker as it is (workerOpen).
 import http from "node:http";
 import https from "node:https";
 import net from "node:net";
 import { lookup } from "node:dns/promises";
 import tls from "node:tls";
+import type { Duplex } from "node:stream";
 import { brotliDecompressSync, gunzipSync, inflateSync } from "node:zlib";
 import type { Connection } from "./connection.js";
 import { parseEnvelope, withSpares, type RelayConfig } from "./httprelay.js";
@@ -802,6 +805,17 @@ export function workerServe(conn: Conn, client: net.Socket, first: Buffer, to: {
       fetched();
     },
   );
+}
+
+/**
+ * A connection to `host`:`port` through the Worker as it is, or null if it won't open: YouTube's own, its pages taken
+ * over by Shield's YouTube switch (youtube.ts serveYoutube), which carried as they are would keep their ads.
+ */
+export function workerOpen(conn: Conn, host: string, port: number): Promise<Duplex | null> {
+  return openBridge(conn.relayWorker!, net.isIPv6(host) ? `[${host}]` : host, port, 20_000, { ip: conn.server?.ip }).catch((err: Error) => {
+    log(`relay: your Worker didn't open ${host}:${port}: ${err.message}`);
+    return null;
+  });
 }
 
 const workerAgent = new https.Agent({ keepAlive: true, maxSockets: 32, timeout: 30_000 });

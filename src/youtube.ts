@@ -5,7 +5,9 @@
 // feed, search and pages hidden; the player's wait for blocked ads cut short (uBO's nano-stb), and an ad that still plays
 // (one stitched into the video) sped through, muted. Everything else passes as it came. An app that refuses the
 // certificate (one that trusts only its own, as YouTube's app) is known by its TLS fingerprint from then on and passes
-// untouched. Relay mode, which opens YouTube anyway, makes the same edits (relaymode.ts).
+// untouched. Relay mode through Google's script, which opens YouTube anyway, makes the same edits (relaymode.ts); through
+// Cloudflare, whose Worker carries connections as they are, YouTube's are taken over here as well, each of their own
+// connections through the Worker (proxy.ts relayOpen, relaymode.ts workerOpen).
 import http from "node:http";
 import https from "node:https";
 import net from "node:net";
@@ -282,8 +284,8 @@ export function answerEdited(r: http.IncomingMessage, res: http.ServerResponse, 
 
 // ── The take-over
 
-/** Makes a connection to YouTube's `host` (port 443) the way the proxy's rules give it, or null. */
-export type Opener = (host: string) => Promise<net.Socket | null>;
+/** Makes a connection to YouTube's `host` (port 443) the way the proxy's rules give it (or relay mode's Worker: a bridge's stream), or null. */
+export type Opener = (host: string) => Promise<Duplex | null>;
 
 /** A client connection's way to YouTube: its own connections, kept for its next requests. */
 class Upstream extends https.Agent {

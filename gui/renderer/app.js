@@ -2948,18 +2948,40 @@ function drawWaysSum() {
   const bridges = s.bridges ?? []; // each { link, host, account, old, today, day, spent }
   const relays = s.relays ?? []; // each { deploymentId, authKey, today, day, spent }
   const on = !!s.relayOn;
-  const today = (list) => list.reduce((n, x) => n + (x.today || 0), 0).toLocaleString("en-US");
-  const row = (logo, name, line, lit) =>
-    `<svg class="brand"><use href="#i-${logo}"/></svg><div><b>${name}</b><span>${line}</span></div><span class="tier ${lit ? "on" : "off"}">${lit ? t`enabled` : t`disabled`}</span>`;
+  const row = (logo, name, line, lit, [left, ring]) =>
+    `<svg class="brand"><use href="#i-${logo}"/></svg><div><b>${name}</b><span>${line}</span>${left}</div>${ring}<span class="tier ${lit ? "on" : "off"}">${lit ? t`enabled` : t`disabled`}</span>`;
   $("#ways-sum-bridge").innerHTML = row("cloudflare", t`Cloudflare Bridge`,
-    !bridges.length ? t`Not set up yet` : bridges.length === 1 ? t`1 Worker · ${today(bridges)} requests today` : t`${bridges.length} Workers · ${today(bridges)} requests today`, bridges.length > 0);
+    !bridges.length ? t`Not set up yet` : bridges.length === 1 ? t`1 Worker` : t`${bridges.length} Workers`, bridges.length > 0, dayLeft(bridges));
   $("#ways-sum-relay").innerHTML = row("google", t`Google Relay`,
-    !relays.length ? t`Not set up yet` : !on ? t`Kept, and not used while Relay is off` : relays.length === 1 ? t`1 script · ${today(relays)} fetches today` : t`${relays.length} scripts · ${today(relays)} fetches today`, relays.length > 0 && on);
+    !relays.length ? t`Not set up yet` : !on ? t`Kept, and not used while Relay is off` : relays.length === 1 ? t`1 script` : t`${relays.length} scripts`, relays.length > 0 && on, dayLeft(relays, !on));
   const old = bridges.find((x) => x.old);
   const spent = bridges.length > 0 && bridges.every((x) => x.spent);
   $("#ways-warn").textContent = old ? t`${old.host}'s Worker is an older one: update it in Manage.`
     : S.relayOld ? t`Your Apps Script has older code: update it in Manage.`
     : spent ? t`Your bridges' requests are used up for today: back at ${clock(Math.min(...bridges.map((x) => x.spent)))}.` : "";
+}
+
+/**
+ * A way's gauge in Settings' summary: what this device has left to send through all of it kept today, of all their days
+ * together (three scripts: of 60,000; four Workers: of 400,000), as a line of words and a donut with its percent. One
+ * found spent has none left till it's back, as its row in Manage says. `off`: kept and not used (Relay's switch off),
+ * dimmed. What's been sent today is in their hover note. None kept: neither.
+ */
+function dayLeft(list, off = false) {
+  if (!list.length) return ["", ""];
+  const all = list.reduce((n, x) => n + (x.day || 0), 0);
+  const sent = list.reduce((n, x) => n + (x.today || 0), 0);
+  const left = list.reduce((n, x) => n + (x.spent ? 0 : Math.max(0, (x.day || 0) - (x.today || 0))), 0);
+  const part = all ? left / all : 0;
+  const pct = left >= all ? 100 : Math.floor(part * 100); // rounded down: it never says more than's left
+  const words = t`${left.toLocaleString("en-US")} of ${all.toLocaleString("en-US")} left today`;
+  const note = esc(`${t`${sent.toLocaleString("en-US")} sent today.`} ${t`Since midnight UTC, from this device: other devices using it aren't counted here.`}`);
+  const tone = `${!left ? " spent" : part <= 0.2 ? " low" : ""}${off ? " off" : ""}`;
+  return [`<span class="day-left${tone}" title="${note}">${words}</span>`,
+    `<span class="donut${tone}" role="meter" aria-valuemin="0" aria-valuemax="${all}" aria-valuenow="${left}" aria-label="${esc(words)}" title="${note}">`
+    + `<svg viewBox="0 0 36 36" aria-hidden="true"><circle class="track" cx="18" cy="18" r="15"/>`
+    + (left ? `<circle class="arc" cx="18" cy="18" r="15" transform="rotate(-90 18 18)" style="stroke-dashoffset:${(CIRCUMFERENCE * (1 - part)).toFixed(2)}"/>` : "")
+    + `</svg><b>${left && !pct ? "&lt;1" : pct}%</b></span>`];
 }
 
 // Each table's own: what it shows (its lines as saved, when it was drawn), a save waiting for typing to stop (timer) or

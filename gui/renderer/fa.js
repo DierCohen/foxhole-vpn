@@ -488,6 +488,7 @@ globalThis.FA = {
   "Quit Foxhole": "بستن Foxhole",
   "Foxhole is still running": "Foxhole هنوز در حال اجراست",
   "It's in the tray: open it or quit it from there.": "در سینی سیستم است: از آنجا بازش کنید یا ببندیدش.",
+  "Open Foxhole again to bring its window back. To quit, press Ctrl+Q there.": "برای دیدن پنجره، Foxhole را دوباره باز کنید. برای خروج، در آن Ctrl+Q را بزنید.",
   "Proxy": "پراکسی",
   "On {}: back on when you leave it": "روی {}: وقتی از آن بروید دوباره روشن می‌شود",
   "Apps go direct until you resume": "برنامه‌ها تا ادامه دادن مستقیم می‌روند",

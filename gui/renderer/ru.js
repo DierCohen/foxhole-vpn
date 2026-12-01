@@ -487,6 +487,7 @@ globalThis.RU = {
   "Quit Foxhole": "Выйти из Foxhole",
   "Foxhole is still running": "Foxhole всё ещё работает",
   "It's in the tray: open it or quit it from there.": "Он в системном трее: оттуда его можно открыть или закрыть.",
+  "Open Foxhole again to bring its window back. To quit, press Ctrl+Q there.": "Откройте Foxhole ещё раз, чтобы вернуть окно. Чтобы выйти, нажмите в нём Ctrl+Q.",
   "Proxy": "Прокси",
   "On {}: back on when you leave it": "В сети {}: включится снова, когда вы её покинете",
   "Apps go direct until you resume": "Приложения идут напрямую, пока вы не продолжите",

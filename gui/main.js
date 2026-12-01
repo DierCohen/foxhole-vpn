@@ -186,7 +186,8 @@ app.whenReady().then(() => {
     if (told || process.platform === "darwin" || !Notification.isSupported()) return;
     told = true;
     const t = foxholeWords(controller.state().settings.lang);
-    new Notification({ title: t`Foxhole is still running`, body: t`It's in the tray: open it or quit it from there.`, icon: here("build/icon.png") }).show();
+    const body = tray.placed() ? t`It's in the tray: open it or quit it from there.` : t`Open Foxhole again to bring its window back. To quit, press Ctrl+Q there.`;
+    new Notification({ title: t`Foxhole is still running`, body, icon: here("build/icon.png") }).show();
   });
   // come back to (from Firefox, where the VPN's turned on for the account): whether it has been, looked at now
   for (const back of ["focus", "show"]) win.on(back, () => controller.backInView());

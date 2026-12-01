@@ -1,7 +1,9 @@
 // The tray icon (in the menu bar, on macOS): the state at a glance, and the main actions without the window.
 import { Tray, Menu, nativeImage, systemPreferences } from "electron";
+import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { flag } from "./dist/ui.js";
 import "./renderer/fa.js"; // foxholeWords, foxholeCountry: for Settings → Language
 import "./renderer/ru.js";
@@ -117,7 +119,28 @@ export function trayView(s, act) {
   };
 }
 
-/** The tray, redrawn by update() when what it shows changed. `icon(name)`: the file for off, on, global, relay or relayGlobal. */
+const WATCHER = "org.kde.StatusNotifierWatcher";
+const exec = promisify(execFile);
+const busctl = async (...args) => (await exec("busctl", ["--user", ...args], { timeout: 5000 })).stdout.includes("true");
+/**
+ * Linux: whether a tray is there for the icon: its service, and a bar or desktop that shows what's in it. Electron
+ * asks for both as it makes the icon, and only then: with either missing it has GTK's old icon instead, for good,
+ * which Wayland can't show.
+ */
+async function trayReady() {
+  let running;
+  try {
+    running = await busctl("call", "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "NameHasOwner", "s", WATCHER);
+  } catch {
+    return true; // no way to ask (no busctl): the icon's made at once
+  }
+  return running && busctl("get-property", WATCHER, "/StatusNotifierWatcher", WATCHER, "IsStatusNotifierHostRegistered").catch(() => false);
+}
+
+/**
+ * The tray, redrawn by update() when what it shows changed; placed(): whether it had a tray to go in (Linux may not
+ * have one, or not yet). `icon(name)`: the file for off, on, global, relay or relayGlobal.
+ */
 export function createTray(controller, act, icon) {
   const images = Object.fromEntries(["off", "on", "global", "relay", "relayGlobal"].map((n) => [n, nativeImage.createFromPath(icon(n))]));
   const mac = process.platform === "darwin";
@@ -125,10 +148,17 @@ export function createTray(controller, act, icon) {
   const darkBar = () => systemPreferences.getUserDefault("AppleInterfaceStyle", "string") === "Dark";
   let dark = mac && darkBar();
   const drawn = new Map(); // icon + flag pictures made so far
-  const tray = new Tray(images.off);
-  if (process.platform !== "darwin") tray.on("click", () => act.show()); // macOS opens the menu on a click
+  let tray = null;
   let shown = "";
+  const make = () => {
+    tray?.destroy();
+    tray = new Tray(images.off);
+    if (process.platform !== "darwin") tray.on("click", () => act.show()); // macOS opens the menu on a click
+    shown = "";
+    update();
+  };
   const update = () => {
+    if (!tray) return; // Linux: still waiting for a tray
     const v = trayView(controller.state(), act);
     const sig = JSON.stringify(v); // the visible part: the click handlers drop out
     if (sig === shown) return; // the state comes each second: redraw only what changed
@@ -173,6 +203,15 @@ export function createTray(controller, act, icon) {
       update();
     });
   }
-  update();
-  return { update };
+  // Linux: started at login, Foxhole can be up before the bar is, so the icon waits for it: looked for each second for
+  // a minute, then every 30 s. On X11 it's made meanwhile too, as GTK's, which some trays there still show.
+  let placed = process.platform !== "linux";
+  const place = async (looks) => {
+    placed = await trayReady();
+    if (placed || (looks === 0 && !process.env.WAYLAND_DISPLAY)) make();
+    if (!placed) setTimeout(place, looks < 60 ? 1000 : 30_000, looks + 1);
+  };
+  if (placed) make();
+  else void place(0);
+  return { update, placed: () => placed };
 }

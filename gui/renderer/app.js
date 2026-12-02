@@ -338,7 +338,13 @@ function renderHeader() {
     $("#data-chip").title = r
       ? t`${r.relayed.toLocaleString()} requests through your relay and ${r.fronted.toLocaleString()} straight to Google since Foxhole started. Google allows about 20,000 relayed a day.`
       : dataLeft(u) + (u?.runsOut ? t` At this rate it runs out around ${u.runsOut}.` : "");
-    $("#data-ring").style.strokeDashoffset = String(CIRCUMFERENCE * (1 - (r ? Math.max(0, 1 - r.relayed / 20000) : !u ? 0 : u.unlimited ? 1 : u.fraction)));
+    const part = r ? Math.max(0, 1 - r.relayed / 20000) : !u ? 0 : u.unlimited ? 1 : u.fraction;
+    $("#data-ring").style.strokeDashoffset = String(CIRCUMFERENCE * (1 - part));
+    // in the ring, where it stands alone (a narrow window): the percent left, rounded down as Bridge & Relay's; ∞ unlimited
+    const pct = Math.floor(Math.min(1, Math.max(0, part)) * 100);
+    const inRing = $("#data-pct");
+    inRing.classList.toggle("inf", !r && !!u?.unlimited);
+    inRing.innerHTML = !r && !u ? "—" : !r && u.unlimited ? "∞" : `${part > 0 && !pct ? "&lt;1" : pct}<small>%</small>`;
     // The titlebar's Update button: a click downloads the new version (the button fills as it goes), installs it, and
     // asks to restart. Where Foxhole can't update itself (updater.js) it opens the download page instead.
     const up = S.update;

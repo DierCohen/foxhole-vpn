@@ -118,10 +118,11 @@
   <div class="grow"></div>
   <button class="pill update" id="update" hidden><svg class="i"><use href="#i-up"/></svg><span></span></button>
   <button class="chip data" id="data-chip" aria-label="Data: what's left, and the sites that spend it">
-    <svg class="gauge" viewBox="0 0 36 36" aria-hidden="true">
+    <!-- the ring, and what's left in it, shown where the ring stands alone (style.css .tighter): a percent, or ∞ -->
+    <span class="data-dial"><svg class="gauge" viewBox="0 0 36 36" aria-hidden="true">
       <circle class="track" cx="18" cy="18" r="15"/>
       <circle class="bar" id="data-ring" cx="18" cy="18" r="15" transform="rotate(-90 18 18)"/>
-    </svg>
+    </svg><b id="data-pct" aria-hidden="true"></b></span>
     <div class="txt"><span class="k" id="data-k">Data</span><span class="v" id="data-v">—</span></div>
   </button>
   <button class="chip account" id="account" title="Account and settings">

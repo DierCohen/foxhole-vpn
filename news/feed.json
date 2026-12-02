@@ -1,0 +1,42 @@
+{
+  "data": {
+    "issued": "2026-12-02T12:21:56.777Z",
+    "posts": [
+      {
+        "id": "github-issues",
+        "date": "2026-12-02",
+        "title": {
+          "en": "Have a problem? Have an idea?",
+          "fa": "مشکلی دارید؟ ایده ای دارید؟",
+          "ru": "Есть проблема? Есть идея?"
+        },
+        "description": {
+          "en": "![Have a problem? Have an idea? Write to us on GitHub, in the Issues section](media/github-issues.jpg)\n\nDo you have a problem with connecting, signing in or using Foxhole?\n\nDo you want to give us feedback or share an idea? Please write to us on GitHub:\n\n🔗 https://github.com/DierCohen/foxhole-vpn/issues\n\nClick **New issue** to write to us. You need a free GitHub account.\n\n📝 **Please tell us:**\n\n- Your device (Windows, Mac, Linux, Android, TV or terminal)\n- Your Foxhole version\n- Your country and internet provider\n- What you did and what happened (a screenshot helps a lot)\n- The app's logs, if you can: in the app, open **Logs** (next to the **Settings** button) and press **Copy all**\n\n🔍 Before you write, please check if someone already wrote about the same problem. If yes, add a 👍 or your details there.\n\n⚠️ Everyone can see Issues. Please don't share your email, password, sign-in code or link, or your bridge or relay address.",
+          "fa": "![مشکلی دارید؟ ایده ای دارید؟ در بخش Issues گیت هاب برایمان بنویسید](media/github-issues.jpg)\n\nدر اتصال، ورود به حساب یا کار با Foxhole مشکلی دارید؟\n\nمی خواهید نظرتان را بگویید یا ایده ای را با ما در میان بگذارید؟ لطفا در گیت هاب برایمان بنویسید:\n\n🔗 https://github.com/DierCohen/foxhole-vpn/issues\n\nروی **New issue** بزنید و برایمان بنویسید. یک حساب رایگان گیت هاب لازم است.\n\n📝 **لطفا این ها را بنویسید:**\n\n- دستگاهتان (ویندوز، مک، لینوکس، اندروید، تلویزیون یا ترمینال)\n- نسخه Foxhole\n- کشور و سرویس دهنده اینترنتتان\n- چه کار کردید و چه اتفاقی افتاد (اسکرین شات خیلی کمک می کند)\n- اگر می توانید، گزارش های برنامه: در برنامه **گزارش ها** را باز کنید (کنار دکمه **تنظیمات**) و **کپی همه** را بزنید\n\n🔍 قبل از نوشتن، لطفا ببینید کسی درباره همین مشکل قبلا ننوشته باشد. اگر نوشته، همان جا 👍 بزنید یا توضیحات خودتان را اضافه کنید.\n\n⚠️ بخش Issues را همه می بینند. لطفا ایمیل، رمز، کد یا لینک ورود، و آدرس پل یا رله خودتان را آنجا ننویسید.",
+          "ru": "![Есть проблема? Есть идея? Напишите нам на GitHub, в разделе Issues](media/github-issues.jpg)\n\nУ вас проблема с подключением, входом или работой Foxhole?\n\nХотите оставить отзыв или предложить идею? Напишите нам на GitHub:\n\n🔗 https://github.com/DierCohen/foxhole-vpn/issues\n\nНажмите **New issue**, чтобы написать нам. Нужен бесплатный аккаунт GitHub.\n\n📝 **Пожалуйста, укажите:**\n\n- Ваше устройство (Windows, Mac, Linux, Android, телевизор или терминал)\n- Версию Foxhole\n- Вашу страну и интернет-провайдера\n- Что вы сделали и что произошло (скриншот очень помогает)\n- Журнал приложения, если можете: откройте в приложении **Журнал** (рядом с кнопкой **Настройки**) и нажмите **Скопировать всё**\n\n🔍 Прежде чем писать, проверьте, не писал ли уже кто-то о той же проблеме. Если да, поставьте там 👍 или добавьте свои подробности.\n\n⚠️ Раздел Issues виден всем. Не публикуйте там свою почту, пароль, код или ссылку для входа, а также адрес своего моста или ретранслятора."
+        },
+        "submitText": {
+          "en": "Open GitHub Issues",
+          "fa": "رفتن به Issues گیت هاب",
+          "ru": "Открыть GitHub Issues"
+        },
+        "submitUrl": "https://github.com/DierCohen/foxhole-vpn/issues",
+        "closeText": {
+          "en": "Not now",
+          "fa": "الان نه",
+          "ru": "Не сейчас"
+        }
+      }
+    ],
+    "images": {
+      "media/github-issues.jpg": {
+        "sha256": "cd3ddd99ca9d9b06fd6e14045469322a6da7aa944792127dcbe8775baa0f2ba5",
+        "type": "jpeg",
+        "size": 84058,
+        "w": 1280,
+        "h": 720
+      }
+    }
+  },
+  "sig": "1lHKZl1snV9YJxPjpiao9VVbdzRtRx7ErN+i3YKNJdVV6d52FMU32AFdkqxoRw3l0MCwCeXKFGE1LCXc7dntDw=="
+}

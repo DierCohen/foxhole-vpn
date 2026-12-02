@@ -279,6 +279,7 @@ function render() {
   put(document.body.dataset, "phase", ph);
   document.body.toggleAttribute("data-relay", S.relayOn); // purple, where Firefox VPN is mint and pink
   document.body.toggleAttribute("data-lost", !!S.lost && ph !== "busy"); // amber, the fox searching: connected, with no internet
+  document.body.toggleAttribute("data-signin", !!S.signInOpen); // Bridge & Relay's Manage, and what it opens, over the sign-in screen (style.css)
   renderHeader();
   renderUpdateTip();
   renderVerTip();
@@ -326,13 +327,14 @@ function renderHeader() {
     avatarsAsked = S.avatars;
     void act("avatars").then((m) => ((avatars = m ?? {}), renderHeader(), renderAccounts()));
   }
-  section("head", [S.email, S.usage, S.update, S.version, S.relayStats, Object.keys(avatars).length], () => {
+  section("head", [S.email, S.usage, S.update, S.version, S.relayStats, Object.keys(avatars).length, !!S.guest], () => {
     const u = S.usage;
     const r = S.relayStats; // relay mode: its requests instead of Firefox VPN's data
     $("#ver").textContent = `v${S.version}`;
     $("#about-ver").textContent = S.version;
     $("#acct-avatar").innerHTML = avatar(S.email);
-    $("#acct-name").textContent = S.email || t`Mozilla account`;
+    $("#acct-name").textContent = S.email || (S.guest ? t`Sign in` : t`Mozilla account`);
+    $("#account").title = S.guest ? t`Sign in` : t`Account and settings`; // signed out, it brings the sign-in screen up
     $("#data-k").textContent = r ? t`Relay` : t`Data`;
     $("#data-v").textContent = r ? t`${r.relayed.toLocaleString()} sent` : !u ? "—" : u.unlimited ? t`Unlimited` : t`${u.left} left`;
     $("#data-chip").title = r
@@ -535,6 +537,8 @@ function renderHero(ph) {
   else if (S.entitled === false) [title, sub, label] = [t`VPN not turned on`, t`Turn it on in Firefox, for this account`, t`Connect`];
   // the one picked is blocked here: said before it's tried (the list says so too), "Fastest here" never is
   else if (blocked && !fast) [title, sub, label] = [t`Not connected`, t`${where} is blocked on this network`, t`Connect`];
+  // signed out, none of its own picked: Relay & Bridge, or the sign-in Connect brings up for Firefox VPN's
+  else if (!c && S.guest) [title, sub, label] = [t`Not connected`, country(RELAY) ? t`Pick Relay & Bridge, or sign in for Firefox VPN's locations` : t`Sign in to a Mozilla account to connect`, t`Connect`];
   else [title, sub, label] = [t`Not connected`, c ? t`${t`Tap`} to connect · ${where}` : t`Pick a location to connect`, t`Connect`];
   const st = $("#status-title");
   if (st.textContent !== title) {
@@ -544,11 +548,12 @@ function renderHero(ph) {
   if ($("#status-sub").dataset.html !== sub) $("#status-sub").innerHTML = $("#status-sub").dataset.html = sub; // each state, not each second: the flag stays put
   put($("#orb-label"), "textContent", label);
   attr($("#orb"), "aria-label", label);
-  put($("#orb"), "disabled", (ph === "busy" && !(S.connecting && !S.restoring)) || S.auth.stage !== "ready"); // power() cancels a connect
+  // power() cancels a connect; signed out, it connects through Relay & Bridge, or brings the sign-in up for Firefox VPN
+  put($("#orb"), "disabled", (ph === "busy" && !(S.connecting && !S.restoring)) || (S.auth.stage !== "ready" && !S.guest));
   const mode = $("#mode");
   put(mode.dataset, "v", globalMode() ? "1" : "0");
   for (const b of mode.querySelectorAll("button")) attr(b, "aria-pressed", String((b.dataset.mode === "global") === globalMode()));
-  mode.classList.toggle("disabled", ph === "busy" || S.auth.stage !== "ready");
+  mode.classList.toggle("disabled", ph === "busy" || (S.auth.stage !== "ready" && !S.guest));
 }
 
 /** The mode switch's side: while off, the mode it connects in. */
@@ -638,7 +643,7 @@ function renderList() {
     for (const b of $("#loc-sort").querySelectorAll("button")) b.setAttribute("aria-checked", String(b.dataset.sort === by));
   });
   const age = ago(S.servers?.at); // "Fastest here"'s line says it: drawn again as the minutes go by
-  section("list", [S.countries, S.active, S.connecting, S.selected, S.listError, q, S.auth.stage === "ready", S.servers, age, !!S.settings?.relay, !!S.settings?.relayOn, !!S.settings?.bridge, !!S.settings?.bridge?.old, S.relayVia], () => {
+  section("list", [S.countries, S.active, S.connecting, S.selected, S.listError, q, S.auth.stage, S.servers, age, !!S.settings?.relay, !!S.settings?.relayOn, !!S.settings?.bridge, !!S.settings?.bridge?.old, S.relayVia, S.guest, S.email, waysKept()], () => {
     const list = $("#list");
     // "Fastest here" first; Relay, where its switch is on (Settings → Bridge & Relay), after it and "Firefox's pick", set up or
     // not (then dimmed: a click says what it is): Firefox VPN's own ways first. A line between them and the countries
@@ -646,6 +651,13 @@ function renderList() {
     const heads = [...S.countries.filter((c) => c.code === FASTEST), ...(relay ? [...S.countries.filter((c) => c.code === NEAREST), relay] : [])];
     const count = S.countries.filter((c) => c.code !== RELAY && c.code !== FASTEST).length;
     const shown = [...heads, ...S.countries.filter((c) => !heads.includes(c))].filter((c) => c && (!q || c.name.toLowerCase().includes(q) || c.en?.toLowerCase().includes(q) || c.code.toLowerCase() === q));
+    $("#sheet-locations").classList.toggle("guest", !!S.guest); // nothing to search or sort (style.css)
+    if (S.guest) {
+      // signed out: Relay & Bridge, then Firefox VPN's locations held back, an invite to sign in for them
+      locCount(0);
+      list.innerHTML = (relay ? rowHtml(relay, 0, false) : "") + guestInvite(!relay);
+      return;
+    }
     locCount(count);
     if (S.listError) {
       // the relay still goes: it's for when Mozilla can't be reached
@@ -669,6 +681,30 @@ function renderList() {
     retip();
   });
   reveal();
+}
+
+const INVITE_FLAGS = ["US", "DE", "GB", "JP", "NL"]; // a few of Firefox VPN's locations, on the invite to sign in for them
+
+/**
+ * Signed out (controller.js #guest): in place of Firefox VPN's locations, held back, an invite to sign in for them, as
+ * the sign-in stands (its button brings the sign-in screen up); and `ways`, with no Relay & Bridge row, Relay & Bridge's
+ * own: its setup, or its switch, where one's kept but it's off.
+ */
+function guestInvite(ways) {
+  const n = S.guest?.locations ?? 0;
+  const who = esc(S.email || t`your account`);
+  const stage = S.auth.stage;
+  const [title, line, go] = stage === "expired" ? [t`Your sign-in has ended`, t`Sign in to <b>${who}</b> again for Firefox VPN's locations.`, t`Sign in again`]
+    : stage === "offline" ? [t`Can't reach Mozilla`, t`Firefox VPN's locations wait for the VPN's token for <b>${who}</b>.`, t`See why`]
+    : stage === "choose" ? [n ? t`Firefox VPN's ${n} locations` : t`Firefox VPN's locations`, t`Free with a Mozilla account: sign in to use them.`, t`Sign in`]
+    : [t`Finish signing in`, t`Firefox VPN's locations wait for your sign-in.`, t`Continue`];
+  const more = n > INVITE_FLAGS.length ? `<span>+${n - INVITE_FLAGS.length}</span>` : "";
+  const kept = waysKept();
+  return `<div class="loc-invite"><div class="flag-stack" aria-hidden="true">${INVITE_FLAGS.map((c) => `<img src="${flagSrc(c)}" alt="">`).join("")}${more}</div>
+      <b>${title}</b><p>${line}</p><button class="btn primary" type="button" data-signin-show>${icon("user")}${go}</button></div>`
+    + (!ways ? "" : `<div class="loc-invite way"><span class="flag relay">${icon("relay")}</span><b>${t`Relay & Bridge`}</b>
+      <p>${kept ? t`Kept, and switched off. Turn it on to browse without an account.` : t`Or browse without an account, through your own Worker on Cloudflare or script on Google. Free, on your own account.`}</p>
+      ${kept ? `<button class="btn" type="button" data-act="setRelayOn" data-arg="1">${t`Turn it on`}</button>` : `<button class="btn" type="button" data-signin-ways="setup">${t`Set up`}</button>`}</div>`);
 }
 
 /**
@@ -782,6 +818,9 @@ function retip() {
 const VIA_NAME = { cloudflare: "Cloudflare", google: "Google" };
 const CARET = `<svg class="i caret" viewBox="0 0 24 24"><path d="m6 9.5 6 6 6-6"/></svg>`;
 let viaOpen = false; // its menu's open: kept across the list's redraws
+
+/** Any bridge or relay kept, whatever Relay's switch: Relay & Bridge can connect (connecting turns its switch on). */
+const waysKept = () => !!(S.settings?.bridges?.length || S.settings?.relays?.length);
 
 /** Which of Relay's ways are set up: Cloudflare, a bridge kept (its Worker new enough to carry Relay); Google, an Apps Script relay saved. */
 function relayWays() {
@@ -1078,7 +1117,7 @@ function doAct(a) {
 let offlineTries = 0; // the Try again's that found it still offline, as last drawn: one more shakes the dialog
 function renderOffline() {
   const o = S.offline;
-  section("offline", [o, S.countries.length], () => {
+  section("offline", [o, S.countries.length, waysKept()], () => {
     const modal = $("#offline-modal");
     const wasOpen = modal.classList.contains("on");
     modal.classList.toggle("on", !!o);
@@ -1096,6 +1135,17 @@ function renderOffline() {
       : where ? t`Foxhole connects to ${where} as soon as you're back online.` : t`Foxhole connects as soon as you're back online.`;
     $("#offline-note").innerHTML = o.checking ? t`Checking…` : `${still} ${then}`;
     $("#offline-retry").disabled = !!o.checking;
+    // Relay & Bridge instead (not while it's what waits): the look knocks at a few sites abroad, and a network that lets
+    // only some through may still let a Worker or Google's script through; or Mozilla's token is what's held up
+    const ways = $("#offline-modal .offline-ways");
+    ways.hidden = o.code === RELAY;
+    if (!ways.hidden) {
+      const kept = waysKept();
+      $("#offline-ways-line").textContent = kept
+        ? t`Not offline after all? Your own Worker or Google script may still get through where the look finds nothing.`
+        : t`Not offline after all? A network that lets only some sites through may still let your own Cloudflare Worker or Google script through.`;
+      $("#offline-ways span").textContent = kept ? t`Connect through Relay & Bridge` : t`Set up Relay & Bridge`;
+    }
     if (wasOpen && o.tries > offlineTries) replay($("#offline-modal .box"), "shake");
     offlineTries = o.tries;
     if (!wasOpen) setTimeout(() => S.offline && $("#offline-retry").focus({ preventScroll: true }), 250); // Enter tries again
@@ -1643,6 +1693,7 @@ let lowShown = ""; // the low-data warning shown for this account and amount: on
 function renderAccounts() {
   section("accounts", [S.accounts, S.firefoxEmail, Object.keys(avatars).length], () => {
     $("#accounts").innerHTML = S.accounts.map((a) => accountRow(a)).join("") || t`<div class="hint">None yet.</div>`;
+    $("#tvsend-open").hidden = !S.accounts.length; // it sends an account's sign-in: none to send
     $("#add-choices").innerHTML = choices(S.firefoxEmail, { firefox: !S.accounts.some((a) => a.firefox) });
   });
   section("low", [S.low, S.accounts, Object.keys(avatars).length], () => {
@@ -1672,13 +1723,39 @@ function highlight(code) {
   );
 }
 
+/**
+ * Relay & Bridge, at the sign-in screen's foot (none while it's checking): it needs no Mozilla account, so it's there
+ * to browse with meanwhile, or instead; and where Mozilla can't be reached, the bridge gets the sign-in through. Kept,
+ * it connects (controller.js connectRelay); else its setup, in Manage, over this screen. Its own button when Mozilla's
+ * blocked (`own`: the screen's set-up button says it already, with none kept).
+ */
+function signInWays(a, own) {
+  if (a.stage === "checking") return "";
+  const kept = waysKept();
+  if (own && !kept) return "";
+  const on = S.active === RELAY;
+  const line = on ? t`Connected through it now: no account needed.`
+    : kept ? t`Browse now without an account, through your own Cloudflare Worker or Google script.`
+    : a.stage === "offline" ? t`Your own Worker on Cloudflare, or script on Google, gets the sign-in through, and browses without an account. Free, on your own account.`
+    : t`Or browse without an account, through your own Worker on Cloudflare or script on Google. Free, on your own account.`;
+  const btn = on ? `<button class="btn" type="button" data-signin-ways="close">${t`Keep using it`}</button>`
+    : kept ? `<button class="btn primary" type="button" data-signin-ways="connect"${S.busy ? " disabled" : ""}>${icon("power")}${t`Connect`}</button>`
+    : `<button class="btn" type="button" data-signin-ways="setup">${t`Set up`}</button>`;
+  return `<div class="signin-ways"><span class="flag relay">${icon("relay")}</span><div class="words"><b>${t`Relay & Bridge`}</b><span>${line}</span></div>${btn}</div>`
+    + (kept && !on ? `<p class="fine"><span class="link" data-signin-ways="setup">${t`Manage Relay & Bridge`}</span></p>` : "");
+}
+
 function renderOnboard() {
   const a = S.auth;
-  section("onboard", [a, S.accounts.map((x) => [x.id, x.email, x.current])], () => {
-    $("#onboard").classList.toggle("on", a.stage !== "ready");
+  // up till it's signed in with, unless it's closed (hideSignIn): Foxhole's window behind it, Relay & Bridge there
+  $("#onboard").classList.toggle("on", !!S.signInOpen);
+  const kept = waysKept();
+  section("onboard", [a, S.accounts.map((x) => [x.id, x.email, x.current]), kept, S.active === RELAY, S.busy], () => {
     $("#onboard").classList.toggle("wait", a.stage === "checking"); // shown only if the check takes a while
     $("#onboard-box").classList.toggle("wide", a.stage === "console");
     if (a.stage === "ready") return;
+    // closed, Foxhole's window is there (Relay & Bridge needs no account); a connect to Firefox VPN brings it back
+    const close = `<button class="icon-btn onboard-close" type="button" id="onboard-close" title="${t`Not now`}" aria-label="${t`Not now`}">${icon("close")}</button>`;
     const fox = '<svg class="fox-hero"><use href="#fox"/></svg>';
     const err = a.error ? `<div class="err-box">${esc(a.error)}</div>` : "";
     const wait = (text) => `<div class="waiting"><span class="spin"></span>${text}</div>`;
@@ -1706,8 +1783,8 @@ function renderOnboard() {
       offline: () => a.blocked
         ? t`${fox}<h2>Mozilla's VPN service is blocked here</h2>
           <p>It seems your government or internet provider blocks Mozilla's server for the VPN (<b>${esc(a.blocked)}</b>), so Foxhole can't get the VPN's token for <b>${esc(a.email || t`your account`)}</b>.</p>` +
-          `<p>${t`A relay gets around it: a free script on your own Google account that asks Mozilla for Foxhole, from Google. Setting it up takes a few minutes, and Foxhole shows you each click.`}</p>` +
-          `<div class="buttons"><button class="btn primary" id="onboard-relay">${icon("spark") + t`Set up a relay`}</button>
+          `<p>${t`Relay & Bridge gets around it: a free Worker on your own Cloudflare account, or a script on your Google account, reaches Mozilla for Foxhole. Setting one up takes a few minutes, and Foxhole shows you each click.`}</p>` +
+          `<div class="buttons">${kept ? "" : `<button class="btn primary" type="button" data-signin-ways="setup">${icon("spark") + t`Set up Relay & Bridge`}</button>`}
           <button class="btn" data-act="retrySignIn">${icon("refresh")}${t`Try again`}</button></div>
           ${wait(t`Trying again in a moment…`)}${take}${rest}`
         // no internet (controller.js #netOff): it signs in by itself once it's back
@@ -1755,7 +1832,8 @@ function renderOnboard() {
           <div class="buttons"><button class="btn primary" data-open="fda">${icon("lock")}Open Full Disk Access</button>${a.app === "Foxhole" ? t`<button class="btn" data-act="relaunch">${icon("refresh")}Quit & reopen</button>` : ""}</div>
           ${wait(t`Waiting for access…`)}${own}${rest}`
         : t`${fox}<h2>Can't read your Firefox sign-in</h2>${err}${wait(t`Trying again…`)}${own}${rest}`,
-    }[a.stage])() + langLink();
+    }[a.stage])() + signInWays(a, a.stage === "offline" && !!a.blocked) + langLink();
+    $("#onboard-box").insertAdjacentHTML("afterbegin", close);
   });
 }
 
@@ -2702,6 +2780,12 @@ document.addEventListener("click", async (e) => {
     return doAct(S.message?.act);
   }
   if (btn.dataset.go) return doAct({ kind: btn.dataset.go }); // the note over the Locations: none answers here
+  // Relay & Bridge without an account: the sign-in screen's, the Locations' invite, Manage's: through it now, its setup
+  // (Manage, over the sign-in screen too), or Foxhole's window
+  if (btn.dataset.signinWays === "connect") return waysClose(), act("connectRelay");
+  if (btn.dataset.signinWays === "setup") return waysOpen();
+  if (btn.dataset.signinWays === "close") return act("hideSignIn");
+  if (btn.hasAttribute("data-signin-show")) return closeSheet(), act("showSignIn"); // the Locations' invite: the sign-in screen
   if (btn.id === "toast") {
     btn.classList.remove("on");
     // cut short (two lines at most, style.css): all of it, in the Logs
@@ -2794,7 +2878,9 @@ document.addEventListener("click", async (e) => {
       if (S.badges?.locations) void act("badgeClicked", "locations"); // its fifth click, and the badge is gone
       return showSheet("locations");
     case "loc-check": return locationsClicked(), act("checkServers", true); // the Locations' head: which answer here, looked at again now
-    case "open-settings": case "account": return showSheet("settings");
+    case "account": if (S.guest) return act("showSignIn"); // signed out: the sign-in screen, as its "?" asks
+    // falls through
+    case "open-settings": return showSheet("settings");
     case "open-logs": return showSheet("logs");
     case "open-news": return showSheet("news");
     case "post-close": return closePost();
@@ -2851,7 +2937,7 @@ document.addEventListener("click", async (e) => {
       giveRelay = !giveRelay;
       return act("shareOpen", true, giveRelay);
     case "take-open": case "onboard-take": return takeOpen();
-    case "onboard-relay": return openWizard(); // the sign-in screen's, as Mozilla's blocked
+    case "onboard-close": return act("hideSignIn");
     case "take-close": return takeClose();
     case "tvsend-close": return tvSendClose();
     case "tvsend-scan": return startScan();
@@ -2860,6 +2946,10 @@ document.addEventListener("click", async (e) => {
     case "offline-cancel": return act("cancelOffline");
     case "offline-retry": return act("retryOffline");
     case "offline-anyway": return act("connectAnyway");
+    case "offline-ways": // Relay & Bridge instead: through it now, kept; else its setup, the wait ended
+      if (waysKept()) return act("connectRelay");
+      await act("cancelOffline");
+      return waysOpen();
     case "notice-ok": return noticeClose();
     case "notice-settings": return noticeClose(), showSheet("settings");
     case "reduce-motion": return act("setReduceMotion", !still());
@@ -3027,6 +3117,17 @@ function setHtml(el, html) {
 function renderWays() {
   if (!$("#ways-modal").classList.contains("on")) return;
   const s = S.settings;
+  // signed out (opened from the sign-in screen, the Locations' invite, the offline dialog): it needs no account, and
+  // once one's kept, it connects from here
+  const guest = $("#ways-guest");
+  guest.hidden = !S.guest;
+  if (S.guest) {
+    const on = S.active === RELAY, kept = waysKept();
+    setHtml(guest, `${icon("user")}<div><b>${t`No Mozilla account needed`}</b><span>${on ? t`You're connected through Relay & Bridge.`
+      : kept ? t`Relay & Bridge is a location of its own: connect through it now, and sign in later for Firefox VPN's.`
+      : t`Relay & Bridge is a location of its own: set up either way below, then connect through it.`}</span></div>`
+      + (kept && !on ? `<button class="btn primary" type="button" data-signin-ways="connect"${S.busy ? " disabled" : ""}>${icon("power")}${t`Connect`}</button>` : ""));
+  }
   section("ways", [s.bridges, s.relays, s.relayOn, S.relayOld, S.caOk], () => {
     const nb = s.bridges?.length ?? 0;
     const nr = s.relays?.length ?? 0;
@@ -3344,6 +3445,9 @@ $("#pw-form").addEventListener("submit", (e) => {
 
 $("#search").addEventListener("input", () => S && renderList());
 
+// the dialogs that come over the sign-in screen (style.css): Esc closes them before it
+const OVER_SIGNIN = ["#notice-modal", "#wifi-modal", "#take-modal", "#tvwait-modal", "#ways-modal", "#relaytest-modal", "#trust-modal"];
+
 document.addEventListener("keydown", (e) => {
   // the Relay row is a div (its dropdown's a button in it): Enter and Space click it as a button's do
   if ((e.key === "Enter" || e.key === " ") && e.target.classList?.contains("relay-row")) return void (e.preventDefault(), e.target.click());
@@ -3359,6 +3463,8 @@ document.addEventListener("keydown", (e) => {
     if (S?.trustAsk) return void act("dismissTrust");
     if (S?.offline) return void act("cancelOffline");
     if ($("#wizard").classList.contains("on")) return closeWizard();
+    // the sign-in screen, closed (Foxhole's window behind it), unless a dialog's over it (style.css body[data-signin])
+    if (S?.signInOpen && !OVER_SIGNIN.some((m) => $(m).classList.contains("on"))) return void act("hideSignIn");
     if ($("#update-modal").classList.contains("on")) return $("#update-modal").classList.remove("on");
     if ($("#notes-modal").classList.contains("on")) return $("#notes-modal").classList.remove("on");
     if ($("#blocked-modal").classList.contains("on")) return $("#blocked-modal").classList.remove("on");

@@ -77,6 +77,16 @@ const runsOutView = (u) => {
   return d ? shortDate(d) : null;
 };
 
+/**
+ * The Connection's account before there's one to sign in with (none yet, or the last one signed out of): Relay & Bridge
+ * goes on it, as it needs none (relaymode.ts: no pass); Firefox VPN's locations don't (connect asks for the sign-in).
+ */
+const NO_ACCOUNT = {
+  getAccessToken: async () => {
+    throw new Error("not signed in to a Mozilla account");
+  },
+};
+
 /** Two accounts' emails are the same one (Mozilla's are case-insensitive); an unknown one matches none. */
 const sameEmail = (a, b) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
 
@@ -97,7 +107,13 @@ export class Controller extends EventEmitter {
   #settings = loadSettings();
   #host = proxyHost(this.#settings);
   #port = this.#settings.port;
-  #conn = null;
+  #conn = new Connection(NO_ACCOUNT); // on the account in use once it's signed in with (#signIn); Relay & Bridge needs none
+  // The sign-in screen, closed (hideSignIn): the window's there, with Relay & Bridge, and Firefox VPN's locations held
+  // back. It's up again when a connect needs the sign-in, when it's asked for, or as an account's added, switched to or
+  // signed out of. A start with no account and Relay & Bridge set up begins with it closed (start).
+  #signInClosed = false;
+  #signInAsked = 0; // counts the connects that brought it up: the desktop's main process brings the window up for each
+  #afterSignIn = null; // that connect, made once the sign-in's done, unless the screen's closed first or another connect's asked
   #countries = [];
   #servers = new ServerCheck(() => this.#changed()); // which of the countries' servers answer on this network (servercheck.ts)
   #newsFailed = false; // the news couldn't be told (#news): said once in the log
@@ -232,6 +248,7 @@ export class Controller extends EventEmitter {
     this.#android = android;
     this.#openSignIn = openSignIn ?? android?.openSignIn ?? null;
     this.#firefoxEmail = peekFirefox();
+    this.#conn.onSignInEnded(() => void this.#signInEnded());
     // the internet's there, but nothing gets through the server in use: here, not in start(), as it's only for a
     // connection, and a connect needs no start
     onServerTrouble(() => void this.#serverTrouble());
@@ -282,18 +299,24 @@ export class Controller extends EventEmitter {
         if (this.#net !== undefined && (n !== this.#net || lan !== was)) this.#refreshNet();
         // another network blocks other servers, or none: what was heard of them was the last one's
         const where = `${n} ${lan}`;
-        if (this.#serversWhere !== undefined && where !== this.#serversWhere) this.#servers.forget(), void this.#servers.look(this.#countries);
+        if (this.#serversWhere !== undefined && where !== this.#serversWhere) this.#servers.forget(), this.checkServers();
         this.#serversWhere = where;
         const has = n !== null || lan !== null;
         if (has !== had) this.#netMoved(has);
         had = has;
       });
     }, 5000).unref();
-    await this.#resignIn();
+    // No account, and Relay & Bridge set up: the window opens on Foxhole itself, the sign-in screen closed (a Location
+    // row of its own invites it), as Relay & Bridge needs none. Not a phone's, whose screens have no way past it yet.
+    if (!this.#android && !this.#accounts.current && this.#relayWay()) this.#signInClosed = true;
+    const signing = this.#resignIn();
+    // A connect at login waits for the sign-in, unless it's to Relay & Bridge, which needs none; with no account to
+    // sign in with, nothing comes to wait for (the connect asks for one, or goes through Relay & Bridge)
+    const code = loadLastCountry();
+    if (!(code === RELAY_CODE && this.#relayWay())) await Promise.race([signing, this.#until(() => !this.#signing || this.#auth.stage === "choose")]);
     await list;
     if (connect) {
       // at login the network may not be up yet: then it waits for it, without bringing the window up, and connects
-      const code = loadLastCountry();
       const go = () => this.connect(code, { again: go, quiet: true }).then(() => global && this.#active && !this.#global && this.toggleGlobal());
       if (this.#listError || this.#rows().some((c) => c.code === code)) void go();
     }
@@ -434,12 +457,17 @@ export class Controller extends EventEmitter {
   async #signInEnded() {
     log("sign-in: it has ended (signed out elsewhere, or expired) — nothing gets through it till it's signed in to again");
     for (let i = 0; this.#busy && i < 600; i++) await new Promise((r) => setTimeout(r, 100));
-    if (this.#active) await this.disconnect();
-    void this.#resignIn();
+    if (this.#active && this.#active !== RELAY_ROW) await this.disconnect(); // Relay & Bridge needs no account: it goes on
+    void this.#resignIn(true);
   }
 
-  /** Signs in (again) with the account in use, ending a sign-in still waiting for the one before. */
-  #resignIn() {
+  /**
+   * Signs in (again) with the account in use, ending a sign-in still waiting for the one before. `open`: the sign-in
+   * screen's brought up, closed or not (an account added, switched to, signed out of, or its sign-in ended); a try again
+   * by itself (a bridge or relay saved, the internet back) leaves it as it is.
+   */
+  #resignIn(open = false) {
+    if (open) this.#signInClosed = false;
     this.#gen++;
     // its wait ends now, not at its next look a second on: the session the sign-in page hands over is signed in with
     // at once (its window says "Signed in" meanwhile: signinpage.js)
@@ -456,15 +484,13 @@ export class Controller extends EventEmitter {
       this.#changed();
       const auth = await this.#ensureAuth(gen);
       if (gen !== this.#gen) continue; // another account picked meanwhile
-      if (this.#conn) this.#conn.setAuth(auth);
-      else {
-        this.#conn = new Connection(auth);
-        this.#conn.onSignInEnded(() => void this.#signInEnded());
-      }
+      this.#conn.setAuth(auth);
       this.#email = this.#currentEmail();
       this.#auth = { stage: "ready" };
-      this.#followSmartDns();
+      this.#signInClosed = false; // the next time it's needed, it's up again
+      void this.#servers.look(this.#countries); // which of Firefox VPN's locations answer here, held back till now
       this.#tokenSource = auth;
+      this.#followSmartDns();
       this.#avatarInUse();
       if (this.#switchTo === this.#accounts.current) {
         this.#switchTo = null;
@@ -478,6 +504,10 @@ export class Controller extends EventEmitter {
       this.#afterToken = null;
       // once the connect that asked for the token is over (its proxy closed)
       if (after) void this.#until(() => !this.#busy).then(() => ((this.#tokenRetry = true), after())).finally(() => (this.#tokenRetry = false));
+      // a connect that brought the sign-in screen up: made now, as it was asked
+      const asked = this.#afterSignIn;
+      this.#afterSignIn = null;
+      if (asked && !after) void this.#until(() => !this.#busy).then(asked);
       return;
     }
   }
@@ -492,7 +522,11 @@ export class Controller extends EventEmitter {
     for (let error = ""; gen === this.#gen; ) {
       const a = this.#accounts;
       if (!a.current) {
-        // none yet (a first start, or all removed): how to sign in. Firefox's account named where reading it asks nothing
+        // none yet (a first start, or all removed): how to sign in. Firefox's account named where reading it asks nothing.
+        // Nothing of the last one stays in use: its passes, data left, email, nor Smart DNS, which goes through it
+        this.#conn.setAuth(NO_ACCOUNT);
+        this.#email = this.#tokenSource = null;
+        this.#followSmartDns();
         this.#auth = { stage: "choose", firefox: this.#android ? null : { email: peekFirefox() }, error };
         this.#changed();
         await this.#until(() => false, gen);
@@ -754,7 +788,7 @@ export class Controller extends EventEmitter {
     this.#others.delete(uid);
     setTimeout(() => void this.tvWait(false)); // once the sender has its answer
     this.#alert(`You're signed in with ${email}${from ? `, sent from ${from}` : ""}${bridge && relay ? ", with its bridge and VPN relay" : relay ? ", with its VPN relay" : bridge ? ", with its bridge" : ""}, and it's the account in use now.`, "Signed in");
-    void this.#resignIn();
+    void this.#resignIn(true);
   }
 
   /** Telegram's link that sets this proxy on another device, with its sign-in, and its QR code; null unless shared. */
@@ -1008,7 +1042,7 @@ export class Controller extends EventEmitter {
     const twin = this.#accounts.own.find((x) => sameEmail(x.email, findAccount()?.email));
     if (twin) return this.#alert(`You're already signed in with ${twin.email}, so it isn't added again.`);
     this.#saveAccounts(withFirefox(this.#accounts));
-    void this.#resignIn();
+    void this.#resignIn(true);
   }
 
   /** Foxhole's own sign-in's session (the desktop's window, the phone's page): added, and in use. */
@@ -1026,29 +1060,29 @@ export class Controller extends EventEmitter {
     this.#saveAccounts(withOwn(this.#accounts, { uid, email, sessionToken }));
     this.#others.delete(uid);
     this.#alert(`You're signed in with ${email || "your account"}, and it's the account in use now.`, "Signed in");
-    void this.#resignIn();
+    void this.#resignIn(true);
   }
 
   /** Uses another account on the list, from now on (the next start too); connected, it disconnects first. */
   async useAccount(id) {
     if (id === this.#accounts.current || !this.#ids().includes(id)) return;
     if (this.#busy) return this.#say("warn", "wait for it to connect (or disconnect), then switch");
-    await this.disconnect();
+    if (this.#active !== RELAY_ROW) await this.disconnect(); // Relay & Bridge uses no account: it goes on
     this.#saveAccounts({ ...this.#accounts, current: id });
     this.#switchTo = id;
-    void this.#resignIn();
+    void this.#resignIn(true);
   }
 
   /**
    * Signs an account out of Foxhole (Firefox's: Foxhole stops reading it; Firefox stays signed in), and says so. The one
-   * in use is disconnected first, as a switch of accounts is (the terminal's too), so nothing goes on through it: the
-   * last one gone, the sign-in screen covers the power button, and the tray's Disconnect waits for a sign-in.
+   * in use is disconnected first, as a switch of accounts is (the terminal's too), so nothing goes on through it; Relay
+   * & Bridge, which goes through none, stays connected. The last one gone, Firefox VPN's locations wait for a sign-in.
    */
   async removeAccount(id) {
     if (!this.#ids().includes(id)) return;
     if (id === this.#accounts.current) {
       if (this.#busy) return this.#say("warn", "wait for it to connect (or disconnect), then sign out");
-      await this.disconnect();
+      if (this.#active !== RELAY_ROW) await this.disconnect(); // Relay & Bridge uses no account: it goes on
       if (!this.#ids().includes(id)) return; // signed out of meanwhile
     }
     const own = this.#accounts.own.find((x) => x.uid === id);
@@ -1064,7 +1098,11 @@ export class Controller extends EventEmitter {
       "Signed out",
       "signedOut",
     );
-    if (id === was) void this.#resignIn();
+    // the last one gone, with Relay & Bridge set up: on without an account, as a start is (the Locations invite a sign-in)
+    if (id !== was) return;
+    const open = !!this.#accounts.current || !!this.#android || !this.#relayWay();
+    if (!open) this.#signInClosed = true;
+    void this.#resignIn(open);
   }
 
   /** The data left of the accounts not in use (the one in use's comes with its passes), and their pictures: when Settings opens. */
@@ -1165,7 +1203,7 @@ export class Controller extends EventEmitter {
    * again if the last look is older than 10 minutes (servercheck.ts STALE_MS); `force` (their head's button): at once.
    */
   checkServers(force) {
-    void this.#servers.look(this.#countries, force === true);
+    if (!this.#guest()) void this.#servers.look(this.#countries, force === true); // held back: none of a bridge's requests spent on them
   }
 
   /**
@@ -1190,7 +1228,7 @@ export class Controller extends EventEmitter {
       this.#countries = order(await fetchServerList());
       // none picked yet (or one that's gone from the list): "Fastest here", which goes where it works
       if (!this.#rows().some((c) => c.code === this.#selected)) this.#selected = this.#countries.length ? FASTEST_CODE : null;
-      void this.#servers.look(this.#countries); // which answer here, for the Locations to say
+      if (!this.#guest()) void this.#servers.look(this.#countries); // which answer here, for the Locations to say (signed in: #signIn)
     } catch (err) {
       this.#saysBlocked(err); // with no relay set: the window offers one
       this.#listError = `server list failed: ${err.message}`;
@@ -1254,7 +1292,8 @@ export class Controller extends EventEmitter {
 
   /** Re-reads the data used, quietly: a failed check keeps what's shown. */
   #refreshUsage() {
-    this.#conn?.refreshUsage().then(() => this.#changed(), (err) => !this.#blockedTold && this.#saysBlocked(err) && this.#changed());
+    if (this.#auth.stage !== "ready") return; // no account's to look at, or not yet
+    this.#conn.refreshUsage().then(() => this.#changed(), (err) => !this.#blockedTold && this.#saysBlocked(err) && this.#changed());
   }
 
   /**
@@ -1264,9 +1303,13 @@ export class Controller extends EventEmitter {
    * cancelConnect (the orb's Cancel, Disconnect), and by itself after connectLimit, whatever it's waiting for.
    */
   async connect(code = this.#selected, how = null) {
-    if (this.#busy || this.#connectRun || !this.#conn) return;
+    if (this.#busy || this.#connectRun) return;
+    this.#afterSignIn = null; // a connect the sign-in screen held: this one instead
     // Relay asked for (the blocked prompt's "Use Relay") with its switch off and one saved: it's switched on, its row back
     if (code === RELAY_CODE && !this.#relayWay() && !relayEnabled(this.#settings) && (this.#settings.relay || bridgeInUse()) && (await this.setRelayOn(true)) !== true) return;
+    // Firefox VPN's locations need the account's token: the sign-in screen comes up, and once signed in, this connect's
+    // made as it was asked. Relay & Bridge needs none
+    if ((code ?? this.#selected) !== RELAY_CODE && this.#auth.stage !== "ready") return this.#android ? undefined : this.#askSignIn(code, how);
     const stop = new AbortController();
     const limit = setTimeout(() => stop.abort(timeUp()), this.#connectLimit);
     let over = () => {};
@@ -1310,7 +1353,7 @@ export class Controller extends EventEmitter {
       step = "getting the locations";
       if (this.#listError && !this.#rows().some((c) => c.code === code)) await unlessStopped(signal, this.reloadList()); // the start found no internet: the locations come now
       country = this.#rows().find((c) => c.code === (code ?? this.#selected));
-      if (!country || !this.#conn) return null;
+      if (!country) return null;
       relay = country === RELAY_ROW ? this.#relayWay() : null; // { worker } through Cloudflare, or { google }
       fastest = country === FASTEST_ROW;
       this.#connecting = this.#selected = country.code;
@@ -1425,7 +1468,7 @@ export class Controller extends EventEmitter {
             forgetToken(); // a saved one (Firefox's Browser Console)
             this.#afterToken = again ?? (() => this.connect(target));
             this.#say("info", "getting a new token from Mozilla…");
-            void this.#resignIn();
+            void this.#resignIn(true);
           }
         } else if (err instanceof GuardianError && err.status === 403) {
           this.#setEntitled(false, true);
@@ -1462,6 +1505,59 @@ export class Controller extends EventEmitter {
       }
     }
     return relay;
+  }
+
+  // ── Without an account: Relay & Bridge alone, the sign-in screen closed till it's needed ─────────────────────────
+
+  /**
+   * Firefox VPN's locations held back for a sign-in (a computer's window and tray): no account to sign in with, or
+   * one that can't be signed in with now (its sign-in ended, Mozilla out of reach, Firefox's to finish). Relay & Bridge
+   * is the one location then. Not while a sign-in's under way (checking), nor on a phone, whose screens cover it all.
+   */
+  #guest() {
+    return !this.#android && this.#auth.stage !== "ready" && this.#auth.stage !== "checking";
+  }
+
+  /** A connect to Firefox VPN with no account signed in with: the sign-in screen's up (the window brought up for it), and `how.again`, or this connect, is made once it's signed in. */
+  #askSignIn(code, how) {
+    this.#signInClosed = false;
+    this.#signInAsked++;
+    this.#afterSignIn = typeof how?.again === "function" ? how.again : () => this.connect(code);
+    log("connect: Firefox VPN's locations need a Mozilla account — the sign-in screen's up; Relay & Bridge needs none");
+    this.#changed();
+  }
+
+  /** The sign-in screen's close (✕, Esc): Foxhole's window behind it, with Relay & Bridge; a connect it held isn't made. */
+  hideSignIn() {
+    if (this.#auth.stage === "ready") return;
+    this.#signInClosed = true;
+    this.#afterSignIn = null;
+    this.#changed();
+  }
+
+  /** The sign-in screen brought up again (the Locations' invite, the account's chip), as it is now. */
+  showSignIn() {
+    if (this.#auth.stage === "ready") return;
+    this.#signInClosed = false;
+    this.#changed();
+  }
+
+  /**
+   * Relay & Bridge, now (the sign-in screen's, the offline dialog's, Manage's while signed out): it needs no Mozilla
+   * account, and may get through where the look at the network finds nothing (a network that lets only some sites
+   * through: the look's knock at Cloudflare's and Microsoft's own sites isn't let through, a Worker or Google's script
+   * is). The sign-in screen's closed, a wait for the internet ended, and it's connected without that look first.
+   */
+  connectRelay() {
+    if (this.#busy || this.#connectRun) return;
+    if (this.#auth.stage !== "ready") this.#signInClosed = true;
+    if (this.#offline) {
+      this.#offline = this.#again = null;
+      this.#followNet();
+    }
+    this.#skipLook = true;
+    log("connect: through Relay & Bridge, without a look at the network first");
+    return this.pick(RELAY_CODE);
   }
 
   /**
@@ -1798,7 +1894,7 @@ export class Controller extends EventEmitter {
    */
   #followSmartDns() {
     return (this.#smartDnsTurn = this.#smartDnsTurn.then(async () => {
-      const want = SMART_DNS && !!this.#settings.smartDns && !!this.#conn && !this.#smartDnsYields;
+      const want = SMART_DNS && !!this.#settings.smartDns && !!this.#tokenSource && !this.#smartDnsYields; // signed in once, with an account still
       const host = smartDnsHost(lanIp());
       if (this.#smartDns && (!want || this.#smartDnsAt !== host)) {
         this.#smartDns.close();
@@ -1968,7 +2064,10 @@ export class Controller extends EventEmitter {
       if (!a.ok && a.why !== SPENT && !kept.includes(got[i].link)) return this.#refuse(got[i].line, many ? `Line ${got[i].line}'s bridge isn't kept: ${a.why}.` : `The bridge isn't kept: ${a.why}.`, `The bridge isn't kept: ${a.why}.`);
       if (a.ok) this.#oldBridge(got[i].link, a.version < BRIDGE_VERSION);
     }
-    const ok = await this.#changeSetting(bridgesPatch(got.map((g) => g.link)));
+    // with no account, a bridge is Relay & Bridge's way through Cloudflare, the one location there is: its switch on,
+    // unless it was turned off
+    const guest = !this.#android && !this.#accounts.current && this.#settings.relayOn === undefined;
+    const ok = await this.#changeSetting({ ...bridgesPatch(got.map((g) => g.link)), ...(guest && { relayOn: true }) });
     if (ok !== true) return ok;
     const old = got.find((g) => this.#oldBridges.has(g.link));
     if (old) this.#note("settings", "ok", many ? `Kept. Line ${old.line}'s Worker is an older one: update it (Copy its code, below), and Mozilla's sign-in and Foxhole's updates go through it too.` : "The bridge answers, and is kept. Its Worker is an older one: update it, and Mozilla's sign-in and Foxhole's updates go through it too.");
@@ -2519,6 +2618,7 @@ export class Controller extends EventEmitter {
    * where it's on, after "Fastest here" and "Firefox's pick": Firefox VPN's own ways first.
    */
   #shownRows() {
+    if (this.#guest()) return this.#relayRow(); // signed out: Relay & Bridge alone (the window invites the sign-in)
     const lang = this.#settings.lang ?? "en";
     const name = (c) => globalThis.foxholeCountry?.(lang, c.code) ?? label(c);
     const sorted = sortLocations(this.#countries, this.#settings.sort ?? "speed", (c) => this.#servers.of(c), name, lang);
@@ -2864,7 +2964,8 @@ export class Controller extends EventEmitter {
 
   /** Everything the window shows. */
   state() {
-    const u = this.#conn?.usage;
+    const guest = this.#guest();
+    const u = guest ? null : this.#conn.usage; // an account that can't be signed in with now: its data isn't known
     const sp = this.#settings.split;
     const listed = new Set(sp.rules.map((r) => r.match));
     const gc = this.#globalCountry;
@@ -2881,7 +2982,13 @@ export class Controller extends EventEmitter {
       update: this.#updates?.state() ?? null,
       platform: process.platform,
       auth: this.#auth,
-      email: this.#email,
+      email: guest ? this.#currentEmail() : this.#email, // signed out: the account to sign in with again, if there's one
+      // the sign-in screen's up (not when it's done, nor closed: hideSignIn); `signInAsked` counts the connects that
+      // brought it up (main.js brings the window up for each)
+      signInOpen: this.#auth.stage !== "ready" && !this.#signInClosed,
+      signInAsked: this.#signInAsked,
+      // Firefox VPN's locations held back for a sign-in (#guest): how many there are, for the Locations' invite; else null
+      guest: guest ? { locations: this.#countries.length } : null,
       // here: whether its servers answer on this network (servercheck.ts Here), null for the relay and while not known
       countries: this.#shownRows().map((c) => this.#rowView(c)),
       servers: this.#servers.summary(this.#countries), // the Locations' head: a look under way, or how many answer

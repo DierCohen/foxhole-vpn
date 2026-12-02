@@ -120,6 +120,8 @@ assert.equal(c.state().settings.bridge.old, false);
 // picked with no script saved: still the Worker's (the window opens the script's place in Settings), the pick kept for
 // when there's one
 const relayRow = () => c.state().countries.some((r) => r.code === "RELAY");
+assert.ok(relayRow(), "no account here: the first bridge kept turned Relay's switch on, Relay & Bridge the one way without one (guest.test.mjs)");
+assert.equal(await c.setRelayOn(false), true);
 assert.ok(!relayRow(), "Relay's switch off: no row");
 assert.equal(await c.setRelayOn(true), true);
 assert.ok(relayRow(), "on, with a bridge: Relay's row");

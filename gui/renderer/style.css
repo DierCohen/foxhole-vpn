@@ -1380,6 +1380,53 @@ kbd { font-family: var(--mono); font-size: 12px; padding: 1px 6px; border-radius
 .waiting .spin { border-color: rgba(255, 255, 255, 0.14); border-top-color: var(--fox); }
 .buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 6px; }
 
+/* ── Without an account (controller.js #guest): Relay & Bridge alone, the sign-in screen closed till it's needed ──── */
+
+/* the sign-in screen's close: Foxhole's window behind it (app.js renderOnboard) */
+.onboard-close { position: absolute; top: 16px; inset-inline-end: 16px; z-index: 1; }
+/* Relay & Bridge, in Relay's purple into Cloudflare's orange as its Locations row: the sign-in screen's foot, the offline
+   dialog's, Manage's while signed out, the Locations' invite */
+.signin-ways, .offline-ways, .ways-guest, .loc-invite.way {
+  background: linear-gradient(135deg, rgba(155, 77, 255, 0.16), rgba(155, 77, 255, 0.06) 45%, rgba(243, 128, 32, 0.16));
+  box-shadow: inset 0 0 0 1px rgba(224, 168, 255, 0.2); }
+:is(.signin-ways, .offline-ways, .ways-guest, .loc-invite.way) .btn.primary { background: linear-gradient(135deg, #9b4dff, #f38020); }
+:is(.signin-ways, .offline-ways, .ways-guest, .loc-invite.way) .btn.primary:hover { box-shadow: 0 14px 38px -10px #b76bff, inset 0 1px 0 rgba(255, 255, 255, 0.35); }
+.signin-ways { width: 100%; display: flex; align-items: center; gap: 14px; margin-top: 8px; padding: 14px 16px; border-radius: 18px; text-align: start; }
+.signin-ways .words { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.signin-ways b { font-size: 14.5px; font-weight: 700; }
+.signin-ways .words span { font-size: 12.5px; color: var(--ink-3); line-height: 1.45; }
+@media (max-width: 520px) { .signin-ways { flex-wrap: wrap; } .signin-ways .btn { width: 100%; } }
+/* the offline dialog's: its flag and words, its button under them */
+.offline-ways { display: grid; grid-template-columns: 36px minmax(0, 1fr); align-items: center; gap: 10px 12px; padding: 12px 14px; border-radius: 16px; text-align: start; }
+.offline-ways[hidden], .ways-guest[hidden] { display: none; }
+.modal .offline-ways p { font-size: 12.5px; line-height: 1.45; }
+.offline-ways .btn { grid-column: 1 / -1; }
+/* Manage's, at its top */
+.ways-guest { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 16px; }
+.ways-guest > .i { width: 22px; height: 22px; flex: none; color: #e6c2ff; }
+.ways-guest > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ways-guest b { font-size: 13.5px; font-weight: 700; }
+.ways-guest span { font-size: 12.5px; line-height: 1.45; color: var(--ink-3); }
+/* the Locations, signed out: Relay & Bridge, then an invite to sign in for Firefox VPN's, a few of their flags on it;
+   nothing to search or sort, and the paid locations' tip isn't for now */
+.locations.guest :is(.search, #loc-sort, .tip) { display: none; }
+.loc-invite { display: flex; flex-direction: column; align-items: center; gap: 6px; margin: 8px 4px 10px; padding: 20px 18px 18px; border-radius: 18px; text-align: center;
+  background: rgba(255, 255, 255, 0.03); box-shadow: inset 0 0 0 1px var(--line); animation: rise 0.8s var(--out) both; }
+.loc-invite b { font-size: 15px; font-weight: 720; }
+.loc-invite p { max-width: 300px; font-size: 12.5px; line-height: 1.5; color: var(--ink-3); }
+.loc-invite p b { font-size: inherit; font-weight: 650; color: var(--ink-2); }
+.loc-invite .btn { margin-top: 8px; }
+.loc-invite.way .flag { margin-bottom: 4px; }
+.flag-stack { display: flex; align-items: center; margin-bottom: 8px; }
+.flag-stack > * { width: 34px; height: 34px; flex: none; border-radius: 50%; object-fit: cover; box-shadow: 0 0 0 2.5px #1a1424, 0 6px 14px -6px rgba(0, 0, 0, 0.9); }
+.flag-stack > * + * { margin-inline-start: -10px; }
+.flag-stack span { display: grid; place-items: center; font-size: 11px; font-weight: 800; color: var(--ink-2); background: linear-gradient(135deg, #2e2545, #171222); }
+/* Over the sign-in screen (.overlay, at 70; app.js render sets body[data-signin]): Bridge & Relay's Manage, opened from
+   it, and the dialogs Manage opens (the wizard's at 80 already). The password, whatever asks for it, over all of them */
+body[data-signin] #ways-modal { z-index: 75; }
+body[data-signin] :is(#relaytest-modal, #trust-modal) { z-index: 80; }
+#pw-modal { z-index: 90; }
+
 /* A short window (a 1366×768 laptop, the taskbar taken off): a smaller orb, so the cards still fit; a narrow one (below)
    has a row of cards more */
 @media (max-height: 730px), (min-width: 761px) and (max-width: 999px) and (max-height: 880px) {

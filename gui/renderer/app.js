@@ -327,7 +327,7 @@ function renderHeader() {
     avatarsAsked = S.avatars;
     void act("avatars").then((m) => ((avatars = m ?? {}), renderHeader(), renderAccounts()));
   }
-  section("head", [S.email, S.usage, S.update, S.version, S.relayStats, Object.keys(avatars).length, !!S.guest], () => {
+  section("head", [S.email, S.usage, S.update, S.version, S.relayStats, Object.keys(avatars).length, !!S.guest, updateAsked], () => {
     const u = S.usage;
     const r = S.relayStats; // relay mode: its requests instead of Firefox VPN's data
     $("#ver").textContent = `v${S.version}`;
@@ -349,23 +349,32 @@ function renderHeader() {
     inRing.innerHTML = !r && !u ? "—" : !r && u.unlimited ? "∞" : `${part > 0 && !pct ? "&lt;1" : pct}<small>%</small>`;
     // The titlebar's Update button: a click downloads the new version (the button fills as it goes), installs it, and
     // asks to restart. Where Foxhole can't update itself (updater.js) it opens the download page instead.
+    // Pressed, its arrow turns over and drops, as the download goes; till anything's come (its ways tried, Firefox VPN
+    // turning on for it), and while it installs, a wave runs through it, where the fill shows how far it's got after
     const up = S.update;
     const pill = $("#update");
+    if (up?.phase) updateAsked = false; // the core's under way: its say from here on (its end may come before the act's answer)
+    const asked = updateAsked; // pressed, the core not yet heard from
     pill.hidden = !up;
-    pill.classList.toggle("busy", !!up?.phase);
+    const busy = !!up?.phase || asked;
+    const down = up?.phase === "downloading" || asked;
+    pill.classList.toggle("busy", busy);
+    pill.classList.toggle("wait", (up?.phase === "downloading" && !!up.waiting) || up?.phase === "installing" || asked);
+    for (const b of [pill, $("#update-tip-go")]) b.classList.toggle("turned", busy), b.classList.toggle("down", down);
     pill.style.setProperty("--p", `${up?.progress ?? 0}%`);
     // the way the download goes (updater.js): directly, else through Firefox VPN, else the relay
     const via = up?.via === "vpn" ? t`through Firefox VPN` : up?.via === "bridge" ? t`through your bridge` : up?.via === "relay" ? t`through your relay` : up?.via === "direct" ? t`directly` : "";
     pill.title = !up ? "" : up.error ? t`Couldn't update: ${up.error}`
       : up.ready ? (WIN ? t`Foxhole ${up.version} is downloaded: install it to switch to it` : t`Foxhole ${up.version} is ready: restart to switch to it`)
       : up.phase === "downloading" && via ? t`Downloading Foxhole ${up.version} ${via}` : t`Foxhole ${up.version} is out`;
-    $("#update span").textContent = !up ? "" : updateWords(up, t`Update to ${up.version}`);
+    $("#update span").textContent = !up ? "" : asked ? t`Starting download…` : updateWords(up, t`Update to ${up.version}`);
     const page = t`<span class="link" data-open="releases">download page</span>`;
     $("#about-update").innerHTML = !up
       ? t`Firefox's free VPN for your whole system. Unofficial, not affiliated with Mozilla.`
       : !up.auto ? t`Version ${esc(up.version)} is out. <span class="link" id="get-update">Download it</span>`
       : up.ready && WIN ? t`Version ${esc(up.version)} is downloaded${up.error ? t`, but couldn't be installed: ${esc(up.error)}` : ""}. <span class="link" id="get-update">${up.error ? t`Try again` : t`Install it`}</span>`
       : up.ready ? t`Version ${esc(up.version)} is ready: restart Foxhole to switch to it. <span class="link" id="get-update">Restart now</span>`
+      : up.phase === "downloading" && up.waiting && !up.progress && via ? t`Starting the download of version ${esc(up.version)} ${via}…`
       : up.phase === "downloading" && via ? t`Downloading version ${esc(up.version)} ${via} · ${up.progress ?? 0}%…`
       : up.phase === "downloading" ? t`Downloading version ${esc(up.version)} · ${up.progress ?? 0}%…`
       : up.phase === "installing" ? t`Installing version ${esc(up.version)}…`
@@ -398,7 +407,7 @@ barWatch.observe($("#update")); // its words hidden or shown (style.css's narrow
 document.fonts.addEventListener("loadingdone", fitBar); // the words' widths
 
 /** What the Update button does now: downloading, installing, failed, ready to go in; else `get`. */
-const updateWords = (up, get) => up.phase === "downloading" ? t`Downloading ${up.progress ?? 0}%`
+const updateWords = (up, get) => up.phase === "downloading" ? (up.waiting && !up.progress ? t`Starting download…` : t`Downloading ${up.progress ?? 0}%`)
   : up.phase === "installing" ? t`Installing…`
   : up.error && up.file ? t`Install update`
   : up.error ? t`Update failed · retry`
@@ -2385,9 +2394,14 @@ function showNotes(up) {
   setTimeout(() => $("#notes-update").focus({ preventScroll: true }), 60); // the keyboard starts on it
 }
 
+let updateAsked = false; // the Update button's download asked for, as the core hasn't said it's under way yet: the button answers the press at once
+
 /** Downloads and installs the new version; once it's ready, asks to restart; failed with the file there, offers it by hand. */
 async function startUpdate() {
-  if (await act("update")) return $("#update-modal").classList.add("on");
+  updateAsked = true;
+  render();
+  const ready = await act("update").finally(() => ((updateAsked = false), render()));
+  if (ready) return $("#update-modal").classList.add("on");
   const now = localize(await act("state")).update;
   if (now?.file) showManual(now);
 }

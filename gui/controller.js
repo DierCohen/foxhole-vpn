@@ -43,7 +43,7 @@ import { VERSION } from "./dist/update.js";
 import { countryName, gb, shortDate } from "./dist/ui.js";
 import { order, loadLastCountry, saveLastCountry } from "./dist/tui.js";
 import { relayCheck, relayTest, relayStats, onRelayNotice, onRelaySplit } from "./dist/relaymode.js";
-import { updateWays } from "./dist/ways.js";
+import { downloadWays, updateWays } from "./dist/ways.js";
 import { caTrusted, setCaTrust, envLines } from "./dist/catrust.js";
 import { loadCa } from "./dist/mitm.js";
 import { motionView, withEnv, withChoice, withNoticeSeen, systemWas } from "./dist/motion.js";
@@ -238,6 +238,9 @@ export class Controller extends EventEmitter {
   #avatars = new Map();
   #openSignIn; // opens Foxhole's own Mozilla sign-in: the desktop's window (gui/signinwindow.js), the phone's page
   #updates; // updater.js: a new version of the app
+  // Firefox VPN turned on for the Update button's download (#vpnForUpdate): { active: the location it went to,
+  // selected and last: the pick before, to put back }, till it's off again or the user takes it up (pick, setMode, disconnect)
+  #forUpdate = null;
   /**
    * On a phone (mobile/node/main.mjs), what it does in place of the desktop's ways; null elsewhere: openSignIn() its
    * own Mozilla sign-in, whose session comes back by signedIn(); globalSession() Android's VPN, with GlobalSession's methods; network();
@@ -1333,6 +1336,76 @@ export class Controller extends EventEmitter {
     });
   }
 
+  /**
+   * The ways the Update button downloads the new version (updater.js, ways.ts downloadWays): a proxy first, the bridge,
+   * then the relay; then Firefox VPN, through it while it's on, else turned on for it (#vpnForUpdate); directly last.
+   * Connected through Relay, or on a phone (whose VPN is all of it, with the system's say-so), Firefox VPN isn't turned
+   * on for it: it's opened for the download alone, as updateWays does.
+   */
+  downloadWays() {
+    const relay = this.#relay();
+    const conn = this.#auth.stage === "ready" ? this.#conn : null;
+    const vpn = this.#active && this.#active !== RELAY_ROW ? this.via() : null;
+    return downloadWays({
+      vpn,
+      conn,
+      relay: this.#relayOn() && this.#conn.relay ? this.#conn : relay && { relay, server: null },
+      bridge: bridgeInUse(),
+      turnOn: !vpn && !this.#active && conn && !this.#android && this.#entitled !== false ? this.#vpnForUpdate() : null,
+    });
+  }
+
+  /**
+   * Firefox VPN turned on for a download while it's off (ways.ts VpnOn), as the power button would, but in proxy only:
+   * whole-system mode isn't turned on, nor the setting changed, so the window shows Proxy only while it's on and the
+   * mode it had once it's off again. `on` connects once, however often it's asked; `off` turns it off once the way's
+   * done, unless the user has taken it up meanwhile.
+   */
+  #vpnForUpdate() {
+    let once = null;
+    return {
+      on: async () => {
+        once ??= this.#turnOnForUpdate();
+        await once;
+        const via = this.#active && this.#active !== RELAY_ROW ? this.via() : null; // never none: that would be directly
+        if (!via) throw new Error("Firefox VPN didn't connect");
+        return via;
+      },
+      off: () => this.#offAfterUpdate(),
+    };
+  }
+
+  async #turnOnForUpdate() {
+    if (this.#connectRun) await this.#connectRun; // the user's connect, under way already: its end
+    if (this.#active) return; // on now: by it, theirs
+    const selected = this.#selected;
+    const last = loadLastCountry();
+    // the location picked, or, with Relay & Bridge picked (its ways were tried already), the quickest here
+    const code = selected && selected !== RELAY_CODE ? selected : FASTEST_CODE;
+    log("update: Firefox VPN's off — on for the download, in proxy only");
+    await this.connect(code);
+    if (this.#active && this.#active !== RELAY_ROW) this.#forUpdate = { active: this.#active, selected, last };
+    else if (!this.#active) this.#putPickBack(selected, last); // it didn't connect: what was picked stays so
+  }
+
+  /** The location picked before a connect for an update (connect makes the one it went to the pick). */
+  #putPickBack(selected, last) {
+    if (this.#selected === selected) return;
+    this.#selected = selected;
+    if (last) saveLastCountry(last);
+    this.#changed();
+  }
+
+  /** The download's done by Firefox VPN turned on for it: off again, as it was, unless the user's taken it up since. */
+  async #offAfterUpdate() {
+    const was = this.#forUpdate;
+    this.#forUpdate = null;
+    if (!was || this.#active !== was.active || this.#global || this.#connectRun) return;
+    log("update: the download's done — Firefox VPN off again, as it was");
+    await this.disconnect();
+    this.#putPickBack(was.selected, was.last);
+  }
+
   /** Re-reads the data used, quietly: a failed check keeps what's shown. */
   #refreshUsage() {
     if (this.#auth.stage !== "ready") return; // no account's to look at, or not yet
@@ -1625,6 +1698,7 @@ export class Controller extends EventEmitter {
   }
 
   async disconnect() {
+    this.#forUpdate = null; // off: an update's connection too
     await this.cancelConnect(); // a connect under way stops first, then off from what was there before
     if (this.#busy) return;
     this.#netPaused = null;
@@ -1651,6 +1725,7 @@ export class Controller extends EventEmitter {
   /** A location picked or the power button (the desktop's: a phone has its own, mobile/node/main.mjs): while off, connects in the mode last picked. */
   async pick(code) {
     this.#netPaused = null; // the user's choice from now on
+    this.#forUpdate = null; // a connection an update turned on is the user's now
     const off = !this.#active;
     await this.connect(code, { again: () => this.pick(code) }); // with no internet, once it's back
     if (!off || !this.#active || this.#settings.proxyOnly || this.#global) return;
@@ -1662,6 +1737,7 @@ export class Controller extends EventEmitter {
   /** The desktop's Proxy only / Whole system: while off, only remembered for the next connect; while on, switches too. */
   async setMode() {
     if (this.#busy) return;
+    this.#forUpdate = null; // a connection an update turned on is the user's now, in the mode picked
     const whole = !(this.#active ? this.#global : !this.#settings.proxyOnly);
     const { proxyOnly: _, ...rest } = this.#settings;
     this.#settings = whole ? rest : { ...rest, proxyOnly: true };

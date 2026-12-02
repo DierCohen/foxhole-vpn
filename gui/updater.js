@@ -1,7 +1,9 @@
 // New versions from GitHub's releases: looked for at launch (again a minute in if nothing turned up), then every 6 hours; the window's Update button
-// downloads the one for this system, with its progress, and gets it ready to go in. Both go by ways.ts's ways: through
-// Firefox VPN while it's on; else directly, then through Firefox VPN opened for it, then the relay; each when the one
-// before can't (a download that breaks off, or is too slow, carries on by the next from where it stopped). Then:
+// downloads the one for this system, with its progress, and gets it ready to go in. Both go by ways.ts's ways, each
+// when the one before can't (a download that breaks off, or is too slow, carries on by the next from where it
+// stopped). The look: through Firefox VPN while it's on; else directly, then through Firefox VPN opened for it, then
+// the bridge and the relay (updateWays). The download, by a proxy first: the bridge, the relay, then Firefox VPN (turned
+// on for it, in proxy only, while it's off, and off again once it's done: controller.js), directly last (downloadWays). Then:
 // - macOS: the .dmg for this architecture, unpacked and checked, then swapped in for the app on the restart or quit;
 // - Windows: the installer, opened once the app has quit (and put its routes back) on "Install": its window shows it
 //   going in, then it starts the new version;
@@ -135,20 +137,23 @@ export class Updater {
   // null: it can't, and the window links to the download instead
   #target;
   #ways; // () => the ways to GitHub, in the order they're tried (ways.ts updateWays)
+  #downloadWays; // () => the same for the Update button's download (ways.ts downloadWays)
   #changed;
   #version = null; // a newer release
   #notes = null; // what's new in it (and any between), once GitHub's answered: update.ts Notes
   #phase = null; // null, "downloading" or "installing"
   #progress = null; // the download, in percent
-  #via = null; // the way it's downloading by: "direct", "vpn" or "relay"
+  #via = null; // the way it's downloading by: "direct", "vpn", "bridge" or "relay"
+  #waiting = false; // downloading, and nothing's come yet by that way (the bridge asked, Firefox VPN turning on): the button's wave
   #ready = null; // the new version, waiting to go in: the app (macOS) or the file (Windows, AppImage); true once installed (.deb)
   #error = null; // why the last try failed
 
-  constructor({ dir, downloads, target, ways, changed }) {
+  constructor({ dir, downloads, target, ways, downloadWays = ways, changed }) {
     this.#dir = dir;
     this.#downloads = downloads;
     this.#target = target;
     this.#ways = ways;
+    this.#downloadWays = downloadWays;
     this.#changed = changed;
   }
 
@@ -200,7 +205,7 @@ export class Updater {
   state() {
     return this.#version && {
       version: this.#version, auto: !!this.#target, kind: this.#target?.kind ?? null,
-      phase: this.#phase, progress: this.#progress, via: this.#via, ready: !!this.#ready, error: this.#error, file: this.file(), notes: this.#notes,
+      phase: this.#phase, progress: this.#progress, via: this.#via, waiting: this.#waiting, ready: !!this.#ready, error: this.#error, file: this.file(), notes: this.#notes,
     };
   }
 
@@ -236,7 +241,7 @@ export class Updater {
     const t = this.#target;
     if (this.#ready || !t || !this.#version || this.#phase) return !!this.#ready;
     const v = this.#version;
-    [this.#phase, this.#progress, this.#error] = ["downloading", 0, null];
+    [this.#phase, this.#progress, this.#error, this.#waiting] = ["downloading", 0, null, true];
     this.#changed();
     const file = this.#file(v);
     try {
@@ -249,14 +254,18 @@ export class Updater {
         const need = t.kind === "mac" ? 1e9 : 4e8; // the download (and on a Mac the app in it, and the one it replaces)
         if (bavail * bsize < need) throw new Error(`it needs ${need / 1e9} GB free on the disk`);
         // into .part, carried on from there after a break (download() resumes, by any way), then renamed: a file by its own name is whole
-        await this.#try((way, last) => {
-          this.#via = way.via;
+        await throughWays(this.#downloadWays(), async (way, last) => {
+          [this.#via, this.#waiting] = [way.via, true];
           this.#changed();
-          return download(`${RELEASES}/download/v${v}/${basename(file)}`, `${file}.part`, way, (p) => {
-            if (p === this.#progress) return;
-            this.#progress = p;
-            this.#changed();
-          }, { last });
+          try {
+            return await download(`${RELEASES}/download/v${v}/${basename(file)}`, `${file}.part`, way, (p) => {
+              if (p === this.#progress && !this.#waiting) return;
+              [this.#progress, this.#waiting] = [p, false];
+              this.#changed();
+            }, { last });
+          } finally {
+            await way.off?.().catch((err) => log(`update: ${err.message}`)); // Firefox VPN turned on for it: off again, as it was
+          }
         });
         renameSync(`${file}.part`, file);
       }
@@ -301,7 +310,7 @@ export class Updater {
         : err.message;
       log(`update: ${err.message}`);
     }
-    [this.#phase, this.#progress, this.#via] = [null, null, null];
+    [this.#phase, this.#progress, this.#via, this.#waiting] = [null, null, null, false];
     this.#changed();
     return !!this.#ready;
   }

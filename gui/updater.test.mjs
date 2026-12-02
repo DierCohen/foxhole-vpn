@@ -94,7 +94,7 @@ const dead = { via: "vpn", proxy: { host: "127.0.0.1", port: 1 } };
 const u = new Updater({ dir: upd, downloads, target, ways: () => [dead, direct], changed: () => phases.push(`${u.state()?.phase} ${u.state()?.via}`) });
 u.start();
 await u.check();
-assert.deepEqual(u.state(), { version: "9.9.9", auto: true, kind: "appimage", phase: null, progress: null, via: null, ready: false, error: null, file: null, notes: [{ version: "9.9.9", blocks: [{ kind: "li", depth: 1, mark: "•", spans: [{ text: "New" }] }] }] }, "a newer release is offered, with what's new in it");
+assert.deepEqual(u.state(), { version: "9.9.9", auto: true, kind: "appimage", phase: null, progress: null, via: null, waiting: false, ready: false, error: null, file: null, notes: [{ version: "9.9.9", blocks: [{ kind: "li", depth: 1, mark: "•", spans: [{ text: "New" }] }] }] }, "a newer release is offered, with what's new in it");
 assert.equal(await u.update(), true, "the button's download ends ready");
 assert.ok(phases.includes("downloading vpn") && phases.includes("downloading direct") && phases.includes("installing direct"), "the window sees it download (by one way, then the next), then install");
 assert.equal(u.state().via, null, "and no way once it's done");
@@ -139,6 +139,23 @@ assert.equal(w.state().error, "this release has no download for your system yet"
 assert.equal(w.state().file, null);
 assert.equal(w.install({ relaunch: true }), false, "nothing to install");
 assert.equal(w.installByHand(), false);
+
+// The button's own ways (downloadWays), apart from the looks': Firefox VPN turned on for it (ways.ts VpnOn), then off
+// again once its way's done, as it went; the window sees it wait for the first bytes, then the download go
+{
+  const said = [];
+  const seen = [];
+  const turned = { via: "vpn", on: async () => (said.push("on"), via), off: async () => void said.push("off") };
+  const b = new Updater({ dir: path.join(dir, "upd-on"), downloads: path.join(dir, "on"), target, ways: () => [direct], downloadWays: () => [turned, direct],
+    changed: () => b.state() && seen.push(`${b.state().phase} ${b.state().via} ${b.state().waiting}`) });
+  b.start();
+  await b.check();
+  assert.equal(await b.update(), true);
+  assert.deepEqual(said.filter((x, i) => x !== said[i - 1]), ["on", "off"], "on for the download, off once it's done");
+  assert.equal(seen[seen.indexOf("downloading vpn true") + 1], "downloading vpn false", "waiting till the first bytes come, then not");
+  assert.ok(!seen.includes("downloading direct true"), "the first way did it");
+  assert.equal(b.state().waiting, false);
+}
 
 // no way gets to GitHub, and nothing came: the error says which ways were tried
 const none = new Updater({ dir: path.join(dir, "upd-none"), downloads: path.join(dir, "none"), target, ways: () => [vpn, direct], changed: () => {} });

@@ -136,6 +136,11 @@ c.signedIn({ uid: "u1", email: "me@example.com", sessionToken: "a".repeat(64) })
 assert.ok(await until(() => c.state().auth.stage === "ready"), "signed in");
 await c.reloadList();
 const text = () => c.state().message?.text ?? "";
+// the Update button's download while it's off (controller.js downloadWays): a phone's VPN is the whole device's, so
+// Firefox VPN isn't turned on for it, only opened for it alone
+const phoneWays = c.downloadWays();
+assert.deepEqual(phoneWays.map((w) => w.via), ["vpn", "direct"]);
+assert.ok(typeof phoneWays[0].tunnel === "function" && !("on" in phoneWays[0]), "opened for it, not turned on");
 
 // ── which servers answer here (servercheck.ts): looked at as the list came, before any's picked ─────────────────
 const here = (code) => c.state().countries.find((x) => x.code === code)?.here;

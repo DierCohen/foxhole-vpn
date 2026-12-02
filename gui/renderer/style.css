@@ -257,7 +257,28 @@ body.mac .titlebar { padding-left: 96px; }
 .pill.update.busy { cursor: default; animation: none;
   background: linear-gradient(var(--end), rgba(255, 255, 255, 0.3) var(--p), transparent var(--p)), linear-gradient(135deg, var(--fox), var(--fox-2)); }
 .pill.update.busy::before, .pill.update.busy::after { animation: none; }
-.pill.update span { font-variant-numeric: tabular-nums; }
+.pill.update span { position: relative; font-variant-numeric: tabular-nums; } /* over the wave */
+/* Pressed: the arrow turns over, and stays so till it's done; it drops on and on as the download goes (after its turn) */
+.pill.update > .i, .popover-go .ico .i { position: relative; transition: rotate 0.45s var(--out); }
+:is(.pill.update, .popover-go).turned .i { rotate: 180deg; }
+:is(.pill.update, .popover-go).down .i { animation: drop 1.4s cubic-bezier(0.45, 0, 0.55, 1) 0.4s infinite; }
+@keyframes drop { /* held a moment, out at the bottom, in from the top, held */
+  0%, 18% { translate: 0 0; opacity: 1; }
+  52% { translate: 0 8px; opacity: 0; }
+  53% { translate: 0 -8px; opacity: 0; }
+  86%, 100% { translate: 0 0; opacity: 1; }
+}
+/* Till the download's begun (its ways tried, Firefox VPN turning on for it), and while it installs: a wave runs
+   through the button, two crests at their own pace; where the download stopped for the next way, over the fill */
+.pill.update .wave { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; pointer-events: none; opacity: 0; transition: opacity 0.5s ease; }
+.pill.update.wait .wave { opacity: 1; }
+.pill.update .wave::before, .pill.update .wave::after { content: ""; position: absolute; top: 34%; bottom: -30%; left: 0; width: calc(100% + 48px);
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 12'%3E%3Cpath d='M0 6Q12-2 24 6T48 6V12H0Z' fill='%23fff'/%3E%3C/svg%3E") repeat-x 0 0 / 48px 12px,
+    linear-gradient(#fff, #fff) no-repeat 0 11.5px / 100% 100%;
+  opacity: 0.13; animation: wave 2.4s linear infinite, swell 2.8s ease-in-out infinite alternate; }
+.pill.update .wave::after { top: 52%; opacity: 0.2; animation-duration: 1.5s, 2.2s; animation-direction: reverse, alternate-reverse; }
+@keyframes wave { from { transform: translateX(0); } to { transform: translateX(-48px); } }
+@keyframes swell { from { translate: 0 -2px; } to { translate: 0 3px; } }
 @keyframes glowPulse { 50% { box-shadow: 0 8px 34px -4px var(--fox-2), inset 0 1px 0 rgba(255, 255, 255, 0.3); } }
 
 /* ── Layout ───────────────────────────────────────────────────────────────────────────────── */
@@ -1592,6 +1613,11 @@ body[data-signin] :is(#relaytest-modal, #trust-modal) { z-index: 80; }
 :root[data-motion="still"] .overlay.on.wait { transition-delay: 1.2s !important; } /* still only once it's taken a while */
 @keyframes still-in { from { opacity: 0; } }
 :root[data-motion="still"] :is(.rise, .swap, .check, .rule.fresh, .logs .ln, .wz-body, .smart .lead > *, .pill.update:not(.busy)) { animation: still-in 0.2s ease-out both !important; }
+/* the Update button's arrow turns over and stays; its wave doesn't run, but glows, still saying it's under way */
+:root[data-motion="still"] :is(.pill.update, .popover-go).down .i { animation: none; }
+:root[data-motion="still"] .pill.update .wave::before, :root[data-motion="still"] .pill.update .wave::after { animation: none; }
+:root[data-motion="still"] .pill.update.wait .wave { animation: wave-still 1.4s ease-in-out infinite alternate; }
+@keyframes wave-still { from { opacity: 0.45; } to { opacity: 1; } }
 /* turning, as ever (but not where it can't be seen: the offline dialog's and Restoring's, there all along) */
 :root[data-motion="still"] .ring { animation: spin 0.95s linear infinite !important; }
 :root[data-motion="still"] .spin, :root[data-motion="still"] :is(.row.connecting .state-dot, .relay-steps li[data-tone="busy"] .mark) { animation: spin 0.8s linear infinite !important; }

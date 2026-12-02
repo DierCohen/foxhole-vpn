@@ -97,12 +97,13 @@ const account = {
 // Google's front, with the script on it: UrlFetchApp as Code.gs uses it (headers passed on, redirects not followed)
 const KEY = "test-key-0123456789abcdef";
 const calls = []; // the script's: { u, range }
+let frontDelay = 0; // ms before the script answers: a relay that stalls
 const wrap = (obj) => `<html><script>goog.script.init("${JSON.stringify({ userHtml: JSON.stringify(obj) }).replace(/"/g, "\\x22")}", "", undefined, true);</script></html>`;
 const front = tls.createServer(cert, (s) => {
   http.createServer((req, res) => {
     let body = "";
     req.on("data", (d) => (body += d));
-    req.on("end", () => {
+    req.on("end", () => setTimeout(() => {
       const p = JSON.parse(body);
       if (p.k !== KEY) return res.end(wrap({ e: "unauthorized" }));
       calls.push({ u: new URL(p.u).pathname, range: p.h.range });
@@ -114,13 +115,13 @@ const front = tls.createServer(cert, (s) => {
       });
       r.on("error", (e) => res.end(wrap({ e: `Exception: ${e.message}` })));
       r.end();
-    });
+    }, frontDelay));
   }).emit("connection", s);
 });
 const frontPort = await listen(front);
 const relay = { relay: { url: "https://script.google.com/macros/s/DEPLOY_ID_0123456789abcdefgh/exec", key: KEY }, server: { hostname: "www.google.com", ip: "127.0.0.1", port: frontPort, quarantined: false } };
 
-const { updateWays, throughWays, download, get, triedText, wayName } = await import("../dist/ways.js");
+const { updateWays, downloadWays, throughWays, download, get, triedText, wayName } = await import("../dist/ways.js");
 const vias = (ways) => ways.map((w) => w.via);
 
 // The order: Firefox VPN while it's on, then directly; else directly, then Firefox VPN opened for it; the relay last
@@ -152,6 +153,24 @@ assert.equal(wayName({ via: "relay" }), "through your relay");
   // what the bridge doesn't carry to (npm's registry) isn't asked of it: refused here, no request spent on the Worker's 403
   const straight = updateWays({ bridge }).find((w) => w.via === "bridge");
   await assert.rejects(straight.tunnel("registry.npmjs.org", 443), /doesn't carry to registry\.npmjs\.org/);
+}
+
+// The Update button's (downloadWays): a proxy first, the bridge, then the relay, then Firefox VPN (on, turned on for
+// it, or opened for it), directly last
+{
+  const bridge = "https://fox.me.workers.dev/abcdefgh";
+  const turnOn = { on: async () => proxy, off: async () => {} };
+  assert.deepEqual(vias(downloadWays({ vpn: proxy, conn: account, relay, bridge, turnOn })), ["bridge", "relay", "vpn", "direct"], "the bridge, the relay, Firefox VPN while it's on, directly last");
+  assert.equal(downloadWays({ vpn: proxy, conn: account, turnOn }).find((w) => w.via === "vpn").proxy, proxy, "on: by the proxy that's running, not turned on again");
+  const lazy = downloadWays({ conn: account, relay, turnOn }).find((w) => w.via === "vpn");
+  assert.ok(lazy.on === turnOn.on && lazy.off === turnOn.off, "off: turned on for it");
+  assert.deepEqual(vias(downloadWays({ conn: account, relay, bridge })), ["bridge", "relay", "vpn", "vpn", "direct"], "where it can't be turned on: opened for it, over the bridge too");
+  assert.deepEqual(vias(downloadWays({ conn: null, relay })), ["relay", "direct"], "not signed in: no Firefox VPN");
+  assert.deepEqual(vias(downloadWays({})), ["direct"], "nothing set up: directly");
+  assert.equal(triedText(downloadWays({ conn: account, relay, bridge, turnOn })), "through your bridge, through your relay, through Firefox VPN or directly");
+  // every order it makes is said: each has words in the window
+  for (const vpn of [proxy, null]) for (const conn of [account, null]) for (const r of [relay, null]) for (const b of [bridge, null]) for (const o of [turnOn, null])
+    assert.ok(triedText(downloadWays({ vpn, conn, relay: r, bridge: b, turnOn: o })), JSON.stringify(vias(downloadWays({ vpn, conn, relay: r, bridge: b, turnOn: o }))));
 }
 
 // throughWays: a way's failure goes on to the next; the server's answer (a status) is the last one tried
@@ -228,6 +247,39 @@ writeFileSync(file("g"), blob.subarray(0, blob.length - 8 * 1024));
 await download(here, file("g"), { via: "direct" }, () => {}, { last: true, slow });
 assert.ok(readFileSync(file("g")).equals(blob), "the last way isn't given up on");
 
+// Firefox VPN turned on for it (downloadWays' turnOn): only once its way's reached, and the download goes by the proxy
+// it gives (a stand-in proxy here: CONNECT to GitHub, whatever name's asked)
+{
+  const connects = [];
+  const local = http.createServer().on("connect", (req, client) => {
+    connects.push(req.url);
+    const up = net.connect(ghPort, "127.0.0.1", () => (client.write("HTTP/1.1 200 Connection established\r\n\r\n"), up.pipe(client).pipe(up)));
+    up.on("error", () => client.destroy());
+  });
+  const localPort = await listen(local);
+  let ons = 0;
+  const ways = downloadWays({ turnOn: { on: async () => (ons++, { host: "127.0.0.1", port: localPort }), off: async () => {} } });
+  assert.equal(ons, 0, "not on before its way's reached");
+  await throughWays(ways, (w, last) => download(blocked, file("j"), w, () => {}, { last }));
+  assert.ok(readFileSync(file("j")).equals(blob), "through Firefox VPN turned on for it");
+  assert.ok(ons > 0 && connects.every((c) => c === "github.invalid:443") && connects.length === 2, "by its proxy, to GitHub, then its storage");
+  local.close();
+}
+
+// Through the relay, it stalls: given up on where it isn't the last way (the Update button's go by it before Firefox
+// VPN), and the next carries on
+{
+  frontDelay = 3000;
+  const tried = [];
+  rmSync(file("k"), { force: true });
+  const t0 = Date.now();
+  await throughWays([{ via: "relay", conn: relay }, { via: "direct" }], (w, last) => (tried.push(w.via), download(here, file("k"), w, () => {}, { last, slow: { ms: 300, bytes: 64 * 1024 } })));
+  frontDelay = 0;
+  assert.deepEqual(tried, ["relay", "direct"], "the relay given up on");
+  assert.ok(Date.now() - t0 < 2500, "in its time (twice the others': a piece is 4 MB), not the script's");
+  assert.ok(readFileSync(file("k")).equals(blob), "directly, the file");
+}
+
 // Stopped (the TUI's esc): no other way is tried
 const stop = new AbortController();
 next.slow = true;
@@ -268,5 +320,5 @@ await assert.rejects(update.downloadUpdate([{ via: "direct" }]), /doesn't match 
 gh.close();
 fastly.close();
 front.close();
-console.log("ok - ways: their order; on by the next where one can't, breaks off or is too slow, from where it stopped; Firefox VPN opened for it; the relay in pieces, its link asked anew; npm's package checked");
+console.log("ok - ways: their order, the Update button's a proxy first; on by the next where one can't, breaks off or is too slow (the relay too, but last), from where it stopped; Firefox VPN opened for it, and turned on for it; the relay in pieces, its link asked anew; npm's package checked");
 process.exit(0);

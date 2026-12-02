@@ -132,7 +132,8 @@ function closeSignIn() {
 // what this device is: a TV (Android TV) signs in from another device (tvpair.ts); its name is shown on both
 const device = {};
 const deviceKnown = process.platform === "android" ? ask("device").then((d) => (Object.assign(device, d), controller.emit("change")), () => {}) : Promise.resolve();
-const updater = new Updater({ dir: join(homedir(), "update"), downloads: join(homedir(), "apk"), target: apk || null, ways: () => controller.updateWays(), changed: () => controller.emit("change") });
+// the Update button's download by a proxy first: the bridge, the relay, Firefox VPN (opened for it while it's off), directly last
+const updater = new Updater({ dir: join(homedir(), "update"), downloads: join(homedir(), "apk"), target: apk || null, ways: () => controller.updateWays(), downloadWays: () => controller.downloadWays(), changed: () => controller.emit("change") });
 const controller = new Controller({
   copy: (text) => void ask("copy", { text }).catch(() => {}),
   updates: updater,

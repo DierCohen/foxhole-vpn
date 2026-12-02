@@ -1,9 +1,10 @@
 // The ways foxhole gets its own updates (the desktop and phone apps' file from GitHub, the TUI's package from npm), in
 // order: through Firefox VPN while it's on; else directly, then through Firefox VPN opened just for that (over the
 // user's bridge too, bridge.ts, where its servers are dropped), then the bridge straight to GitHub, then the user's
-// relay (their Apps Script, relaymode.ts), each when the one before can't get it. A way that brings the server's
-// answer (any HTTP status) is the last one tried: another would get the same. A download that breaks off carries on
-// through the next way from where it stopped.
+// relay (their Apps Script, relaymode.ts), each when the one before can't get it. The window's Update button goes by
+// a proxy first (downloadWays): the bridge, the relay, then Firefox VPN (turned on for it while it's off), directly
+// last. A way that brings the server's answer (any HTTP status) is the last one tried: another would get the same. A
+// download that breaks off carries on through the next way from where it stopped.
 import { createWriteStream, existsSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { appendFile } from "node:fs/promises";
 import { Readable } from "node:stream";
@@ -20,8 +21,18 @@ export type Way =
   | { via: "direct" }
   | { via: "vpn"; proxy: { host: string; port: number } } // the local proxy, while it carries Firefox VPN
   | { via: "vpn"; tunnel: Tunnel } // Firefox VPN opened for this, while it's off (over the bridge, or not)
+  | ({ via: "vpn" } & VpnOn) // Firefox VPN turned on for this, while it's off (the desktop's Update button: downloadWays)
   | { via: "bridge"; tunnel: Tunnel } // the user's bridge, to GitHub's hosts (bridge.ts BRIDGE_HOSTS)
   | { via: "relay"; conn: Pick<Connection, "relay" | "server"> }; // the user's Apps Script
+
+/**
+ * Firefox VPN turned on for a download, as the user would (controller.js): `on` connects (once, however often it's
+ * asked) and gives the local proxy; `off` turns it off again once the way's done, unless the user's taken it up since.
+ */
+export interface VpnOn {
+  on: () => Promise<{ host: string; port: number }>;
+  off: () => Promise<void>;
+}
 
 /** What the ways depend on, as the app has it now. */
 export interface WayState {
@@ -33,6 +44,25 @@ export interface WayState {
   relay?: Pick<Connection, "relay" | "server"> | null;
   /** The user's bridge's link, when one's set (serverlist.ts bridgeInUse). */
   bridge?: string | null;
+  /** downloadWays: Firefox VPN can be turned on for it while it's off (the desktop's, signed in), not only opened for it. */
+  turnOn?: VpnOn | null;
+}
+
+/** The way straight to GitHub through the user's bridge. */
+const bridgeWay = (bridge: string): Way => ({
+  via: "bridge",
+  // what it doesn't carry to (npm's registry, on Cloudflare: a Worker can't reach it) isn't asked: a request spent on a 403
+  tunnel: (host, port) => (bridgeCarries(host, port) ? openBridge(bridge, host, port, 15_000) : Promise.reject(new Error(`the bridge doesn't carry to ${host}`))),
+});
+
+/** Firefox VPN opened for this alone while it's off: as it is, then over the bridge (unless its server's reached through it already). */
+function vpnOpened(conn: NonNullable<WayState["conn"]>, bridge: string | null | undefined): Way[] {
+  const ways: Way[] = [{ via: "vpn", tunnel: (host, port) => vpnTunnel(conn, { host, port }) }];
+  if (bridge && !conn.anyServer.via) {
+    const over = { get anyServer() { return { ...conn.anyServer, via: bridge }; }, currentPass: () => conn.currentPass() };
+    ways.push({ via: "vpn", tunnel: (host, port) => vpnTunnel(over, { host, port }) });
+  }
+  return ways;
 }
 
 /**
@@ -43,25 +73,33 @@ export interface WayState {
 export function updateWays(s: WayState): Way[] {
   const { vpn, conn, relay, bridge } = s;
   const ways: Way[] = vpn ? [{ via: "vpn", proxy: vpn }, { via: "direct" }] : [{ via: "direct" }];
-  if (!vpn && conn) ways.push({ via: "vpn", tunnel: (host, port) => vpnTunnel(conn, { host, port }) });
-  if (!vpn && conn && bridge && !conn.anyServer.via) {
-    const over = { get anyServer() { return { ...conn.anyServer, via: bridge }; }, currentPass: () => conn.currentPass() };
-    ways.push({ via: "vpn", tunnel: (host, port) => vpnTunnel(over, { host, port }) });
-  }
-  if (bridge)
-    ways.push({
-      via: "bridge",
-      // what it doesn't carry to (npm's registry, on Cloudflare: a Worker can't reach it) isn't asked: a request spent on a 403
-      tunnel: (host, port) => (bridgeCarries(host, port) ? openBridge(bridge, host, port, 15_000) : Promise.reject(new Error(`the bridge doesn't carry to ${host}`))),
-    });
+  if (!vpn && conn) ways.push(...vpnOpened(conn, bridge));
+  if (bridge) ways.push(bridgeWay(bridge));
   if (relay?.relay) ways.push({ via: "relay", conn: relay });
+  return ways;
+}
+
+/**
+ * The ways the window's Update button downloads the new version, a proxy always first: the user's bridge, then their
+ * relay; then Firefox VPN, while it's on, else turned on for it (`turnOn`), else opened for it alone (signed in, where
+ * it can't be turned on: connected through Relay, a phone); directly last, when none of those could. Pure.
+ */
+export function downloadWays(s: WayState): Way[] {
+  const { vpn, conn, relay, bridge, turnOn } = s;
+  const ways: Way[] = [];
+  if (bridge) ways.push(bridgeWay(bridge));
+  if (relay?.relay) ways.push({ via: "relay", conn: relay });
+  if (vpn) ways.push({ via: "vpn", proxy: vpn });
+  else if (turnOn) ways.push({ via: "vpn", on: turnOn.on, off: turnOn.off });
+  else if (conn) ways.push(...vpnOpened(conn, bridge));
+  ways.push({ via: "direct" });
   return ways;
 }
 
 /** The way as the log and the window's words name it. */
 export const wayName = (w: Pick<Way, "via">): string => (w.via === "direct" ? "directly" : w.via === "vpn" ? "through Firefox VPN" : w.via === "bridge" ? "through your bridge" : "through your relay");
 
-// The ways tried, as words: each order updateWays makes, Firefox VPN over the bridge or not said once (written out
+// The ways tried, as words: each order updateWays and downloadWays make, Firefox VPN over the bridge or not said once (written out
 // whole, so each has its translation in the window)
 const TRIED: Record<string, string> = {
   direct: "directly",
@@ -76,8 +114,14 @@ const TRIED: Record<string, string> = {
   "vpn direct relay": "through Firefox VPN, directly or through your relay",
   "vpn direct bridge": "through Firefox VPN, directly or through your bridge",
   "vpn direct bridge relay": "through Firefox VPN, directly, through your bridge or through your relay",
+  "bridge direct": "through your bridge or directly",
+  "relay direct": "through your relay or directly",
+  "bridge relay direct": "through your bridge, through your relay or directly",
+  "bridge vpn direct": "through your bridge, through Firefox VPN or directly",
+  "relay vpn direct": "through your relay, through Firefox VPN or directly",
+  "bridge relay vpn direct": "through your bridge, through your relay, through Firefox VPN or directly",
 };
-/** The ways tried as one says them ("directly or through Firefox VPN"); null for an order updateWays doesn't make. Pure. */
+/** The ways tried as one says them ("directly or through Firefox VPN"); null for an order the ways don't come in. Pure. */
 export const triedText = (ways: Pick<Way, "via">[] = []): string | null => TRIED[ways.map((w) => w.via).filter((v, i, all) => v !== all[i - 1]).join(" ")] ?? null;
 
 /** The server answered with this status: no other way would get another answer. */
@@ -92,7 +136,7 @@ export async function get(url: string, way: Way, headers: Record<string, string>
     const r = await relayGet(way.conn, url, headers);
     return Object.assign(Readable.from(r.body.length ? [r.body] : [], { objectMode: false }), { statusCode: r.status, headers: r.headers });
   }
-  return httpsGet(url, way.via === "direct" ? undefined : "proxy" in way ? way.proxy : way.tunnel, headers);
+  return httpsGet(url, way.via === "direct" ? undefined : "proxy" in way ? way.proxy : "on" in way ? await way.on() : way.tunnel, headers);
 }
 
 /**
@@ -147,7 +191,8 @@ function unlessStopped<T>(p: Promise<T>, signal?: AbortSignal, drop: (late: T) =
  * too slow, for tests). An HTTP error has its `status`.
  */
 export async function download(url: string, file: string, way: Way, progress: (percent: number) => void, { last = true, signal, slow = SLOW }: { last?: boolean; signal?: AbortSignal; slow?: typeof SLOW } = {}): Promise<void> {
-  if (way.via === "relay") return inPieces(url, file, way.conn, progress, signal);
+  // through the relay, a piece of 4 MB is the least that comes: it's let twice as long to bring as much
+  if (way.via === "relay") return inPieces(url, file, way.conn, progress, signal, last ? null : { ms: slow.ms * 2, bytes: slow.bytes });
   for (let hops = 0; hops < 6; hops++) {
     signal?.throwIfAborted();
     const have = sizeOf(file);
@@ -204,8 +249,32 @@ export async function download(url: string, file: string, way: Way, progress: (p
   throw new Error("too many redirects");
 }
 
-/** `url` to `file` through the relay, a piece a script call, a few at once and written in order, from what's there. */
-async function inPieces(url: string, file: string, conn: Pick<Connection, "relay" | "server">, progress: (percent: number) => void, signal?: AbortSignal): Promise<void> {
+/**
+ * `url` to `file` through the relay, a piece a script call, a few at once and written in order, from what's there.
+ * `slow`: what's too slow, when another way comes after (the Update button's go by the relay before Firefox VPN): given
+ * up on then, as a stop is, and the next way carries on from what came.
+ */
+async function inPieces(url: string, file: string, conn: Pick<Connection, "relay" | "server">, progress: (percent: number) => void, outer?: AbortSignal, slow: typeof SLOW | null = null): Promise<void> {
+  const own = new AbortController();
+  const stopped = () => own.abort(outer?.reason);
+  outer?.addEventListener("abort", stopped, { once: true });
+  if (outer?.aborted) stopped();
+  let came = 0; // bytes brought, for `slow`
+  let mark = 0;
+  const watch = slow && setInterval(() => {
+    if (came - mark < slow.bytes) own.abort(new Error(`too slow (${Math.round((came - mark) / 1024)} KB in ${Math.round(slow.ms / 1000)} s)`));
+    mark = came;
+  }, slow.ms);
+  try {
+    return await piecesOf(url, file, conn, (n, percent) => ((came += n), progress(percent)), own.signal);
+  } finally {
+    if (watch) clearInterval(watch);
+    outer?.removeEventListener("abort", stopped);
+  }
+}
+
+/** inPieces' own work: `got(bytes, percent)` as each piece is written. */
+async function piecesOf(url: string, file: string, conn: Pick<Connection, "relay" | "server">, got: (bytes: number, percent: number) => void, signal: AbortSignal): Promise<void> {
   let at = url; // where the file is: GitHub's own address, then where it sends to (a link that runs out: asked anew)
   const once = async (from: number, to: number) => {
     for (let hops = 0; hops < 6; hops++) {
@@ -245,11 +314,11 @@ async function inPieces(url: string, file: string, conn: Pick<Connection, "relay
   if (!(total > 0) || !first.body) throw new Error("the server didn't say the file's size");
   if ("whole" in first) {
     writeFileSync(file, first.body);
-    return progress(100);
+    return got(first.body.length, 100);
   }
   await appendFile(file, first.body);
   have += first.body.length;
-  progress(Math.floor((have / total) * 100));
+  got(first.body.length, Math.floor((have / total) * 100));
   let next = have;
   const ask = () => {
     const from = next;
@@ -264,7 +333,7 @@ async function inPieces(url: string, file: string, conn: Pick<Connection, "relay
       if (!p.body || p.total !== total) throw new Error("the file changed as it came");
       await appendFile(file, p.body);
       have += p.body.length;
-      progress(Math.floor((have / total) * 100));
+      got(p.body.length, Math.floor((have / total) * 100));
     }
   } finally {
     for (const f of flying) f.catch(() => {}); // the pieces after one that failed: not waited for

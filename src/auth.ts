@@ -133,11 +133,29 @@ export function fxaPost(path: string, payload: object, sessionToken?: string, si
   return fxaRequest(path, payload, sessionToken, signal);
 }
 
-/** An error FxA gave: its errno with it (110: the session is gone, signed out or expired). */
+/** An error FxA gave: its errno with it (110: the session is gone, signed out or expired), and the HTTP status it came with. */
 export class FxaError extends Error {
-  constructor(message: string, readonly errno?: number) {
+  constructor(message: string, readonly errno?: number, readonly status?: number) {
     super(message);
   }
+
+  /**
+   * Not a refusal of the sign-in itself, but the account server not taking the request up: an answer that isn't its
+   * own (no errno: a filter's or a proxy's page), the relay turned away (406: it does that to Google's addresses), too
+   * many tries (429), or its own trouble (5xx). The sign-in may well be fine: it's asked again in a while.
+   */
+  get unanswered(): boolean {
+    const s = this.status;
+    return s !== undefined && (this.errno === undefined || s === 406 || s === 408 || s === 429 || s >= 500);
+  }
+}
+
+/** The VPN token asked for and not given (errno 110 aside): FxA's refusal, or the relay's 406 said as what it is. */
+function tokenRefused(status: number, data: FxaAnswer["data"]): FxaError {
+  const why = status === 406
+    ? "Mozilla's account server turned the request away (HTTP 406), as it does what comes through the Apps Script relay: a bridge (a Cloudflare Worker) gets through"
+    : `Firefox account server refused the VPN token: ${data.message ?? `HTTP ${status}`}`;
+  return new FxaError(why, data.errno, status);
 }
 
 /**
@@ -147,7 +165,7 @@ export class FxaError extends Error {
  */
 export async function sessionVerified(sessionToken: string, signal?: AbortSignal): Promise<boolean> {
   const { ok, status, data } = await fxaRequest("/session/status", null, sessionToken, signal);
-  if (!ok) throw new FxaError(`Mozilla's account server didn't say if the sign-in is confirmed: ${data.message ?? `HTTP ${status}`}`, data.errno);
+  if (!ok) throw new FxaError(`Mozilla's account server didn't say if the sign-in is confirmed: ${data.message ?? `HTTP ${status}`}`, data.errno, status);
   const details = (data.details ?? {}) as { accountEmailVerified?: boolean; sessionVerificationMeetsMinimumAAL?: boolean };
   return data.state === "verified" && details.accountEmailVerified !== false && details.sessionVerificationMeetsMinimumAAL !== false;
 }
@@ -216,7 +234,7 @@ export class SessionAuth implements Authenticator {
       return data.access_token;
     }
     if (data.errno === 110) throw new FxaError(this.#expired, 110);
-    throw new FxaError(`Firefox account server refused the VPN token: ${data.message ?? `HTTP ${status}`}`, data.errno);
+    throw tokenRefused(status, data);
   }
 
   forget(): void {
@@ -244,7 +262,7 @@ export class SessionAuth implements Authenticator {
       return { refreshToken: data.refresh_token, access };
     }
     if (data.errno === 110) throw new FxaError(this.#expired, 110);
-    throw new FxaError(`Mozilla refused a sign-in for the TV: ${data.message ?? `HTTP ${status}`}`, data.errno);
+    throw new FxaError(`Mozilla refused a sign-in for the TV: ${data.message ?? `HTTP ${status}`}`, data.errno, status);
   }
 }
 
@@ -293,7 +311,7 @@ export class RefreshAuth implements Authenticator {
     }
     // 108, 110: the token's gone (signed out of, from the account's devices)
     if (data.errno === 108 || data.errno === 110 || status === 401) throw new FxaError("This sign-in has ended (signed out, or expired): sign in again.", 110);
-    throw new FxaError(`Firefox account server refused the VPN token: ${data.message ?? `HTTP ${status}`}`, data.errno);
+    throw tokenRefused(status, data);
   }
 
   forget(): void {

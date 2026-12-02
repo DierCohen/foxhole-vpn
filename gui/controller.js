@@ -2,7 +2,9 @@
 // follows step by step): the main process owns them, the window shows state() and asks for actions.
 import { EventEmitter } from "node:events";
 import { hostname } from "node:os";
+import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { findAccount, openBrowser, macApp } from "./dist/profile.js";
 import { fetchServerList, useBridge, withBridge, bridgeInUse, NEAREST_CODE } from "./dist/serverlist.js";
 import { askBridge, bridgeAccount, bridgeHost, bridgeKey, bridgeWay, bridgeWorker, newBridgeKey, parseBridge, sameAccounts, BRIDGE_DAY, BRIDGE_VERSION, SPENT } from "./dist/bridge.js";
@@ -47,6 +49,14 @@ import { loadCa } from "./dist/mitm.js";
 import { motionView, withEnv, withChoice, withNoticeSeen, systemWas } from "./dist/motion.js";
 
 const SYNC = "about:preferences#sync"; // Firefox's own sign-in: the VPN needs the browser signed in, not a website
+/** The session Firefox's profile has (as auth.ts FirefoxAuth reads it), to tell a new sign-in from one that's ended; null if none's read. */
+const firefoxSession = (account) => {
+  try {
+    return JSON.parse(readFileSync(join(account.profileDir, "signedInUser.json"), "utf8"))?.accountData?.sessionToken ?? null;
+  } catch {
+    return null;
+  }
+};
 const flip = (v) => (v === "vpn" ? "direct" : "vpn");
 const label = (c) => countryName(c.code, c.name);
 /** The Relay "location", first in the list once a relay is set up: the web through the user's own Apps Script (relaymode.ts). */
@@ -555,10 +565,16 @@ export class Controller extends EventEmitter {
     return null;
   }
 
-  /** As cli.ts's ensureAuth: Firefox's session, else a saved token, else waits for a sign-in or the Browser Console. */
+  /**
+   * As cli.ts's ensureAuth: Firefox's session, else a saved token, else waits for a sign-in or the Browser Console.
+   * The Browser Console only where Mozilla's account server refused the login itself: not where it didn't answer, or
+   * didn't take the request up (the relay turned away, too many tries, its own trouble: tried again in a while), nor
+   * where the sign-in has ended (Firefox signed in to again: Firefox can't make a token from an ended one either).
+   */
   async #firefoxAuth(gen) {
     while (gen === this.#gen) {
       const errors = [];
+      let away = null, ended = false;
       const account = findAccount();
       if (account?.signedIn) {
         this.#firefoxEmail = account.email;
@@ -570,19 +586,12 @@ export class Controller extends EventEmitter {
           // no answer (offline, a timeout, or blocked here with no relay set: the window offers one): the login is
           // fine, so try again in a while rather than the Browser Console (Firefox couldn't reach Mozilla either)
           if (err instanceof GuardianBlocked || ["TypeError", "TimeoutError", "AbortError"].includes(err.name)) {
-            const cause = err.cause?.code ?? err.cause?.message;
-            const net = err instanceof GuardianBlocked ? null : await this.#netOff();
-            if (gen !== this.#gen) continue;
-            this.#auth = err instanceof GuardianBlocked
-              ? { stage: "offline", email: account.email, blocked: err.host }
-              : { stage: "offline", email: account.email, error: `Couldn't get the VPN's token: ${err.message}${cause ? ` (${cause})` : ""}`, net };
-            this.#changed();
-            this.#followNet();
-            const since = Date.now();
-            await this.#until(() => !this.#auth.net && Date.now() - since > 20_000, gen);
+            await this.#mozillaAway(account.email, err, gen);
             continue;
           }
-          errors.push(`Couldn't get a token from your Firefox login: ${err.message}`);
+          if (err instanceof FxaError && err.errno === 110) ended = true;
+          else if (err instanceof FxaError && err.unanswered) away = err; // after a saved token, if there's one that works
+          else errors.push(`Couldn't get a token from your Firefox login: ${err.message}`);
         }
       }
       const saved = loadSavedToken();
@@ -599,6 +608,23 @@ export class Controller extends EventEmitter {
         await this.#until(() => !findAccount()?.blocked, gen); // allowed without a restart: carry on
         continue;
       }
+      if (away) {
+        await this.#mozillaAway(account.email, away, gen);
+        continue;
+      }
+      if (ended) {
+        // Firefox still has the session in its profile (it hasn't noticed yet): signed in to again, it's a new one
+        const dead = firefoxSession(account);
+        openBrowser(SYNC);
+        this.#auth = { stage: "signin", error: `Firefox's sign-in${account.email ? ` to ${account.email}` : ""} has ended (signed out elsewhere, or expired): sign in to Firefox again.` };
+        this.#changed();
+        await this.#until(() => {
+          const now = findAccount();
+          const session = now?.signedIn ? firefoxSession(now) : null;
+          return session !== null && session !== dead;
+        }, gen);
+        continue;
+      }
       if (account?.signedIn) return this.#captureToken(errors.join("\n"), gen);
       // Signed out: the sign-in is all it takes, as the token then comes from that login.
       openBrowser(SYNC);
@@ -607,6 +633,23 @@ export class Controller extends EventEmitter {
       await this.#until(() => findAccount()?.signedIn, gen);
     }
     return null;
+  }
+
+  /**
+   * Firefox's login is fine, but Mozilla didn't give a token for it (offline, blocked, or not taking it up from here):
+   * the window says so, and it's tried again in a while, or once the internet's back.
+   */
+  async #mozillaAway(email, err, gen) {
+    const cause = err.cause?.code ?? err.cause?.message;
+    const net = err instanceof GuardianBlocked ? null : await this.#netOff();
+    if (gen !== this.#gen) return;
+    this.#auth = err instanceof GuardianBlocked
+      ? { stage: "offline", email, blocked: err.host }
+      : { stage: "offline", email, error: `Couldn't get the VPN's token: ${err.message}${cause ? ` (${cause})` : ""}`, net };
+    this.#changed();
+    this.#followNet();
+    const since = Date.now();
+    await this.#until(() => !this.#auth.net && Date.now() - since > 20_000, gen);
   }
 
   /** Signed in, but the login gave no token: the Browser Console snippet posts one to a loopback receiver. */

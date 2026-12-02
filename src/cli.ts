@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { fetchServerList, NEAREST_CODE } from "./serverlist.js";
 import { findAccount, openBrowser, FULL_DISK_ACCESS, type AccountState, type ProfileAccessError } from "./profile.js";
-import { FirefoxAuth, StaticAuth, type Authenticator, type FxaError } from "./auth.js";
+import { FirefoxAuth, FxaError, StaticAuth, type Authenticator } from "./auth.js";
 import { FIREFOX, authFor, loadAccounts, peekFirefox, saveAccounts, withFirefox, withOwn, without } from "./accounts.js";
 import { desktopApp, signInWindow } from "./fxalogin.js";
 import { deviceLogin } from "./devicelogin.js";
@@ -147,6 +147,7 @@ async function ensureAuth(): Promise<Authenticator> {
   // Signed in to Firefox: tokens come from its session and are renewed as they expire.
   const account = findAccount();
   let blocked: GuardianBlocked | null = null;
+  let away = false, ended = false;
   if (account?.signedIn) {
     const auth = new FirefoxAuth(account);
     try {
@@ -154,6 +155,10 @@ async function ensureAuth(): Promise<Authenticator> {
       return auth;
     } catch (err) {
       if (err instanceof GuardianBlocked) blocked = err;
+      // no answer, or the account server not taking it up (the relay turned away, too many tries, its own trouble): the
+      // login may well be fine, and Firefox couldn't do better from here; an ended sign-in, Firefox can't make one from
+      else if (["TypeError", "TimeoutError", "AbortError"].includes((err as Error).name) || (err instanceof FxaError && err.unanswered)) away = true;
+      else if (err instanceof FxaError && err.errno === 110) ended = true;
       else errors.push("Couldn't get a token from your Firefox login:", (err as Error).message);
     }
   }
@@ -167,6 +172,14 @@ async function ensureAuth(): Promise<Authenticator> {
   // Mozilla's account server is blocked here, and no relay is set: not the window below (Firefox can't reach it
   // either), the TUI's popup, with the relay's setup a key away; once it's set, the login's tokens come through it
   if (blocked) return (blockedAtStart = blocked), new FirefoxAuth(account!);
+  // Mozilla out of reach for now, as with an account of Foxhole's own: the connect says so, and tries again
+  if (away) return new FirefoxAuth(account!);
+  if (ended) {
+    console.log(red(`Firefox's sign-in${account?.email ? ` to ${account.email}` : ""} has ended (signed out elsewhere, or expired).`));
+    console.log(`Sign in to Firefox again (Firefox is opening its ${bold("Sync")} settings), then run foxhole again.`);
+    openBrowser("about:preferences#sync");
+    process.exit(1);
+  }
   // Firefox's profile can't be read (macOS privacy protection): signing in again wouldn't help, allowing it does, or
   // in a terminal Foxhole's own sign-in (e) or another device's (d), which need nothing allowed
   if (account?.blocked) {

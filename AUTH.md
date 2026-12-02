@@ -49,10 +49,16 @@ scheme (`sessionCredentials`):
   meanwhile, through the VPN once it's connected.
 - If the computer's clock is off, FxA answers errno 111 with its own time and
   the request is retried once on that time.
-- errno 110 means Firefox's login is no longer valid: sign in to Firefox again
-  (`foxhole login`).
-- If minting fails at startup, foxhole-vpn falls back to a token saved from the
-  Browser Console window (`tokenserver.ts`), then to showing that window.
+- errno 110 means Firefox's login is no longer valid: sign in to Firefox again.
+  The desktop app opens Firefox's Sync settings and goes on once Firefox has a
+  new session; the terminal says so and exits.
+- If Mozilla doesn't take the request up (no answer; an answer without an
+  errno, i.e. a filter's or proxy's page; 406, which it gives the Apps Script
+  relay; 429; 5xx), the login may well be fine: foxhole-vpn uses a token saved
+  from the Browser Console if there's a good one, else asks again in a while.
+- Only where FxA refuses the login itself (another errno) does it fall back to
+  a token saved from the Browser Console window (`tokenserver.ts`), then to
+  showing that window.
 
 ## Checking it
 

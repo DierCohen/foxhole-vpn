@@ -52,6 +52,24 @@ assert.equal(await knockServer({ hostname: "localhost", ip: "127.0.0.1", port: q
 assert.ok(Date.now() - t0 < 1500, "given up on at its time");
 held.forEach((s) => s.destroy());
 
+// stopped (its look started again from the start: servercheck.ts again): null at once, each of its connections closed,
+// not left open till its time's out
+held.length = 0;
+const stop = new AbortController();
+const knocking = knockServer({ hostname: "localhost", ip: "127.0.0.1", port: quiet }, 5000, stop.signal);
+for (const end = Date.now() + 2000; held.length < 4 && Date.now() < end; ) await new Promise((r) => setTimeout(r, 10));
+assert.equal(held.length, 4, "its routes connected");
+const gone = held.map((s) => (s.resume(), new Promise((r) => s.once("close", r)))); // read: the end's seen, still not a word back
+t0 = Date.now();
+stop.abort();
+assert.equal(await knocking, null, "stopped: null");
+assert.ok(Date.now() - t0 < 200, "at once");
+await Promise.race([Promise.all(gone), new Promise((_, no) => setTimeout(() => no(new Error("a stopped knock's connection is still open")), 2000))]);
+held.length = 0;
+assert.equal(await knockServer({ hostname: "localhost", ip: "127.0.0.1", port: quiet }, 5000, AbortSignal.abort()), null, "stopped before it began: null");
+await new Promise((r) => setTimeout(r, 50));
+assert.equal(held.length, 0, "and nothing dialled");
+
 /**
  * A hop in front of `to` (the server that answers): each connection's hello through to it, and its answer `delay` ms
  * later; `hold`: the first connection to send a hello gets no answer, its connection kept (a filter dropping its packets).
@@ -465,6 +483,81 @@ void STALE_MS;
   } finally {
     globalThis.Intl = intl;
   }
+}
+
+// ── the Locations' refresh (again): the look under way stopped, each of its knocks too; all that was heard put away;
+// every location looked at from the start. "Fastest here" waiting on the stopped look gets the new one's pick.
+{
+  /** A book whose knocks answer as `say` has it after `knob.delay` ms, and stop (null) at once on their look's signal; `stopped`: those stopped. */
+  const stoppable = (say) => {
+    const stopped = [], asked = [];
+    const knob = { delay: 0 };
+    const check = new ServerCheck(
+      () => {},
+      (s, signal) =>
+        new Promise((resolve) => {
+          asked.push(s.hostname);
+          const t = setTimeout(() => resolve(say[s.hostname]), knob.delay);
+          signal?.addEventListener("abort", () => (clearTimeout(t), stopped.push(s.hostname), resolve(null)), { once: true });
+        }),
+      async () => true,
+    );
+    return { check, stopped, asked, knob };
+  };
+  const say = { nl: 120, be: null, us1: null, us2: 300 };
+  const { check, stopped, asked, knob } = stoppable(say);
+  await check.look(LIST);
+  assert.deepEqual(check.of(LIST[0]), { s: "ok", ms: 120 });
+  assert.deepEqual(check.of(LIST[1]), { s: "blocked" });
+  // a look under way (slow), and the button
+  knob.delay = 400;
+  const old = check.look(LIST, true);
+  await wait(20);
+  assert.deepEqual(check.of(LIST[0]), { s: "ok", ms: 120 }, "while it's looked at again: as it was");
+  knob.delay = 20;
+  say.nl = 110; // a look that kept what it had heard would say 120 still (steady)
+  asked.length = 0;
+  const fresh = check.again(LIST);
+  assert.deepEqual(stopped.sort(), ["be", "nl", "us1", "us2"], "each of the look's knocks stopped");
+  assert.deepEqual(check.of(LIST[0]), { s: "checking" }, "what was heard put away: checking again");
+  assert.deepEqual(check.of(LIST[1]), { s: "checking" }, "the blocked too");
+  assert.equal(check.answers(server("nl")), undefined);
+  const { at, ...head } = check.summary(LIST);
+  assert.deepEqual(head, { checking: true, done: 0, total: 4, looked: false, ok: 0, of: 3 }, "the head from 0, no last look");
+  assert.equal(at, null);
+  await old;
+  assert.deepEqual(check.of(LIST[0]), { s: "checking" }, "the stopped look's end says nothing");
+  assert.equal(check.summary(LIST).checking, true, "the new one's still under way");
+  await fresh;
+  assert.deepEqual(asked.sort(), ["be", "nl", "us1", "us2"], "each server once, none of the stopped look's knocked on again");
+  assert.deepEqual(check.of(LIST[0]), { s: "ok", ms: 110 }, "the new look's own time");
+  assert.deepEqual(check.of(LIST[1]), { s: "blocked" });
+  assert.equal(check.summary(LIST).looked, true);
+  // with no look under way: the same, from the start
+  say.nl = 100;
+  const again = check.again(LIST);
+  assert.deepEqual(check.of(LIST[0]), { s: "checking" });
+  await again;
+  assert.deepEqual(check.of(LIST[0]), { s: "ok", ms: 100 });
+
+  // "Fastest here" waiting for a look's first answer, the look stopped for one from the start: that one's pick, not none
+  const fastest = stoppable({ nl: null, be: null, us1: null, us2: 300 });
+  fastest.knob.delay = 200;
+  const pick = fastest.check.quickest(LIST);
+  await wait(20);
+  fastest.knob.delay = 40;
+  void fastest.check.again(LIST);
+  assert.equal((await pick)?.code, "US", "the new look's pick");
+
+  // another network: the look's knocks stopped too
+  const moved = stoppable({ nl: 120, be: null, us1: null, us2: 300 });
+  moved.knob.delay = 400;
+  const was = moved.check.look(LIST);
+  await wait(20);
+  moved.check.forget();
+  assert.equal(moved.stopped.length, 4, "the old network's knocks stopped");
+  await was;
+  assert.equal(moved.check.of(LIST[0]), null);
 }
 
 // ── a pick among a country's servers: one that answers, else one not known not to, else any

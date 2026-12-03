@@ -74,6 +74,11 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import io.github.diercohen.foxhole.R
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -130,7 +135,9 @@ fun ColumnScope.Locations(s: State, nav: Nav) {
           else -> w.t("{} countries", count)
         }
         CssText(said, style = baseText().css(12f, color = if (none) BlockedText else p.ink3), maxLines = 1)
+        Spacer(Modifier.width(6.dp)) // .loc-here's gap, then .loc-head's
         CheckBtn(sv?.checking == true)
+        Spacer(Modifier.width(10.dp))
       }
       IconBtn(R.drawable.ic_close, w.t("Close")) { nav.close() }
     }
@@ -470,18 +477,61 @@ private fun SortSeg(s: State, list: LazyListState) {
   )
 }
 
-/** The look's button beside the count (index.html #loc-check): which locations answer here, looked at again now; its icon turns while it looks. */
+/**
+ * The look's button beside the count (index.html #loc-check), styled as the close button beside it (IconBtn): which
+ * locations answer here, looked at again from the start (controller.js checkServersAgain), a look under way stopped and
+ * what was heard put away; its icon turns while it looks, the Update button's wave running through it (style.css .wave).
+ */
 @Composable
 private fun CheckBtn(checking: Boolean) {
   val w = LocalWords.current
   val p = LocalPalette.current
+  val phone = LocalScreen.current.phone
+  val radius = if (phone) 13.dp else 14.dp
+  val shape = RoundedCornerShape(radius)
   val clock = rememberSpinClock(on = checking) // turning while it checks, with Reduce Motion too
+  val shown by animateFloatAsState(if (checking) 1f else 0f, tween(500), label = "wave") // .wave's opacity, 0.5 s
   Box(
-    Modifier.size(38.dp).tap(12.dp, enabled = !checking, label = w.t("Check which locations work on this network")) { Client.fire("checkServers", true) },
+    Modifier.size(if (phone) 38.dp else 40.dp).tap(radius, label = w.t("Check which locations work on this network")) { Client.fire("checkServersAgain") }
+      .background(Color.White.copy(alpha = 0.045f), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line),
     contentAlignment = Alignment.Center,
   ) {
-    Ico(R.drawable.ic_refresh, Modifier.graphicsLayer { if (checking) rotationZ = 360f * cycle(clock.value, 1f) }, size = 15.dp, tint = p.ink3)
+    if (shown > 0f) Box(Modifier.matchParentSize().clip(shape).drawBehind { wave(clock.value, shown) })
+    Ico(R.drawable.ic_refresh, Modifier.graphicsLayer { if (checking) rotationZ = 360f * cycle(clock.value, 1f) }, tint = p.ink2)
   }
+}
+
+/**
+ * The Update button's wave (style.css .pill.update .wave), in what it's clipped to: two white crests along a 48-wide
+ * tile, each at its own pace (2.4 s, and the other way 1.5 s), rising and falling (over 2.8 s and 2.2 s), the one
+ * further down less faint. With Reduce Motion they stand, and glow (wave-still). `shown`: its fade in and out.
+ */
+private fun DrawScope.wave(t: Float, shown: Float) {
+  val still = Motion.still
+  val u = 1.dp.toPx() // the tile's units (its SVG's px)
+  val tile = 48 * u
+  val glow = if (still) 0.45f + 0.55f * cycle(t, 1.4f, alternate = true) { EaseInOut.transform(it) } else 1f
+  /** One crest: its curve's middle `top` of the way down (moved by `swell`), the tile `along` its width to the left. */
+  fun crest(top: Float, alpha: Float, along: Float, swell: Float) {
+    val y = size.height * top + swell * u
+    var x = -along * tile
+    val path = Path().apply {
+      moveTo(x, y + 6 * u)
+      while (x < size.width) { // M0 6 Q12-2 24 6 T48 6, tile after tile
+        quadraticTo(x + 12 * u, y - 2 * u, x + 24 * u, y + 6 * u)
+        quadraticTo(x + 36 * u, y + 14 * u, x + 48 * u, y + 6 * u)
+        x += tile
+      }
+      lineTo(x, size.height)
+      lineTo(-along * tile, size.height)
+      close()
+    }
+    drawPath(path, Color.White.copy(alpha = alpha * shown * glow))
+  }
+  val ease = { f: Float -> EaseInOut.transform(f) }
+  // ::before: 34% down, 0.13; ::after: 52% down, 0.2, its wave the other way and its swell from the other end
+  crest(0.34f, 0.13f, if (still) 0f else cycle(t, 2.4f), if (still) 0f else -2 + 5 * cycle(t, 2.8f, alternate = true, ease = ease))
+  crest(0.52f, 0.2f, if (still) 0f else 1f - cycle(t, 1.5f), if (still) 0f else 3 - 5 * cycle(t, 2.2f, alternate = true, ease = ease))
 }
 
 /** .row.active::before: 3 wide, from 22% to 78% of the row's height, the phase's colors downward, glowing. */

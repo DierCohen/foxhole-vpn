@@ -1306,8 +1306,9 @@ export class Tui {
             void this.#connectInMode();
             return;
           case "c":
-            // which locations answer on this network, looked at again now
-            void this.#servers.look(this.#list, true);
+            // which locations answer on this network, looked at again now: from the start (servercheck.ts again), the
+            // look under way stopped and what was heard put away
+            void this.#servers.again(this.#list);
             break;
           case "n":
             // what the status line offers: a location that works here (its server blocked), or the relay
@@ -3224,7 +3225,7 @@ export class Tui {
     const last = heads - 1 - start;
     let sep = -1;
     if (last >= 0 && last < body.length - 1) body.splice((sep = last + 1), 0, null);
-    // once their servers are looked at, how many answer here; c looks again
+    // once their servers are looked at, how many answer here; c looks again, from the start
     const sv = this.#servers.summary(this.#list);
     const heard = !sv ? ""
       : sv.checking ? `checking ${sv.done}/${sv.total}…`

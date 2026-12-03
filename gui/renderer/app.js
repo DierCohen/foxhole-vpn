@@ -747,7 +747,8 @@ function fastestLine(c) {
 
 /**
  * The Locations' count, and once their servers are looked at (servercheck.ts), how many answer here; the look's button
- * beside it turns while it runs.
+ * beside it turns, the Update button's wave running through it, while it runs; a click on it then starts it again from
+ * the start (checkServersAgain).
  */
 function locCount(count) {
   const sv = S.servers;
@@ -762,7 +763,6 @@ function locCount(count) {
   const btn = $("#loc-check");
   btn.hidden = !count;
   btn.classList.toggle("checking", !!sv?.checking);
-  btn.disabled = !!sv?.checking;
 }
 
 /** A location's row: a country, "Firefox's pick", or one of their own (fastestRow, relayRow). */
@@ -2914,7 +2914,7 @@ document.addEventListener("click", async (e) => {
     case "c-loc":
       if (S.badges?.locations) void act("badgeClicked", "locations"); // its fifth click, and the badge is gone
       return showSheet("locations");
-    case "loc-check": return locationsClicked(), act("checkServers", true); // the Locations' head: which answer here, looked at again now
+    case "loc-check": return locationsClicked(), act("checkServersAgain"); // the Locations' head: the look under way stopped, and all looked at again from the start
     case "account": if (S.guest) return act("showSignIn"); // signed out: the sign-in screen, as its "?" asks
     // falls through
     case "open-settings": return showSheet("settings");

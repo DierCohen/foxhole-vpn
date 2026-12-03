@@ -120,6 +120,7 @@ export class ServerCheck {
   #heard = new Map<string, Heard>(); // by the server's id
   #looking = new Set<string>();
   #round: Promise<void> | null = null;
+  #stop: AbortController | null = null; // the look under way's: again() and forget() close its knocks' connections
   #gen = 0; // forget(): what a look under way hears is the old network's
   #at = 0; // when the last look ended; 0: none on this network
   #done = 0;
@@ -129,17 +130,18 @@ export class ServerCheck {
   #asked = new Map<string, number>(); // by the server's id, the number of its last knock: of a location's many, the longest unasked go first
   readonly #wake = new Set<() => void>(); // what waits for a look to hear a server answer (quickest)
   readonly #changed: () => void;
-  readonly #knock: (s: Server) => Promise<number | null | undefined>;
+  readonly #knock: (s: Server, signal?: AbortSignal) => Promise<number | null | undefined>;
   readonly #online: () => Promise<boolean>;
 
   /**
-   * `changed`: what of() and summary() say has changed. `knock`: the look at a server (knockServer). `online`: whether
-   * the network reaches the world, when no server answered (a network that's down isn't every server blocked); it can't
-   * be told in global mode, where the VPN in use says it does.
+   * `changed`: what of() and summary() say has changed. `knock`: the look at a server (knockServer); its `signal`, the
+   * look stopped (again, forget): its connection closed at once. `online`: whether the network reaches the world, when
+   * no server answered (a network that's down isn't every server blocked); it can't be told in global mode, where the
+   * VPN in use says it does.
    */
   constructor(
     changed: () => void,
-    knock: (s: Server) => Promise<number | null | undefined> = (s) => knockServer(s),
+    knock: (s: Server, signal?: AbortSignal) => Promise<number | null | undefined> = (s, signal) => knockServer(s, undefined, signal),
     online: () => Promise<boolean> = async () => ((r) => r === "online" || r === null)(await reach()),
   ) {
     this.#changed = changed;
@@ -167,11 +169,33 @@ export class ServerCheck {
       if (own.length < all.length) bridged.push({ own: c.servers.filter((s) => !s.quarantined && !s.via), through: all.filter((s) => s.via) });
     }
     if (!codes.size) return Promise.resolve();
-    const round: Promise<void> = this.#run(ones, many, codes, bridged).finally(() => {
-      if (this.#round === round) this.#round = null;
+    const stop = (this.#stop = new AbortController());
+    const round: Promise<void> = this.#run(ones, many, codes, bridged, stop.signal).finally(() => {
+      if (this.#round === round) (this.#round = null), (this.#stop = null);
       this.#changed();
     });
     return (this.#round = round);
+  }
+
+  /**
+   * The Locations' refresh button: the look under way, if one is, stopped, its knocks' connections closed; all that was
+   * heard of the servers put away (each location "checking…" again, none timed, the head's count from 0), and a look
+   * at every one of them now, from the start, as the first one was. A connect's own knocks (sure) aren't stopped.
+   */
+  again(countries: Country[]): Promise<void> {
+    this.#stop?.abort();
+    this.#round = this.#stop = null;
+    this.#heard.clear();
+    this.#asked.clear(); // a location's many: knocked on in the list's order, as at first, not the last look's
+    this.#looking.clear();
+    this.#at = 0;
+    this.#changed();
+    return this.look(countries, true);
+  }
+
+  /** Till no look is under way: past one stopped for another (again), to that one's end. */
+  async #idle(): Promise<void> {
+    for (let r; (r = this.#round); ) await r;
   }
 
   /**
@@ -184,8 +208,9 @@ export class ServerCheck {
     return servers.map((s, i) => [rank(s), i, s] as const).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(([, , s]) => s);
   }
 
-  async #run(ones: Server[], many: Server[][], codes: Map<string, string>, bridged: { own: Server[]; through: Server[] }[] = []): Promise<void> {
+  async #run(ones: Server[], many: Server[][], codes: Map<string, string>, bridged: { own: Server[]; through: Server[] }[], signal: AbortSignal): Promise<void> {
     const gen = this.#gen;
+    const stale = () => gen !== this.#gen || signal.aborted; // another network (forget), or stopped for a look from the start (again)
     const silent: string[] = []; // not said till a server's answered, or the network's looked at: it may be down
     let answered = false;
     let cantTell = false;
@@ -204,10 +229,10 @@ export class ServerCheck {
     /** A knock on `s`; true when it answered. */
     const one = async (s: Server): Promise<boolean> => {
       this.#asked.set(id(s), ++this.#asks);
-      let ms = await this.#knock(s).catch(() => null);
+      let ms = await this.#knock(s, signal).catch(() => null);
       // one that answered before, silent now: looked at once more before it's said to be blocked (a few packets lost)
-      if (ms === null && gen === this.#gen && this.#heard.get(id(s))?.ok) ms = await this.#knock(s).catch(() => null);
-      if (gen !== this.#gen) return false;
+      if (ms === null && !stale() && this.#heard.get(id(s))?.ok) ms = await this.#knock(s, signal).catch(() => null);
+      if (stale()) return false;
       if (ms === undefined) return (cantTell = true), this.#looking.delete(id(s)), false;
       this.#done++;
       if (ms === null) silent.push(id(s)); // still "checking" meanwhile
@@ -217,7 +242,7 @@ export class ServerCheck {
       if (ms !== null) for (const wake of this.#wake) wake();
       return ms !== null;
     };
-    const going = () => !cantTell && gen === this.#gen;
+    const going = () => !cantTell && !stale();
     const queue = [...ones];
     /** A location's many (in #few's order): knocked on till ENOUGH answer, or SAMPLE are asked; none of those answering, the rest are taken as silent too. */
     const few = async (group: Server[]) => {
@@ -243,7 +268,7 @@ export class ServerCheck {
       }),
       ...groups.map(few),
     ]);
-    if (gen !== this.#gen) return;
+    if (stale()) return;
     for (const s of [...queue, ...groups.flat()]) this.#looking.delete(id(s));
     // can't tell now: as it was, and looked at again on the next ask
     if (cantTell) return void silent.forEach((name) => this.#looking.delete(name));
@@ -251,7 +276,7 @@ export class ServerCheck {
     // first so many all failing, it's the bridge that doesn't answer: the rest aren't asked, and are silent as those
     const across = bridged.filter((b) => !b.own.some((s) => this.#heard.get(id(s))?.ok)).flatMap((b) => b.through);
     if (across.length && (answered || (await this.#online()))) {
-      if (gen !== this.#gen) return;
+      if (stale()) return;
       let ok = 0, asked = 0;
       this.#total += across.length;
       for (const s of across) this.#looking.add(id(s));
@@ -264,14 +289,14 @@ export class ServerCheck {
           }
         }),
       );
-      if (gen !== this.#gen) return;
+      if (stale()) return;
       this.#total -= across.length; // the ones not asked
       for (const s of across) this.#looking.delete(id(s)), this.#heard.get(id(s))?.ok || silent.push(id(s));
       if (cantTell) return void silent.forEach((name) => this.#looking.delete(name));
     }
     if (silent.length) {
       const online = await this.#online();
-      if (gen !== this.#gen) return;
+      if (stale()) return;
       // the network's down: nothing's known of the servers, and they're looked at again on the next ask
       for (const name of silent) said(name, online ? { ok: false } : null);
       if (!online) return;
@@ -341,6 +366,8 @@ export class ServerCheck {
   /** Another network: what was heard was the last one's. */
   forget(): void {
     this.#gen++;
+    this.#stop?.abort(); // its knocks' connections closed: what they'd hear is the old network's
+    this.#stop = null;
     this.#heard.clear();
     this.#asked.clear();
     this.#looking.clear();
@@ -400,7 +427,8 @@ export class ServerCheck {
   async quickest(countries: Country[], but: Country[] = [], signal?: AbortSignal): Promise<Country | null> {
     const known = this.best(countries, ...but);
     if (known) return void this.look(countries), known;
-    const round = this.look(countries, true).catch(() => {}); // none heard: looked at now (or the look under way waited for)
+    // none heard: looked at now (or the look under way waited for, and one from the start that took its place: again)
+    const round = this.look(countries, true).then(() => this.#idle()).catch(() => {});
     return new Promise<Country | null>((resolve, reject) => {
       const done = (c: Country | null) => {
         this.#wake.delete(hear);
@@ -434,6 +462,7 @@ export class ServerCheck {
     if (ms !== null) return this.heard(server, true), { kind: "fine" };
     this.heard(server, false);
     await this.look(countries, true);
+    await this.#idle(); // stopped for a look from the start (again): what that one hears
     if (this.answers(server)) return { kind: "fine" }; // the look heard it after all: a moment's loss
     const now = this.of(country);
     if (!now || now.s === "checking") return null; // the look found the network down, or couldn't tell: nothing's known

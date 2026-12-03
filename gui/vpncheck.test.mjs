@@ -154,9 +154,21 @@ assert.ok(here("DE").ms >= 1, "how quickly");
 assert.deepEqual(here("JP"), { s: "blocked" }, "Japan doesn't");
 c.checkServers(); // the window's list in view again: not looked at again so soon
 assert.equal(c.state().servers.checking, false, "not looked at again so soon");
-c.checkServers(true); // its head's button: at once
-assert.equal(c.state().servers.checking, true, "its button: looked at again at once");
+c.checkServers(true); // a bridge set: at once
+assert.equal(c.state().servers.checking, true, "looked at again at once");
+// its head's button, the look under way: stopped, what was heard put away, and all looked at from the start
+c.checkServersAgain();
+{
+  const { at: was, ...now } = c.state().servers;
+  assert.deepEqual(now, { checking: true, done: 0, total: 2, looked: false, ok: 0, of: 2 }, "its button: the head from 0");
+  assert.equal(was, null, "no last look said");
+}
+assert.deepEqual(here("DE"), { s: "checking" }, "Germany's time put away: checking again");
+assert.deepEqual(here("JP"), { s: "checking" }, "Japan's blocked too");
 assert.ok(await until(() => !c.state().servers.checking));
+assert.equal(c.state().servers.looked, true);
+assert.equal(here("DE")?.s, "ok", "heard anew");
+assert.deepEqual(here("JP"), { s: "blocked" });
 
 // the Locations' sort (controller.js setSort): the quickest here first unless another's picked, kept in settings.json
 const settingsFile = () => JSON.parse(readFileSync(join(process.env.HOME, ".config", "foxhole-vpn", "settings.json"), "utf8"));

@@ -1258,6 +1258,14 @@ export class Controller extends EventEmitter {
   }
 
   /**
+   * The Locations' refresh button: the look under way stopped, what it and the ones before it heard put away, and every
+   * location looked at again from the start (servercheck.ts again).
+   */
+  checkServersAgain() {
+    if (!this.#guest()) void this.#servers.again(this.#countries);
+  }
+
+  /**
    * How the Locations are listed (servercheck.ts LocSort): "speed", the default, the quickest here first (their servers
    * looked at now, unless that's been done in the last 10 minutes); "free" (Firefox's way, free ones first); or "name".
    */

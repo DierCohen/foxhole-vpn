@@ -834,6 +834,10 @@ export class Controller extends EventEmitter {
   async refreshAccounts() {}
   async reloadList() {}
   async checkServers() {}
+  // the Locations' refresh (servercheck.ts again): the look from the start, nothing heard yet
+  async checkServersAgain() {
+    this.#set({ countries: COUNTRIES.map((c) => ({ ...c, here: c.available ? { s: "checking" } : null })), servers: { checking: true, done: 0, total: 33, looked: false, ok: 0, of: 33, at: null } });
+  }
   async setSort(by) {
     this.#set({ settings: { sort: by === "free" || by === "name" ? by : undefined } });
   }

@@ -190,11 +190,13 @@ function addressesOf(host: string, family: number, ms: number): Promise<string[]
  * A server reached through a bridge (bridge.ts): one connection, to the bridge, which opens the server's and says
  * so (its "connect"); the handshake is the server's own through it, as above. One, not ROUTES: each is a request of the
  * Worker's day, and the routes that differ are this network's to the server, which this one doesn't take.
+ * `signal`: stops it (a look stopped: servercheck.ts again), every connection closed, and it fails.
  */
-async function dialServer(server: Upstream, ms: number, local: SocketOpts = {}, timed = false): Promise<Dialled> {
+async function dialServer(server: Upstream, ms: number, local: SocketOpts = {}, timed = false, signal?: AbortSignal): Promise<Dialled> {
   const start = Date.now();
   const { via } = server;
   const addresses = via ? [""] : await addressesOf(server.ip ?? server.at ?? server.hostname, local.family ?? 0, ms);
+  signal?.throwIfAborted();
   return new Promise<Dialled>((resolve, reject) => {
     type Route = { raw: Duplex; up?: tls.TLSSocket; tcp?: number; hello?: number; dead?: boolean; fail?: (err: Error) => void };
     const routes: Route[] = [];
@@ -208,12 +210,15 @@ async function dialServer(server: Upstream, ms: number, local: SocketOpts = {}, 
       settled = true;
       clearTimeout(timer);
       clearTimeout(stall);
+      signal?.removeEventListener("abort", stop);
       for (const r of routes) if (r !== win) (r.up ?? r.raw).destroy();
       if (!win?.up) return reject(err ?? new Error("connection failed"));
       win.up.removeListener("error", win.fail!); // the caller's own, from here on
       resolve({ up: win.up, tcp: win.tcp!, hello: win.hello });
     };
     const timer = setTimeout(() => end(null, new Error("timed out")), Math.max(0, ms - (Date.now() - start)));
+    const stop = () => end(null, new Error("stopped"));
+    signal?.addEventListener("abort", stop, { once: true });
     // a route that failed, its connection or its handshake: the next one's turn; all of them, and it fails as the first said
     let first: Error | undefined;
     const gone = (r: Route, err: Error) => {
@@ -588,22 +593,23 @@ const KNOCK_MS = 8000;
  * filter on the way can take the TCP connection quicker than the server would: guardian.ts dialFirst), and which isn't
  * its certificate's download, slowed by the other looks at once; on the quickest route of those a connect takes. Null
  * when no handshake's done within `ms`, or every route's refused; undefined when that can't be told now (global mode's
- * tun going up or down, or no way around it).
+ * tun going up or down, or no way around it). `signal`: the look's stopped (servercheck.ts again): its connections
+ * closed at once, and null.
  */
-export async function knockServer(server: Upstream, ms = KNOCK_MS): Promise<number | null | undefined> {
+export async function knockServer(server: Upstream, ms = KNOCK_MS, signal?: AbortSignal): Promise<number | null | undefined> {
   let target = server;
   let around: AroundTun = { local: {}, done: async () => {} };
   if (tunUp()) {
     // around the tun by its address, as global mode pins a server's (global.ts addServer): an IPv4 one; its bridge's, through one
     const at = dialled(server);
     const ip = server.ip ?? (net.isIP(at) ? at : await lookup(at, { family: 4 }).then((a) => a.address, () => undefined));
-    if (!ip) return null; // no address: as a connect, it can't be reached
+    if (!ip || signal?.aborted) return null; // no address: as a connect, it can't be reached
     const way = await wayAround(ip).catch(() => null);
     if (!way) return undefined;
     [target, around] = [{ ...server, ip }, way];
   }
   try {
-    const { up, tcp, hello } = await dialServer(target, ms, around.local, true);
+    const { up, tcp, hello } = await dialServer(target, ms, around.local, true, signal);
     up.destroy();
     return Math.max(1, hello ?? tcp); // an older TLS, its keys after the certificate: the connection's own time
   } catch {

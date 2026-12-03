@@ -323,6 +323,15 @@ app.whenReady().then(() => {
     e.preventDefault();
     app.quit();
   });
+  // Windows has neither that nor a quit as it ends a session (no before-quit then): its window's ask holds it the same
+  // way, with whole-system mode on, till the NRPT rule's out, which Windows would keep, with no DNS after it starts again
+  // till its restore task took the rule out (src/global-win32.ts). 20 s at most, then it's Windows' to end
+  win.on("query-session-end", (e) => {
+    if (done || !controller.state().globalOn) return;
+    e.preventDefault();
+    setTimeout(() => app.exit(0), 20_000);
+    app.quit();
+  });
 
   // opened by hand it waits for the user; at login, or a restart it was connected before, it connects. Windows'
   // installer starts an update with --updated alone: the version before left its arguments (updater.js resumed)

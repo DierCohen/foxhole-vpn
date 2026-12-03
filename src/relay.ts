@@ -59,7 +59,11 @@ export function directRoutes(via: string[], run: (argv: string[]) => Promise<boo
 /**
  * The relay process: the DoH forwarder, plus direct routes as above. foxhole sends it new rules
  * ("rules <json>"), a moved uplink ("via <json>") and Shield's settings and lists' folder ("blocker <json>", blocker.ts)
- * on stdin; when stdin ends (foxhole stopped global mode, or is gone) it removes its routes and exits.
+ * on stdin; when stdin ends it removes its routes and exits. Also on stdin, what undoes the session ("guard <json>",
+ * global-darwin.ts macGuardPlan): unless foxhole said "stop" first (it stopped global mode itself), stdin's end means
+ * foxhole's gone (killed, crashed), and a SIGTERM may be the Mac shutting down: the guard's commands run then, or every
+ * lookup would go on to this relay that's going (macOS keeps the DNS setting, a restart too), and the traffic into a
+ * tunnel with no proxy behind it.
  */
 export async function relayMain(o: { dns: DnsForwarderOptions; split: Split; via: string[]; prefix?: string[] }): Promise<void> {
   let split = o.split;
@@ -70,12 +74,26 @@ export async function relayMain(o: { dns: DnsForwarderOptions; split: Split; via
     execFile(cmd, args, { timeout: 5000 }, (err) => r(!err));
   });
   const routes = directRoutes(o.via, run);
-  const quit = () => void routes.clear().finally(() => process.exit(0));
+  let guard: string[][] = [];
+  let stopped = false;
+  let quitting = false;
+  const quit = () => {
+    if (quitting) return;
+    quitting = true;
+    void (async () => {
+      if (!stopped) for (const argv of guard) await run(argv);
+      await routes.clear();
+    })().finally(() => process.exit(0));
+  };
   let rest = "";
   process.stdin.on("data", (d: Buffer) => {
     const lines = (rest + d.toString()).split("\n");
     rest = lines.pop() ?? "";
     for (const line of lines) {
+      if (line === "stop") {
+        stopped = true;
+        continue;
+      }
       const [cmd, json] = [line.slice(0, line.indexOf(" ")), line.slice(line.indexOf(" ") + 1)];
       if (cmd === "rules") {
         split = JSON.parse(json) as Split;
@@ -86,10 +104,11 @@ export async function relayMain(o: { dns: DnsForwarderOptions; split: Split; via
         const b = JSON.parse(json) as Blocker & { dir: string };
         useBlocker(() => b, b.dir); // its lists read again from the user's folder: some may be new
         void run(["killall", "-HUP", "mDNSResponder"]); // answers cached before go
-      }
+      } else if (cmd === "guard") guard = JSON.parse(json) as string[][];
     }
   });
   process.stdin.on("end", quit);
-  process.on("SIGTERM", quit);
+  // SIGHUP: the terminal `foxhole global` ran in, closed (foxhole cleans up then too, the guard's a second go at it)
+  for (const sig of ["SIGTERM", "SIGHUP"] as const) process.on(sig, quit);
   await startDnsForwarder({ ...o.dns, onAnswer: (name, ips) => routes.answer(name, ips) });
 }

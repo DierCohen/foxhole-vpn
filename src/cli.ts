@@ -21,8 +21,10 @@ import { useYoutube } from "./youtube.js";
 import { runGlobal, directPriv, isPrivileged, dialHost, staleCleanupScript, parseDefaultRoute } from "./global.js";
 import { loadSettings, saveSettings, proxyHost, loginFor, type Settings } from "./settings.js";
 import { askBridge, bridgeHost, bridgeKey, bridgeWorker, newBridgeKey, parseBridge, BRIDGE_VERSION } from "./bridge.js";
-import { restoreWindows, serveElevated, HELPER_CMD } from "./global-win32.js";
-import { planMacRestore, parseRouteGet } from "./global-darwin.js";
+import { restoreWindows, serveElevated, uacPriv, HELPER_CMD } from "./global-win32.js";
+import { planMacRestore, parseRouteGet, parseServices, dnsBefore, forgetDnsBack, macDnsServers } from "./global-darwin.js";
+import { UNINSTALL_CMD, winUninstall } from "./helper.js";
+import { strandedDns, quietPriv, putDnsBack } from "./dnsback.js";
 import { freePort } from "./restore.js";
 import { Tui } from "./tui.js";
 import { envLines, caTrusted } from "./catrust.js";
@@ -328,6 +330,42 @@ function handleAuthError(err: unknown): never {
 /** Offline because a killed global session's tun still takes all traffic? Then say how to fix it. */
 function offlineHint(): void {
   if (existsSync("/sys/class/net/foxhole0")) console.error(yellow(`A killed global session's routes are still on, which keeps this computer offline: run  ${bold("foxhole restore")}`));
+}
+
+/**
+ * A whole-system session that never stopped (the computer went off with it on, Foxhole killed) left this computer's DNS
+ * pointing at it, so nothing opens (dnsback.ts): put back where nothing has to be asked for that; else, with `ask` and
+ * someone at this terminal, asked for here, before the TUI takes the screen (as the desktop app asks in its window);
+ * else said how. False while it's still left.
+ */
+async function dnsBack(ask = false): Promise<boolean> {
+  const left = await strandedDns().catch(() => null);
+  if (!left) return true;
+  const priv = await quietPriv().catch(() => null);
+  if (priv && (await putDnsBack(priv).catch(() => false))) {
+    console.error(dim("DNS still pointed at Foxhole, from a whole-system session that didn't end: it's back as it was."));
+    return true;
+  }
+  const why = "This computer's DNS still points at Foxhole, from a whole-system session that didn't end, so nothing opens";
+  if (ask && process.stdin.isTTY && (await askDnsBack(why))) {
+    console.error(green("DNS is back as it was."));
+    return true;
+  }
+  console.error(yellow(`${why}: run  ${bold("foxhole restore")}${process.platform === "win32" ? `  in ${bold("Terminal (Admin)")}` : ""}`));
+  return false;
+}
+
+/** Puts the DNS back with what's asked for in this terminal: Windows' admin prompt, or sudo's password (Touch ID where it takes it), once. */
+async function askDnsBack(why: string): Promise<boolean> {
+  if (process.platform === "win32") {
+    console.error(yellow(`${why}. Putting it back: allow Windows' prompt.`));
+    const priv = await uacPriv().catch((err: Error) => (console.error(red(err.message)), null));
+    return !!priv && (await putDnsBack(priv).catch(() => false));
+  }
+  console.error(yellow(`${why}. Putting it back: sudo asks for your password.`));
+  if (spawnSync("sudo", ["-v"], { stdio: "inherit" }).status !== 0) return false;
+  // then each command with what sudo keeps for a few minutes, so nothing more is asked
+  return putDnsBack({ run: async (argv) => void spawnSync("sudo", ["-n", ...argv], { stdio: "ignore" }) }).catch(() => false);
 }
 
 async function cmdCountries() {
@@ -808,18 +846,19 @@ async function cmdRestore() {
     const root = process.getuid?.() === 0;
     if (!root) console.log(dim("sudo asks for your password: restoring the network needs it."));
     ok = spawnSync(root ? "sh" : "sudo", [...(root ? [] : ["sh"]), "-c", script], { stdio: "inherit" }).status === 0;
+    if (ok && process.platform === "darwin") forgetDnsBack(await macDnsServers()); // the DNS kept from before is back
   }
   console.log(ok ? green("Network restored: Foxhole's routes, DNS and tun2socks are gone.") : red("Network not restored: sudo was refused."));
   console.log(portFree ? green(`Port ${port} is free for the proxy.`) : yellow(`Port ${port} is still taken (above).`));
   if (!ok || !portFree) process.exit(1);
 }
 
-/** macOS: planMacRestore from the routing tables and each network service's DNS, as one shell script. */
+/** macOS: planMacRestore from the routing tables and each network service's DNS (and what it was before), as one shell script. */
 async function macRestoreScript(): Promise<string> {
   const read = (cmd: string, args: string[]) => spawnSync(cmd, args).stdout?.toString() ?? "";
-  const services = read("networksetup", ["-listallnetworkservices"]).split("\n").slice(1).map((l) => l.replace(/^\*/, "").trim()).filter(Boolean);
+  const services = parseServices(read("networksetup", ["-listallnetworkservices"]));
   const dns = Object.fromEntries(services.map((s) => [s, read("networksetup", ["-getdnsservers", s])]));
-  const plan = planMacRestore(read("netstat", ["-rn", "-f", "inet"]), read("netstat", ["-rn", "-f", "inet6"]), parseRouteGet(read("route", ["-n", "get", "default"])), dns);
+  const plan = planMacRestore(read("netstat", ["-rn", "-f", "inet"]), read("netstat", ["-rn", "-f", "inet6"]), parseRouteGet(read("route", ["-n", "get", "default"])), dns, dnsBefore());
   return plan.map((argv) => `${argv.map((a) => `'${a.replace(/'/g, `'\\''`)}'`).join(" ")} 2>/dev/null`).join("; ") + "; true";
 }
 
@@ -882,6 +921,11 @@ async function notice() {
 async function main() {
   // Windows: global mode's helper, started as Administrator through Windows' admin prompt (global-win32.ts's uacPriv)
   if (process.argv[2] === HELPER_CMD) return serveElevated(process.argv[3]);
+  // Windows: Foxhole's uninstaller (gui/build/installer.nsh), for what whole-system mode left and the network helper
+  if (process.argv[2] === UNINSTALL_CMD) {
+    setTimeout(() => process.exit(0), 150_000).unref(); // the uninstaller waits for this: never for good
+    return process.platform === "win32" ? winUninstall() : undefined;
+  }
   if (process.argv[2] === "env") {
     // for a shell to read, at once: no update check
     loadCa(); // the files it names must be there: a missing SSL_CERT_FILE breaks every tool that reads it
@@ -896,6 +940,9 @@ async function main() {
     console.log(versionLines().join("\n"));
     return;
   }
+  // the DNS a whole-system session that never stopped left pointing at it: nothing below works without lookups
+  if (["tui", "up", "proxy", "global"].includes(cmd) && !(await dnsBack(true))) process.exit(1);
+  if (cmd === "status" || cmd === "doctor") await dnsBack();
   if (["tui", "up", "proxy", "global"].includes(cmd)) void refreshHot(), void refreshNews(); // the network's newest fixes (hot.ts) and Foxhole's news (news.ts): a quick command would wait for them
   switch (cmd) {
     // Long-running commands show the update notice themselves.
@@ -944,8 +991,9 @@ async function main() {
   await notice();
 }
 
-main().catch((err) => {
+main().catch(async (err) => {
   console.error(red(`Error: ${(err as Error).message}`));
   offlineHint();
+  if (process.argv[2] !== HELPER_CMD && process.argv[2] !== UNINSTALL_CMD) await dnsBack().catch(() => {}); // a quick command's lookups failed for it, maybe
   process.exit(1);
 });

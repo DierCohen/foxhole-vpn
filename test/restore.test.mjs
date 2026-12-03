@@ -1,7 +1,10 @@
 // foxhole restore: what it removes on macOS, and who holds the proxy's port on each system
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { planMacRestore } from "../dist/global-darwin.js";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { planMacRestore, planMacDnsBack, macGuardPlan, parseServices, parseDnsBefore, dnsBefore, keepDnsBefore, forgetDnsBack } from "../dist/global-darwin.js";
 import { parseWinListen, parseSsPids, isFoxhole, portHolders, freePort } from "../dist/restore.js";
 
 // macOS, a global session killed: its rows (as seen on 2026-11-03), a LAN's own, and another VPN's ::/1
@@ -41,6 +44,61 @@ assert.deepEqual(plan, [
 ]);
 // nothing left behind: only the processes and the DNS cache
 assert.equal(planMacRestore("default 192.168.0.1 UGScg en0\n", "", { gw: "192.168.0.1", dev: "en0" }, { "Wi-Fi": "1.1.1.1" }).length, 3);
+// the DNS a session kept from before it (dns-before.json): back to that, not the network's own
+assert.deepEqual(
+  planMacRestore("", "", null, { "Wi-Fi": "127.0.0.1\n", USB: "127.0.0.1\n" }, { "Wi-Fi": ["192.168.1.1", "fe80::1"] }).filter((a) => a[0] === "networksetup"),
+  [["networksetup", "-setdnsservers", "Wi-Fi", "192.168.1.1", "fe80::1"], ["networksetup", "-setdnsservers", "USB", "Empty"]],
+);
+
+// a session that never stopped, put back as Foxhole starts (dnsback.ts): only the services still on the relay
+assert.deepEqual(planMacDnsBack({ "Wi-Fi": "127.0.0.1\n", Ethernet: "There aren't any DNS Servers set on Ethernet.\n", USB: "1.1.1.1\n" }, { "Wi-Fi": ["9.9.9.9"], Ethernet: ["8.8.8.8"] }), [
+  ["networksetup", "-setdnsservers", "Wi-Fi", "9.9.9.9"],
+  ["killall", "-HUP", "mDNSResponder"],
+]);
+assert.deepEqual(planMacDnsBack({ "Wi-Fi": "1.1.1.1\n" }, { "Wi-Fi": ["9.9.9.9"] }), [], "none on the relay: nothing to run");
+
+// what the relay undoes if Foxhole goes without stopping (relay.ts): the DNS first, then the routes as stop() takes them away
+const pins = [["route", "-n", "delete", "-host", "1.2.3.4"], ["route", "-n", "delete", "-net", "10.0.0.0/8"]];
+const undo = [["route", "-n", "delete", "-net", "0.0.0.0/1"], ["route", "-n", "delete", "-net", "128.0.0.0/1"]];
+assert.deepEqual(macGuardPlan({ service: "Wi-Fi", servers: ["Empty"] }, [...pins, ...undo]), [
+  ["networksetup", "-setdnsservers", "Wi-Fi", "Empty"],
+  ["route", "-n", "delete", "-net", "128.0.0.0/1"],
+  ["route", "-n", "delete", "-net", "0.0.0.0/1"],
+  ["route", "-n", "delete", "-net", "10.0.0.0/8"],
+  ["route", "-n", "delete", "-host", "1.2.3.4"],
+  ["pkill", "-f", "utun12[3]"],
+  ["killall", "-HUP", "mDNSResponder"],
+]);
+assert.deepEqual(undo[0], ["route", "-n", "delete", "-net", "0.0.0.0/1"], "the session's own list is left as it was");
+assert.deepEqual(macGuardPlan(null, []).map((a) => a[0]), ["pkill", "killall"], "no DNS set yet: the rest only");
+
+assert.deepEqual(parseServices("An asterisk (*) denotes that a network service is disabled.\nWi-Fi\n*Thunderbolt Bridge\nUSB 10/100/1000 LAN\n\n"), ["Wi-Fi", "Thunderbolt Bridge", "USB 10/100/1000 LAN"]);
+
+// dns-before.json: only what the network helper takes back (a service, then servers), whatever else is in the file
+assert.deepEqual(parseDnsBefore(JSON.stringify({ "Wi-Fi": ["Empty"], USB: ["192.168.1.1", "fe80::1"], "-x": ["1.1.1.1"], Bad: ["1.1.1.1; id"], None: [], Odd: "1.1.1.1" })), { "Wi-Fi": ["Empty"], USB: ["192.168.1.1", "fe80::1"] });
+assert.deepEqual(parseDnsBefore("not json"), {});
+assert.deepEqual(parseDnsBefore("[1]"), {});
+const home = mkdtempSync(join(tmpdir(), "foxhole-dnsbefore-"));
+const realHome = process.env.HOME;
+process.env.HOME = home;
+const file = join(home, ".config", "foxhole-vpn", "dns-before.json");
+try {
+  assert.deepEqual(dnsBefore(), {}, "none kept");
+  keepDnsBefore("Wi-Fi", ["192.168.1.1"]);
+  keepDnsBefore("USB", ["Empty"]);
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { "Wi-Fi": ["192.168.1.1"], USB: ["Empty"] });
+  forgetDnsBack({ "Wi-Fi": "192.168.1.1\n", USB: "127.0.0.1\n" }); // Wi-Fi's back, USB's still on the relay
+  assert.deepEqual(dnsBefore(), { USB: ["Empty"] });
+  forgetDnsBack({ USB: "" }); // couldn't be read: kept
+  assert.deepEqual(dnsBefore(), { USB: ["Empty"] });
+  keepDnsBefore("USB", null);
+  assert.ok(!existsSync(file), "all back: the file goes");
+  writeFileSync(join(home, ".config", "foxhole-vpn", "dns-before.json"), "{");
+  assert.deepEqual(dnsBefore(), {}, "a broken file counts as none");
+} finally {
+  process.env.HOME = realHome;
+  rmSync(home, { recursive: true });
+}
 
 // Windows' netstat: the listener on 1080 (v4 and v6, one pid), not a connection from it nor port 10800
 assert.deepEqual(parseWinListen(`

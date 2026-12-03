@@ -6,16 +6,21 @@ import { execFile, type spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { lookup } from "node:dns/promises";
 import { connect } from "node:net";
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { PRIVATE_CIDRS, DOH_HOST, isVpnDev, stopProcess, OtherVpnError, runningVpnApps, SPLIT_ROUTES, addressOf, type GlobalSessionOptions, type Rerouter } from "./global.js";
 import { GUARDIAN_HOST, pinGuardian } from "./guardian.js";
 import { currentSplit } from "./split.js";
 import { blockerDir, currentBlocker } from "./blocker.js";
+import { userHome } from "./profile.js";
 
 const exec = promisify(execFile);
 
 export const UTUN = "utun123";
 export const TUN_ADDR = "198.18.0.1";
 const DNS_MARK = "foxhole-dns"; // tags the root DNS relay's command line for pkill
+/** What a session points a network service's DNS at: its relay, on this Mac. macOS keeps it across a restart. */
+export const RELAY_DNS = "127.0.0.1";
 
 export interface MacRoute {
   gw: string | null;
@@ -42,10 +47,11 @@ function fullNet(dest: string): string {
  * What a killed global session may have left (`foxhole restore`), from `netstat -rn -f inet` and `-f inet6`, the
  * uplink `up` and each network service's DNS (`networksetup -getdnsservers`): tun2socks and the DNS relay (the utun's
  * routes go with them), the IPv6 reject routes, the private ranges pinned to the uplink, and DNS still pointed at the
- * dead relay (back to the router's). Only routes exactly as foxhole adds them, never another VPN's ::/1. The host pins
- * (the VPN server, Guardian, direct sites) stay: routes to the real uplink, harmless. Pure.
+ * dead relay (back to what it was before, as `before` keeps it, else the router's). Only routes exactly as foxhole adds
+ * them, never another VPN's ::/1. The host pins (the VPN server, Guardian, direct sites) stay: routes to the real uplink,
+ * harmless. Pure.
  */
-export function planMacRestore(inet: string, inet6: string, up: MacRoute | null, dns: Record<string, string>): string[][] {
+export function planMacRestore(inet: string, inet6: string, up: MacRoute | null, dns: Record<string, string>, before: Record<string, string[]> = {}): string[][] {
   const plan = [
     ["pkill", "-f", `${UTUN.slice(0, -1)}[${UTUN.slice(-1)}]`], // the [3] keeps pkill off its own command line
     ["pkill", "-f", `${DNS_MARK.slice(0, -1)}[${DNS_MARK.slice(-1)}]`],
@@ -61,10 +67,99 @@ export function planMacRestore(inet: string, inet6: string, up: MacRoute | null,
     if ((dest === "::/1" || dest === "8000::/1") && gw === "::1") plan.push(["route", "-n", "delete", "-inet6", "-net", dest]);
   }
   for (const [service, servers] of Object.entries(dns)) {
-    if (servers.trim() === "127.0.0.1") plan.push(["networksetup", "-setdnsservers", service, "Empty"]);
+    if (servers.trim() === RELAY_DNS) plan.push(["networksetup", "-setdnsservers", service, ...(before[service] ?? ["Empty"])]);
   }
   plan.push(["killall", "-HUP", "mDNSResponder"]);
   return plan;
+}
+
+/**
+ * The network services a session left on its relay (`dns`: each one's `networksetup -getdnsservers` now), back to their
+ * servers from before (`before`), else to the network's own, then the DNS cache; nothing when none is. Pure.
+ */
+export function planMacDnsBack(dns: Record<string, string>, before: Record<string, string[]>): string[][] {
+  const left = Object.keys(dns).filter((service) => dns[service].trim() === RELAY_DNS);
+  if (!left.length) return [];
+  return [...left.map((service) => ["networksetup", "-setdnsservers", service, ...(before[service] ?? ["Empty"])]), ["killall", "-HUP", "mDNSResponder"]];
+}
+
+/**
+ * What the DNS relay undoes if Foxhole goes without stopping whole-system mode (killed, crashed, or the Mac shutting down
+ * before it could: relay.ts), as stop() would: the service's DNS back first (`dns`), the session's routes (`undo`, in
+ * the order they went in), then tun2socks, its utun and what's on it going with it, and the DNS cache. Each is a command
+ * the network helper takes (helper.ts), as the relay runs them through it. Pure.
+ */
+export function macGuardPlan(dns: { service: string; servers: string[] } | null, undo: string[][]): string[][] {
+  return [
+    ...(dns ? [["networksetup", "-setdnsservers", dns.service, ...dns.servers]] : []),
+    ...[...undo].reverse(),
+    ["pkill", "-f", `${UTUN.slice(0, -1)}[${UTUN.slice(-1)}]`],
+    ["killall", "-HUP", "mDNSResponder"],
+  ];
+}
+
+/** `networksetup -listallnetworkservices`'s services (a disabled one's * taken off). Pure. */
+export function parseServices(out: string): string[] {
+  return out.split("\n").slice(1).map((l) => l.replace(/^\*/, "").trim()).filter(Boolean);
+}
+
+/** Each network service's DNS servers now, as `networksetup -getdnsservers` says them ("" where it didn't). No root needed. */
+export async function macDnsServers(): Promise<Record<string, string>> {
+  const read = (args: string[]) => exec("networksetup", args).then((r) => r.stdout, () => "");
+  const services = parseServices(await read(["-listallnetworkservices"]));
+  return Object.fromEntries(await Promise.all(services.map(async (s): Promise<[string, string]> => [s, await read(["-getdnsservers", s])])));
+}
+
+// Each network service's DNS servers from before a session pointed them at its relay ("Empty": the network's own), kept
+// in a file till they're back: what a session that never stopped (the Mac went off with it on, Foxhole and its relay
+// killed) is put back to, at Foxhole's next start (dnsback.ts) or by `foxhole restore`, rather than the network's own.
+const beforeFile = () => join(userHome(), ".config", "foxhole-vpn", "dns-before.json");
+
+/** dns-before.json's services, each with servers the network helper takes (helper.ts); anything else is dropped. Pure. */
+export function parseDnsBefore(text: string): Record<string, string[]> {
+  let o: unknown;
+  try {
+    o = JSON.parse(text);
+  } catch {
+    return {};
+  }
+  if (!o || typeof o !== "object" || Array.isArray(o)) return {};
+  const servers = (v: unknown): v is string[] => Array.isArray(v) && v.length > 0 && v.every((s) => typeof s === "string" && /^(Empty|[0-9a-fA-F:.]+)$/.test(s));
+  return Object.fromEntries(Object.entries(o).filter(([service, v]) => service.trim() && !service.startsWith("-") && servers(v)));
+}
+
+/** The services' DNS servers from before their session, as dns-before.json keeps them. */
+export function dnsBefore(): Record<string, string[]> {
+  try {
+    return parseDnsBefore(readFileSync(beforeFile(), "utf8"));
+  } catch {
+    return {}; // none kept
+  }
+}
+
+/** Keeps `service`'s DNS servers from before (null: they're back, forgotten). Best-effort: without them it's the network's own. */
+export function keepDnsBefore(service: string, servers: string[] | null): void {
+  const all = dnsBefore();
+  if (servers) all[service] = servers;
+  else if (service in all) delete all[service];
+  else return;
+  const file = beforeFile();
+  try {
+    if (!Object.keys(all).length) return void rmSync(file, { force: true });
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(`${file}.new`, JSON.stringify(all));
+    renameSync(`${file}.new`, file); // in place of one root wrote (sudo foxhole global): the folder's the user's
+  } catch {
+    /* a home that can't be written */
+  }
+}
+
+/** Forgets the services `dns` (each one's `networksetup -getdnsservers` now) shows off a relay: they're back. */
+export function forgetDnsBack(dns: Record<string, string>): void {
+  for (const service of Object.keys(dnsBefore())) {
+    const now = dns[service]?.trim();
+    if (now && now !== RELAY_DNS) keepDnsBefore(service, null);
+  }
 }
 
 /** Network service name ("Wi-Fi") for a device ("en0"), from `networksetup -listnetworkserviceorder`. Pure. */
@@ -254,6 +349,7 @@ export class DarwinRouting implements Rerouter<MacRoute> {
     }
     // ponytail: UDP isn't rejected (no pf rules), so QUIC waits for its TCP
     // fallback instead of failing fast; add a pf anchor if that's noticeable.
+    this.#guard(); // all of it in: what the relay undoes if Foxhole goes without a stop
     return { serverIp, dns };
   }
 
@@ -331,12 +427,13 @@ export class DarwinRouting implements Rerouter<MacRoute> {
       const service = serviceForDevice((await exec("networksetup", ["-listnetworkserviceorder"])).stdout, up.dev);
       if (!service) throw new Error(`no network service for ${up.dev}`);
       if (service !== this.#dnsService) {
-        await priv.run(["networksetup", "-setdnsservers", this.#dnsService, ...this.#dnsRestore], true);
+        await this.#dnsBack();
         await this.#pointDns(service);
       }
     }
     this.#orig = up;
     this.#relay?.stdin?.write(`via ${JSON.stringify(via(up))}\n`);
+    this.#guard(); // the pins moved
     await priv.run(["killall", "-HUP", "mDNSResponder"], true); // drop answers cached while offline
   }
 
@@ -361,19 +458,44 @@ export class DarwinRouting implements Rerouter<MacRoute> {
     const node = process.versions.electron ? ["env", "ELECTRON_RUN_AS_NODE=1", process.execPath] : [process.execPath];
     const relay = [...node, "--input-type=module", "-e", `import { relayMain } from ${relayJs}; await relayMain(${opts}); // ${DNS_MARK}`];
     this.#relay = priv.relay?.spawn(relay) ?? priv.spawn(relay, true);
+    this.#relay.stdin?.on("error", () => {}); // a relay that's gone: what's written to it goes nowhere, not a crash
     this.#procs.push(this.#relay);
     await waitFor("the DNS relay", () => tcpProbe(53));
     this.blockerChanged(); // on stdin, not in its command line (ps shows that); once sudo has read its password
     await this.#pointDns(service);
   }
 
-  /** Points a network service's DNS at the relay, remembering what to restore. */
+  /**
+   * Points a network service's DNS at the relay, remembering what to restore: in dns-before.json too, as macOS keeps the
+   * setting across a restart, so a session that never stops (the Mac goes off with it on) is put back to it later.
+   */
   async #pointDns(service: string): Promise<void> {
     const { priv } = this.#o;
-    this.#dnsRestore = dnsRestoreArgs((await exec("networksetup", ["-getdnsservers", service])).stdout);
-    await priv.run(["networksetup", "-setdnsservers", service, "127.0.0.1"]);
+    const now = dnsRestoreArgs((await exec("networksetup", ["-getdnsservers", service])).stdout);
+    // still on a relay that's gone (a session that never stopped, not put back yet): what was there before that one. A
+    // 127.0.0.1 none was kept for is the user's own (a resolver of theirs), back to that
+    this.#dnsRestore = now.join(" ") === RELAY_DNS ? (dnsBefore()[service] ?? now) : now;
+    keepDnsBefore(service, this.#dnsRestore); // first: a session killed from here on is put back to it
+    await priv.run(["networksetup", "-setdnsservers", service, RELAY_DNS]);
     this.#dnsService = service;
+    this.#guard();
     await priv.run(["killall", "-HUP", "mDNSResponder"], true); // flush cached answers
+  }
+
+  /** The service's DNS back as it was, forgotten from dns-before.json once it is. */
+  async #dnsBack(): Promise<void> {
+    const service = this.#dnsService;
+    if (!service) return;
+    this.#dnsService = null;
+    await this.#o.priv.run(["networksetup", "-setdnsservers", service, ...this.#dnsRestore]).then(() => keepDnsBefore(service, null), () => {});
+  }
+
+  /** Tells the relay what undoes the session as it stands, if Foxhole goes without stopping it (macGuardPlan, relay.ts). */
+  #guard(): void {
+    const relay = this.#relay;
+    if (!relay || relay.exitCode !== null || relay.signalCode !== null) return;
+    const dns = this.#dnsService ? { service: this.#dnsService, servers: this.#dnsRestore } : null;
+    relay.stdin?.write(`guard ${JSON.stringify(macGuardPlan(dns, [...this.#pinUndo, ...this.#undo]))}\n`);
   }
 
   /** Split tunneling's rules changed: the relay routes by the new ones. */
@@ -390,14 +512,15 @@ export class DarwinRouting implements Rerouter<MacRoute> {
   async stop(): Promise<void> {
     const { priv } = this.#o;
     // Traffic first: the DNS setting and the tun's routes, so everything leaves the tunnel at once
-    if (this.#dnsService) await priv.run(["networksetup", "-setdnsservers", this.#dnsService, ...this.#dnsRestore], true);
+    await this.#dnsBack();
     for (const argv of this.#undo.reverse()) await priv.run(argv, true);
     this.#undo = [];
-    // The relay removes its direct routes as its stdin ends: give it the time to.
+    // The relay removes its direct routes as its stdin ends: give it the time to. "stop" first: this end is the
+    // session's own, so the relay's guard has nothing to undo (relay.ts)
     const relay = this.#relay;
     this.#relay = null;
     if (relay && relay.exitCode === null && relay.signalCode === null) {
-      await new Promise((r) => (relay.once("exit", r), relay.stdin?.end(), setTimeout(r, 10_000)));
+      await new Promise((r) => (relay.once("exit", r), relay.stdin?.end("stop\n"), setTimeout(r, 10_000)));
     }
     for (const argv of this.#pinUndo.reverse()) await priv.run(argv, true);
     this.#pinUndo = [];

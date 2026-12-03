@@ -5,7 +5,7 @@
 // rules block IPv6 and QUIC so apps fall back to IPv4 TCP (what the tunnel carries).
 // Needs Administrator rights: the app's own when it runs elevated, else a helper Windows' admin
 // prompt starts (uacPriv). Nothing here survives a reboot except the NRPT and firewall rules,
-// which `restoreWindows()` removes.
+// which `restoreWindows()` removes, and the restore task, as Windows starts (winRestoreScript).
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { promisify } from "node:util";
 import { lookup } from "node:dns/promises";
@@ -14,7 +14,8 @@ import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import readline from "node:readline";
 import { randomBytes } from "node:crypto";
-import { basename } from "node:path";
+import { readFileSync } from "node:fs";
+import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startDnsForwarder, type DnsForwarder } from "./dns.js";
 import { PRIVATE_CIDRS, DOH_HOST, stopProcess, directPriv, OtherVpnError, runningVpnApps, SPLIT_ROUTES, addressOf, type GlobalSessionOptions, type Priv, type Rerouter } from "./global.js";
@@ -153,6 +154,68 @@ export async function restoreWindows(priv: Priv): Promise<void> {
   for (const argv of planStaleCleanup()) await priv.run(argv, true);
   // A tun2socks left running keeps the adapter and its 0/1 routes alive.
   await priv.run(["taskkill", "/F", "/IM", "tun2socks.exe"], true);
+}
+
+// Counts foxhole's NRPT rules. Reading them may be refused to a user who isn't an administrator: then the registry
+// they're kept in, which any user may read. Single quotes only, as ps() wants.
+const NRPT_COUNT = String.raw`$n = 0; try { $n = @(Get-DnsClientNrptRule -ErrorAction Stop | Where-Object { $_.Comment -eq '${TAG}' }).Count } catch {}; ` +
+  String.raw`if (-not $n) { $n = @(Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Services\Dnscache\Parameters\DnsPolicyConfig' -ErrorAction SilentlyContinue | Get-ItemProperty | Where-Object { $_.Comment -eq '${TAG}' }).Count }; $n`;
+
+/** How many of foxhole's NRPT rules are in: each sends every lookup to a session's forwarder. No Administrator needed. */
+export async function nrptRuleLeft(): Promise<number> {
+  return Number(await psOut(NRPT_COUNT)) || 0;
+}
+
+/** Where the network helper (helper.ts) and the restore task's script live: only administrators may write there. */
+export const WIN_DIR = join(process.env.ProgramFiles ?? "C:\\Program Files", "Foxhole Helper");
+export const RESTORE_TASK = "foxhole-restore";
+export const WIN_RESTORE = join(WIN_DIR, "restore.ps1");
+
+/**
+ * The restore task's script: run as SYSTEM as Windows starts, and as anyone signs in (Fast Startup's "shut down" isn't a
+ * start to the task scheduler). A whole-system session's NRPT rule sends every lookup to its forwarder, on 127.0.0.1:53
+ * in Foxhole itself, and Windows keeps the rule: a computer that went off with the session on, or a Foxhole killed with
+ * no one left to undo it, has no DNS until it goes (seen: "You're offline" from Foxhole too). This takes the rule and
+ * the session's firewall rules away, unless a session's on (its adapter, there from its start to its end, or its
+ * forwarder answering). They're read before that look, so a session coming on meanwhile keeps its own.
+ */
+export const winRestoreScript = () => `# Foxhole's restore: as Windows starts and as anyone signs in, removes what a whole-system session that never stopped left. Nothing else.
+$ErrorActionPreference = 'SilentlyContinue'
+$rules = @(Get-DnsClientNrptRule | Where-Object { $_.Comment -eq '${TAG}' })
+$fw = @(Get-NetFirewallRule -DisplayName '${TAG}')
+if (-not ($rules.Count + $fw.Count)) { exit 0 }
+if (@(Get-NetAdapter -Name '${TUN}' | Where-Object { $_.Status -ne 'Not Present' }).Count) { exit 0 }
+$c = New-Object Net.Sockets.TcpClient
+try { if ($c.ConnectAsync('127.0.0.1', 53).Wait(1000)) { exit 0 } } catch {}
+$c.Dispose()
+$rules | Remove-DnsClientNrptRule -Force
+$fw | Remove-NetFirewallRule
+Clear-DnsClientCache
+`;
+
+/** The elevated PowerShell lines that put the restore task in: single quotes only, as ps() wants. */
+export const winRestoreInstall = (): string[] => {
+  const quote = (s: string) => `'${s.replaceAll("'", "''")}'`;
+  const file = `-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${WIN_RESTORE}"`;
+  return [
+    `$ErrorActionPreference = 'Stop'`,
+    `New-Item -ItemType Directory -Force ${quote(WIN_DIR)} | Out-Null`,
+    `[IO.File]::WriteAllBytes(${quote(WIN_RESTORE)}, [Convert]::FromBase64String('${Buffer.from(winRestoreScript()).toString("base64")}'))`,
+    `$ra = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ${quote(file)}`,
+    `$rt = @((New-ScheduledTaskTrigger -AtStartup), (New-ScheduledTaskTrigger -AtLogOn))`,
+    `$rp = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest`,
+    `$rs = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 5)`,
+    `Register-ScheduledTask -TaskName '${RESTORE_TASK}' -Action $ra -Trigger $rt -Principal $rp -Settings $rs -Force | Out-Null`,
+  ];
+};
+
+/** Whether the restore task's script is in, as this Foxhole has it. */
+export function restoreInstalled(): boolean {
+  try {
+    return readFileSync(WIN_RESTORE, "utf8") === winRestoreScript();
+  } catch {
+    return false;
+  }
 }
 
 // ── Not elevated: Windows' admin prompt (UAC) starts foxhole again as Administrator, as a helper that
@@ -332,6 +395,9 @@ export class WindowsRouting implements Rerouter<WinWatch> {
       throw new OtherVpnError(dev, await runningVpnApps(dev));
     }
     await restoreWindows(priv); // a crashed earlier run must not stack on top of this one
+    // and what this one leaves if it never stops goes as Windows starts again. The network helper's task puts it in
+    // with itself (helper.ts winInstall) and refuses this, quietly; Administrator already, or the admin prompt's helper, put it in here
+    if (!restoreInstalled()) await priv.run(ps(winRestoreInstall().join("; ")), true);
 
     const serverIp = await addressOf(server); // a door's is its own, a bridged one's its bridge's (serverlist.ts)
     server.ip = serverIp;

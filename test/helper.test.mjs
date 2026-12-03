@@ -1,11 +1,12 @@
 // The network helper's root script (helper.ts) run for real by sh, its commands echoed instead of run. No root.
 import assert from "node:assert";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, writeFileSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { WIN_ALLOWED, helperScript, installScript, winInstall, winScript, winScripts } from "../dist/helper.js";
-import { DNS_FLUSH, NRPT_ADD, pinRoute, planStaleCleanup as winStale, ps } from "../dist/global-win32.js";
+import { WIN_ALLOWED, UNINSTALL_CMD, helperScript, installScript, winInstall, winScript, winScripts } from "../dist/helper.js";
+import { DNS_FLUSH, NRPT_ADD, RESTORE_TASK, pinRoute, planStaleCleanup as winStale, ps, winRestoreInstall, winRestoreScript } from "../dist/global-win32.js";
+import { macGuardPlan } from "../dist/global-darwin.js";
 import { directRoutes } from "../dist/relay.js";
 import { useSplit } from "../dist/split.js";
 import { PRIVATE_CIDRS, TELEGRAM_CIDRS, QUIC_REJECT, pinCmd, planDirect, planDirectTeardown, planSetup, planStaleCleanup, planTeardown } from "../dist/global.js";
@@ -107,6 +108,17 @@ for (const argv of [
   assert.ok(!r.stdout.startsWith("RUN"), `ran: ${argv.join(" ")}`);
   assert.notEqual(r.status, 0, `allowed: ${argv.join(" ")}`);
 }
+// what the relay undoes if Foxhole goes without a stop (relay.ts), through the helper as the user's relay runs it: each one's taken
+const sessionUndo = [
+  ["route", "-n", "delete", "-host", "151.101.1.1"], ...PRIVATE_CIDRS.map((c) => ["route", "-n", "delete", "-net", c]),
+  ["route", "-n", "delete", "-net", "0.0.0.0/1"], ["route", "-n", "delete", "-net", "128.0.0.0/1"], ["route", "-n", "delete", "-inet6", "-net", "::/1"], ["route", "-n", "delete", "-inet6", "-net", "8000::/1"],
+];
+for (const dns of [{ service: "Wi-Fi", servers: ["Empty"] }, { service: "USB 10/100/1000 LAN", servers: ["192.168.1.1", "fe80::1"] }, null]) {
+  for (const argv of macGuardPlan(dns, sessionUndo)) {
+    const r = mac(argv);
+    assert.equal(r.stdout, `RUN ${argv.join(" ")}\n`, `the relay's guard: ${argv.join(" ")}: ${r.stderr}`);
+  }
+}
 const macInst = installScript(501, "/Users/me/.cache/foxhole-vpn/tun2socks", "darwin");
 assert.ok(macInst.includes(`echo '#501 ALL=(root) NOPASSWD: ${M}/net' > /etc/sudoers.d/foxhole-501.new`), "macOS: a rule for this uid and script");
 assert.equal(spawnSync("sh", ["-n", "-c", macInst]).status, 0, "macOS: the installer parses");
@@ -138,6 +150,29 @@ const winNet = winScript("foxhole-net-x");
 for (const r of ["'^[A-Za-z0-9./:=_-]+\\z'", "-match '\\s'", "'^socks5://127\\.0\\.0\\.1:\\d+\\z'"]) assert.ok(winNet.includes(r), `in the script as a regex: ${r}`);
 assert.ok(winNet.includes("TokenImpersonationLevel]::Anonymous"), "the app's end of the pipe can't impersonate SYSTEM");
 assert.ok(winFull.length < 32_000, `the install fits a command line: ${winFull.length}`);
+// the restore task goes in with the helper (as Windows starts: what a session that never stopped left), as SYSTEM, at startup and sign-in
+assert.ok(winFull.endsWith(winRestoreInstall().join("; ")), "the helper's install puts the restore task in");
+const restoreInst = winRestoreInstall().join("; ");
+const b64 = restoreInst.match(/FromBase64String\('([^']+)'\)/)[1];
+assert.equal(Buffer.from(b64, "base64").toString(), winRestoreScript(), "the restore task's script, as written");
+for (const part of ["-AtStartup", "-AtLogOn", "-UserId 'SYSTEM'", `-TaskName '${RESTORE_TASK}'`, "-ExecutionTimeLimit (New-TimeSpan -Minutes 5)"]) assert.ok(restoreInst.includes(part), `the restore task: ${part}`);
+// its script: foxhole's rules read first, then whether a session's on (its adapter, its forwarder), then only those removed
+const rs = winRestoreScript();
+const at = (s) => (assert.ok(rs.includes(s), `in the restore script: ${s}`), rs.indexOf(s));
+assert.ok(at("Get-DnsClientNrptRule | Where-Object { $_.Comment -eq 'foxhole-vpn' }") < at("Get-NetFirewallRule -DisplayName 'foxhole-vpn'"));
+assert.ok(at("Get-NetFirewallRule -DisplayName 'foxhole-vpn'") < at("Get-NetAdapter -Name 'foxhole0'"));
+assert.ok(at("Get-NetAdapter -Name 'foxhole0'") < at("ConnectAsync('127.0.0.1', 53)"));
+assert.ok(at("ConnectAsync('127.0.0.1', 53)") < at("$rules | Remove-DnsClientNrptRule -Force") && at("$rules | Remove-DnsClientNrptRule -Force") < at("$fw | Remove-NetFirewallRule"));
+assert.ok(!/Remove-DnsClientNrptRule|Remove-NetFirewallRule/.test(rs.slice(0, rs.indexOf("$rules | Remove"))), "nothing's removed before the looks");
+// the helper's uninstall: its own task; the restore task and the folder only once no user's helper is left
+assert.ok(winScript("foxhole-net-x").includes("version 2:"), "the Windows helper's version went up: the next whole-system mode puts the new one in");
+assert.ok(winNet.includes("Unregister-ScheduledTask -TaskName 'foxhole-net-x'"), "uninstall: this user's task");
+const lastOne = winNet.slice(winNet.indexOf("if (-not @(Get-ScheduledTask -TaskName 'foxhole-net-*'"));
+assert.ok(lastOne.indexOf(`Unregister-ScheduledTask -TaskName '${RESTORE_TASK}'`) > 0 && lastOne.indexOf("Remove-Item -Recurse -Force $PSScriptRoot") > 0, "uninstall: the restore task and the folder, the last one's");
+// Foxhole's uninstaller runs the uninstall's command, but not for an update
+const nsh = readFileSync(new URL("../gui/build/installer.nsh", import.meta.url), "utf8");
+assert.ok(nsh.includes(`\\resources\\app\\dist\\cli.js" ${UNINSTALL_CMD}'`), "installer.nsh runs the uninstall's command");
+assert.ok(/\$\{ifNot\} \$\{isUpdated\}[\s\S]*nsExec::Exec[\s\S]*\$\{endIf\}/.test(nsh), "not for an update");
 
 rmSync(dir, { recursive: true });
 console.log("ok - network helper");

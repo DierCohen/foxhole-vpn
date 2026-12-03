@@ -25,6 +25,7 @@ import { STEPS, KEY_PLACEHOLDER, relayTemplate, highlightJs, deploymentId, keyOk
 import { BRIDGE_STEPS, BRIDGE_PLACEHOLDER, bridgeFromAddress, bridgeTemplate } from "./dist/bridgesetup.js";
 import { network, publicIp, lanIp, firewallHint } from "./dist/netinfo.js";
 import { helperFor, helperInstalled, helperReady } from "./dist/helper.js";
+import { strandedDns, quietPriv, putDnsBack } from "./dist/dnsback.js";
 import { loadSettings, saveSettings, proxyHost, validPort, loginFor, telegramLink, onJoin, ruleable, withNetRule, withHidden, bridgesOf, bridgesPatch, relaysOf, relaysPatch } from "./dist/settings.js";
 import { startTokenReceiver, loadSavedToken, saveToken, forgetToken, tokenProblem } from "./dist/tokenserver.js";
 import { startProxy, onProxyWarning, onServerTrouble, checkSite, checkVpn, VpnCheckError, netState, onNetState, reach, watchReach, NET_CUT } from "./dist/proxy.js";
@@ -171,7 +172,7 @@ export class Controller extends EventEmitter {
   #netPaused = null; // the location a network's rule paused (Settings → On this network), connected again on leaving it
   #ip; // undefined: checking
   #netSeq = 0; // drops answers from an older check
-  #pw = null; // the administrator password popup: { error, checking, for: global | trust | untrust }
+  #pw = null; // the administrator password popup: { error, checking, for: global | router | trust | untrust | dns }
   #trustAsk = false; // the window asks to trust foxhole's certificate: "relay" (relay mode) or "youtube" (Shield's YouTube switch)
   #trustFor = "relay"; // what the last ask was for: what trusting it does, said once it's done
   #caOk; // whether this computer trusts it; undefined: not checked yet
@@ -272,6 +273,10 @@ export class Controller extends EventEmitter {
 
   /** connect: to the last location, on a start at login or a restart (opened by hand, it waits for the user); global: going on to whole-system mode. */
   async start({ connect = false, global = false } = {}) {
+    // the DNS a whole-system session that never stopped left pointing at it: all below needs lookups, so a moment for it
+    // first (one that has to ask goes on meanwhile)
+    const dnsBack = this.#dnsBack().catch((err) => log(`DNS: ${err.message}`));
+    await Promise.race([dnsBack, new Promise((r) => setTimeout(r, 5000).unref())]);
     useRelay(this.#relay()); // where vpn.mozilla.org is blocked, relay Guardian's control calls (httprelay.ts)
     useBridge(bridgesOf(this.#settings)); // the locations this network blocks, through the user's bridges (bridge.ts)
     void this.#askBridge(); // whether their Workers are older ones, to update
@@ -1793,6 +1798,46 @@ export class Controller extends EventEmitter {
     return (this.#tun2socksPath ??= await ensureTun2socks({ proxy: this.via(), say: (msg) => this.#say("info", msg) }));
   }
 
+  /**
+   * The system's DNS, left pointing at a whole-system session that never stopped (the computer went off with it on,
+   * Foxhole killed), so nothing opens (dnsback.ts), put back as Foxhole starts: without asking where nothing has to be
+   * asked for (Administrator or root, the network helper), else through Windows' admin prompt or the administrator's
+   * Touch ID or password, said why first. Not with #sudoFor: what waits on the fingerprint must not hold a connect at login.
+   */
+  async #dnsBack() {
+    if (this.#android || !(await strandedDns().catch(() => null))) return;
+    log("DNS: still pointing at Foxhole, from a whole-system session that didn't end");
+    const quiet = await quietPriv().catch(() => null);
+    if (quiet) return this.#putDnsBack(quiet);
+    // a moment first: what may be putting it back already (Windows' restore task as someone signs in, the relay of a
+    // Foxhole killed just now) spares the ask
+    await new Promise((r) => setTimeout(r, 3000));
+    if (!(await strandedDns().catch(() => null))) return void this.#netWatch?.now();
+    if (process.platform === "win32") {
+      this.#say("warn", "Your DNS still points at Foxhole from a whole-system session that didn't end, so nothing opens: allow Windows' prompt to put it back");
+      const priv = await adminPriv(true).catch((err) => (this.#say("error", `DNS not put back: ${err.message}. Foxhole asks again as it starts next`), null));
+      return priv && this.#putDnsBack(priv);
+    }
+    let note = null;
+    if (sudoUsesTouchId()) {
+      this.#say("warn", "confirm with Touch ID to put your DNS back…");
+      if (await touchIdSudo()) return this.#putDnsBack(sudoPriv(""));
+      this.#message = null;
+      note = "No Touch ID: type your password instead."; // cancelled, or no sensor (lid closed)
+    }
+    if (this.#pw) return; // a popup up for something else: the next start asks
+    this.#pw = { error: note, checking: false, for: "dns" };
+    this.#changed();
+  }
+
+  /** Puts the DNS back through `priv`; then what waits for the network looks again at once. */
+  async #putDnsBack(priv) {
+    const ok = await putDnsBack(priv).catch((err) => (log(`DNS: ${err.message}`), false));
+    if (ok) this.#say("ok", "Your DNS is back as it was: a whole-system session that didn't end had left it pointing at Foxhole");
+    else this.#say("error", "DNS not put back. Foxhole asks again as it starts next");
+    void this.#netWatch?.now();
+  }
+
   cancelPassword() {
     if (this.#pw?.checking) return;
     this.#pw = null;
@@ -1812,6 +1857,7 @@ export class Controller extends EventEmitter {
     this.#pw = null;
     if (what === "global") void this.#enableGlobal(password);
     else if (what === "router") void this.#allowRouter(password);
+    else if (what === "dns") void this.#putDnsBack(sudoPriv(password));
     else void this.#trust(what === "trust", sudoPriv(password));
   }
 

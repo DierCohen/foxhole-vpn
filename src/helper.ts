@@ -12,20 +12,20 @@
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { PRIVATE_CIDRS, TELEGRAM_CIDRS, sudoPriv, type Priv } from "./global.js";
-import { DNS_FLUSH, NRPT_ADD, isWindowsAdmin, planStaleCleanup, ps, taskExists, taskPriv, uacPriv, windowsSid } from "./global-win32.js";
+import { PRIVATE_CIDRS, TELEGRAM_CIDRS, directPriv, sudoPriv, type Priv } from "./global.js";
+import { DNS_FLUSH, NRPT_ADD, RESTORE_TASK, WIN_DIR, WIN_RESTORE, isWindowsAdmin, nrptRuleLeft, planStaleCleanup, ps, restoreInstalled, taskExists, taskPriv, uacPriv, windowsSid, winRestoreInstall } from "./global-win32.js";
+import { answers } from "./restore.js";
 import { log, logStream } from "./log.js";
 
 // macOS: /usr/local can be the user's own there (Homebrew), and a folder in a user's folder could be swapped
 const dirOf = (platform: string) => (platform === "darwin" ? "/Library/PrivilegedHelperTools/foxhole" : "/usr/local/libexec/foxhole");
 const NET = `${dirOf(process.platform)}/net`;
 const T2S = `${dirOf(process.platform)}/tun2socks`;
-const WIN_DIR = join(process.env.ProgramFiles ?? "C:\\Program Files", "Foxhole Helper"); // only administrators may write there
 const WIN_NET = join(WIN_DIR, "net.ps1");
 const WIN_T2S = join(WIN_DIR, "tun2socks.exe");
 const IS_WIN = process.platform === "win32";
 // Each system's script's version, raised when it changes: the next whole-system mode there asks once, to put the new one in
-const VERSIONS: Record<string, string> = { linux: "2", darwin: "3", win32: "1" };
+const VERSIONS: Record<string, string> = { linux: "2", darwin: "3", win32: "2" };
 const VERSION = VERSIONS[process.platform] ?? "1";
 const SUPPORTED = process.platform === "linux" || process.platform === "darwin"; // with sudo
 
@@ -250,7 +250,8 @@ export const helperReady = async (): Promise<boolean> =>
 // ── Windows: PowerShell is the one runtime here that only administrators can change, so it runs the helper. The app's
 // end is pipePriv (global-win32.ts), the same messages as the admin prompt's helper, but only the commands below.
 
-const taskName = (sid: string) => `foxhole-net-${sid}`;
+/** The network helper's scheduled task for the user `sid`: its pipe's name too. */
+export const taskName = (sid: string) => `foxhole-net-${sid}`;
 const IP = String.raw`(\d{1,3}\.){3}\d{1,3}`;
 const PRIVATE = PRIVATE_CIDRS.map((c) => c.replaceAll(".", String.raw`\.`)).join("|");
 const HALVES = String.raw`(0\.0\.0\.0/1|128\.0\.0\.0/1)`;
@@ -268,6 +269,14 @@ export const WIN_ALLOWED = [
 ];
 const plain = (s: string) => `'${s.replaceAll("'", "''")}'`;
 const stale = planStaleCleanup();
+/**
+ * PowerShell taking the user's helper task out, and once no user's helper is left, the restore task its sessions put
+ * in (global-win32.ts) and the folder (`dir`, a PowerShell expression) they're both in.
+ */
+const winRemove = (task: string, dir: string) =>
+  `Unregister-ScheduledTask -TaskName ${plain(task)} -Confirm:$false -ErrorAction SilentlyContinue; ` +
+  `if (-not @(Get-ScheduledTask -TaskName 'foxhole-net-*' -ErrorAction SilentlyContinue).Count) { ` +
+  `Unregister-ScheduledTask -TaskName '${RESTORE_TASK}' -Confirm:$false -ErrorAction SilentlyContinue; Remove-Item -Recurse -Force ${dir} -ErrorAction SilentlyContinue }`;
 /** The PowerShell lines a session runs through ps(), whole. */
 export const winScripts = () => [stale[0].at(-1)!, NRPT_ADD, DNS_FLUSH];
 
@@ -318,8 +327,7 @@ function Handle($m) {
   if ($m.run) {
     $a = [string[]]$m.run
     if ($a.Count -eq 1 -and $a[0] -ceq 'uninstall') {
-      Unregister-ScheduledTask -TaskName '${task}' -Confirm:$false
-      Remove-Item -Recurse -Force $PSScriptRoot
+      ${winRemove(task, "$PSScriptRoot")}
       Send @{ id = $id }
       exit 0
     }
@@ -381,6 +389,7 @@ export const winInstall = (sid: string, tun2socks: string) => {
     `$c = New-Object -ComObject Schedule.Service; $c.Connect()`,
     `$t = $c.GetFolder('\').GetTask(${plain(task)})`,
     `$sd = $t.GetSecurityDescriptor(4); if ($sd -notmatch '${sid}') { $t.SetSecurityDescriptor($sd + '(A;;GRGX;;;${sid})', 0) }`,
+    ...winRestoreInstall(), // a session that never stops (the computer went off with it on) is undone as Windows starts
   ].join("; ");
 };
 
@@ -389,7 +398,7 @@ async function winHelper(tun2socks: () => Promise<string>): Promise<{ priv: Priv
   if (await isWindowsAdmin()) return null; // nothing to ask, so nothing to spare
   const sid = await windowsSid();
   const task = taskName(sid);
-  if (helperInstalled() && readFileSync(WIN_NET, "utf8").includes(`version ${VERSIONS.win32}:`) && (await taskExists(task))) {
+  if (helperInstalled() && readFileSync(WIN_NET, "utf8").includes(`version ${VERSIONS.win32}:`) && restoreInstalled() && (await taskExists(task))) {
     try {
       return { priv: await taskPriv(task), tun2socksPath: WIN_T2S };
     } catch (err) {
@@ -408,6 +417,46 @@ async function winHelper(tun2socks: () => Promise<string>): Promise<{ priv: Priv
     log(`network helper: not set up: ${(err as Error).message.slice(-300)}`);
     return { priv: elevated, tun2socksPath: path }; // the prompt's been answered: this session goes on with it
   }
+}
+
+/** The hidden command Foxhole's Windows uninstaller runs (gui/build/installer.nsh): winUninstall. */
+export const UNINSTALL_CMD = "uninstall-cleanup";
+
+/**
+ * Foxhole's being uninstalled (Windows: its uninstaller runs this, but not for an update). What a whole-system session
+ * that never stopped left goes (its DNS rule above all: no DNS while it's in), and this user's network helper, with the
+ * restore task and their folder once no other user's helper is left. Through the helper's own task where it's in (no
+ * prompt), else Windows' admin prompt, and that only when there's something of it to remove.
+ */
+export async function winUninstall(): Promise<void> {
+  const task = taskName(await windowsSid());
+  // a session's forwarder answers: its rules are its own (a `foxhole global` running on)
+  const cleanup = (await answers(53)) ? [] : planStaleCleanup();
+  const elevated = [...cleanup, ps(winRemove(task, plain(WIN_DIR)))];
+  if (await isWindowsAdmin()) {
+    for (const argv of elevated) await directPriv().run(argv, true);
+    return;
+  }
+  const mine = await taskExists(task);
+  if (mine) {
+    try {
+      const priv = await taskPriv(task);
+      for (const argv of cleanup) await priv.run(argv, true);
+      await priv.run(["uninstall"], true); // the helper's own command
+      return void priv.close?.();
+    } catch (err) {
+      log(`uninstall: the network helper didn't start: ${(err as Error).message}`);
+    }
+  }
+  // the prompt only for something to remove: the DNS rule, a helper task that wouldn't start, or the restore task that
+  // an Administrator's sessions put in alone, with no user's helper
+  const stale = cleanup.length > 0 && (await nrptRuleLeft().catch(() => 0)) > 0;
+  if (!stale && !mine && !(existsSync(WIN_RESTORE) && !existsSync(WIN_NET))) return;
+  const priv = await uacPriv().catch(() => null);
+  if (!priv) return;
+  for (const argv of elevated) await priv.run(argv, true);
+  priv.close?.();
+  await new Promise((r) => setTimeout(r, 1500)); // the helper is this Foxhole too: gone before the uninstaller removes it
 }
 
 /** Puts the helper in through `root`, a root shell's runner; true once sudo runs it with no password. */

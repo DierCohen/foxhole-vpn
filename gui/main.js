@@ -15,6 +15,7 @@ import { PhoneApk } from "./phoneapk.js";
 import { AUTOSTART_FLAG, loginItem } from "./autostart.js";
 import { appMenu } from "./appmenu.js";
 import { takeOver } from "./takeover.js";
+import { clearDeadMounts } from "./appimage.js";
 import { REPO_URL } from "./dist/ui.js";
 import { FULL_DISK_ACCESS } from "./dist/profile.js";
 import { useFastlyFallback } from "./dist/dns.js";
@@ -160,6 +161,7 @@ app.on("activate", show); // macOS: a click on the Dock icon
 app.whenReady().then(() => {
   nativeTheme.themeSource = "dark"; // the window frame and scrollbars on Windows and Linux
   if (autostart?.on()) autostart.set(true); // a moved AppImage or app: at its new path from now on
+  void clearDeadMounts(); // Linux: the AppImage mounts a killed Foxhole left dead in /tmp (appimage.js)
   win = new BrowserWindow({
     width: 1120,
     height: 740,

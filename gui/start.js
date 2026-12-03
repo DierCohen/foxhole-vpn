@@ -5,6 +5,7 @@
 import { app } from "electron";
 import { join } from "node:path";
 import { openSignIn, signInWords } from "./signinwindow.js";
+import { keepMountToSelf } from "./appimage.js";
 import { loadSettings } from "./dist/settings.js";
 import { motionView, systemWas } from "./dist/motion.js";
 import { useFastlyFallback } from "./dist/dns.js";
@@ -13,6 +14,9 @@ import { loadRelay } from "./dist/httprelay.js";
 import "./renderer/fa.js"; // foxholeWords, for the window's words
 import "./renderer/ru.js";
 
+// from an AppImage: its mount stays this process's own, not passed on to what it starts (appimage.js); first, before
+// anything's started
+keepMountToSelf();
 if (!process.argv.includes("--sign-in")) await import("./main.js");
 else {
   app.setPath("userData", join(app.getPath("temp"), "foxhole-sign-in"));

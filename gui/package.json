@@ -1,6 +1,7 @@
 {
   "name": "foxhole-desktop",
   "productName": "Foxhole",
+  "desktopName": "foxhole-desktop.desktop",
   "version": "2.0.0",
   "description": "Foxhole VPN's desktop app: Firefox's free VPN for your whole system (unofficial)",
   "homepage": "https://github.com/Diercohen/foxhole-vpn#readme",
@@ -37,6 +38,8 @@
     "linux": {
       "target": ["deb", "AppImage"],
       "category": "Network",
+      "icon": "build/linux-icons",
+      "synopsis": "Firefox's free VPN for your whole system (unofficial)",
       "maintainer": "Dier Cohen <Diercohen@users.noreply.github.com>"
     }
   }

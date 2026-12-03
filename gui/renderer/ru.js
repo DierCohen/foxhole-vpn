@@ -979,6 +979,7 @@ globalThis.RU = {
   "International internet cut off · connects by itself once it's back": "Международный интернет отключён · подключится сам, когда он вернётся",
   "Offline · connects by itself once you're back online": "Нет интернета · подключится сам, когда он появится",
   "Connect anyway": "Всё равно подключить",
+  "See logs": "Открыть журнал",
   "back online · connected through your relay again": "интернет вернулся · снова подключено через ваш ретранслятор",
   "back online · connected to {} again": "интернет вернулся · снова подключено: {}",
   "connecting…": "подключение…",

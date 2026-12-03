@@ -536,6 +536,7 @@
       <button class="btn" type="button" id="blocked-later">Not now</button>
       <button class="btn primary" type="button" id="blocked-setup"><svg class="i"><use href="#i-spark"/></svg><span>Set up a relay</span></button>
     </div>
+    <button class="link fine" type="button" data-logs>See logs</button>
   </div>
 </div>
 
@@ -653,10 +654,13 @@
       <button class="btn primary" type="button" id="relaytest-ok">Done</button>
       <button class="btn" type="button" id="relaytest-update"><svg class="i"><use href="#i-spark"/></svg>Update the script</button>
     </div>
+    <button class="link fine" type="button" id="relaytest-logs" data-logs hidden>See logs</button>
   </div>
 </div>
 
-<!-- Connect with no internet (controller.js #wait): said so, and it connects by itself once the internet's back (app.js renderOffline) -->
+<!-- Connect with no internet (controller.js #wait): said so, and it connects by itself once the internet's back (app.js renderOffline).
+     Its See logs (and the other dialogs'): the Logs over it, what the look at the network found (proxy.ts reach), the wait
+     going on (app.js showSheet) -->
 <div class="modal backdrop" id="offline-modal" role="alertdialog" aria-modal="true" aria-labelledby="offline-title" aria-describedby="offline-why">
   <div class="box glass">
     <div class="lock-orb"><svg class="i"><use href="#i-wifi-off"/></svg></div>
@@ -673,7 +677,7 @@
       <p id="offline-ways-line"></p>
       <button class="btn" type="button" id="offline-ways"><span>Connect through Relay &amp; Bridge</span></button>
     </div>
-    <span class="link fine" id="offline-anyway">Connect anyway</span>
+    <div class="links"><span class="link fine" id="offline-anyway">Connect anyway</span><button class="link fine" type="button" data-logs>See logs</button></div>
   </div>
 </div>
 
@@ -818,7 +822,7 @@
       <button class="btn" type="button" id="manual-show">Show in folder</button>
       <button class="btn primary" type="button" id="manual-install">Quit & install</button>
     </div>
-    <span class="link fine" id="manual-later">Later</span>
+    <div class="links"><span class="link fine" id="manual-later">Later</span><button class="link fine" type="button" data-logs>See logs</button></div>
   </div>
 </div>
 

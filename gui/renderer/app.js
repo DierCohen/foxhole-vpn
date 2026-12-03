@@ -1065,6 +1065,7 @@ function renderRelayTest() {
     // an old script: its update's the way on (a check again would find it as old)
     $("#relaytest-again").hidden = !r.tone || r.tone === "ok" || r.old;
     $("#relaytest-update").hidden = !r.old;
+    $("#relaytest-logs").hidden = !r.tone || r.tone === "ok"; // it didn't work, or not well: what the test found, logged
     const update = r.old;
     $("#relaytest-update").classList.toggle("primary", update);
     $("#relaytest-ok").classList.toggle("primary", !update);
@@ -2317,6 +2318,8 @@ async function wifiAsk(btn) {
 // ── Sheets ─────────────────────────────────────────────────────────────────────────────────
 
 let openSheet = null;
+let logsFrom = null; // the dialog's See logs that opened the Logs over it (style.css body[data-logs-over]): back to it as they close
+let logsOverTimer = 0;
 
 /** Settings' switch, as the system has it: read each time the sheet opens, as it can be changed there too. Null: this copy can't (main.js). */
 function drawAutostart(on) {
@@ -2326,10 +2329,16 @@ function drawAutostart(on) {
   $("#autostart-hint").textContent = t`Foxhole opens in the ${fh.platform === "darwin" ? t`menu bar` : t`tray`} and connects to your last location.`;
 }
 
-// .locations: a sheet in a narrow window (style.css), the side panel elsewhere
-function showSheet(name, line) {
+// .locations: a sheet in a narrow window (style.css), the side panel elsewhere. The Logs `from` a dialog's See logs: over
+// it, which waits under them (the offline dialog's wait goes on), out of the keyboard's way till they close
+function showSheet(name, line, from) {
   for (const el of document.querySelectorAll(".sheet, .locations")) el.classList.toggle("on", el.id === `sheet-${name}`);
   openSheet = name;
+  clearTimeout(logsOverTimer);
+  logsUnder(false);
+  logsFrom = name === "logs" && from ? from : null;
+  document.body.toggleAttribute("data-logs-over", !!logsFrom);
+  if (logsFrom) logsUnder(true), $("#sheet-logs [data-close]").focus({ preventScroll: true });
   $("#scrim").classList.add("on");
   if (name === "settings") act("openSettings");
   if (name === "settings") void act("autostart").then(drawAutostart);
@@ -2344,6 +2353,19 @@ function closeSheet() {
   for (const el of document.querySelectorAll(".sheet, .locations")) el.classList.remove("on");
   openSheet = null;
   if (!S?.pw) $("#scrim").classList.remove("on");
+  const from = logsFrom;
+  if (!from) return;
+  // over the dialog till they've slid out (style.css .sheet), then back under it; the keyboard back on its See logs
+  logsUnder(false);
+  logsFrom = null;
+  logsOverTimer = setTimeout(() => document.body.removeAttribute("data-logs-over"), 700);
+  if (from.closest(".modal.on")) from.focus({ preventScroll: true });
+}
+
+/** The dialog the Logs were opened over: out of the keyboard's and screen readers' way while they're over it. */
+function logsUnder(on) {
+  const modal = logsFrom?.closest(".modal");
+  if (modal) modal.inert = on;
 }
 
 // ── An update to install by hand ───────────────────────────────────────────────────────────
@@ -2780,6 +2802,7 @@ document.addEventListener("click", async (e) => {
     return act("useAccount", row.dataset.use);
   }
   if (!btn || !S) return;
+  if (btn.hasAttribute("data-logs")) return showSheet("logs", undefined, btn); // a dialog's See logs: over it
   if (btn.dataset.lang) return setLang(btn.dataset.lang);
   if (btn.dataset.act === "addAccount") $("#add-modal").classList.remove("on");
   if (btn.hasAttribute("data-from")) return $("#add-modal").classList.remove("on"), tvModal(true); // Sign in from another device
@@ -3474,6 +3497,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && viaOpen) return void (viaMenu(false), $(".relay-row .via-pick")?.focus());
   if (e.key === "Escape") {
     if (S?.pw) return void act("cancelPassword");
+    if (logsFrom) return closeSheet(); // the Logs over a dialog: back to it, which stays as it was (the offline one waiting on)
     if (S?.trustAsk) return void act("dismissTrust");
     if (S?.offline) return void act("cancelOffline");
     if ($("#wizard").classList.contains("on")) return closeWizard();

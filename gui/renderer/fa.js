@@ -980,6 +980,7 @@ globalThis.FA = {
   "International internet cut off · connects by itself once it's back": "اینترنت بین الملل قطع است · با برگشتن آن خودش وصل می شود",
   "Offline · connects by itself once you're back online": "اینترنت قطع است · با وصل شدن اینترنت خودش وصل می شود",
   "Connect anyway": "با این حال وصل شوید",
+  "See logs": "گزارشها را ببینید",
   "back online · connected through your relay again": "اینترنت برگشت · دوباره از طریق رلهٔ شما وصل شد",
   "back online · connected to {} again": "اینترنت برگشت · دوباره به {} وصل شد",
   "connecting…": "در حال اتصال…",

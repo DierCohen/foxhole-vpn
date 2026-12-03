@@ -13,6 +13,7 @@ import { createBadge } from "./badge.js";
 import { Updater, afterExit } from "./updater.js";
 import { PhoneApk } from "./phoneapk.js";
 import { AUTOSTART_FLAG, loginItem } from "./autostart.js";
+import { appMenu } from "./appmenu.js";
 import { REPO_URL } from "./dist/ui.js";
 import { FULL_DISK_ACCESS } from "./dist/profile.js";
 import { useFastlyFallback } from "./dist/dns.js";
@@ -86,6 +87,10 @@ function autostartItem() {
   return loginItem(process.env.APPIMAGE ?? process.execPath, { electron: app, args: process.argv.filter((a) => a === "--no-sandbox") });
 }
 const autostart = autostartItem();
+// Linux: an AppImage puts Foxhole in the apps menu, started as it was; the system's own copy (the .deb) takes that out (appmenu.js)
+if (app.isPackaged && process.platform === "linux") {
+  appMenu({ appImage: process.env.APPIMAGE ?? null, appDir: process.env.APPDIR ?? null, args: process.argv.filter((a) => a === "--no-sandbox"), state: join(app.getPath("userData"), "app-menu.json") });
+}
 const startHidden = process.argv.includes(AUTOSTART_FLAG);
 // a restart (an update, Full Disk Access) is one the user asked for: with the window
 const restartArgs = () => process.argv.slice(1).filter((a) => a !== AUTOSTART_FLAG && a !== "--whole-system" && a !== "--reconnect" && a !== "--updated");

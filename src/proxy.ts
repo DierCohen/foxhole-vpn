@@ -964,12 +964,13 @@ export type Reach = "online" | "cut" | "offline";
 
 // A name's lookup still under way (a DNS server that doesn't answer keeps it for 10 s or more): the next look waits on
 // it rather than starting another, so looks every few seconds can't pile lookups up in Node's few threads for them.
-const looking = new Map<string, Promise<string | null>>();
-function addressOf(host: string, family: 0 | 4): Promise<string | null> {
+// A failed lookup keeps its code (ENOTFOUND, EAI_AGAIN…): reach's log line says which.
+const looking = new Map<string, Promise<string | { code: string }>>();
+function addressOf(host: string, family: 0 | 4): Promise<string | { code: string }> {
   const key = `${host}/${family}`;
   let found = looking.get(key);
   if (!found) {
-    found = lookup(host, { family }).then((a) => a.address, () => null).finally(() => looking.delete(key));
+    found = lookup(host, { family }).then((a) => a.address, (e: NodeJS.ErrnoException) => ({ code: e.code ?? "ENOTFOUND" })).finally(() => looking.delete(key));
     looking.set(key, found);
   }
   return found;
@@ -978,39 +979,76 @@ function addressOf(host: string, family: 0 | 4): Promise<string | null> {
 /** net.connect's lookup, through addressOf: one lookup of a name at a time, however many looks ask for it. */
 const lookupOnce = ((host: string, opts: { all?: boolean }, cb: (err: Error | null, address: unknown, family?: number) => void) =>
   void addressOf(host, directFrom ? 4 : 0).then((ip) => {
-    if (!ip) return cb(Object.assign(new Error(`no address for ${host}`), { code: "ENOTFOUND" }), opts.all ? [] : "", 4);
+    // a new error for each: Node adds its host and port to the message of the one it's given
+    if (typeof ip !== "string") return cb(Object.assign(new Error(`no address for ${host}`), { code: ip.code }), opts.all ? [] : "", 4);
     const family = net.isIP(ip);
     if (opts.all) cb(null, [{ address: ip, family }]);
     else cb(null, ip, family);
   })) as unknown as net.LookupFunction;
 
-/** True when `host`'s port 443 takes a direct connection within `ms`. Quiet: a look at the network often fails, and that's its answer. */
-function knock(host: string, ms: number): Promise<boolean> {
+/**
+ * A knock at a site's port 443: whether it opened, and if not, why: "DNS <code>" for a lookup that failed, "DNS timeout"
+ * or "timeout" for no answer within the look's time (to the name's lookup, or to the connection), else the connection's
+ * error code (ECONNREFUSED, ECONNRESET, ENETUNREACH…). `ip`: where the name was found.
+ */
+type Knock = { host: string; ok: boolean; ip?: string; why?: string };
+
+/** Whether `host`'s port 443 takes a direct connection within `ms`, and why not. Quiet itself: reach logs what a look found. */
+function knock(host: string, ms: number): Promise<Knock> {
   return new Promise((resolve) => {
+    let ip = net.isIP(host) ? host : undefined;
+    let named = !!ip, dnsFailed = false;
     const s = net.connect({ host, port: 443, lookup: lookupOnce, ...(directFrom ? { localAddress: directFrom, family: 4 } : {}) });
-    const done = (ok: boolean) => {
+    const done = (why?: string) => {
       clearTimeout(timer);
       s.destroy();
-      resolve(ok);
+      resolve({ host, ok: !why, ip, why });
     };
-    const timer = setTimeout(() => done(false), ms);
-    s.on("error", () => done(false));
-    s.once("connect", () => done(true));
+    const timer = setTimeout(() => done(named ? "timeout" : "DNS timeout"), ms);
+    s.on("lookup", (err, address) => void ((named = true), err ? (dnsFailed = true) : (ip = address)));
+    s.on("error", (err: NodeJS.ErrnoException) => done(`${dnsFailed ? "DNS " : ""}${err.code ?? err.message}`));
+    s.once("connect", () => done());
   });
 }
 
+/** A knock's answer, as the log has it: "www.cloudflare.com (104.16.124.96) no answer in 4 s". */
+function knockSaid(k: Knock, ms: number): string {
+  const why = k.why === "timeout" ? `no answer in ${ms / 1000} s` : k.why === "DNS timeout" ? `no DNS answer in ${ms / 1000} s` : k.why;
+  return `${k.host}${k.ip && k.ip !== k.host ? ` (${k.ip})` : ""} ${k.ok ? "opens" : why}`;
+}
+
+// The last look that found the internet missing, as logged: its answer and each site's why (not where the names were
+// found, nor the look's time). A look that finds the same isn't logged again, so looks every few seconds while it's
+// gone log only what changes; one that finds it there forgets it, and the next that doesn't is logged.
+let lookLogged: string | null = null;
+
 /**
- * The network as it is now, looked at directly (each look a few connections, none logged): "online" as soon as a site
- * abroad opens; null where it can't be told (global mode with direct connections held, or macOS's, which would route
- * them around the tun for every app).
+ * The network as it is now, looked at directly: "online" as soon as a site abroad opens; null where it can't be told
+ * (global mode with direct connections held, or macOS's, which would route them around the tun for every app). Not
+ * online, what each site answered is logged (once, while it stays the same): why the window says "You're offline", for
+ * a network the look gets wrong.
  */
 export async function reach(ms = 4000): Promise<Reach | null> {
   if (pinDirect || !directOk) return null;
-  const opens = (hosts: string[]) => Promise.any(hosts.map((host) => knock(host, ms).then((ok) => ok || Promise.reject()))).then(() => true, () => false);
-  const home = opens(homeSites()); // meanwhile: asked only if the world doesn't open
-  const r = (await opens(WORLD)) ? "online" : (await home) ? "cut" : "offline";
+  const knocks = (hosts: string[]) => hosts.map((host) => knock(host, ms));
+  const opens = (ks: Promise<Knock>[]) => Promise.any(ks.map((k) => k.then((x) => (x.ok ? x : Promise.reject())))).catch(() => null);
+  const world = knocks(WORLD), home = knocks(homeSites()); // home's meanwhile: asked only if the world doesn't open
+  const atHome = opens(home);
+  const r = (await opens(world)) ? "online" : (await atHome) ? "cut" : "offline";
   // what the VPN's next dial is told against (dialed): one that works after a look found nothing says the internet's back
   netSaid = r === "online" ? null : r === "cut" ? NET_CUT : NET_OFF;
+  if (r === "online") lookLogged = null;
+  else {
+    // every site abroad has answered (none opened); at home, all of them offline, and cut off the one that opened
+    const abroad = await Promise.all(world);
+    const atHomeSaid = r === "cut" ? [(await atHome)!] : await Promise.all(home);
+    const key = `${r} ${[...abroad, ...(r === "cut" ? [] : atHomeSaid)].map((k) => `${k.host}=${k.why}`).join(" ")}`;
+    if (key !== lookLogged) {
+      lookLogged = key;
+      const said = (ks: Knock[]) => ks.map((k) => knockSaid(k, ms)).join(", ");
+      log(`network check: ${r === "cut" ? "only sites at home open" : "nothing opens"} — abroad: ${said(abroad)}; at home: ${said(atHomeSaid)}`);
+    }
+  }
   return r;
 }
 

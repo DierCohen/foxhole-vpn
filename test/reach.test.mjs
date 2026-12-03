@@ -1,12 +1,15 @@
 // node test/reach.test.mjs: proxy.ts reach(), the look at the network the window's offline dialog and a connection
 // that lost the internet go by (Iran's or Russia's own sites, as picked, and the world's, sent here: a door that
 // opens, or port 1, refused), and watchReach(), its looks every few seconds; netState() on it, as the VPN's failed
-// dials have it.
+// dials have it. A look that isn't online logs what each site answered, its name's lookup through dns.lookup here.
 import assert from "node:assert/strict";
 import net from "node:net";
+import dnsPromises from "node:dns/promises";
+import { syncBuiltinESMExports } from "node:module";
 
 const { reach, watchReach, netState, NET_CUT, NET_OFF } = await import("../dist/proxy.js");
 const { useSplit } = await import("../dist/split.js");
+const { logLines } = await import("../dist/log.js");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const door = net.createServer((sock) => sock.destroy());
@@ -85,6 +88,56 @@ const n = looks.length;
 await sleep(150);
 assert.equal(looks.length, n, "no look after stop()");
 
+// the log: a look that isn't online says what each site answered (where its name was found, or the lookup's code; the
+// connection's code, or no answer in its time), once while that stays the same; online, nothing, and the next that
+// isn't is logged again. The names looked up here: found at 127.0.0.1, not found (EAI_AGAIN), or no answer at all
+let dns = "found";
+const realLookup = dnsPromises.lookup;
+dnsPromises.lookup = (host, opts) => {
+  if (!LOOKED.test(host)) return realLookup(host, opts);
+  if (dns === "hangs") return new Promise(() => {});
+  if (dns === "down") return Promise.reject(Object.assign(new Error(`getaddrinfo EAI_AGAIN ${host}`), { code: "EAI_AGAIN" }));
+  return Promise.resolve({ address: "127.0.0.1", family: 4 });
+};
+syncBuiltinESMExports(); // proxy.ts's lookup, the one above
+net.connect = (o, ...rest) => {
+  if (typeof o !== "object" || !LOOKED.test(o.host)) return realConnect(o, ...rest);
+  const up = WORLD.test(o.host) ? worldUp : IRAN.test(o.host) ? iranUp : russiaUp;
+  return realConnect({ ...o, port: up ? door.address().port : 1 }, ...rest); // by name, through proxy.ts's lookup
+};
+const checks = () => logLines.filter((l) => l.slice(10).startsWith("network check: "));
+[worldUp, iranUp, russiaUp] = [false, false, false];
+const n0 = checks().length;
+assert.equal(await reach(), "offline");
+assert.equal(checks().length, n0 + 1, "offline: logged");
+assert.equal(checks().at(-1).slice(10),
+  "network check: nothing opens — abroad: www.cloudflare.com (127.0.0.1) ECONNREFUSED, www.microsoft.com (127.0.0.1) ECONNREFUSED; " +
+  "at home: www.digikala.com (127.0.0.1) ECONNREFUSED, www.aparat.com (127.0.0.1) ECONNREFUSED, ya.ru (127.0.0.1) ECONNREFUSED, vk.com (127.0.0.1) ECONNREFUSED",
+  "each site, where it was found and what it answered");
+assert.equal(await reach(), "offline");
+assert.equal(checks().length, n0 + 1, "the same again: not logged again");
+dns = "down";
+assert.equal(await reach(), "offline");
+assert.equal(checks().length, n0 + 2, "the names not found now: logged");
+assert.match(checks().at(-1), /abroad: www\.cloudflare\.com DNS EAI_AGAIN, www\.microsoft\.com DNS EAI_AGAIN; at home: www\.digikala\.com DNS EAI_AGAIN,/, "with the lookup's code");
+dns = "found";
+iranUp = true;
+assert.equal(await reach(), "cut");
+assert.match(checks().at(-1), /network check: only sites at home open — abroad: www\.cloudflare\.com \(127\.0\.0\.1\) ECONNREFUSED, www\.microsoft\.com \(127\.0\.0\.1\) ECONNREFUSED; at home: www\.(digikala|aparat)\.com \(127\.0\.0\.1\) opens$/,
+  "cut off: the world's answers, and the site at home that opened");
+worldUp = true;
+const n1 = checks().length;
+assert.equal(await reach(), "online");
+assert.equal(checks().length, n1, "online: nothing logged");
+[worldUp, iranUp] = [false, false];
+assert.equal(await reach(), "offline");
+assert.equal(checks().length, n1 + 1, "offline again after it was online: logged again, though it's as before");
+dns = "hangs";
+assert.equal(await reach(200), "offline");
+assert.match(checks().at(-1), /abroad: www\.cloudflare\.com no DNS answer in 0\.2 s, www\.microsoft\.com no DNS answer in 0\.2 s;/, "a lookup with no answer: said so, in the look's time");
+
+dnsPromises.lookup = realLookup;
+syncBuiltinESMExports();
 net.connect = realConnect;
 door.close();
-console.log("ok - reach: online, cut off (the country's own sites only: Iran's or Russia's, as picked, both with none) or offline, by name and within its time; watchReach looks till it's stopped");
+console.log("ok - reach: online, cut off (the country's own sites only: Iran's or Russia's, as picked, both with none) or offline, by name and within its time; watchReach looks till it's stopped; not online, what each site answered is logged, once while it's the same");

@@ -14,6 +14,7 @@ import { Updater, afterExit } from "./updater.js";
 import { PhoneApk } from "./phoneapk.js";
 import { AUTOSTART_FLAG, loginItem } from "./autostart.js";
 import { appMenu } from "./appmenu.js";
+import { takeOver } from "./takeover.js";
 import { REPO_URL } from "./dist/ui.js";
 import { FULL_DISK_ACCESS } from "./dist/profile.js";
 import { useFastlyFallback } from "./dist/dns.js";
@@ -21,7 +22,9 @@ import { saveDesktopApp } from "./dist/fxalogin.js";
 import { closeSignIn, openSignIn, signInWords } from "./signinwindow.js";
 import { frameRouter, guardFrames } from "./videoframes.js";
 
-// Two copies would fight over the proxy's port and the routes: a second one only brings up the first.
+// Two copies would fight over the proxy's port and the routes: a second one only brings up the first. A development
+// copy (electron .) takes its place instead: the one running is asked to quit, as from its tray (takeover.js).
+if (!app.isPackaged) await takeOver(app.getPath("userData"));
 if (!app.requestSingleInstanceLock()) process.exit(0);
 // where the terminal's foxhole finds this app, to sign in in its window (start.js --sign-in): started as this one was
 saveDesktopApp(process.env.APPIMAGE ?? process.execPath, [...(app.isPackaged ? [] : [app.getAppPath()]), ...process.argv.filter((a) => a === "--no-sandbox")]);

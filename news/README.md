@@ -50,7 +50,7 @@ Its newest post comes up on every start that way, and nothing is kept of what wa
 | `date` | Its day, `YYYY-MM-DD`. The list has the newest first. |
 | `title` | Up to 120 characters. |
 | `description` | Markdown (below), up to 6000 characters: one text, or a list of its lines. Or leave it out and write it beside the post as `<id>.md` (English), `<id>.fa.md`, `<id>.ru.md`. |
-| `submitText`, `submitUrl` | The main button's words (up to 40 characters) and the `https` address it opens. Both, or neither: then the dialog has only its Close. On a TV, which has no browser, the post shows the address and its QR code for a phone's camera instead. |
+| `submitText`, `submitUrl` | The main button's words (up to 40 characters) and the `https` address it opens, or `foxhole://` and a place in Foxhole it goes to (below). Both, or neither: then the dialog has only its Close. On a TV, which has no browser, a post's `https` address shows with its QR code for a phone's camera instead. |
 | `closeText` | The other button's words, where "Close" isn't it. |
 | `platforms` | Who it's for: any of `desktop` (the app's window), `terminal`, `android` (phones), `tv`, and `windows`, `mac`, `linux` (a computer's, app or terminal). Everyone, if left out. |
 | `countries` | Where it's for: `["IR"]` only Iran, `["RU"]` only Russia, `["IR", "RU"]` both, by where the device itself says it is (below). Everywhere, if left out. Foxhole 2.0.0 and older don't show such a post at all. |
@@ -61,6 +61,30 @@ Its newest post comes up on every start that way, and nothing is kept of what wa
 A text (`title`, `description`, `submitText`, `closeText`) is written once, for everyone, or for each language:
 `{ "en": …, "fa": …, "ru": … }`. A reader whose language isn't there gets the English, else whichever there is, the
 whole post in that one language. The title and the description must be in the same languages.
+
+## A button that goes somewhere in Foxhole
+
+`"submitUrl": "foxhole://settings"` makes the button a way to a place in the app itself: the post closes, and that
+place opens. It only goes there: nothing is changed, turned on or connected. These are the places:
+
+| | Desktop app | Android (phone, TV) | Terminal |
+|---|---|---|---|
+| `foxhole://settings` | Settings | Settings | Settings (`s`) |
+| `foxhole://locations` | the Locations (on screen already in a wide window) | the Locations | the locations, its screen |
+| `foxhole://split` | Split tunneling | Split tunneling | Split tunneling (`t`) |
+| `foxhole://shield` | Shield | Shield | Shield (`b`) |
+| `foxhole://data` | Data | Data | Data this month (`m`) |
+| `foxhole://logs` | Logs | Logs | Logs (`l`) |
+| `foxhole://news` | News | News | News (`e`) |
+| `foxhole://bridge` | Settings → Bridge & Relay's Manage, at the bridge's card | the same | Manage, at the bridges |
+| `foxhole://bridge/setup` | the bridge's setup, step by step, over Manage | Manage, at the bridge's card (a phone or TV gets one there) | the bridge's setup, over Manage |
+| `foxhole://relay` | Manage, at the relay's card | the same | Manage, at the relays |
+| `foxhole://relay/setup` | the VPN relay's setup, step by step, over Manage | Manage, at the relay's card | the relay's setup, over Manage |
+
+Written otherwise (`foxhole://Settings`, a place not in the table), `sign-news.mjs` says so and signs nothing. Only a
+post's button goes there: `foxhole://` in a description isn't a link, and no other app can open Foxhole at a place.
+Foxhole 2.0.0 and older don't show such a post at all (its button would be missing there). In the terminal, the line
+under the post's buttons says where Enter goes.
 
 ## Where a device is
 

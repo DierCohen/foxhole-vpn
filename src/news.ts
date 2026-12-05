@@ -1,5 +1,6 @@
 // Foxhole's news: what its developer has to tell every user, as posts written in the repo's news/ folder (a JSON file
-// each: a title, a description in Markdown with pictures and videos, a button that opens a site), built into one file,
+// each: a title, a description in Markdown with pictures and videos, a button that opens a site or goes to a place in
+// the app: PLACES), built into one file,
 // news/feed.json, and signed with hot.json's key (sign-news.mjs) as the news (SIGNED_AS: it isn't taken for hot.json,
 // nor hot.json for it). Each run gets it as it gets hot.json (hot.ts signedFile: from the mirrors, through the VPN
 // when connected, else directly, else through the relay; never one older than what's kept) and keeps it in
@@ -31,6 +32,18 @@ export type Texts = Partial<Record<Lang, string>>;
 /** Who a post can be for: the desktop app, the terminal's foxhole, the phone app, the TV's; or a computer's system, app or terminal. */
 export const PLATFORMS: readonly string[] = ["desktop", "terminal", "android", "tv", "windows", "mac", "linux"];
 /**
+ * Where a post's button can go in the app itself, its address written foxhole://<place>: Settings, one of the home
+ * screen's sheets, or Bridge & Relay's Manage at a way's card (the bridge's, Cloudflare's; the relay's, Google's), and
+ * with "/setup" that way's setup step by step where there's one (the window's, the terminal's: a phone gets either in
+ * Manage). The button only goes there: it changes nothing. No app answers such an address but a post's button.
+ */
+export const PLACES: readonly string[] = ["settings", "locations", "split", "shield", "data", "logs", "news", "bridge", "bridge/setup", "relay", "relay/setup"];
+/** The place (PLACES) a foxhole:// address goes to; null for any other address. Pure. */
+export function placeOf(url: unknown): string | null {
+  const m = typeof url === "string" ? /^foxhole:\/\/([a-z/]{1,20})$/.exec(url) : null;
+  return m && PLACES.includes(m[1]) ? m[1] : null;
+}
+/**
  * The most a post's texts and pictures may be, and the feed of them all (its bytes): sign-news.mjs says so of one
  * that's more, and the apps skip it. `side`: a picture's width and height, in pixels (one of 4096 by 4096 is 64 MB
  * drawn, whatever its file's size).
@@ -51,7 +64,7 @@ export interface Post {
   title: Texts;
   description: Texts; // Markdown (markdown.ts)
   submitText?: Texts; // its button's words, and…
-  submitUrl?: string; // …the https address the button opens: both, or the dialog has only its Close
+  submitUrl?: string; // …the https address the button opens, or foxhole://<place> (PLACES): both, or the dialog has only its Close
   closeText?: Texts; // the other button's words, where "Close" isn't it
   platforms?: string[]; // who it's for (PLATFORMS); everyone, unless said
   countries?: string[]; // where it's for (COUNTRIES: "IR", "RU"), by where the device says it is (where.ts); everywhere, unless said
@@ -69,7 +82,7 @@ export interface Picture {
 /** What feed.json's "data" holds. */
 export interface Feed {
   issued: string; // ISO time: a newer feed replaces an older one, never the reverse
-  posts: Post[]; // its "posts", then its "countryPosts" (feedOf)
+  posts: Post[]; // its "posts", then its "newerPosts" (feedOf)
   images: Record<string, Picture>; // by their path under news/, as a description writes it: media/x.png
 }
 
@@ -95,8 +108,10 @@ export function postOf(p: unknown): Post | null {
   const title = textsOf(o.title, LIMITS.title);
   const description = textsOf(o.description, LIMITS.description);
   if (typeof o.id !== "string" || !ID.test(o.id) || !isDay(o.date) || !title || !description) return null;
+  // a place in the app this version doesn't have: the post is a newer Foxhole's, its words likely about its button
+  if (typeof o.submitUrl === "string" && /^foxhole:/i.test(o.submitUrl) && !placeOf(o.submitUrl)) return null;
   const submitText = textsOf(o.submitText, LIMITS.button);
-  const submitUrl = typeof o.submitUrl === "string" ? httpsUrl(o.submitUrl) : null;
+  const submitUrl = typeof o.submitUrl === "string" ? (httpsUrl(o.submitUrl) ?? (placeOf(o.submitUrl) && o.submitUrl)) : null;
   const closeText = textsOf(o.closeText, LIMITS.button);
   return {
     id: o.id,
@@ -119,16 +134,17 @@ export function feedOf(data: unknown): Feed | null {
   const o = (data && typeof data === "object" ? data : {}) as Record<string, unknown>;
   if (typeof o.issued !== "string" || !Number.isFinite(Date.parse(o.issued))) return null;
   const posts: Post[] = [];
-  const add = (list: unknown, limited: boolean): void => {
+  const add = (list: unknown): void => {
     for (const raw of Array.isArray(list) ? list : []) {
       const p = posts.length < LIMITS.posts ? postOf(raw) : null;
-      if (p && (!limited || p.countries) && !posts.some((x) => x.id === p.id)) posts.push(p);
+      if (p && !posts.some((x) => x.id === p.id)) posts.push(p);
     }
   };
-  add(o.posts, false);
-  // the posts for some countries alone, apart from the rest (sign-news.mjs): a Foxhole from before `countries` reads
-  // only "posts", and would show them everywhere. One here without its countries is for no one
-  add(o.countryPosts, true);
+  add(o.posts);
+  // the posts a Foxhole from before them can't show as they're written, apart from the rest (sign-news.mjs feedData):
+  // 2.0.0 and older read only "posts", and would show one for some countries everywhere, one with a foxhole:// button
+  // without its button
+  add(o.newerPosts);
   const images: Feed["images"] = {};
   const whole = (n: unknown, max: number): n is number => Number.isInteger(n) && (n as number) > 0 && (n as number) <= max;
   for (const [path, v] of Object.entries(o.images && typeof o.images === "object" ? o.images : {})) {
@@ -245,7 +261,8 @@ export interface PostView {
   title: string;
   blocks: Block[]; // its description; a picture's or poster's `src` is its SHA-256, what postImages answers by
   submit: string | null; // its button's words, and…
-  url: string | null; // …where the button goes
+  url: string | null; // …the site the button opens, or…
+  place: string | null; // …where it goes in the app (PLACES)
   close: string | null; // the other button's words, where "Close" isn't it
   fresh: boolean; // not shown here yet
 }
@@ -269,6 +286,7 @@ function blocksOf(feed: Feed, md: string): Block[] {
 export function viewOf(feed: Feed, post: Post, lang: Lang, fresh: boolean): PostView {
   const body = textIn(post.description, lang)!;
   const submit = post.submitUrl ? (textIn(post.submitText, body.lang)?.text ?? null) : null;
+  const place = submit ? placeOf(post.submitUrl) : null;
   return {
     id: post.id,
     date: post.date,
@@ -276,17 +294,18 @@ export function viewOf(feed: Feed, post: Post, lang: Lang, fresh: boolean): Post
     title: textIn(post.title, body.lang)!.text,
     blocks: blocksOf(feed, body.text),
     submit,
-    url: submit ? post.submitUrl! : null,
+    url: submit && !place ? post.submitUrl! : null,
+    place,
     close: textIn(post.closeText, body.lang)?.text ?? null,
     fresh,
   };
 }
 
-/** Every address a feed's posts link: their buttons', their words' links, their videos' pages. Pure. */
+/** Every address a feed's posts link: their buttons' (but a place in the app), their words' links, their videos' pages. Pure. */
 export function linksOf(feed: Feed): Set<string> {
   const out = new Set<string>();
   for (const p of feed.posts) {
-    if (p.submitUrl) out.add(p.submitUrl);
+    if (p.submitUrl && !placeOf(p.submitUrl)) out.add(p.submitUrl);
     for (const md of Object.values(p.description))
       for (const b of markdownBlocks(md)) {
         if (b.href) out.add(b.href);

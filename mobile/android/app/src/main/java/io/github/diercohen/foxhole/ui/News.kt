@@ -201,6 +201,25 @@ private fun InPost(post: Post, content: @Composable () -> Unit) = CompositionLoc
   content = content,
 )
 
+/**
+ * A post's button that goes to a place in the app (its foxhole://, news.ts PLACES; app.js goPlace), the post closed
+ * before: a sheet, over the one open (the News, where it was picked); or Bridge & Relay's Manage over Settings, at that
+ * way's card, lit: a phone or TV has no setup step by step, Manage is where it gets either ("bridge/setup" goes there
+ * too). A place this version doesn't have (the core gives none such) goes nowhere.
+ */
+fun goPlace(nav: Nav, place: String) {
+  when (place) {
+    "bridge", "bridge/setup" -> goSetUp(nav, "cloudflare")
+    "relay", "relay/setup" -> goSetUp(nav, "google")
+    else -> PLACES[place]?.let { nav.open(it) }
+  }
+}
+
+private val PLACES = mapOf(
+  "settings" to SheetId.SETTINGS, "locations" to SheetId.LOCATIONS, "split" to SheetId.SPLIT, "shield" to SheetId.SHIELD,
+  "data" to SheetId.DATA, "logs" to SheetId.LOGS, "news" to SheetId.NEWS,
+)
+
 /** The post's dialog closed (its Close, Back, or its button pressed: app.js closePost): it's been shown, and doesn't come up again. */
 fun closePost(nav: Nav) {
   nav.hide(DialogId.POST)
@@ -214,7 +233,8 @@ fun closePost(nav: Nav) {
 
 /**
  * A post in its dialog (index.html #post-modal; app.js showPost): that it's news and its day, its title, its words
- * (they scroll; the rest stays), and its buttons: its own, which opens its site, and Close (alone where it has none).
+ * (they scroll; the rest stays), and its buttons: its own, which opens its site or goes to a place in the app (goPlace),
+ * and Close (alone where it has none).
  * A TV's remote starts on the words, not on a button: OK mustn't open a site unasked. Where nothing on the device
  * opens an address of the post's (a TV without a browser), the dialog says so and shows the address, and a button
  * that opened nothing doesn't close the post.
@@ -278,10 +298,16 @@ fun PostDialog(s: State, nav: Nav, first: FocusRequester) {
           else InPost(post) { Btn(post.close, m, primary = post.submit == null, wrap = true) { closePost(nav) } }
         }
         val url = post.url
-        if (post.submit == null || url == null) Box(Modifier.fillMaxWidth().padding(top = 4.dp)) { close(Modifier.fillMaxWidth()) }
+        val place = post.place
+        if (post.submit == null || (url == null && place == null)) Box(Modifier.fillMaxWidth().padding(top = 4.dp)) { close(Modifier.fillMaxWidth()) }
         else WrapActions(close) { m ->
           InPost(post) {
-            Btn(post.submit, m, primary = true, wrap = true) { if (go(url)) closePost(nav) }
+            Btn(post.submit, m, primary = true, wrap = true) {
+              if (place != null) {
+                closePost(nav) // somewhere in the app: the post closed, and there
+                goPlace(nav, place)
+              } else if (url != null && go(url)) closePost(nav)
+            }
           }
         }
       }

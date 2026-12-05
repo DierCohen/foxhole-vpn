@@ -248,7 +248,8 @@ data class Post(
   val title: String,
   val blocks: List<Block>,
   val submit: String?,
-  val url: String?,
+  val url: String?, // the site its button opens, or…
+  val place: String?, // …where the button goes in the app (news.ts PLACES; News.kt goPlace)
   val close: String?,
   val fresh: Boolean,
 ) {
@@ -261,7 +262,7 @@ data class Post(
   companion object {
     fun of(o: JSONObject) = Post(
       o.optString("id"), o.optString("date"), o.optString("lang", "en"), o.optString("title"), Block.list(o.optJSONArray("blocks")),
-      o.str("submit")?.ifEmpty { null }, o.str("url")?.ifEmpty { null }, o.str("close")?.ifEmpty { null }, o.optBoolean("fresh"),
+      o.str("submit")?.ifEmpty { null }, o.str("url")?.ifEmpty { null }, o.str("place")?.ifEmpty { null }, o.str("close")?.ifEmpty { null }, o.optBoolean("fresh"),
     )
   }
 }

@@ -51,7 +51,7 @@ const [PIC, POSTER] = Object.keys(PICS);
 const picture = { kind: "img", depth: 0, spans: [], src: PIC, w: 480, h: 240 };
 const POSTS = [
   {
-    id: "telegram", date: "2026-11-28", lang: "en", title: "Foxhole is on Telegram", submit: "Join the channel", url: "https://t.me/FoxKnocks", close: "Not now",
+    id: "telegram", date: "2026-11-28", lang: "en", title: "Foxhole is on Telegram", submit: "Join the channel", url: "https://t.me/FoxKnocks", place: null, close: "Not now",
     blocks: [
       { kind: "p", depth: 0, spans: [{ text: "Fox Knocks", b: true }, { text: " is Foxhole's channel: new versions as they come out, what changed in each, and what to do when a network starts blocking the VPN." }] },
       { ...picture, alt: "Foxhole and Telegram" },
@@ -71,7 +71,11 @@ const POSTS = [
     },
   },
   {
-    id: "relay-video", date: "2026-11-12", lang: "en", title: "Setting up the relay, on video", submit: null, url: null, close: null,
+    id: "bridge", date: "2026-11-20", lang: "en", title: "Your own bridge, in a few minutes", submit: "Set up a bridge", url: null, place: "bridge/setup", close: "Not now",
+    blocks: [{ kind: "p", depth: 0, spans: [{ text: "Where Mozilla's VPN is blocked, a bridge on your own Cloudflare account gets you through. Its button goes to " }, { text: "Settings → Bridge & Relay", b: true }, { text: ", at the bridge." }] }],
+  },
+  {
+    id: "relay-video", date: "2026-11-12", lang: "en", title: "Setting up the relay, on video", submit: null, url: null, place: null, close: null,
     blocks: [
       { kind: "p", depth: 0, spans: [{ text: "Where Mozilla is blocked, Foxhole reaches it through " }, { text: "your own", i: true }, { text: " Google Apps Script. Ten minutes, once:" }] },
       { kind: "video", depth: 0, spans: [], site: "aparat", id: "jipxd7j", href: "https://www.aparat.com/v/jipxd7j", alt: "The relay's setup, step by step", src: POSTER, w: 480, h: 270 },
@@ -87,7 +91,7 @@ const POSTS = [
     ],
   },
   {
-    id: "hello", date: "2026-10-02", lang: "en", title: "News, in Foxhole", submit: null, url: null, close: null,
+    id: "hello", date: "2026-10-02", lang: "en", title: "News, in Foxhole", submit: null, url: null, place: null, close: null,
     blocks: [{ kind: "p", depth: 0, spans: [{ text: "What's new around Foxhole comes here from now on, once each. All of it stays in " }, { text: "Settings → News", b: true }, { text: "." }] }],
   },
 ];
@@ -281,6 +285,9 @@ const STATES = {
   post: { posts: { popup: true } },
   posts: { posts: { popup: false } },
   video: { posts: { popup: "relay-video" } }, // that one come up: its videos, its links (a TV's remote among them)
+  // one whose button goes to a place in the app (news.ts PLACES): Manage, at the bridge; another with
+  // '{"posts":{"popup":"bridge","place":"split"}}' after it
+  place: { posts: { popup: "bridge" } },
   // the Locations once their servers are looked at, and while a look is under way (its head's count, and each row)
   here: { countries: heard(false), servers: { checking: false, done: 33, total: 33, looked: true, ok: 4, of: 33, at: LOOKED } },
   herechecking: { countries: heard(true), servers: { checking: true, done: 12, total: 33, looked: false, ok: 4, of: 33, at: null } },
@@ -532,7 +539,7 @@ export class Controller extends EventEmitter {
   }
 
   // Foxhole's news: the posts as Settings' language reads them (the first has a Persian), and the ones shown here
-  #postsShown = new Set(["hello", "relay-video"]);
+  #postsShown = new Set(["hello", "relay-video", "bridge"]);
   #postViews() {
     const fa = this.#s.settings?.lang === "fa";
     return POSTS.map(({ fa: persian, ...p }) => ({ ...p, ...(fa && persian), fresh: !this.#postsShown.has(p.id) }));
@@ -558,7 +565,9 @@ export class Controller extends EventEmitter {
     if (s.posts) {
       const all = this.#postViews();
       const { id, date, lang, title } = all[0];
-      s.posts = { at: "2026-11-28T09:00:00.000Z", count: all.length, fresh: all.filter((p) => p.fresh).length, latest: { id, date, lang, title }, popup: (typeof s.posts.popup === "string" ? all.find((p) => p.id === s.posts.popup) : s.posts.popup && all.find((p) => p.fresh)) || null };
+      let up = (typeof s.posts.popup === "string" ? all.find((p) => p.id === s.posts.popup) : s.posts.popup && all.find((p) => p.fresh)) || null;
+      if (up?.place && typeof s.posts.place === "string") up = { ...up, place: s.posts.place }; // where its button goes, as the state says
+      s.posts = { at: "2026-11-28T09:00:00.000Z", count: all.length, fresh: all.filter((p) => p.fresh).length, latest: { id, date, lang, title }, popup: up };
     }
     s.motion ??= this.#motionView(); // a state's own (still, …), else as the stand-in keeps it
     s.splitSummary = splitSummary(s.split);

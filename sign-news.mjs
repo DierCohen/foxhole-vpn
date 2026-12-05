@@ -21,7 +21,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 if (!existsSync(here("./dist/news.js"))) throw new Error("the core isn't built: npm run build first");
-const { COUNTRIES, LIMITS, PLATFORMS, SIGNED_AS, feedOf, viewOf } = await import("./dist/news.js");
+const { COUNTRIES, LIMITS, PLACES, PLATFORMS, SIGNED_AS, feedOf, placeOf, viewOf } = await import("./dist/news.js");
 const { httpsUrl, markdownBlocks } = await import("./dist/markdown.js");
 
 const LANGS = ["en", "fa", "ru"];
@@ -149,7 +149,9 @@ export function buildFeed(dir, { drafts = false } = {}) {
     const submitText = texts("submitText", LIMITS.button);
     const closeText = texts("closeText", LIMITS.button);
     if ((raw.submitText === undefined) !== (raw.submitUrl === undefined)) bad(`"submitText" and "submitUrl" go together: the button's words, and the address it opens`);
-    if (raw.submitUrl !== undefined && (typeof raw.submitUrl !== "string" || !httpsUrl(raw.submitUrl))) bad(`"submitUrl" must be an https address`);
+    const places = PLACES.map((p) => `foxhole://${p}`).join(", ");
+    if (typeof raw.submitUrl === "string" && /^foxhole:/i.test(raw.submitUrl) && !placeOf(raw.submitUrl)) bad(`"submitUrl" ${JSON.stringify(raw.submitUrl)} isn't a place in Foxhole: ${places}`);
+    else if (raw.submitUrl !== undefined && (typeof raw.submitUrl !== "string" || !(httpsUrl(raw.submitUrl) || placeOf(raw.submitUrl)))) bad(`"submitUrl" must be an https address, or a place in Foxhole: ${places}`);
     for (const [k, t] of [["submitText", submitText], ["closeText", closeText]])
       for (const l of Object.keys(title ?? {})) if (t && !t[l] && !t.en) note(`"${k}" has no ${l}: that reader's button is in ${Object.keys(t)[0]}`);
     if (raw.platforms !== undefined && !(Array.isArray(raw.platforms) && raw.platforms.length && raw.platforms.every((p) => PLATFORMS.includes(p)))) bad(`"platforms" must be a list of ${PLATFORMS.join(", ")}`);
@@ -208,28 +210,32 @@ export function buildFeed(dir, { drafts = false } = {}) {
   if (!problems.length) {
     const data = feedData(new Date(0).toISOString(), posts, sorted);
     const taken = feedOf(data);
-    if (JSON.stringify(taken?.posts) !== JSON.stringify([...data.posts, ...(data.countryPosts ?? [])]) || JSON.stringify(taken?.images) !== JSON.stringify(sorted)) problems.push("the apps would read these posts otherwise than written here (src/news.ts feedOf and this script disagree)");
+    if (JSON.stringify(taken?.posts) !== JSON.stringify([...data.posts, ...(data.newerPosts ?? [])]) || JSON.stringify(taken?.images) !== JSON.stringify(sorted)) problems.push("the apps would read these posts otherwise than written here (src/news.ts feedOf and this script disagree)");
   }
   return { posts, images: sorted, problems, notes };
 }
 
+/** A post that a Foxhole from before them can't show as it's written: one for some countries alone, or whose button goes to a place in the app. */
+const newer = (p) => !!(p.countries || placeOf(p.submitUrl));
+
 /**
- * The feed's data, as it's signed: the posts for some countries alone ("countries") apart from the rest, in
- * "countryPosts". A Foxhole from before them (2.0.0 and older) reads only "posts", and would show them everywhere.
+ * The feed's data, as it's signed: the posts a Foxhole from before them (2.0.0 and older) can't show as they're
+ * written apart from the rest, in "newerPosts". It reads only "posts": it would show one for some countries
+ * everywhere, and one with a foxhole:// button without its button.
  */
 export function feedData(issued, posts, images) {
-  const limited = posts.filter((p) => p.countries);
-  return { issued, posts: posts.filter((p) => !p.countries), ...(limited.length && { countryPosts: limited }), images };
+  const later = posts.filter(newer);
+  return { issued, posts: posts.filter((p) => !newer(p)), ...(later.length && { newerPosts: later }), images };
 }
 
 /** How a post reads in each of its languages: its title, what its description comes to, its buttons. */
 function say(feed, post) {
-  const lines = [`${post.id} · ${post.date}${post.platforms ? ` · for ${post.platforms.join(", ")}` : ""}${post.countries ? ` · only in ${post.countries.join(", ")}` : ""}${post.expires ? ` · comes up till ${post.expires}` : ""}${post.popup === false ? " · only in the list" : ""}`];
+  const lines = [`${post.id} · ${post.date}${post.platforms ? ` · for ${post.platforms.join(", ")}` : ""}${post.countries ? ` · only in ${post.countries.join(", ")}` : ""}${post.expires ? ` · comes up till ${post.expires}` : ""}${post.popup === false ? " · only in the list" : ""}${newer(post) ? " · not in Foxhole 2.0.0 and older" : ""}`];
   for (const lang of Object.keys(post.description)) {
     const v = viewOf(feed, post, lang, true);
     const count = (kind) => v.blocks.filter((b) => b.kind === kind).length;
     const has = [count("img") && `${count("img")} picture${count("img") > 1 ? "s" : ""}`, count("video") && `${count("video")} video${count("video") > 1 ? "s" : ""}`].filter(Boolean).join(", ");
-    lines.push(`  ${lang}  ${v.title}`, `      ${v.blocks.filter((b) => b.spans.length).length} paragraphs${has ? `, ${has}` : ""} · [${v.close ?? "Close"}]${v.submit ? ` [${v.submit} → ${v.url}]` : ""}`);
+    lines.push(`  ${lang}  ${v.title}`, `      ${v.blocks.filter((b) => b.spans.length).length} paragraphs${has ? `, ${has}` : ""} · [${v.close ?? "Close"}]${v.submit ? ` [${v.submit} → ${v.url ?? `foxhole://${v.place}`}]` : ""}`);
   }
   return lines.join("\n");
 }

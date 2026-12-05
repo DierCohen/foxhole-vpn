@@ -18,7 +18,7 @@ const home = mkdtempSync(join(tmpdir(), "foxhole-news-"));
 process.env.HOME = home; // userHome(): what's kept goes here, not in ~/.config
 process.env.TZ = "UTC"; // where.ts goes by the time zone: this computer's, in Iran or Russia, would put the terminal there
 delete process.env.FOXHOLE_NEWS;
-const { GAP_MS, LIMITS, NEWS_MIRRORS, SIGNED_AS, TERMINAL, withKept, countryKey, countryLook, feedOf, firstOf, firstLook, readerKey, shownTo, linksOf, news, newsLink, newsState, onNews, parseFeed, parseSeen, popupOf, postImages, postList, postOf, postSeen, postUp, postsFor, refreshNews, textIn, trustForTest, viewOf, withSeen } =
+const { GAP_MS, LIMITS, NEWS_MIRRORS, PLACES, SIGNED_AS, TERMINAL, withKept, placeOf, countryKey, countryLook, feedOf, firstOf, firstLook, readerKey, shownTo, linksOf, news, newsLink, newsState, onNews, parseFeed, parseSeen, popupOf, postImages, postList, postOf, postSeen, postUp, postsFor, refreshNews, textIn, trustForTest, viewOf, withSeen } =
   await import("../dist/news.js");
 const { whereHere, whereOf } = await import("../dist/where.js");
 const { buildFeed, exifTurn, feedData, pictureOf } = await import("../sign-news.mjs");
@@ -72,6 +72,13 @@ assert.deepEqual(postOf(tg), tg);
 assert.deepEqual(postOf({ id: "a", date: "2026-11-01", title: " Plain ", description: "Everyone's.", more: 1, submitText: "Go", closeText: 5, platforms: ["tv", "watch"], expires: "soon", popup: true }),
   { id: "a", date: "2026-11-01", title: { en: "Plain" }, description: { en: "Everyone's." }, platforms: ["tv"] }, "a plain text is the English; a button with no address, and what isn't known, dropped");
 assert.deepEqual(postOf({ ...tg, submitUrl: "http://t.me/FoxKnocks" }).submitText, undefined, "a button opens an https address, or there's none");
+// or goes to a place in the app (PLACES), written foxhole://<place>
+assert.deepEqual(postOf({ ...tg, submitUrl: "foxhole://bridge/setup" }), { ...tg, submitUrl: "foxhole://bridge/setup" });
+for (const place of PLACES) assert.equal(placeOf(`foxhole://${place}`), place);
+for (const url of ["foxhole://", "foxhole://Settings", "FOXHOLE://settings", "foxhole://settings/", "foxhole://settings?x=1", "foxhole://bridge/", "foxhole://setup", "foxhole://tv", "foxhole:settings", "https://settings", "", null, 5])
+  assert.equal(placeOf(url), null, String(url));
+assert.equal(postOf({ ...tg, submitUrl: "foxhole://wallet" }), null, "a place this version doesn't have: a newer Foxhole's post, its words likely about its button");
+assert.equal(postOf({ ...tg, submitUrl: "Foxhole://settings" }), null);
 assert.deepEqual(postOf({ ...tg, popup: false, expires: "2027-01-01", platforms: ["desktop"] }), { ...tg, platforms: ["desktop"], expires: "2027-01-01", popup: false });
 assert.deepEqual(postOf({ ...tg, countries: ["IR", "XX", "ru", 5], platforms: ["android"] }), { ...tg, platforms: ["android"], countries: ["IR"] }, "a country it doesn't know isn't where it is");
 for (const bad of [null, "x", {}, { ...tg, id: "Has Spaces" }, { ...tg, id: undefined }, { ...tg, date: "20 Nov" }, { ...tg, date: "2026-13-40" }, { ...tg, title: {} }, { ...tg, title: { de: "Nur" } },
@@ -106,12 +113,12 @@ const feed = feedOf(data);
 assert.deepEqual(postsFor(feed, ["desktop", "linux"]).map((p) => p.id), ["telegram", "hello"], "the newest first; the TV's isn't a computer's");
 assert.deepEqual(postsFor(feed, ["tv"]).map((p) => p.id), ["tv-remote", "telegram", "hello"]);
 assert.deepEqual(postsFor(feedOf({ ...data, posts: [{ ...tg, platforms: ["windows", "mac"] }, { ...older, platforms: [] }] }), ["terminal", "mac"]).map((p) => p.id), ["telegram"], "a system's, app or terminal; for no platform, no one's");
-// for Iran or Russia alone: apart from the rest in the feed ("countryPosts"), which is all a Foxhole from before them reads
+// for Iran or Russia alone: apart from the rest in the feed ("newerPosts"), which is all a Foxhole from before them reads
 const forIran = { id: "iran", date: "2026-11-26", title: { en: "For Iran" }, description: { en: "Only there." }, countries: ["IR"] };
 const forBoth = { id: "both", date: "2026-11-24", title: { en: "For Iran and Russia" }, description: { en: "In both." }, countries: ["IR", "RU"] };
-const there = feedOf({ ...data, countryPosts: [forIran, forBoth, { ...older, id: "says-nowhere" }, { ...older, id: "elsewhere", countries: ["DE"] }, { ...forIran, title: "Again" }] });
+const there = feedOf({ ...data, newerPosts: [forIran, forBoth, { ...older, id: "elsewhere", countries: ["DE"] }, { ...forIran, title: "Again" }] });
 assert.deepEqual(there.posts.map((p) => [p.id, p.countries]), [["tv-remote", undefined], ["telegram", undefined], ["hello", undefined], ["iran", ["IR"]], ["both", ["IR", "RU"]], ["elsewhere", []]],
-  "one there that doesn't say where is dropped; one for a country this version doesn't know is for no one");
+  "after the rest; one for a country this version doesn't know is for no one, a second with an id dropped");
 assert.deepEqual(postsFor(there, ["desktop", "linux"]).map((p) => p.id), ["telegram", "hello"], "in neither: none of theirs");
 assert.deepEqual(postsFor(there, ["desktop", "linux"], ["IR"]).map((p) => p.id), ["iran", "both", "telegram", "hello"]);
 assert.deepEqual(postsFor(there, ["desktop", "linux"], ["RU"]).map((p) => p.id), ["both", "telegram", "hello"]);
@@ -123,7 +130,7 @@ assert.deepEqual(textIn({ fa: "سلام" }, "ru"), { text: "سلام", lang: "fa
 assert.equal(textIn(undefined, "en"), null);
 
 const en = viewOf(feed, tg, "en", true);
-assert.deepEqual({ ...en, blocks: null }, { id: "telegram", date: "2026-11-20", lang: "en", title: "Foxhole is on Telegram", blocks: null, submit: "Open Telegram", url: "https://t.me/FoxKnocks", close: "Not now", fresh: true });
+assert.deepEqual({ ...en, blocks: null }, { id: "telegram", date: "2026-11-20", lang: "en", title: "Foxhole is on Telegram", blocks: null, submit: "Open Telegram", url: "https://t.me/FoxKnocks", place: null, close: "Not now", fresh: true });
 assert.deepEqual(en.blocks.map((b) => b.kind), ["p", "img", "video", "p"]);
 assert.deepEqual(en.blocks[1], { kind: "img", depth: 0, spans: [], alt: "The channel", src: pics["media/tg.png"].sha256, w: 1200, h: 630 }, "a picture by the SHA-256 the feed has for it, with its size");
 assert.deepEqual(en.blocks[2], { kind: "video", depth: 0, spans: [], site: "youtube", id: "aqz-KE-bpKQ", href: "https://www.youtube.com/watch?v=aqz-KE-bpKQ", alt: "Watch", src: pics["media/poster.jpg"].sha256, w: 640, h: 360 });
@@ -132,8 +139,13 @@ assert.deepEqual([fa.lang, fa.title, fa.submit, fa.close, fa.fresh], ["fa", "Fox
 assert.equal(viewOf(feed, tg, "ru", true).lang, "en", "Russian's reader, of a post that has none: the English, all of it");
 const bare = viewOf(feedOf({ ...data, images: {} }), tg, "en", true);
 assert.deepEqual(bare.blocks.map((b) => [b.kind, b.src]), [["p", undefined], ["video", undefined], ["p", undefined]], "a picture the feed doesn't have isn't shown; a video stays, without its poster");
-assert.deepEqual(viewOf(feed, older, "en", true), { id: "hello", date: "2026-10-02", lang: "en", title: "Hello", blocks: [{ kind: "p", depth: 0, spans: [{ text: "The first one." }] }], submit: null, url: null, close: null, fresh: true });
+assert.deepEqual(viewOf(feed, older, "en", true), { id: "hello", date: "2026-10-02", lang: "en", title: "Hello", blocks: [{ kind: "p", depth: 0, spans: [{ text: "The first one." }] }], submit: null, url: null, place: null, close: null, fresh: true });
 assert.deepEqual([...linksOf(feed)].sort(), ["https://github.com/Diercohen/foxhole-vpn", "https://t.me/FoxKnocks", "https://www.youtube.com/watch?v=aqz-KE-bpKQ"]);
+// a button that goes to a place in the app: no site to open, and not an address the apps open either
+const toBridge = { ...older, id: "bridge", submitText: { en: "Set up a bridge" }, submitUrl: "foxhole://bridge/setup" };
+const placed = feedOf({ ...data, newerPosts: [toBridge] });
+assert.deepEqual(viewOf(placed, toBridge, "en", true), { ...viewOf(feed, older, "en", true), id: "bridge", submit: "Set up a bridge", url: null, place: "bridge/setup" });
+assert.deepEqual(linksOf(placed), linksOf(feed));
 
 // the feed and hot.json are signed with one key, each as what it is: neither is taken for the other, at the other's address
 assert.equal(parseFeed(signed(data, privateKey, ""), publicKey), null, "signed as hot.json is: not the news");
@@ -194,7 +206,7 @@ assert.deepEqual(firstLook(there, pc, [], NOW, ["IR"]), ["both", "telegram", "he
 assert.deepEqual(countryLook(there, pc, "IR", [], NOW), ["both"], "in Iran for the first time: Iran's newest comes up");
 assert.deepEqual(countryLook(there, pc, "RU", [], NOW), [], "Russia's one post is Russia's newest");
 assert.deepEqual(countryLook(there, pc, "IR", ["iran"], NOW), ["iran"], "Iran's newest shown already (in another Foxhole here): the next of Iran's comes up");
-const latest2 = feedOf({ ...data, posts: [{ ...older, id: "latest", date: "2026-11-30" }], countryPosts: [forIran, forBoth] });
+const latest2 = feedOf({ ...data, posts: [{ ...older, id: "latest", date: "2026-11-30" }], newerPosts: [forIran, forBoth] });
 assert.deepEqual(countryLook(latest2, pc, "IR", ["latest"], NOW), ["both"], "Iran's newest comes up, though one for everyone is newer");
 assert.equal(countryKey(pc, "IR"), "desktop+linux+ir");
 assert.deepEqual(shownTo({ ids: ["a"], at: 3, first: { "desktop+linux": ["b"], "desktop+linux+ir": ["c"], "desktop+linux+ru": ["d"] } }, pc, ["IR"]), { ids: ["a", "b", "c"], at: 3 }, "the countries it's in, not those it was");
@@ -250,6 +262,7 @@ put("media/text.png", "not a picture at all, whatever its name says of it");
 put("bad.json", { date: "27 Nov", title: { en: "T", de: "T" }, description: { fa: "متن ![a](media/missing.png) ![b](https://example.com/b.png) ![c](media/big.png) ![d](media/really.png) ![e](media/text.png)" },
   submitText: "Go", submitURL: "https://example.com", platforms: ["ios"], countries: ["DE"], expires: "never", popup: "no" });
 put("Bad Name.json", { date: "2026-11-01", title: "T", description: "D", submitText: "Go", submitUrl: "http://example.com" });
+put("wallet.json", { date: "2026-11-01", title: "T", description: "D", submitText: "Go", submitUrl: "foxhole://wallet" });
 put("telegram-again.json", { id: "telegram", date: "2026-11-01", title: "T", description: "<b>D</b> [x](http://example.com)" });
 put("broken.json", "{ not json");
 put("list.json", "[]");
@@ -270,7 +283,8 @@ wrong("bad.json", "news/media/big.png is 601 KB: 600 KB at most");
 wrong("bad.json", "news/media/really.png is a GIF picture: name it .gif");
 wrong("bad.json", "news/media/text.png isn't a PNG, JPEG, GIF or WebP picture");
 wrong("Bad Name.json", `its id "Bad Name"`);
-wrong("Bad Name.json", `"submitUrl" must be an https address`);
+wrong("Bad Name.json", `"submitUrl" must be an https address, or a place in Foxhole: foxhole://settings, foxhole://locations,`);
+wrong("wallet.json", `"submitUrl" "foxhole://wallet" isn't a place in Foxhole: foxhole://settings,`);
 wrong("telegram.json", `telegram-again.json has the id "telegram" too`);
 wrong("broken.json", "isn't JSON");
 wrong("list.json", "isn't a JSON object");
@@ -284,10 +298,12 @@ writeFileSync(join(dir2, "none.json"), JSON.stringify({ date: older.date, title:
 const noCountry = buildFeed(dir2);
 assert.deepEqual(noCountry.problems, [`none.json: "countries" must be a list of IR, RU (Iran, Russia)`]);
 writeFileSync(join(dir2, "none.json"), JSON.stringify({ date: older.date, title: "T", description: "D", countries: ["RU"], platforms: ["tv"] }));
+// and one whose button goes to a place in the app: apart from the rest too (2.0.0 would show it without its button)
+writeFileSync(join(dir2, "bridge.json"), JSON.stringify({ date: "2026-11-25", title: "A bridge", description: "Your own.", submitText: "Set one up", submitUrl: "foxhole://bridge/setup" }));
 const signedHere = feedData(data.issued, buildFeed(dir2).posts, {});
-assert.deepEqual(signedHere.posts.map((p) => p.id), ["hello"], "what a Foxhole from before countries reads: none of theirs");
-assert.deepEqual(signedHere.countryPosts.map((p) => [p.id, p.countries, p.platforms]), [["iran", ["IR"], undefined], ["none", ["RU"], ["tv"]]]);
-assert.deepEqual(feedOf(signedHere).posts.map((p) => p.id), ["hello", "iran", "none"], "all of them, for this version");
+assert.deepEqual(signedHere.posts.map((p) => p.id), ["hello"], "what a Foxhole from before countries and places reads: none of theirs");
+assert.deepEqual(signedHere.newerPosts.map((p) => [p.id, p.countries, p.platforms, p.submitUrl]), [["iran", ["IR"], undefined, undefined], ["bridge", undefined, undefined, "foxhole://bridge/setup"], ["none", ["RU"], ["tv"], undefined]]);
+assert.deepEqual(feedOf(signedHere).posts.map((p) => p.id), ["hello", "iran", "bridge", "none"], "all of them, for this version");
 assert.deepEqual(feedData(data.issued, [older], {}), { issued: data.issued, posts: [older], images: {} }, "with none of theirs, the feed as before them");
 
 // the repo's own: what's signed there is its key's, and is what its posts come to (one changed since isn't signed yet)
@@ -299,8 +315,8 @@ if (existsSync(new URL("feed.json", repo))) {
   const kept = parseFeed(readFileSync(new URL("feed.json", repo), "utf8"));
   assert.ok(kept, "the repo's news/feed.json is signed with the key src/hot.ts trusts");
   const now = buildFeed(repoDir);
-  const d = feedData(kept.issued, now.posts, now.images); // the countries' posts after the rest, as in the feed
-  assert.deepEqual({ posts: kept.posts, images: kept.images }, { posts: [...d.posts, ...(d.countryPosts ?? [])], images: now.images }, "news/feed.json is its posts as they are now: run node sign-news.mjs");
+  const d = feedData(kept.issued, now.posts, now.images); // the newer posts after the rest, as in the feed
+  assert.deepEqual({ posts: kept.posts, images: kept.images }, { posts: [...d.posts, ...(d.newerPosts ?? [])], images: now.images }, "news/feed.json is its posts as they are now: run node sign-news.mjs");
 } else assert.deepEqual(buildFeed(repoDir).posts, [], "the repo has posts and no news/feed.json: run node sign-news.mjs");
 
 // ── from a mirror to ~/.config, as it came; a post's pictures; what's been shown ──
@@ -521,7 +537,7 @@ assert.equal(await run(preview, { HOME: previewHome, FOXHOLE_NEWS: folder }), "o
 // for Iran or Russia alone: a reader's first look at a country's posts, kept as its first look is; the terminal (the
 // TUI) by split tunneling's country
 const countryHome = mkdtempSync(join(tmpdir(), "foxhole-news-country-"));
-files["/country/feed.json"] = signed({ issued: data.issued, posts: [tg, older], countryPosts: [forIran, forBoth], images: pics });
+files["/country/feed.json"] = signed({ issued: data.issued, posts: [tg, older], newerPosts: [forIran, forBoth], images: pics });
 const inCountry = `
   process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
   const assert = (await import("node:assert")).default;

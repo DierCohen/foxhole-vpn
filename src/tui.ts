@@ -74,6 +74,20 @@ const SIDE_W = LEFT_W + 4 + 1 + TABLE_W + 1;
 /** The Locations' sorts, in F's turn (servercheck.ts LocSort; the window's #loc-sort). */
 const SORTS: LocSort[] = ["free", "name", "speed"];
 
+/** Where a post's button goes in Foxhole (news.ts PLACES; #goPlace), as its popup says under its buttons. */
+const PLACE_SAID: Record<string, string> = {
+  settings: "opens Settings",
+  locations: "goes to the locations",
+  split: "opens Split tunneling",
+  shield: "opens Shield",
+  data: "opens Data this month",
+  logs: "opens the logs",
+  news: "opens the News",
+  bridge: "opens Settings → Bridge & Relay, at the bridge",
+  "bridge/setup": "opens the bridge's setup, step by step",
+  relay: "opens Settings → Bridge & Relay, at the relay",
+  "relay/setup": "opens the VPN relay's setup, step by step",
+};
 /** Share Foxhole (Share settings, Import settings): hidden for now; true shows them again (the window's: app.js SHARE_FOXHOLE). */
 const SHARE_FOXHOLE: boolean = false;
 /** A row that's shown. */
@@ -1080,7 +1094,35 @@ export class Tui {
     this.#render();
   }
 
-  /** Keystrokes in the News popup: its list, or over it the post being read (enter: its button's site, if it has one). */
+  /**
+   * A post's button that goes to a place in Foxhole (its foxhole://, news.ts PLACES; the window's goPlace), the post and
+   * the News closed: a popup (s, t, b, m, l, e's), the locations (the screen itself), or Settings → Bridge & Relay's
+   * Manage at that way's part (#goSetUp), and with "/setup" its setup step by step over Manage, where what it keeps
+   * shows as it's done.
+   */
+  #goPlace(place: string): void {
+    this.#newsOpen = false;
+    switch (place) {
+      case "settings": return this.#openSettings();
+      case "split": return this.#openSplit();
+      case "shield": return this.#openShield();
+      case "data": return this.#openData();
+      case "logs": return this.#seeLogs();
+      case "news": return this.#openNews(false);
+      case "bridge":
+      case "relay":
+        return this.#goSetUp(place === "bridge" ? "cloudflare" : "google");
+      case "bridge/setup":
+        this.#goSetUp("cloudflare");
+        return this.#openBridgeWizard();
+      case "relay/setup":
+        this.#goSetUp("google");
+        return this.#openRelayWizard(this.#relayToUpdate());
+    }
+    this.#render();
+  }
+
+  /** Keystrokes in the News popup: its list, or over it the post being read (enter: its button's site or place, if it has one). */
   #newsKey(key: readline.Key): void {
     const p = this.#post;
     if (p) {
@@ -1090,6 +1132,7 @@ export class Tui {
         if (key.name === "return" && p.view.url?.startsWith("https://")) openUrl(p.view.url);
         postSeen(p.view.id, TERMINAL); // read: closed, or its button pressed. It isn't told of again
         this.#post = null;
+        if (key.name === "return" && p.view.place) return this.#goPlace(p.view.place);
       }
       return this.#render();
     }
@@ -1126,11 +1169,11 @@ export class Tui {
     const inner = Math.min(70, width - 6); // box border + padding (4) and the overlay's margin (2)
     const title = noteLines({ kind: "p", depth: 0, spans: [{ text: oneLine(v.title), b: true }] }, inner);
     const body = postLines(v, inner);
-    // its buttons: its own words on them, side by side if they fit; under them, the address enter opens
+    // its buttons: its own words on them, side by side if they fit; under them, the address enter opens, or where in Foxhole it goes
     const close = `[esc ${oneLine(v.close ?? (v.submit ? "Not now" : "Close"))}]`;
     const both = v.submit ? [bold(green(fit(`[⏎ ${oneLine(v.submit)}]`, inner))), dim(fit(close, inner))] : [bold(fit(close, inner))];
     const buttons = vw(both.join("   ")) <= inner ? [both.join("   ")] : both;
-    const below = v.url ? [linked(v.url, dim(fit(oneLine(v.url), inner)))] : [];
+    const below = v.url ? [linked(v.url, dim(fit(oneLine(v.url), inner)))] : v.place ? [dim(fit(`⏎ ${PLACE_SAID[v.place] ?? "goes to a place in Foxhole"}`, inner))] : [];
     const room = Math.max(3, frameHeight - 8 - title.length - buttons.length - below.length); // the box's border, its empty lines, the scroll's line, the margin
     p.top = Math.min(p.top, Math.max(0, body.length - room));
     const shown = body.slice(p.top, p.top + room);
@@ -1510,14 +1553,9 @@ export class Tui {
         if (this.#connectRun && (key.name === "d" || key.name === "escape")) return void this.#cancelConnect();
         if (this.#busy) return;
         if (key.name === "s") return this.#openSettings();
-        if (key.name === "b") return void ((this.#shieldOpen = true), (this.#shieldNote = ""), this.#render());
-        if (key.name === "m") return void ((this.#dataOpen = true), (this.#dataSel = 0), (this.#dataNote = ""), (this.#dataShowHidden = false), (this.#dataAsk = false), this.#render());
-        if (key.name === "t") {
-          this.#splitOpen = true;
-          this.#splitNote = "";
-          void listApps().then((a) => (this.#apps = a.map((x) => x.name)), () => {});
-          return this.#render();
-        }
+        if (key.name === "b") return this.#openShield();
+        if (key.name === "m") return this.#openData();
+        if (key.name === "t") return this.#openSplit();
         switch (key.name) {
           case "up":
           case "k":
@@ -2270,6 +2308,27 @@ export class Tui {
     this.#render();
   }
 
+  /** t: Split tunneling's popup, and the apps it can pick from asked for. */
+  #openSplit(): void {
+    this.#splitOpen = true;
+    this.#splitNote = "";
+    void listApps().then((a) => (this.#apps = a.map((x) => x.name)), () => {});
+    this.#render();
+  }
+
+  /** b: Shield's popup. */
+  #openShield(): void {
+    this.#shieldOpen = true;
+    this.#shieldNote = "";
+    this.#render();
+  }
+
+  /** m: the Data popup, its "show hidden sites" off and its question not asked. */
+  #openData(): void {
+    [this.#dataOpen, this.#dataSel, this.#dataNote, this.#dataShowHidden, this.#dataAsk] = [true, 0, "", false, false];
+    this.#render();
+  }
+
   // ── Bridge & Relay's Manage (the window's #ways-modal): the bridges and relays kept, one by one ─────────────────────
 
   /** Manage's rows: each way's kept ones, then its ways to add one (a link or an ID and key typed, or step by step). */
@@ -2343,7 +2402,7 @@ export class Tui {
         if (row.kind === "relay") return void this.#checkRelay(row.relay.deploymentId);
         if (row.kind === "addBridge" || row.kind === "addRelay") (m.edit = { kind: row.kind === "addBridge" ? "bridge" : "relay", text: "" }), (m.note = "");
         if (row.kind === "setupBridge") return this.#openBridgeWizard();
-        if (row.kind === "setupRelay") return this.#openRelayWizard(this.#relayOld && relaysOf(this.#settings).some((r) => r.deploymentId === this.#relayOldId));
+        if (row.kind === "setupRelay") return this.#openRelayWizard(this.#relayToUpdate());
         break;
       case "c":
         if (row.kind === "bridge") this.#copyBridgeCode(bridgeHost(row.link));
@@ -2508,6 +2567,11 @@ export class Tui {
   #openBridgeWizard(): void {
     this.#wizard = new BridgeWizard(() => this.#render(), (code) => this.#wizardBridgeCode(code), (this.#wizardKey ??= newBridgeKey()), this.#understood);
     this.#render();
+  }
+
+  /** The relay whose script was found older is still kept: its setup is to update it, in its place. */
+  #relayToUpdate(): boolean {
+    return this.#relayOld && relaysOf(this.#settings).some((r) => r.deploymentId === this.#relayOldId);
   }
 
   /** The relay's setup, step by step (relaywizard.ts): one more after those kept, or (`update`) in the place of the one whose script was found older. */

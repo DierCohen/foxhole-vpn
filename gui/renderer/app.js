@@ -2557,6 +2557,25 @@ function playVideo(btn) {
 
 const playing = new Map(); // a video's frame → what it's in the place of: its poster and play button
 
+/**
+ * A post's button that goes to a place in the window (its foxhole://, news.ts PLACES), the post closed before: a sheet
+ * (the Locations are one in a narrow window; in a wide one they're beside everything, on screen already); Bridge &
+ * Relay's Manage at a way's card (goSetUp), or that way's setup over Manage, where what it keeps shows as it's done.
+ */
+function goPlace(place) {
+  const [where, setup] = place.split("/");
+  if (where === "bridge" || where === "relay") {
+    if (!setup) return goSetUp(where === "bridge" ? "cloudflare" : "google");
+    closeSheet();
+    showSheet("settings");
+    waysOpen();
+    $(where === "bridge" ? "#way-cf" : "#way-gs").focus({ preventScroll: true }); // as its card opens it: there as it closes
+    return void openWizard(where);
+  }
+  if (where === "locations" && getComputedStyle($("#c-loc")).display === "none") return closeSheet();
+  showSheet(where);
+}
+
 /** Every video playing stops, its poster back in its place: its post closed, or the window (main.js says so: to the tray). */
 function stopVideos() {
   for (const [frame, was] of playing) frame.parentNode?.replaceChildren(...was);
@@ -2944,9 +2963,12 @@ document.addEventListener("click", async (e) => {
     case "open-logs": return showSheet("logs");
     case "open-news": return showSheet("news");
     case "post-close": return closePost();
-    case "post-go": // its button: the site it's for, and the post's been shown
-      if (postOpen?.url) void fh.open(postOpen.url);
-      return closePost();
+    case "post-go": { // its button: the site it's for, or the place in the window; and the post's been shown
+      const p = postOpen;
+      if (p?.url) void fh.open(p.url);
+      closePost();
+      return p?.place && goPlace(p.place);
+    }
     case "copy-logs": return (await act("copyLogs")) && flash(btn, t`${icon("check")}Copied`);
     case "share": return act("setShare", !S.settings.share);
     case "smart-dns": return act("setSmartDns", !S.settings.smartDns);

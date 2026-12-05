@@ -2,7 +2,7 @@
 import net from "node:net";
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { fetchServerList, NEAREST_CODE } from "./serverlist.js";
+import { bridgeInUse, fetchServerList, NEAREST_CODE } from "./serverlist.js";
 import { findAccount, openBrowser, FULL_DISK_ACCESS, type AccountState, type ProfileAccessError } from "./profile.js";
 import { FirefoxAuth, FxaError, StaticAuth, type Authenticator } from "./auth.js";
 import { FIREFOX, authFor, loadAccounts, peekFirefox, saveAccounts, withFirefox, withOwn, without } from "./accounts.js";
@@ -11,7 +11,7 @@ import { deviceLogin } from "./devicelogin.js";
 import { Connection, findCountry } from "./connection.js";
 import { ServerCheck, FASTEST_CODE } from "./servercheck.js";
 import { fetchEntitlement, useRelay, GuardianBlocked } from "./guardian.js";
-import { loadRelay } from "./httprelay.js";
+import { loadRelay, relayEnabled } from "./httprelay.js";
 import { startProxy } from "./proxy.js";
 import { setCounting } from "./traffic.js";
 import { firewallHint, lanIp } from "./netinfo.js";
@@ -19,14 +19,14 @@ import { useSplit, splitSummary, type Split } from "./split.js";
 import { useBlocker, blockerOf, refreshBlocker } from "./blocker.js";
 import { useYoutube } from "./youtube.js";
 import { runGlobal, directPriv, isPrivileged, dialHost, staleCleanupScript, parseDefaultRoute } from "./global.js";
-import { loadSettings, saveSettings, proxyHost, loginFor, type Settings } from "./settings.js";
+import { bridgesOf, relaysOf, loadSettings, saveSettings, proxyHost, loginFor, type Settings } from "./settings.js";
 import { askBridge, bridgeHost, bridgeKey, bridgeWorker, newBridgeKey, parseBridge, BRIDGE_VERSION } from "./bridge.js";
 import { restoreWindows, serveElevated, uacPriv, HELPER_CMD } from "./global-win32.js";
 import { planMacRestore, parseRouteGet, parseServices, dnsBefore, forgetDnsBack, macDnsServers } from "./global-darwin.js";
 import { UNINSTALL_CMD, winUninstall } from "./helper.js";
 import { strandedDns, quietPriv, putDnsBack } from "./dnsback.js";
 import { freePort } from "./restore.js";
-import { Tui } from "./tui.js";
+import { NO_ACCOUNT, Tui } from "./tui.js";
 import { envLines, caTrusted } from "./catrust.js";
 import { loadCa } from "./mitm.js";
 import { useFastlyFallback } from "./dns.js";
@@ -34,7 +34,7 @@ import { checkUpdate, updateNotice, versionLines } from "./update.js";
 import { hot, refreshHot } from "./hot.js";
 import { TERMINAL, postUp, refreshNews } from "./news.js";
 import { startTokenReceiver, loadSavedToken, saveToken, forgetToken, tokenFile, tokenTtl, tokenProblem } from "./tokenserver.js";
-import { bold, dim, green, red, yellow, cyan, under, code, flag, countryName, gb, shortDate, box, vw, centerIn, copyText, openUrl } from "./ui.js";
+import { bold, dim, green, red, yellow, cyan, purple, sosTag, under, code, flag, countryName, gb, shortDate, box, vw, centerIn, copyText, openUrl } from "./ui.js";
 
 // Node gives each server address only 250 ms before moving on; far VPN servers
 // take 600-900 ms to answer, so every attempt failed with a blank AggregateError.
@@ -50,6 +50,8 @@ const ENV_TOKEN = "FOXHOLE_ACCESS_TOKEN";
 
 /** ensureAuth found Mozilla's account server blocked here (no relay set): the TUI says so as it opens. */
 let blockedAtStart: GuardianBlocked | null = null;
+/** The TUI's start (cmdTui): with no account, the first sign-in offers Relay & Bridge without one too (r: tui.ts NO_ACCOUNT). */
+let guestOffer = false;
 
 /** The access token to use: the env var if set, else the one saved from Firefox. */
 function tokenEnv(): { name: string; value: string } | null {
@@ -128,7 +130,9 @@ async function ensureAuth(): Promise<Authenticator> {
   // terminal's own way in; none yet (a first start, or all signed out): Firefox's
   const accounts = loadAccounts();
   if (!accounts.current) {
-    if (process.stdin.isTTY && (await firstSignIn())) return ensureAuth(); // signed in with an email
+    const way = process.stdin.isTTY ? await firstSignIn(guestOffer) : "firefox";
+    if (way === "signed") return ensureAuth(); // signed in with an email
+    if (way === "guest") return NO_ACCOUNT; // the TUI's Relay & Bridge, without an account: Accounts signs in later
     saveAccounts(withFirefox(accounts));
   }
   else if (accounts.current !== FIREFOX) {
@@ -511,11 +515,15 @@ async function cmdLogin(): Promise<boolean> {
 
 /**
  * A first start (no account yet): how to sign in, asked as the desktop app does, before Firefox is opened or read
- * (macOS would ask first). True once signed in with an email, or from another device; false: Firefox's sign-in it is.
+ * (macOS would ask first). "signed" once signed in with an email, or from another device; "firefox": Firefox's sign-in
+ * it is. `ways` (the TUI's start): Relay & Bridge without an account is offered too, as the window's sign-in screen
+ * does, for emergencies ("guest": the TUI starts on it alone).
  */
-async function firstSignIn(): Promise<boolean> {
+async function firstSignIn(ways = false): Promise<"signed" | "firefox" | "guest"> {
   const ff = peekFirefox(); // Firefox's account, where reading it asks nothing
   const firefoxWhat = ff ? "Firefox is signed in to it on this computer." : process.platform === "darwin" ? "macOS asks you to let foxhole read Firefox's data." : "Firefox signs in to your account, on this computer.";
+  const s = loadSettings();
+  const kept = bridgesOf(s).length > 0 || relaysOf(s).length > 0;
   console.log(
     "\n" +
       box(
@@ -530,21 +538,29 @@ async function firstSignIn(): Promise<boolean> {
           dim(`   ${firefoxWhat}`),
           `${bold(cyan("d"))}  Sign in from another device, where Foxhole is signed in`,
           dim("   a phone, computer or TV on this network: no window, no Firefox"),
+          ...(ways
+            ? [
+                "",
+                `${bold(purple("r"))}  ${purple("Relay & Bridge, without an account")} ${sosTag()}`,
+                dim(kept ? "   browse now, through your own Worker or Google script" : "   your own Worker at Cloudflare or script at Google: free"),
+              ]
+            : []),
         ],
         { title: cyan("🦊 foxhole login") },
       ).join("\n"),
   );
   for (;;) {
-    console.log(dim(`\npress ${under("e")}, ${under("f")} or ${under("d")} · ${under("q")} or ${under("Ctrl+C")} to cancel`));
-    const keys = cancelKeys("e", "f", "d");
+    console.log(dim(`\npress ${under("e")}, ${under("f")}${ways ? `, ${under("d")} or ${under("r")}` : ` or ${under("d")}`} · ${under("q")} or ${under("Ctrl+C")} to cancel`));
+    const keys = ways ? cancelKeys("e", "f", "d", "r") : cancelKeys("e", "f", "d");
     const key = await keys.cancelled;
     keys.stop();
     if (key === null) {
       console.log(yellow("Cancelled."));
       process.exit(130); // the app can't connect without a sign-in
     }
-    if (key === "f") return false;
-    if (await (key === "d" ? fromDevice() : windowLogin())) return true; // cancelled, or no window here: asked again
+    if (key === "f") return "firefox";
+    if (key === "r") return "guest"; // Accounts signs in later, for Firefox VPN's locations
+    if (await (key === "d" ? fromDevice() : windowLogin())) return "signed"; // cancelled, or no window here: asked again
   }
 }
 
@@ -770,11 +786,16 @@ async function cmdProxy() {
 }
 
 async function cmdTui() {
-  const host = arg("host") ?? proxyHost(loadSettings());
-  const port = Number(arg("port") ?? loadSettings().port);
-  // ponytail: a Firefox login first, even for relay mode; a relay-only start (no Guardian auth) if users without one need it
+  const s = loadSettings();
+  const host = arg("host") ?? proxyHost(s);
+  const port = Number(arg("port") ?? s.port);
+  // No account, and Relay & Bridge set up and on: the TUI opens on it alone, as the window does (Accounts signs in for
+  // Firefox VPN's locations); else the first sign-in offers it too (r), as it needs no account
+  const guest = !process.env[ENV_TOKEN] && !loadAccounts().current && relayEnabled(s) && !!(bridgeInUse() || loadRelay(s));
+  guestOffer = true;
+  const auth = guest ? NO_ACCOUNT : await ensureAuth();
   // "logout": the last account signed out in the TUI's Accounts popup (the next start uses Firefox's sign-in again)
-  if ((await new Tui(new Connection(await ensureAuth()), host, port, blockedAtStart).run()) === "logout") console.log(green("\n✓ Signed out."));
+  if ((await new Tui(new Connection(auth), host, port, blockedAtStart, guest || auth === NO_ACCOUNT).run()) === "logout") console.log(green("\n✓ Signed out."));
 }
 
 async function cmdGlobal() {

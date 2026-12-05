@@ -147,7 +147,7 @@ assert.deepEqual(check.of(LIST[1]), { s: "blocked" });
 assert.deepEqual(check.of(LIST[2]), { s: "ok", ms: 300 }, "one of its servers answers: it does");
 assert.equal(check.of(LIST[3]), null, "no servers: nothing to say");
 const { at, ...head } = check.summary(LIST);
-assert.deepEqual(head, { checking: false, done: 4, total: 4, looked: true, ok: 2, of: 3 });
+assert.deepEqual(head, { checking: false, done: 3, total: 3, looked: true, ok: 2, of: 3 }, "the head counts locations, not their servers");
 assert.ok(at > Date.now() - 5000 && at <= Date.now(), "when the look ended");
 assert.equal(check.answers(server("us1")), false);
 assert.equal(check.answers(server("us2")), true);
@@ -335,7 +335,7 @@ void STALE_MS;
   assert.equal(check.answers(door(10)), undefined, "one not asked: not known");
   assert.deepEqual(check.of(list[0]), { s: "blocked" });
   const { at: _, ...head } = check.summary(list);
-  assert.deepEqual(head, { checking: false, done: 11, total: 11, looked: true, ok: 1, of: 2 }, "the head counts what was asked");
+  assert.deepEqual(head, { checking: false, done: 2, total: 2, looked: true, ok: 1, of: 2 }, "the head counts locations: its doors are one, however many were asked");
   assert.match(logLines.at(-1), /servers: 1 of 2 locations answer on this network \(NEAREST\); it blocks the rest$/);
   // a pick among them: one that answers
   for (let i = 0; i < 20; i++) assert.ok(["10.0.0.2", "10.0.0.5", "10.0.0.7"].includes(pickServer(near, (s) => check.answers(s)).at), "a connect picks a door that answers");
@@ -411,7 +411,7 @@ void STALE_MS;
   assert.equal(check.answers(server("de")), false, "its own, another than the bridged one");
   assert.equal(check.answers(across("nl")), undefined, "one not asked: not known");
   const { at: _, ...head } = check.summary(list);
-  assert.deepEqual(head, { checking: false, done: 7, total: 7, looked: true, ok: 3, of: 4 }, "the head counts the bridged ones asked");
+  assert.deepEqual(head, { checking: false, done: 4, total: 4, looked: true, ok: 3, of: 4 }, "the head counts locations, the bridged ones once");
   assert.match(logLines.at(-1), /servers: 3 of 4 locations answer on this network \(DE JP NL\); it blocks the rest$/);
   for (let i = 0; i < 20; i++) {
     assert.deepEqual(pickServer(list[1], (s) => check.answers(s)), list[1].servers[1], "a connect's pick: the bridged one, where it alone answers");
@@ -433,7 +433,7 @@ void STALE_MS;
   await dead.look(many);
   assert.equal(quiet.filter((k) => k.startsWith("bridge ")).length, 6, "six at once, all silent: no more asked");
   assert.ok(many.every((c) => dead.of(c)?.s === "blocked"), "each blocked, the ones not asked too");
-  assert.equal(dead.summary(many).total, dead.summary(many).done, "the head's count: what was asked");
+  assert.deepEqual([dead.summary(many).done, dead.summary(many).total], [12, 12], "the head's count: each location, the ones whose bridge wasn't asked too");
   // one of the first answers: all of them are asked
   quiet.length = 0;
   const alive = new ServerCheck(() => {}, async (s) => (quiet.push(key(s)), await wait(s.via ? 20 : 2), key(s) === "bridge c3" ? 200 : null), async () => true);
@@ -523,7 +523,7 @@ void STALE_MS;
   assert.deepEqual(check.of(LIST[1]), { s: "checking" }, "the blocked too");
   assert.equal(check.answers(server("nl")), undefined);
   const { at, ...head } = check.summary(LIST);
-  assert.deepEqual(head, { checking: true, done: 0, total: 4, looked: false, ok: 0, of: 3 }, "the head from 0, no last look");
+  assert.deepEqual(head, { checking: true, done: 0, total: 3, looked: false, ok: 0, of: 3 }, "the head from 0, no last look");
   assert.equal(at, null);
   await old;
   assert.deepEqual(check.of(LIST[0]), { s: "checking" }, "the stopped look's end says nothing");
@@ -558,6 +558,39 @@ void STALE_MS;
   assert.equal(moved.stopped.length, 4, "the old network's knocks stopped");
   await was;
   assert.equal(moved.check.of(LIST[0]), null);
+}
+
+// ── the head's count as a look goes: the locations (the rows), its total the same throughout, and never going back,
+// where the servers knocked on grow with a sample of doors none of which answers (a network that drops them: 38 for 35
+// locations at the start, 83 by the end) and the bridge's knocks after a location's own were silent
+{
+  const B = "https://fox.me.workers.dev/abcdefgh";
+  const door = (n) => ({ hostname: "any", port: 2499, quarantined: false, at: `10.1.0.${n}` });
+  const near = { code: "NEAREST", name: "Firefox's pick", locked: false, available: true, servers: [server("any"), ...Array.from({ length: 60 }, (_, i) => door(i + 1))] };
+  const bridgedDe = { code: "DE", name: "DE", locked: false, available: true, servers: [server("de"), { ...server("de"), via: B }] };
+  const list = [near, country("NL", "nl"), country("BE", "be"), country("US", "us1", "us2"), bridgedDe, country("CH")];
+  const say = { nl: 50, be: null, us1: null, us2: null, de: null, "bridge de": 200 };
+  const seen = [];
+  let check;
+  check = new ServerCheck(
+    () => { const sv = check?.summary(list); if (sv?.checking) seen.push([sv.done, sv.total]); },
+    async (s) => (await wait(s.via ? 30 : s.at ? 3 : 10), say[`${s.via ? "bridge " : ""}${s.at ?? s.hostname}`] ?? null),
+    async () => true,
+  );
+  await check.look(list);
+  assert.ok(seen.length > 5, "said as it went");
+  assert.ok(seen.every(([, total]) => total === 5), `its total: the five locations with servers, throughout (${JSON.stringify(seen.map(([, t]) => t))})`);
+  assert.ok(seen.every(([done], i) => !i || done >= seen[i - 1][0]), `never going back (${JSON.stringify(seen.map(([d]) => d))})`);
+  assert.deepEqual(seen[0], [0, 5], "from 0");
+  assert.deepEqual(seen.at(-1), [5, 5], "to all of them");
+  const { at: _, ...head } = check.summary(list);
+  assert.deepEqual(head, { checking: false, done: 5, total: 5, looked: true, ok: 2, of: 5 });
+  assert.deepEqual(check.of(bridgedDe), { s: "ok", ms: 200, bridge: true }, "Germany through the bridge");
+  // forced again, what was heard kept for the rows: the count from 0 all the same
+  seen.length = 0;
+  await check.look(list, true);
+  assert.deepEqual(seen[0], [0, 5], "a look again: its count from 0");
+  assert.deepEqual(seen.at(-1), [5, 5]);
 }
 
 // ── a pick among a country's servers: one that answers, else one not known not to, else any

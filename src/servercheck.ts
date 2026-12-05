@@ -14,8 +14,9 @@ import { log } from "./log.js";
 export type Here = { s: "ok"; ms?: number; bridge?: true } | { s: "blocked" } | { s: "checking" };
 
 /**
- * What the Locations' head says (ServerCheck.summary): a look under way, `done` of its `total` servers heard so far; once
- * one's ended (`looked`), how many of the `of` locations answer (`ok`), and when it ended (`at`, ms since 1970: "3 min ago").
+ * What the Locations' head says (ServerCheck.summary): a look under way, `done` of its `total` locations it has its word
+ * on so far (the rows, not their servers: "Firefox's pick" is one, however many of its doors are knocked on); once one's
+ * ended (`looked`), how many of the `of` locations answer (`ok`), and when it ended (`at`, ms since 1970: "3 min ago").
  */
 export interface HereSummary {
   checking: boolean;
@@ -123,8 +124,8 @@ export class ServerCheck {
   #stop: AbortController | null = null; // the look under way's: again() and forget() close its knocks' connections
   #gen = 0; // forget(): what a look under way hears is the old network's
   #at = 0; // when the last look ended; 0: none on this network
-  #done = 0;
-  #total = 0;
+  #done = 0; // the look's locations it has its word on (HereSummary)
+  #total = 0; // and all of them
   #told = ""; // the last look's log line: one that heard the same isn't logged
   #asks = 0; // knocks so far, numbered
   #asked = new Map<string, number>(); // by the server's id, the number of its last knock: of a location's many, the longest unasked go first
@@ -160,13 +161,13 @@ export class ServerCheck {
     const codes = new Map<string, string>();
     const ones: Server[] = [];
     const many: Server[][] = [];
-    const bridged: { own: Server[]; through: Server[] }[] = [];
+    const bridged: { code: string; own: Server[]; through: Server[] }[] = [];
     for (const c of countries) {
       const all = c.servers.filter((s) => !s.quarantined && !codes.has(id(s)) && !!codes.set(id(s), c.code)); // each name once
       const own = all.filter((s) => !s.via);
       if (own.length > ENOUGH) many.push(own);
       else ones.push(...own);
-      if (own.length < all.length) bridged.push({ own: c.servers.filter((s) => !s.quarantined && !s.via), through: all.filter((s) => s.via) });
+      if (own.length < all.length) bridged.push({ code: c.code, own: c.servers.filter((s) => !s.quarantined && !s.via), through: all.filter((s) => s.via) });
     }
     if (!codes.size) return Promise.resolve();
     const stop = (this.#stop = new AbortController());
@@ -208,15 +209,22 @@ export class ServerCheck {
     return servers.map((s, i) => [rank(s), i, s] as const).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(([, , s]) => s);
   }
 
-  async #run(ones: Server[], many: Server[][], codes: Map<string, string>, bridged: { own: Server[]; through: Server[] }[], signal: AbortSignal): Promise<void> {
+  async #run(ones: Server[], many: Server[][], codes: Map<string, string>, bridged: { code: string; own: Server[]; through: Server[] }[], signal: AbortSignal): Promise<void> {
     const gen = this.#gen;
     const stale = () => gen !== this.#gen || signal.aborted; // another network (forget), or stopped for a look from the start (again)
     const silent: string[] = []; // not said till a server's answered, or the network's looked at: it may be down
     let answered = false;
     let cantTell = false;
     const groups = many.map((g) => this.#few(g));
+    // the head's count, by location: one's said once one of its servers answers; else once all of its few are heard
+    // silent (left), its many's sample's over (few), or, with a bridge, its server through that's heard (or not asked)
+    const over = new Set<string>();
+    const settle = (code: string | undefined) => code !== undefined && !over.has(code) && (over.add(code), (this.#done = over.size));
+    const left = new Map<string, number>(); // by location: its few not heard yet
+    for (const s of ones) left.set(codes.get(id(s))!, (left.get(codes.get(id(s))!) ?? 0) + 1);
+    const later = new Set(bridged.map((b) => b.code)); // their own's silence isn't the end of them: the bridge is asked after
     this.#done = 0;
-    this.#total = ones.length + groups.length * ENOUGH; // a location's many count as ENOUGH, and each one asked beyond that
+    this.#total = new Set(codes.values()).size;
     for (const s of ones) this.#looking.add(id(s));
     for (const g of groups) for (const s of g.slice(0, ENOUGH)) this.#looking.add(id(s));
     this.#changed();
@@ -234,7 +242,13 @@ export class ServerCheck {
       if (ms === null && !stale() && this.#heard.get(id(s))?.ok) ms = await this.#knock(s, signal).catch(() => null);
       if (stale()) return false;
       if (ms === undefined) return (cantTell = true), this.#looking.delete(id(s)), false;
-      this.#done++;
+      const code = codes.get(id(s));
+      if (ms !== null || s.via) settle(code); // through the bridge: the last word on it, either way
+      else if (code !== undefined && left.has(code)) {
+        const n = left.get(code)! - 1;
+        left.set(code, n);
+        if (!n && !later.has(code)) settle(code);
+      }
       if (ms === null) silent.push(id(s)); // still "checking" meanwhile
       else (answered = true), said(id(s), { ok: true, ms: steady(this.#heard.get(id(s)), ms) });
       if (answered) for (const name of silent.splice(0)) said(name, { ok: false });
@@ -246,9 +260,10 @@ export class ServerCheck {
     const queue = [...ones];
     /** A location's many (in #few's order): knocked on till ENOUGH answer, or SAMPLE are asked; none of those answering, the rest are taken as silent too. */
     const few = async (group: Server[]) => {
+      const code = codes.get(id(group[0]));
       let ok = 0, asked = 0;
       const ask = async (s: Server) => {
-        if (++asked > ENOUGH) this.#total++, this.#looking.add(id(s));
+        if (++asked > ENOUGH) this.#looking.add(id(s));
         if (await one(s)) ok++;
       };
       // ENOUGH known to answer: those alone first, and no more if they still do
@@ -261,6 +276,7 @@ export class ServerCheck {
       if (!going()) return;
       // the ones not asked: as they were, where one answers (a connect picks that one); where none does, silent as the sample
       if (!ok) for (const s of group) if (!this.#heard.get(id(s))?.ok) silent.push(id(s));
+      if (code !== undefined && !later.has(code)) settle(code), this.#changed();
     };
     await Promise.all([
       ...Array.from({ length: Math.min(EACH, queue.length) }, async () => {
@@ -278,7 +294,6 @@ export class ServerCheck {
     if (across.length && (answered || (await this.#online()))) {
       if (stale()) return;
       let ok = 0, asked = 0;
-      this.#total += across.length;
       for (const s of across) this.#looking.add(id(s));
       this.#changed();
       await Promise.all(
@@ -290,10 +305,11 @@ export class ServerCheck {
         }),
       );
       if (stale()) return;
-      this.#total -= across.length; // the ones not asked
       for (const s of across) this.#looking.delete(id(s)), this.#heard.get(id(s))?.ok || silent.push(id(s));
       if (cantTell) return void silent.forEach((name) => this.#looking.delete(name));
     }
+    // the bridged ones' word: their own answered, or the bridge did or didn't (the rest, not asked, silent as those)
+    if (bridged.length) bridged.forEach((b) => settle(b.code)), this.#changed();
     if (silent.length) {
       const online = await this.#online();
       if (stale()) return;

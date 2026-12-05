@@ -69,26 +69,11 @@ class SettingsDraft {
   var code by mutableStateOf("")
   var shake by mutableIntStateOf(0)
   var disguiseError by mutableStateOf<String?>(null)
-  var bridge by mutableStateOf("") // the bridge's link as it's typed: gone from here once it's kept
-  var relayId by mutableStateOf("")
-  var relayKey by mutableStateOf("")
-  var keyReveal by mutableStateOf(false)
-  var idFocused = false
-  var keyFocused = false
-  var keySaved = false // the key field still shows the key it saved, having had focus: emptied once it's left
-
-  /** Get them (WaysShare), for a TV's remote to go on to once its relay's Removed. */
-  val getWays = FocusRequester()
-  var toGet by mutableStateOf(false)
-
   /** The relay's test whose answer the fields were typed over since (it's shown no more), as app.js relayHidden. */
   var relayHidden by mutableIntStateOf(0)
 
   /** Check's own answer, where there was nothing to test (app.js relayInline). */
   var relayInline by mutableStateOf<Note?>(null)
-
-  /** The relay's fields save themselves when typing stops (app.js relayTimer). */
-  var relayTimer: Job? = null
 
   /** The account the sign-out's asked about (app.js askLogout). */
   var logout by mutableStateOf<String?>(null)
@@ -134,7 +119,6 @@ fun ColumnScope.Settings(s: State, nav: Nav) {
   LaunchedEffect(s.settings.port) { d.port = s.settings.port.toString() }
   LaunchedEffect(s.settings.username) { d.username = s.settings.username }
   LaunchedEffect(s.settings.password) { d.password = s.settings.password }
-  LaunchedEffect(s.settings.relay?.deploymentId) { d.relayId = s.settings.relay?.deploymentId ?: "" }
   LaunchedEffect(s.disguise) { d.disguiseError = null }
   SheetBody {
     val key = nav.opened
@@ -156,27 +140,9 @@ fun ColumnScope.Settings(s: State, nav: Nav) {
     Group(i++, key, line = !share, bottom = if (share) 0.dp else 18.dp) { Port(d) }
     if (share) Group(i++, key) { Login(d) }
     if (!tv) Group(i++, key) { Disguise(s, d) }
-    // Bridge & Relay (#ways-zone): the bridge first, as it's tried first; Relay behind its switch
+    // Bridge & Relay (#ways-zone): in short, each way and what's left of its day (Ways.kt WaysSum); all of it in Manage
     RelayZone(Modifier.groupRise(i++, key)) {
-      Group(0, key, line = false, rise = false) { WaysHead() }
-      ZoneLine()
-      Group(0, key, line = false, rise = false) { BridgeForm(s, d) }
-      ZoneLine()
-      Group(0, key, line = false, rise = false) { RelaySwitch(s) }
-      if (s.settings.relayOn) {
-        ZoneLine()
-        Group(0, key, line = false, rise = false) { RelayForm(s, nav, d) }
-      }
-      if (!tv && ((s.settings.relay != null && s.settings.relayOn) || s.caOk == true)) {
-        ZoneLine()
-        Group(0, key, line = false, rise = false) { Cert(s) }
-      }
-      // both from a computer, or both to a TV or phone (#ways-send), with Relay's switch
-      val has = s.settings.relay != null || s.settings.bridge != null
-      if ((has && !tv) || s.settings.relay == null || s.settings.bridge == null) {
-        ZoneLine()
-        Group(0, key, line = false, rise = false) { WaysShare(s, nav, d) }
-      }
+      Group(0, key, line = false, rise = false) { WaysSum(s, nav) }
     }
     NoteLine(s.settingsNote)
     Group(i++, key) { Accounts(s, nav, d) }
@@ -379,92 +345,6 @@ private fun rememberFlash(): androidx.compose.runtime.MutableState<Boolean> {
   return on
 }
 
-/** The line between the groups of the relay zone (style.css .relay-zone .group + .group). */
-@Composable
-private fun ZoneLine() {
-  val edge = Color(0x29C996FF)
-  Box(Modifier.fillMaxWidth().drawBehind { drawLine(edge, Offset(0f, 0.5.dp.toPx()), Offset(size.width, 0.5.dp.toPx()), 1.dp.toPx()) })
-}
-
-/** Bridge & Relay's head (#ways-head): what the two are, and which goes first. */
-@Composable
-private fun ColumnScope.WaysHead() {
-  val w = LocalWords.current
-  IconLabel(R.drawable.ic_shield, w.t("Bridge & Relay"), tint = RelayColors.ink)
-  Hint(w.t("Your own ways through where this network blocks Firefox VPN's locations, Mozilla or Foxhole's updates. The bridge is tried first, and Relay only while it's on."))
-}
-
-/**
- * Relay's switch (#relay-switch-group; controller.js setRelayOn): off, the relay saved is kept and not used, nor in
- * Locations, and its fields aren't shown.
- */
-@Composable
-private fun ColumnScope.RelaySwitch(s: State) {
-  val w = LocalWords.current
-  val tv = LocalTv.current
-  val r = s.settings.relay
-  val on = s.settings.relayOn
-  val about = if (tv) w.t("Your own free Google Apps Script: where neither Mozilla nor the bridge answers, or Mozilla refuses your country (e.g. Iran), it reaches Mozilla for Foxhole, so Firefox VPN works on this TV. Make the relay on a computer, then get it here.")
-  else w.t("Your own free Google Apps Script: where neither Mozilla nor the bridge answers, or Mozilla refuses your country (e.g. Iran), it reaches Mozilla for Foxhole. <b>Relay</b> in Locations can also carry your browsing when nothing else gets through. Make the relay on a computer, where Foxhole shows each click, then get it here.")
-  SwitchLine(
-    {
-      IconLabel(R.drawable.ic_relay, w.t("Relay"), tint = RelayColors.ink) {
-        if (r != null) Tier(if (on) w.t("enabled") else w.t("disabled"), if (on) TierKind.ON else TierKind.OFF)
-      }
-    },
-    if (r != null && !on) "$about ${w.t("Yours is kept, and not used while this is off.")}" else about,
-    on, w.t("Relay"), relay = true, // in the card's violet (#relay-on.on)
-  ) { Client.fire("setRelayOn", !on) }
-}
-
-/**
- * The bridge (#bridge-form; src/bridge.ts): the user's own Cloudflare Worker, for the locations this network blocks,
- * and Mozilla's and GitHub's hosts where they're blocked. It's made on a computer; here its link is typed or pasted,
- * and asked as it's saved (controller.js setBridge).
- */
-@Composable
-private fun ColumnScope.BridgeForm(s: State, d: SettingsDraft) {
-  val w = LocalWords.current
-  val host = s.settings.bridge
-  var saved by rememberFlash()
-  var busy by remember { mutableStateOf(false) }
-  fun save() {
-    if (d.bridge.isBlank() || busy) return
-    busy = true
-    Client.scope.launchCatching {
-      try {
-        if (Client.act("setBridge", d.bridge) == true) {
-          d.bridge = ""
-          saved = true
-        }
-      } finally {
-        busy = false
-      }
-    }
-  }
-  IconLabel(R.drawable.ic_globe, w.t("Bridge"), tint = RelayColors.ink) {
-    Tier(if (host != null) w.t("enabled") else w.t("disabled"), if (host != null) TierKind.ON else TierKind.OFF)
-  }
-  Hint(w.t("Your own free Cloudflare Worker carries Firefox VPN's connection to the locations this network blocks, and Mozilla's sign-in and Foxhole's updates where they're blocked. It can't read what it carries, and Foxhole uses it only where something doesn't answer by itself."))
-  Hint(
-    when {
-      host == null -> w.t("<strong>Off:</strong> a location this network blocks stays blocked.")
-      // it's updated where its code is: on the computer it was made on
-      s.settings.bridgeOld -> w.t("<strong>On:</strong> {}. Its Worker is an older one: update it on the computer it was made on (Settings → Bridge & Relay there, or <b>foxhole bridge update</b>). The link stays the same.", host)
-      else -> w.t("<strong>On:</strong> {}", host)
-    },
-  )
-  Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-    TextBox(
-      d.bridge, { d.bridge = it }, if (host != null) w.t("•••••••• — type to replace") else w.t("The bridge's link"),
-      Modifier.weight(1f), latin = true, keys = KeyboardType.Uri, onAction = { save() },
-    )
-    Btn(if (saved) w.t("{}Saved", "") else w.t("Check and save"), primary = true, done = saved, enabled = !busy, relay = true) { save() }
-  }
-  if (host != null) Btn(w.t("Remove"), icon = R.drawable.ic_trash) { Client.fire("setBridge", "") }
-  Hint(w.t("It's made on a computer: in Foxhole's Settings there, or with <b>foxhole bridge new</b>. Its link is the Worker's address, then <b>/</b> and the KEY in its code. Cloudflare's terms don't allow a VPN or proxy on its services: the account is yours, and so is the call."))
-}
-
 /** The proxy's port (#port-form): digits only, saved with Save. */
 @Composable
 private fun ColumnScope.Port(d: SettingsDraft) {
@@ -584,130 +464,9 @@ private val ZONE = object : androidx.compose.ui.graphics.ShaderBrush() {
   }
 }
 
-/**
- * Bridge & Relay's sharing (#ways-send): getting the two from a computer (or a phone) where either's missing here, as
- * they're made there; sending them on to a TV or phone (not a TV's), with Relay's switch as it's here.
- */
-@Composable
-private fun ColumnScope.WaysShare(s: State, nav: Nav, d: SettingsDraft) {
-  val w = LocalWords.current
-  val tv = LocalTv.current
-  val missing = s.settings.relay == null || s.settings.bridge == null
-  val send = !tv && (s.settings.relay != null || s.settings.bridge != null)
-  // a TV's Remove (RelayForm) hands the remote here
-  LaunchedEffect(d.toGet, missing) {
-    if (d.toGet && missing) {
-      delay(16)
-      runCatching { d.getWays.requestFocus() }
-      d.toGet = false
-    }
-  }
-  Hint(
-    when {
-      send && s.settings.bridge != null -> "${w.t("Your bridge and relay, with Relay's switch, for a TV or phone on this Wi-Fi: it needs none of its own then.")} ${w.t("Every device you send your bridge to uses the same Worker: together they get its 100,000 free requests a day.")}"
-      send -> w.t("Your bridge and relay, with Relay's switch, for a TV or phone on this Wi-Fi: it needs none of its own then.")
-      tv -> w.t("Your bridge and relay are made on a computer: Foxhole there, or on your phone, sends them here, with Relay's switch.")
-      else -> w.t("Your bridge and relay are made on a computer: Foxhole there sends them here, with Relay's switch.")
-    },
-  )
-  RowBtns {
-    if (missing) Btn(if (tv) w.t("Get them from your phone or computer") else w.t("Get them from your computer"), Modifier.focusRequester(d.getWays), icon = R.drawable.ic_relay, primary = true, relay = true) { nav.show(DialogId.RELAY_WAIT) }
-    if (send) Btn(w.t("Send to a TV or phone"), icon = R.drawable.ic_share) { nav.sendOpen(null, "relay") }
-  }
-}
-
-/**
- * Relay, its switch on (#relay-form): whether one's saved, its fields (not a TV's), Check (a TV's Remove), and the
- * check's answer. Getting it from another device, and sending it on, are the card's (WaysShare).
- */
-@Composable
-private fun ColumnScope.RelayForm(s: State, nav: Nav, d: SettingsDraft) {
-  val w = LocalWords.current
-  val tv = LocalTv.current
-  val r = s.settings.relay
-  Hint(
-    when {
-      r == null && tv -> w.t("<strong>None yet:</strong> get it from your phone or computer.")
-      r == null -> w.t("<strong>None yet:</strong> get it from your computer, or type its Deployment ID and auth key.")
-      tv -> w.t("<strong>On:</strong> Firefox VPN goes through it when neither Mozilla nor the bridge answers, or Mozilla refuses your country.")
-      else -> w.t("<strong>On:</strong> Firefox VPN goes through it when neither Mozilla nor the bridge answers, or Mozilla refuses your country, and <b>Relay</b> is in Locations.")
-    },
-  )
-  // the fields save themselves when typing stops, once there's a Deployment ID and a key (typed, or else the saved
-  // one: the screens never get it); the ID field left empty turns the relay off
-  suspend fun save() {
-    d.relayTimer?.cancel()
-    d.relayTimer = null
-    val key = d.relayKey
-    if (Client.act("setRelay", d.relayId, key) != true) return
-    if (d.keyFocused) d.keySaved = d.relayKey == key
-    else if (d.relayKey == key) d.relayKey = "" // the key isn't kept on screen
-    d.relayInline = null
-  }
-  fun typed() {
-    d.relayHidden = s.relayTest?.id ?: 0
-    d.relayInline = null
-    d.keySaved = false
-    d.relayTimer?.cancel()
-    val ready = deploymentId(d.relayId) != null && (d.relayKey.isNotBlank() || s.settings.relay?.set == true)
-    d.relayTimer = if (ready) Client.scope.launchCatching { delay(800); save() } else null
-  }
-  if (!tv) {
-    TextBox(
-      d.relayId, { d.relayId = it; typed() }, w.t("Apps Script deployment ID"),
-      // left (not as it's first laid out, unfocused): what's typed is saved now
-      Modifier.onFocusChanged { f ->
-        val was = d.idFocused
-        d.idFocused = f.hasFocus
-        if (f.hasFocus || !was) return@onFocusChanged
-        if (d.relayTimer != null) Client.scope.launchCatching { save() } // left before it saved: now
-        else if (d.relayId.isBlank() && s.settings.relay != null) Client.scope.launchCatching { save() } // left empty: the relay off
-      },
-      latin = true, ime = ImeAction.Next,
-    )
-    TextBox(
-      d.relayKey, { d.relayKey = it; typed() }, if (r?.set == true) w.t("•••••••• — type to replace") else w.t("Auth key"),
-      Modifier.onFocusChanged { f ->
-        val was = d.keyFocused
-        d.keyFocused = f.hasFocus
-        if (f.hasFocus || !was) return@onFocusChanged
-        if (d.relayTimer != null) Client.scope.launchCatching { save() }
-        else if (d.keySaved) d.relayKey = ""
-        d.keySaved = false
-      },
-      latin = true, hidden = !d.keyReveal,
-      end = { Mini(if (d.keyReveal) R.drawable.ic_eye_off else R.drawable.ic_eye, w.t("Show")) { d.keyReveal = !d.keyReveal } },
-    )
-  }
-  // Check; a TV's Remove hands the remote to Get them (WaysShare), shown again
-  if (!(tv && r == null)) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-    Btn(w.t("Check"), icon = R.drawable.ic_plug) {
-      d.relayInline = null
-      d.relayHidden = 0
-      Client.scope.launch {
-        val v = try {
-          Client.act("checkRelay", d.relayId, d.relayKey)
-        } catch (e: ActError) {
-          org.json.JSONObject().put("tone", "error").put("text", e.message)
-        }
-        // nothing to test (the ID or key missing): the answer's own; else the test's, in the state
-        if (v is org.json.JSONObject && !v.has("steps")) d.relayInline = Note.of(v)
-      }
-    }
-  }
-  // Remove goes with the relay: the remote carries on from Get them, shown again (app.js relay-remove)
-  if (r != null && tv) RowBtns {
-    Btn(w.t("Remove"), icon = R.drawable.ic_logout) {
-      d.toGet = true
-      Client.fire("setRelay", "", "")
-    }
-  }
-  RelayCheck(s, d)
-}
-
 /** The latest answer under Check (#relay-check-state), till the fields are typed over (app.js renderRelayTest). */
 @Composable
-private fun RelayCheck(s: State, d: SettingsDraft) {
+fun RelayCheck(s: State, d: SettingsDraft) {
   val w = LocalWords.current
   val p = LocalPalette.current
   d.relayInline?.let { return NoteLine(Note(it.tone, w.tr(it.text) ?: "")) }
@@ -772,7 +531,7 @@ private fun StepMark(tone: String) {
 
 /** Relay certificate (#cert-group): why, whether it's trusted on this device, and Trust it or Remove. */
 @Composable
-private fun ColumnScope.Cert(s: State) {
+fun ColumnScope.Cert(s: State) {
   val w = LocalWords.current
   val p = LocalPalette.current
   val ok = s.caOk == true
@@ -804,7 +563,7 @@ private fun ColumnScope.Accounts(s: State, nav: Nav, d: SettingsDraft) {
   RowBtns {
     // a TV waits for a sign-in from another device; else the choice
     Btn(w.t("Add account"), icon = R.drawable.ic_plus) { nav.show(if (tv) DialogId.TV_WAIT else DialogId.ADD) }
-    Btn(w.t("Sign in a TV or phone"), icon = R.drawable.ic_tv) { nav.sendOpen(null) }
+    if (s.accounts.isNotEmpty()) Btn(w.t("Sign in a TV or phone"), icon = R.drawable.ic_tv) { nav.sendOpen(null) } // it sends an account's sign-in
   }
 }
 

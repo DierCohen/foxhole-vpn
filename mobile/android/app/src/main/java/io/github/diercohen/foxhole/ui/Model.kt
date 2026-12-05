@@ -120,6 +120,23 @@ data class TvWait(
 
 @Immutable data class Relay(val deploymentId: String, val set: Boolean)
 
+/**
+ * This device's requests through one of the user's bridges or relays today (controller.js #dayOf, usage.ts): `today`
+ * of the `day` it's allowed (a Worker's 100,000, a script's 20,000); `spent`, till when it's found used up (ms since
+ * 1970), or null.
+ */
+@Immutable data class Day(val today: Long, val day: Long, val spent: Long?) {
+  companion object {
+    fun of(o: JSONObject) = Day(o.optLong("today"), o.optLong("day"), if (o.isNull("spent") || !o.has("spent")) null else o.optLong("spent"))
+  }
+}
+
+/** A bridge kept (Settings → Bridge & Relay → Manage): its link, its Worker's name, its Cloudflare account, whether its code is older; its day. */
+@Immutable data class BridgeKept(val link: String, val host: String, val account: String?, val old: Boolean, val day: Day)
+
+/** A relay kept: its Apps Script's deployment ID and auth key; its day. */
+@Immutable data class RelayKept(val deploymentId: String, val authKey: String, val day: Day)
+
 @Immutable
 data class Settings(
   val share: Boolean,
@@ -129,9 +146,11 @@ data class Settings(
   val relay: Relay?,
   val lang: String?,
   val sort: String = "speed", // how the Locations are listed (controller.js setSort): "speed" (the default), "free" or "name"
-  val bridge: String? = null, // the user's bridge (src/bridge.ts): its Worker's name, never its link; null: none
+  val bridge: String? = null, // the user's bridge in use (src/bridge.ts): its Worker's name, never its link; null: none
   val bridgeOld: Boolean = false, // its Worker's code older than this Foxhole's (controller.js #askBridge): to update
   val relayOn: Boolean = false, // Relay's switch (Settings → Bridge & Relay), as it's in force (httprelay.ts relayEnabled)
+  val bridges: List<BridgeKept> = emptyList(), // all the bridges kept, the one in use first (controller.js setBridge)
+  val relays: List<RelayKept> = emptyList(), // all the relays kept (controller.js setRelays)
 )
 
 @Immutable data class ShareTg(val link: String, val qr: Qr?)
@@ -259,14 +278,17 @@ data class Update(
   val auto: Boolean,
   val phase: String?, // downloading, installing
   val progress: Int?,
-  val via: String?, // direct, vpn, relay
+  val via: String?, // direct, vpn, bridge, relay
   val ready: Boolean,
   val error: String?,
   val file: String?,
   val notes: List<Notes>?,
+  val waiting: Boolean = false, // downloading, nothing come yet by its way (the bridge asked, Firefox VPN turning on): the button's wave
 )
 
 @Immutable data class Paused(val code: String?, val net: String?)
+
+@Immutable data class Guest(val locations: Int)
 
 @Immutable
 data class State(
@@ -322,6 +344,17 @@ data class State(
   val shieldNote: Note?,
   val relayOn: Boolean,
   val relayStats: RelayStats?,
+  /** The Relay row's way (controller.js #relayVia): "cloudflare" (the bridge's Worker) or "google" (the Apps Script). */
+  val relayVia: String?,
+  /**
+   * Firefox VPN's locations held back for a sign-in (controller.js #guest): how many there are, for the Locations'
+   * invite; null when signed in, or on a TV. Relay & Bridge is the one location then.
+   */
+  val guest: Guest?,
+  /** The sign-in screen's up: not once signed in, nor while it's closed (controller.js hideSignIn). */
+  val signInOpen: Boolean,
+  /** Counts the connects that brought the sign-in screen up (controller.js #askSignIn). */
+  val signInAsked: Int,
   val caOk: Boolean?,
   val trustAsk: String?, // "relay" or "youtube"
   val restoring: Boolean,
@@ -371,6 +404,7 @@ data class State(
             u.optJSONArray("notes")?.map { n ->
               Notes(n.optString("version"), Block.list(n.optJSONArray("blocks")))
             },
+            u.optBoolean("waiting"),
           )
         },
         auth = Auth(auth.optString("stage", "checking"), auth.err("error"), auth.str("email"), auth.str("id"), auth.str("blocked"), auth.str("net")),
@@ -423,6 +457,8 @@ data class State(
           st.obj("bridge")?.optString("host")?.takeIf { it.isNotEmpty() },
           st.obj("bridge")?.optBoolean("old") ?: false,
           st.optBoolean("relayOn"),
+          st.optJSONArray("bridges").map { b -> BridgeKept(b.optString("link"), b.optString("host"), b.str("account")?.ifEmpty { null }, b.optBoolean("old"), Day.of(b)) },
+          st.optJSONArray("relays").map { r -> RelayKept(r.optString("deploymentId"), r.optString("authKey"), Day.of(r)) },
         ),
         lanIp = o.str("lanIp"),
         shareTg = o.obj("shareTg")?.let { ShareTg(it.optString("link"), Qr.of(it.obj("qr"))) },
@@ -445,6 +481,11 @@ data class State(
         shieldNote = Note.of(o.obj("shieldNote")),
         relayOn = o.optBoolean("relayOn"),
         relayStats = o.obj("relayStats")?.let { RelayStats(it.optLong("relayed"), it.optLong("fronted")) },
+        relayVia = o.str("relayVia"),
+        guest = o.obj("guest")?.let { Guest(it.optInt("locations")) },
+        // a core from before it (none sent): up till signed in, as it was
+        signInOpen = if (o.has("signInOpen")) o.optBoolean("signInOpen") else auth.optString("stage", "checking") != "ready",
+        signInAsked = o.optInt("signInAsked"),
         caOk = if (o.isNull("caOk")) null else o.optBoolean("caOk"),
         trustAsk = o.opt("trustAsk").let { if (it is String) it else if (it == true) "relay" else null },
         restoring = o.optBoolean("restoring"),

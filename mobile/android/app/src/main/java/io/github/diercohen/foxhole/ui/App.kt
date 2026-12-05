@@ -156,6 +156,23 @@ class Nav {
   /** A step back in Mozilla's page, if it has one to go back to. */
   var pageBack: () -> Boolean = { false }
 
+  /**
+   * The Logs opened by a dialog's See logs (app.js showSheet's `from`): over the dialog, which waits under them (the
+   * offline one's connect still waiting for the internet), and back to it as they close.
+   */
+  var logsOver by mutableStateOf(false)
+    private set
+
+  /** The Logs over a dialog are drawn there (Sheets' `over`) till they've slid out, then under the dialogs again. */
+  var logsOverDrawn by mutableStateOf(false)
+
+  /** A dialog's See logs: the Logs over it. */
+  fun seeLogs() {
+    open(SheetId.LOGS)
+    logsOver = true
+    logsOverDrawn = true
+  }
+
   /** The Logs' line to show, highlighted: a toast's, tapped. */
   var line by mutableStateOf<String?>(null)
     private set
@@ -183,6 +200,9 @@ class Nav {
 
   /** Sign in a TV or phone's dialog, as it goes. */
   val send = SendDraft()
+
+  /** Bridge & Relay's Manage (Ways.kt): what's typed in it, each table's word, the card it opened at. */
+  val ways = WaysDraft()
 
   /**
    * Opens Sign in a TV or phone (app.js tvSendOpen), or (`mode` "relay") Send your VPN relay; with a QR code's `link`
@@ -244,6 +264,7 @@ class Nav {
   val top: Any?
     get() = when {
       page -> Layer.PAGE
+      logsOver && sheet == SheetId.LOGS -> SheetId.LOGS // over the dialog that opened them
       dialogs.any { it.high } -> dialogs.last { it.high }
       overlay -> Layer.OVERLAY
       dialogs.isNotEmpty() -> dialogs.last()
@@ -267,6 +288,8 @@ class Nav {
 
   /** Opens a sheet (app.js showSheet), and tells the core of the ones it gets ready for. */
   fun open(id: SheetId, line: String? = null) {
+    logsOver = false
+    logsOverDrawn = false
     sheet?.let { if (it != id) openers[id] = openers.remove(it) ?: (null to null) }
     opening(id)
     this.line = line
@@ -280,6 +303,7 @@ class Nav {
   fun close() {
     sheet?.let(::closing)
     sheet = null
+    logsOver = false // drawn over the dialog till they've slid out (logsOverDrawn)
   }
 
   /** Opens a dialog, on top of the others. */
@@ -330,8 +354,18 @@ class Nav {
   }
 
   /** Downloads the new version (app.js startUpdate); once it's ready, asks to install it. */
+  /** The Update button's download asked for, the core not yet saying it's under way (app.js updateAsked): it answers the press at once. */
+  var updateAsked by mutableStateOf(false)
+
   fun startUpdate() {
-    Client.scope.launchCatching { if (Client.act("update") == true) show(DialogId.UPDATE) }
+    updateAsked = true
+    Client.scope.launchCatching {
+      try {
+        if (Client.act("update") == true) show(DialogId.UPDATE)
+      } finally {
+        updateAsked = false
+      }
+    }
   }
 }
 
@@ -360,10 +394,11 @@ fun App() {
         val s = state
         if (s != null) {
           Home(s, nav)
-          Sheets(s, nav)
+          Sheets(s, nav, over = false)
           Dialogs(s, nav, high = false)
           Onboard(s, nav)
           Dialogs(s, nav, high = true)
+          Sheets(s, nav, over = true) // the Logs a dialog's See logs opened: over it
           WaitFor(s, nav, tv)
           SayBlocked(s, nav)
           AskTrust(s, nav)
@@ -387,6 +422,8 @@ fun App() {
   // Back: what's on top goes (Mozilla's page steps back first), else the app goes to the back (the VPN stays on), as
   // the window's
   BackHandler {
+    // a phone's sign-in screen, nothing over it: closed, Foxhole's screens there (app.js Escape: hideSignIn)
+    if (nav.top == Layer.OVERLAY && !tv && state?.auth?.stage != "ready") return@BackHandler Client.fire("hideSignIn")
     if (!nav.back()) activity?.moveTaskToBack(true)
   }
 }
@@ -497,10 +534,11 @@ fun Modifier.litEdge(p: Palette, shape: Shape): Modifier = drawWithCache {
  * on the scrim closes it. A TV's remote stays in it while it's open.
  */
 @Composable
-private fun Sheets(s: State, nav: Nav) {
+private fun Sheets(s: State, nav: Nav, over: Boolean) {
   val screen = LocalScreen.current
   val p = LocalPalette.current
-  val open = nav.sheet
+  // the Logs a dialog's See logs opened are the `over` layer's (over the dialogs), the rest the one under them
+  val open = nav.sheet.takeIf { nav.logsOverDrawn == over }
   // the one closing stays drawn till it's gone
   var last by remember { mutableStateOf<SheetId?>(null) }
   SideEffect { if (open != null) last = open }
@@ -509,7 +547,11 @@ private fun Sheets(s: State, nav: Nav) {
   val slide by animateFloatAsState(if (open != null) 1f else 0f, tween(650, easing = Out), label = "sheet")
   val fade by keptFloatAsState(if (open != null) 1f else 0f, tween(450))
   val scrim by keptFloatAsState(if (open != null) 1f else 0f, tween(500, easing = Out))
-  if (showing == null || (open == null && slide == 0f && fade == 0f && scrim == 0f)) return
+  if (showing == null || (open == null && slide == 0f && fade == 0f && scrim == 0f)) {
+    // the Logs over a dialog slid out: the sheets are under the dialogs again
+    if (over && nav.logsOverDrawn && nav.sheet == null) SideEffect { nav.logsOverDrawn = false }
+    return
+  }
   Box(
     Modifier.fillMaxSize().graphicsLayer { alpha = scrim }
       .background(radial(0.7f, 0.5f, Stop(Color(0x5907060C)), Stop(Color(0x9907060C))))

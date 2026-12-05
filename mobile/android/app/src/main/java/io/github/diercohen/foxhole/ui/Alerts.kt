@@ -375,7 +375,7 @@ private val AMBER_ORB = listOf(Color(0xFFFFE08A), Color(0xFFFFC14D), Color(0xFFF
  * internet is cut); Try again, Cancel, or Connect anyway.
  */
 @Composable
-fun ColumnScope.OfflineDialog(s: State, first: FocusRequester) {
+fun ColumnScope.OfflineDialog(s: State, nav: Nav, first: FocusRequester) {
   val w = LocalWords.current
   val p = LocalPalette.current
   val tv = LocalTv.current
@@ -401,7 +401,13 @@ fun ColumnScope.OfflineDialog(s: State, first: FocusRequester) {
     // OK (Enter) tries again
     Btn(w.t("Try again"), m.focusRequester(first), icon = R.drawable.ic_refresh, primary = true, enabled = !o.checking) { Client.fire("retryOffline") }
   }
-  LinkPill(w.t("Connect anyway")) { Client.fire("connectAnyway") }
+  // Relay & Bridge instead (not while it's what waits, nor on a TV, which has no Relay row): through it now, or its setup
+  if (o.code != RELAY && !tv) OfflineWays(s, nav)
+  // .links: Connect anyway, and the Logs over it (the wait goes on under them)
+  Row(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+    LinkPill(w.t("Connect anyway")) { Client.fire("connectAnyway") }
+    LinkPill(w.t("See logs")) { nav.seeLogs() }
+  }
 }
 
 /** Counts the offline dialog's Try again's that found it still offline, while it's open: each one more shakes it. */
@@ -519,7 +525,7 @@ fun ColumnScope.NoticeDialog(nav: Nav, first: FocusRequester) {
  * Check again, and Done. A phone or TV can't update an old script: that's done on a computer, and sent here again.
  */
 @Composable
-fun ColumnScope.RelayTestDialog(s: State, first: FocusRequester) {
+fun ColumnScope.RelayTestDialog(s: State, nav: Nav, first: FocusRequester) {
   val w = LocalWords.current
   val p = LocalPalette.current
   val r = lastOf(s.relayTest) ?: return
@@ -562,4 +568,6 @@ fun ColumnScope.RelayTestDialog(s: State, first: FocusRequester) {
     }
     Btn(if (r.tone != null) w.t("Done") else w.t("Close"), m.focusRequester(first), primary = true) { Client.fire("closeRelayTest") }
   }
+  // it didn't work, or not well: what the test found, logged (app.js #relaytest-logs)
+  if (r.tone != null && r.tone != "ok") LinkPill(w.t("See logs")) { nav.seeLogs() }
 }

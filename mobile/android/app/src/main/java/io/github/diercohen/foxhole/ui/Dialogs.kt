@@ -125,6 +125,12 @@ enum class DialogId(val high: Boolean) {
 
   /** A post of Foxhole's news (index.html #post-modal; News.kt). */
   POST(false),
+
+  /**
+   * Bridge & Relay's Manage (index.html #ways-modal; Ways.kt): over Settings, or over the sign-in screen, which waits
+   * under it (style.css body[data-signin] #ways-modal), as its Relay & Bridge's Set up opens it there.
+   */
+  WAYS(true),
   ;
 
   /** Back: closed, as its Cancel (the certificate's question, as its Not now: the core stops asking it). */
@@ -163,15 +169,17 @@ fun Dialogs(s: State, nav: Nav, high: Boolean) {
       DialogId.NOTICE -> remember { FocusRequester() }.let { f -> Frame(d, nav, first = f) { NoticeDialog(nav, f) } }
       DialogId.NOTES -> remember { FocusRequester() }.let { f -> Frame(d, nav, width = 480.dp, first = f) { NotesDialog(s, nav, f) } }
       DialogId.UPDATE -> Frame(d, nav) { UpdateDialog(s, nav) }
-      DialogId.OFFLINE -> remember { FocusRequester() }.let { f -> Frame(d, nav, first = f, shake = offlineShakes(s)) { OfflineDialog(s, f) } }
+      DialogId.OFFLINE -> remember { FocusRequester() }.let { f -> Frame(d, nav, first = f, shake = offlineShakes(s)) { OfflineDialog(s, nav, f) } }
       DialogId.UNENTITLED -> Frame(d, nav) { UnentitledDialog(s, nav) }
       DialogId.LOW -> Frame(d, nav) { LowDialog(s, nav) }
-      DialogId.RELAY_TEST -> remember { FocusRequester() }.let { f -> Frame(d, nav, first = f) { RelayTestDialog(s, f) } }
+      DialogId.RELAY_TEST -> remember { FocusRequester() }.let { f -> Frame(d, nav, first = f) { RelayTestDialog(s, nav, f) } }
       DialogId.COUNT -> Frame(d, nav) { CountDialog(nav) }
       // style.css #post-modal .box: wider, its words scrolling between the title and the buttons, which stay (News.kt PostBox)
       DialogId.POST -> remember { FocusRequester() }.let { f ->
         Frame(d, nav, width = 540.dp, pad = PaddingValues(start = 28.dp, end = 28.dp, top = 24.dp, bottom = 24.dp), gap = 12.dp, first = f) { PostDialog(s, nav, f) }
       }
+      // style.css #ways-modal .box: wide, as the window's setup is; nearly the whole width on a phone
+      DialogId.WAYS -> Frame(d, nav, width = 920.dp, side = 16.dp, pad = PaddingValues(start = 18.dp, end = 18.dp, top = 20.dp, bottom = 20.dp), gap = 14.dp) { WaysDialog(s, nav) }
       DialogId.APPS -> Frame(d, nav, width = 460.dp, side = 32.dp, tall = 640.dp, pad = PaddingValues(start = 18.dp, end = 18.dp, top = 22.dp, bottom = 16.dp), gap = 10.dp) { Picker(s, nav) }
     }
   }
@@ -476,7 +484,8 @@ fun signInTap(t: Tap, nav: Nav, tv: Boolean) {
     t["data-lang"] != null -> Client.fire("setLang", t["data-lang"]!!) // the sign-in screen's other languages (langLink)
     t["data-from"] != null -> nav.show(DialogId.TV_WAIT) // Sign in from another device
     t["data-wifi"] != null -> nav.show(DialogId.WIFI)
-    t["id"] == "onboard-relay" -> nav.show(DialogId.RELAY_WAIT) // a phone's: the relay from a computer
+    t["id"] == "onboard-relay" -> nav.show(DialogId.RELAY_WAIT) // a TV's: the relay from a phone or computer
+    t["id"] == "onboard-ways" -> nav.waysOpen() // a phone's: Manage over the sign-in screen, which waits under it
     t.act != null -> {
       if (t.act == "addAccount" && tv) nav.hide(DialogId.TV_WAIT)
       val act = t.act!!
@@ -628,6 +637,7 @@ private fun ColumnScope.Blocked(s: State, nav: Nav) {
       }
     },
   )
+  LinkPill(w.t("See logs")) { nav.seeLogs() } // over it, which waits under them
 }
 
 /**

@@ -21,14 +21,14 @@ net.setDefaultAutoSelectFamilyAttemptTimeout(3000); // as cli.ts: far VPN server
 useFastlyFallback(); // where the network drops Fastly's addresses Mozilla's hosts get (dns.ts)
 
 // What the screens may ask for: what the desktop window may (gui/main.js), less the desktop's own (relaunch, an update
-// to install by hand, the mode: Android has no Proxy only, see whole())
+// to install by hand, the mode: Android has no Proxy only, see whole(); the bridge's setup step by step, made on a computer)
 const ACTIONS = new Set([
   "update", "restartToUpdate",
   "state", "power", "connect", "disconnect", "retryOffline", "cancelOffline", "connectAnyway",
-  "setShare", "setLang", "setPort", "setLogin", "setRelay", "setRelays", "setRelayOn", "checkRelay", "setBridge", "bridgeCode", "closeRelayTest", "relaySetup", "openSettings", "openSplit", "appIcons", "traffic", "hideSite", "setCounting", "motionEnv", "setReduceMotion", "motionNoticeSeen", "setSplitDefault", "setSmart", "setPush", "checkSite", "shareOpen", "importCheck", "importSettings", "newsShown", "posts", "postImages", "postSeen", "postQr", "badgesSeen", "badgeClicked", "setNetRule", "addRule", "toggleRule", "removeRule",
+  "setShare", "setLang", "setPort", "setLogin", "setRelay", "setRelays", "setRelayOn", "setRelayVia", "checkRelay", "setBridge", "bridgeCode", "closeRelayTest", "relaySetup", "openSettings", "openSplit", "appIcons", "traffic", "hideSite", "setCounting", "motionEnv", "setReduceMotion", "motionNoticeSeen", "setSplitDefault", "setSmart", "setPush", "checkSite", "shareOpen", "importCheck", "importSettings", "newsShown", "posts", "postImages", "postSeen", "postQr", "badgesSeen", "badgeClicked", "setNetRule", "addRule", "toggleRule", "removeRule",
   "setBlockList", "addBlockRule", "toggleBlockRule", "removeBlockRule", "setYoutubeAds",
   "logs", "copy", "copyLogs", "reloadList", "checkServers", "checkServersAgain", "setSort",
-  "addAccount", "useAccount", "removeAccount", "refreshAccounts", "avatars", "dismissLow", "retrySignIn", "checkEntitled", "tvWait", "tvFind", "tvSend", "showWifiName",
+  "addAccount", "useAccount", "removeAccount", "refreshAccounts", "avatars", "dismissLow", "retrySignIn", "hideSignIn", "showSignIn", "connectRelay", "checkEntitled", "tvWait", "tvFind", "tvSend", "showWifiName",
   "trustCa", "untrustCa", "dismissTrust",
   "disguise", // the phone's own: Look like a calculator
 ]);
@@ -155,6 +155,9 @@ const controller = new Controller({
     pause: (net) => pause(net),
     resume: () => resume(),
     connect: () => connect(),
+    // a connect the core asks for itself (controller.js connectRelay: Relay & Bridge from the sign-in screen or the
+    // offline dialog), made as the screens' are: the whole system, or a Resume while paused
+    connectTo: (code) => (paused ? resume(code) : connect(code)),
     wifiAccess: () => ask("wifiAccess"), // Android's question for the Wi-Fi's name (Phone.kt)
     caTrusted: () => (caPem() ? ask("caTrusted", { pem: caPem() }).catch(() => false) : Promise.resolve(false)),
     setCaTrust: (add) => ask(add ? "caInstall" : "caRemove", { pem: add ? loadCa().pem : caPem() }),

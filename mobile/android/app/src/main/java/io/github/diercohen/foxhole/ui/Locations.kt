@@ -99,12 +99,15 @@ fun ColumnScope.Locations(s: State, nav: Nav) {
   val p = LocalPalette.current
   val screen = LocalScreen.current
   val q = nav.search.trim().lowercase()
-  // Relay, where its switch is on (Settings → Bridge & Relay), set up or not; none on a TV (its apps don't trust relay
-  // mode's certificate: controller.js NO_RELAY)
+  // Relay & Bridge, where Relay's switch is on (Settings → Bridge & Relay), set up or not; none on a TV (its apps don't
+  // trust relay mode's certificate: controller.js NO_RELAY)
   val relay = if (screen.tv) null
   else s.countries.firstOrNull { it.code == RELAY }?.let { Spot(it.code, it.name, it.en, it.locked, it.available) }
-    ?: if (s.settings.relayOn) Spot(RELAY, w.t("Relay"), "Relay", locked = false, available = false, intro = true) else null
-  val count = s.countries.count { it.code != RELAY && it.code != FASTEST }
+    ?: if (s.settings.relayOn) Spot(RELAY, w.t("Relay & Bridge"), "Relay", locked = false, available = false, intro = true) else null
+  // signed out (controller.js #guest): Relay & Bridge, and Firefox VPN's locations held back, an invite to sign in for
+  // them; nothing to count, search or sort (style.css .locations.guest)
+  val guest = s.guest != null
+  val count = if (guest) 0 else s.countries.count { it.code != RELAY && it.code != FASTEST }
   // "Fastest here" first, then the relay after "Firefox's pick" (app.js renderList: Firefox VPN's own ways first), then the countries
   val spots = s.countries.filter { it.code != RELAY }.map { Spot(it.code, it.name, it.en, it.locked, it.available, here = it.here, to = it.to) }
   val heads = spots.filter { it.code == FASTEST } + (if (relay != null) spots.filter { it.code == NEAREST } + relay else emptyList())
@@ -141,9 +144,9 @@ fun ColumnScope.Locations(s: State, nav: Nav) {
       }
       IconBtn(R.drawable.ic_close, w.t("Close")) { nav.close() }
     }
-    Search(nav)
+    if (!guest) Search(nav)
     val list = rememberLazyListState()
-    SortSeg(s, list)
+    if (!guest) SortSeg(s, list)
     Reveal(s, shown, list)
     LazyColumn(
       Modifier.weight(1f).fillMaxWidth().fades().focusProperties { canFocus = false },
@@ -152,16 +155,20 @@ fun ColumnScope.Locations(s: State, nav: Nav) {
     ) {
       val connect = { c: Spot ->
         focus.clearFocus() // the search's keyboard doesn't come back over what's next
-        if (c.intro) nav.show(DialogId.RELAY_INTRO)
+        if (c.intro) goSetUp(nav, relayWay(s)) // its way not set up: where it's set up
         else {
           nav.close() // the orb behind it shows the connecting
           Client.fire("connect", c.code)
         }
       }
       when {
+        guest -> {
+          if (relay != null) item(key = RELAY) { LocRow(relay, s, nav) { connect(relay) } }
+          item(key = "invite") { GuestInvite(s, nav, ways = relay == null) }
+        }
         // the relay still goes: it's for when Mozilla can't be reached
         s.listError != null -> {
-          if (relay != null) item { LocRow(relay, s) { connect(relay) } }
+          if (relay != null) item { LocRow(relay, s, nav) { connect(relay) } }
           item { Empty(w.t("{}<div class=\"empty\"><b>Couldn't load the locations</b>{}<br><button class=\"btn\" data-act=\"reloadList\">{}Try again</button></div>", "", esc(s.listError), ""), retry = true) }
         }
         s.countries.isEmpty() -> items(7) { Skeleton() }
@@ -171,13 +178,13 @@ fun ColumnScope.Locations(s: State, nav: Nav) {
           val sv = s.servers
           if (sv != null && sv.looked && !sv.checking && sv.ok == 0 && sv.of > 0 && !screen.tv) item(key = "none") { NoneNote(s, nav) }
           itemsIndexed(shown, key = { _, c -> c.code }) { i, c ->
-            if (c.code == FASTEST) FastestRow(c, s) { connect(c) } else LocRow(c, s) { connect(c) }
+            if (c.code == FASTEST) FastestRow(c, s) { connect(c) } else LocRow(c, s, nav) { connect(c) }
             if (i == lastHead && shown.size > i + 1) Sep()
           }
         }
       }
     }
-    Tip()
+    if (!guest) Tip()
   }
 }
 
@@ -249,7 +256,7 @@ private fun Reveal(s: State, shown: List<Spot>, list: LazyListState) {
  * lit in the phase's colors with a bar at its start, one being connected to with a spinner, one without servers dimmed.
  */
 @Composable
-private fun LocRow(c: Spot, s: State, onClick: () -> Unit) {
+private fun LocRow(c: Spot, s: State, nav: Nav, onClick: () -> Unit) {
   val w = LocalWords.current
   val p = LocalPalette.current
   val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -260,21 +267,27 @@ private fun LocRow(c: Spot, s: State, onClick: () -> Unit) {
   val here = if (relay) null else c.here
   val blocked = here?.blocked == true && !active // its server doesn't answer on this network: dimmed, still there to try
   val shape = RoundedCornerShape(16.dp)
+  val via = relayWay(s)
   val label = when {
     active -> w.t("Connected")
-    c.intro -> w.t("What's Relay? Set it up")
+    c.intro -> w.t("Set up Relay's way through {}", VIA_NAME.getValue(via))
     relay -> w.t("Browse through your own relay")
     blocked -> w.t("{} is blocked on this network · try it anyway", c.name)
     here?.ok == true && here.ms > 0 -> w.t("Connect to {} · it answers here in {} ms", c.name, here.ms)
     else -> w.t("Connect to {}", c.name)
   }
-  Box(Modifier.padding(bottom = 3.dp).fillMaxWidth().graphicsLayer { alpha = if (off) 0.42f else if (blocked) 0.5f else 1f }) {
+  // Relay & Bridge's way not set up: its flag and name dimmed, its dropdown not (style.css .relay-row.off)
+  val dim = if (relay) (if (off) 0.42f else 1f) else 1f
+  Box(Modifier.padding(bottom = 3.dp).fillMaxWidth().graphicsLayer { alpha = if (relay) 1f else if (off) 0.42f else if (blocked) 0.5f else 1f }) {
     Row(
       Modifier.fillMaxWidth().tap(16.dp, pressed = 0.985f, label = label, onClick = onClick)
         .then(
           if (active) Modifier.boxShadow(shape, 14.dp, 34.dp, (-18).dp, p.a1)
             .background(linear(if (rtl) 270f else 90f, mix(p.a1, 0.17f), Color.White.copy(alpha = 0.025f)), shape)
             .insetShadow(shape, 0.dp, 0.dp, 1.dp, mix(p.a1, 0.4f))
+          // Relay & Bridge's: Relay's purple into Cloudflare's orange (style.css .relay-row)
+          else if (relay) Modifier.background(linear(if (rtl) 270f else 90f, Stop(Color(0x339B4DFF)), Stop(Color(0x149B4DFF), 0.45f), Stop(Color(0x33F38020))), shape)
+            .insetShadow(shape, 0.dp, 0.dp, 1.dp, Color(0x29E0A8FF))
           else Modifier,
         )
         // the window's height (its name's and code's lines, 14 × 1.45 + 1 + 11 × 1.45, and 9 above and below): Compose
@@ -284,20 +297,26 @@ private fun LocRow(c: Spot, s: State, onClick: () -> Unit) {
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-      Flag(c.code, 36.dp, active = active)
-      Column(Modifier.weight(1f)) {
+      Flag(c.code, 36.dp, active = active, modifier = Modifier.graphicsLayer { alpha = dim })
+      Column(Modifier.weight(1f).graphicsLayer { alpha = dim }) {
         CssText(c.name, style = baseText().css(14f, 640), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        CssText(
-          when {
-            c.intro -> AnnotatedString(w.t("Not set up yet"))
-            relay -> AnnotatedString(w.t("via Google · your Apps Script"))
-            else -> codeLine(if (c.code == NEAREST) w.t("No fixed country") else c.code, here, blocked, w, p.ink3, p.ink4)
-          },
-          Modifier.padding(top = 1.dp),
-          style = baseText().css(11f, color = p.ink3, spacing = if (LocalType.current.rtl) 0f else 0.08f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
+        Row(Modifier.padding(top = 1.dp), verticalAlignment = Alignment.CenterVertically) {
+          CssText(
+            when {
+              c.intro -> AnnotatedString(w.t("Not set up yet"))
+              relay -> AnnotatedString(if (via == "cloudflare") w.t("Your bridge's Worker") else w.t("Your Apps Script"))
+              else -> codeLine(if (c.code == NEAREST) w.t("No fixed country") else c.code, here, blocked, w, p.ink3, p.ink4)
+            },
+            Modifier.weight(1f, fill = false),
+            style = baseText().css(11f, color = p.ink3, spacing = if (LocalType.current.rtl || relay) (if (relay && !LocalType.current.rtl) 0.02f else 0f) else 0.08f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+          )
+          // only through the user's bridge (servercheck.ts `bridge`): its tag, a tap on it says why
+          if (here?.ok == true && here.bridge) BridgeTag()
+        }
       }
-      Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+      // Relay & Bridge's way, picked on it (app.js relayRow's .via-pick); a location's badges
+      if (relay) ViaPick(s, nav)
+      else Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
         for ((kind, text) in tiers(w, c)) Tier(text, kind)
       }
       Box(Modifier.width(14.dp), contentAlignment = Alignment.Center) { StateDot(active, connecting) }
@@ -328,11 +347,7 @@ private fun codeLine(code: String, here: Here?, blocked: Boolean, w: Words, ink3
   append("\u2068")
   withStyle(SpanStyle(color = ink4, letterSpacing = 0.em)) { append(" · ") }
   withStyle(SpanStyle(color = color, letterSpacing = 0.02.em)) { append(said) }
-  if (here?.ok == true && here.bridge) { // only through the user's bridge (style.css .here.bridged)
-    withStyle(SpanStyle(color = ink4, letterSpacing = 0.em)) { append(" · ") }
-    withStyle(SpanStyle(color = BridgeText, letterSpacing = 0.02.em)) { append(w.t("bridge")) }
-  }
-  append("\u2069")
+  append("\u2069") // only through the user's bridge: its tag after it (Ways.kt BridgeTag)
 }
 
 /** The minute now, drawn again as it changes: what says how long ago a look was. */
@@ -425,17 +440,17 @@ private fun FastestRow(c: Spot, s: State, onClick: () -> Unit) {
 private fun NoneNote(s: State, nav: Nav) {
   val w = LocalWords.current
   val p = LocalPalette.current
-  val set = s.settings.relay != null
+  val set = s.settings.relay != null || s.settings.bridge != null
   val shape = RoundedCornerShape(16.dp)
   val html = w.t(
-    "<div class=\"loc-note\"><div><b>Firefox VPN is blocked on this network</b>None of its locations answer here. Relay goes through Google instead.</div><button class=\"btn\" data-go=\"{}\">{}</button></div>",
-    if (set) "relay" else "setupRelay", if (set) w.t("Use Relay") else w.t("Set up Relay"),
+    "<div class=\"loc-note\"><div><b>Firefox VPN is blocked on this network</b>None of its locations answer here. Relay goes through your own Cloudflare Worker or Google script instead.</div><span class=\"sos-go\">{}<button class=\"btn\" data-go=\"{}\">{}</button></span></div>",
+    "", if (set) "relay" else "setupRelay", if (set) w.t("Use Relay") else w.t("Set up Relay"),
   )
   val div = parseHtml(html).filterIsInstance<El>().firstOrNull { it.has("loc-note") }
   val text = div?.elements?.firstOrNull { it.tag == "div" }
   val head = text?.elements?.firstOrNull { it.tag == "b" }
   val rest = text?.kids?.filter { it !== head }?.joinToString("") { it.html() } ?: ""
-  val button = div?.elements?.firstOrNull { it.tag == "button" }
+  val button = div?.elements?.firstOrNull { it.tag == "span" }?.elements?.firstOrNull { it.tag == "button" } ?: div?.elements?.firstOrNull { it.tag == "button" }
   Row(
     Modifier.padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 8.dp).fillMaxWidth()
       .background(linear(135f, Color(0x1AFF5A78), Color(0x1A9B4DFF)), shape)
@@ -510,7 +525,7 @@ private fun CheckBtn(checking: Boolean) {
  * tile, each at its own pace (2.4 s, and the other way 1.5 s), rising and falling (over 2.8 s and 2.2 s), the one
  * further down less faint. With Reduce Motion they stand, and glow (wave-still). `shown`: its fade in and out.
  */
-private fun DrawScope.wave(t: Float, shown: Float) {
+internal fun DrawScope.wave(t: Float, shown: Float) {
   val still = Motion.still
   val u = 1.dp.toPx() // the tile's units (its SVG's px)
   val tile = 48 * u

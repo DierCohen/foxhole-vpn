@@ -325,8 +325,8 @@ export class Controller extends EventEmitter {
       });
     }, 5000).unref();
     // No account, and Relay & Bridge set up: the window opens on Foxhole itself, the sign-in screen closed (a Location
-    // row of its own invites it), as Relay & Bridge needs none. Not a phone's, whose screens have no way past it yet.
-    if (!this.#android && !this.#accounts.current && this.#relayWay()) this.#signInClosed = true;
+    // row of its own invites it), as Relay & Bridge needs none; a phone's too. Not a TV's, which has no Relay row.
+    if (!this.#android?.tv && !this.#accounts.current && this.#relayWay()) this.#signInClosed = true;
     const signing = this.#resignIn();
     // A connect at login waits for the sign-in, unless it's to Relay & Bridge, which needs none; with no account to
     // sign in with, nothing comes to wait for (the connect asks for one, or goes through Relay & Bridge)
@@ -1151,7 +1151,7 @@ export class Controller extends EventEmitter {
     );
     // the last one gone, with Relay & Bridge set up: on without an account, as a start is (the Locations invite a sign-in)
     if (id !== was) return;
-    const open = !!this.#accounts.current || !!this.#android || !this.#relayWay();
+    const open = !!this.#accounts.current || !!this.#android?.tv || !this.#relayWay();
     if (!open) this.#signInClosed = true;
     void this.#resignIn(open);
   }
@@ -1437,8 +1437,8 @@ export class Controller extends EventEmitter {
     // Relay asked for (the blocked prompt's "Use Relay") with its switch off and one saved: it's switched on, its row back
     if (code === RELAY_CODE && !this.#relayWay() && !relayEnabled(this.#settings) && (this.#settings.relay || bridgeInUse()) && (await this.setRelayOn(true)) !== true) return;
     // Firefox VPN's locations need the account's token: the sign-in screen comes up, and once signed in, this connect's
-    // made as it was asked. Relay & Bridge needs none
-    if ((code ?? this.#selected) !== RELAY_CODE && this.#auth.stage !== "ready") return this.#android ? undefined : this.#askSignIn(code, how);
+    // made as it was asked. Relay & Bridge needs none. A TV's sign-in screen is up all along: nothing to bring up
+    if ((code ?? this.#selected) !== RELAY_CODE && this.#auth.stage !== "ready") return this.#android?.tv ? undefined : this.#askSignIn(code, how);
     const stop = new AbortController();
     const limit = setTimeout(() => stop.abort(timeUp()), this.#connectLimit);
     let over = () => {};
@@ -1639,12 +1639,13 @@ export class Controller extends EventEmitter {
   // ── Without an account: Relay & Bridge alone, the sign-in screen closed till it's needed ─────────────────────────
 
   /**
-   * Firefox VPN's locations held back for a sign-in (a computer's window and tray): no account to sign in with, or
-   * one that can't be signed in with now (its sign-in ended, Mozilla out of reach, Firefox's to finish). Relay & Bridge
-   * is the one location then. Not while a sign-in's under way (checking), nor on a phone, whose screens cover it all.
+   * Firefox VPN's locations held back for a sign-in (a computer's window and tray, a phone's screens): no account to
+   * sign in with, or one that can't be signed in with now (its sign-in ended, Mozilla out of reach, Firefox's to
+   * finish). Relay & Bridge is the one location then. Not while a sign-in's under way (checking), nor on a TV, which has
+   * no Relay row (its sign-in screen covers it all).
    */
   #guest() {
-    return !this.#android && this.#auth.stage !== "ready" && this.#auth.stage !== "checking";
+    return !this.#android?.tv && this.#auth.stage !== "ready" && this.#auth.stage !== "checking";
   }
 
   /** A connect to Firefox VPN with no account signed in with: the sign-in screen's up (the window brought up for it), and `how.again`, or this connect, is made once it's signed in. */
@@ -1686,7 +1687,8 @@ export class Controller extends EventEmitter {
     }
     this.#skipLook = true;
     log("connect: through Relay & Bridge, without a look at the network first");
-    return this.pick(RELAY_CODE);
+    // a phone's, as its screens' connects are made (mobile/node/main.mjs): the whole system, a Resume while paused
+    return this.#android ? this.#android.connectTo(RELAY_CODE) : this.pick(RELAY_CODE);
   }
 
   /**
@@ -2239,7 +2241,7 @@ export class Controller extends EventEmitter {
     }
     // with no account, a bridge is Relay & Bridge's way through Cloudflare, the one location there is: its switch on,
     // unless it was turned off
-    const guest = !this.#android && !this.#accounts.current && this.#settings.relayOn === undefined;
+    const guest = !this.#android?.tv && !this.#accounts.current && this.#settings.relayOn === undefined;
     const ok = await this.#changeSetting({ ...bridgesPatch(got.map((g) => g.link)), ...(guest && { relayOn: true }) });
     if (ok !== true) return ok;
     const old = got.find((g) => this.#oldBridges.has(g.link));
@@ -2833,10 +2835,9 @@ export class Controller extends EventEmitter {
 
   /**
    * Which way the Relay row goes (httprelay.ts relayVia): the one picked on it while it's set up, Cloudflare where both
-   * are. A phone's goes Google's way alone, as before, till its app can pick.
+   * are; a phone's as a computer's (its Relay row picks too).
    */
   #relayVia() {
-    if (this.#android) return "google";
     return relayVia(this.#settings.relayVia, !!loadRelay({ ...this.#settings, relayOn: true }), !!bridgeInUse());
   }
 
@@ -3038,7 +3039,7 @@ export class Controller extends EventEmitter {
    */
   #relayAct() {
     if (this.#android?.tv) return null;
-    return this.#relayWay() || this.#settings.relay || (!this.#android && bridgeInUse()) ? { kind: "relay" } : { kind: "setupRelay" };
+    return this.#relayWay() || this.#settings.relay || bridgeInUse() ? { kind: "relay" } : { kind: "setupRelay" };
   }
 
   /**

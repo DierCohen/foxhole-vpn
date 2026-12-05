@@ -54,7 +54,9 @@ import kotlinx.coroutines.delay
 @Composable
 fun Onboard(s: State, nav: Nav) {
   val a = s.auth
-  val on = a.stage != "ready"
+  // up till it's signed in with, unless it's closed (hideSignIn: Relay & Bridge needs no account); a connect to
+  // Firefox VPN brings it back (controller.js signInOpen). A TV's is up all along: it has no Relay row
+  val on = s.signInOpen
   SideEffect { nav.overlay(on) }
   // shown only if the check takes a while (style.css .overlay.on.wait): it fades in after 1.2 s, if it's still on
   val fade = remember { Animatable(0f) }
@@ -90,26 +92,32 @@ fun Onboard(s: State, nav: Nav) {
   else Modifier.windowInsetsPadding(WindowInsets.safeDrawing).padding(start = 24.dp, end = 24.dp, top = 70.dp, bottom = 24.dp)
   BoxWithConstraints(Modifier.fillMaxSize().graphicsLayer { alpha = fade.value }.then(pad), contentAlignment = Alignment.Center) {
     val wide = tv && (said.stage == "choose" || said.stage == "expired")
-    Column(
-      Modifier.width(minOf(if (wide) 980.dp else 600.dp, maxWidth)).heightIn(max = maxHeight)
-        .layer(nav, Layer.OVERLAY)
-        .glass(p)
-        .scrolls(rememberScrollState())
-        .then(if (screen.phone) Modifier.padding(start = 20.dp, end = 20.dp, top = 30.dp, bottom = 26.dp) else Modifier.padding(start = 40.dp, end = 40.dp, top = 38.dp, bottom = 34.dp)),
-      horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-      val w = LocalWords.current
-      val html = onboardHtml(said, s, w, tv)
-      val nodes = remember(html) { parseHtml(html) }
-      val others = s.accounts.filter { !it.current }
-      Blocks(nodes, BlockLook.OVERLAY, rise = said.stage, onTap = { signInTap(it, nav, tv) }) { e ->
-        when {
-          e.tag == "x-fox" -> ({ FoxHero() })
-          e.tag == "div" && e.has("tvpair") -> ({ TvPair(e, s, relay = false, look = BlockLook.OVERLAY) { signInTap(it, nav, tv) } })
-          e.tag == "div" && e.has("accounts") -> ({ Accounts(others) })
-          else -> null
+    Box(Modifier.width(minOf(if (wide) 980.dp else 600.dp, maxWidth)).heightIn(max = maxHeight).layer(nav, Layer.OVERLAY).glass(p)) {
+      Column(
+        Modifier.scrolls(rememberScrollState())
+          .then(if (screen.phone) Modifier.padding(start = 20.dp, end = 20.dp, top = 30.dp, bottom = 26.dp) else Modifier.padding(start = 40.dp, end = 40.dp, top = 38.dp, bottom = 34.dp)),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+      ) {
+        val w = LocalWords.current
+        val html = onboardHtml(said, s, w, tv)
+        val nodes = remember(html) { parseHtml(html) }
+        val others = s.accounts.filter { !it.current }
+        Blocks(nodes, BlockLook.OVERLAY, rise = said.stage, onTap = { signInTap(it, nav, tv) }) { e ->
+          when {
+            e.tag == "x-fox" -> ({ FoxHero() })
+            e.tag == "div" && e.has("tvpair") -> ({ TvPair(e, s, relay = false, look = BlockLook.OVERLAY) { signInTap(it, nav, tv) } })
+            e.tag == "div" && e.has("accounts") -> ({ Accounts(others) })
+            // Relay & Bridge at its foot (Ways.kt): it needs no account (a phone's; a TV has no Relay row)
+            e.tag == "x-ways" -> ({ SignInWays(s, nav, own = said.stage == "offline" && said.blocked != null) })
+            else -> null
+          }
         }
+      }
+      // closed, Foxhole's screens are there, Relay & Bridge needs no account; a connect to Firefox VPN brings it back
+      // (app.js #onboard-close): a phone's
+      if (!tv) Box(Modifier.align(Alignment.TopEnd).padding(14.dp)) {
+        IconBtn(R.drawable.ic_close, LocalWords.current.t("Not now")) { Client.fire("hideSignIn") }
       }
     }
   }
@@ -120,7 +128,7 @@ fun Onboard(s: State, nav: Nav) {
  * stages, then the ones they share, and under each, the other languages. Its fox, the TV's QR code and the accounts
  * are drawn apart (<x-fox>, .tvpair, .accounts).
  */
-private fun onboardHtml(a: Auth, s: State, w: Words, tv: Boolean): String = stageHtml(a, s, w, tv) + langLink(w)
+private fun onboardHtml(a: Auth, s: State, w: Words, tv: Boolean): String = stageHtml(a, s, w, tv) + (if (tv) "" else "<x-ways></x-ways>") + langLink(w)
 
 /** The sign-in screen's way to the other languages, before Settings can be reached (app.js langLink): each in itself. */
 private fun langLink(w: Words) =
@@ -178,9 +186,12 @@ private fun stageHtml(a: Auth, s: State, w: Words, tv: Boolean): String {
           <p>It seems your government or internet provider blocks Mozilla's server for the VPN (<b>{}</b>), so Foxhole can't get the VPN's token for <b>{}</b>.</p>""",
         fox, esc(a.blocked), email,
       ) +
-        "<p>" + w.t("A relay gets around it: a free script on your own Google account that asks Mozilla for Foxhole, from Google. It's made on a computer, then brought here:") + "</p>" +
-        """<div class="buttons"><button class="btn primary" id="onboard-relay">${icon("relay")}${if (tv) w.t("Get it from your phone or computer") else w.t("Get it from your computer")}</button>
-          <button class="btn" data-act="retrySignIn">${icon("refresh")}${w.t("Try again")}</button></div>
+        // a TV's from a phone or computer; a phone's in Manage (Relay & Bridge at the foot connects, once one's kept)
+        (if (tv) "<p>" + w.t("A relay gets around it: a free script on your own Google account that asks Mozilla for Foxhole, from Google. It's made on a computer, then brought here:") + "</p>" +
+          """<div class="buttons"><button class="btn primary" id="onboard-relay">${icon("relay")}${w.t("Get it from your phone or computer")}</button>"""
+        else "<p>" + w.t("Relay & Bridge gets around it: a free Worker on your own Cloudflare account, or a script on your Google account, reaches Mozilla for Foxhole. It's made on a computer, then brought here.") + "</p>" +
+          """<div class="buttons">""" + (if (waysKept(s)) "" else """<button class="btn primary" id="onboard-ways">${icon("spark")}${w.t("Set up Relay & Bridge")}</button>""")) +
+        """<button class="btn" data-act="retrySignIn">${icon("refresh")}${w.t("Try again")}</button></div>
           ${wait(w.t("Trying again in a moment…"))}$rest"""
       // no internet (controller.js #netOff): it signs in by itself once it's back
       a.net != null -> {

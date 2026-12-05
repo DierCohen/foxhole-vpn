@@ -159,5 +159,29 @@ await Promise.race([started.start(), sleep(15_000).then(() => assert.fail("start
 s = started.state();
 assert.deepEqual([s.auth.stage, s.signInOpen, s.countries.map((r) => r.code)], ["choose", false, ["RELAY"]], "Foxhole's window, Relay & Bridge in it");
 
-console.log("ok - without an account: Firefox VPN's locations held back (and not looked at), a connect to one brings the sign-in screen up and is made once signed in; Relay & Bridge connects with none (a bridge kept turns its switch on), at once from a wait for the internet, and stays on as the account's signed out of; a start with it set up opens with the sign-in screen closed");
+// ── a phone's (mobile/node/main.mjs's Controller): as a computer's, its Relay row through Cloudflare; Relay & Bridge's
+// Connect made as the phone's screens make theirs (android.connectTo: the whole system there, a Resume while paused)
+const toPhone = [];
+const phone = new Controller({ copy: () => {}, updates: { state: () => ({}), on() {} }, android: { tv: false, name: "Phone", connectTo: (code) => (toPhone.push(code), phone.connect(code, { again: () => {} })) } });
+await Promise.race([phone.start(), sleep(15_000).then(() => assert.fail("a phone's start() waited on a sign-in there's no account for"))]);
+s = phone.state();
+assert.deepEqual([s.auth.stage, s.signInOpen, s.countries.map((r) => r.code), s.relayVia], ["choose", false, ["RELAY"], "cloudflare"], "a phone's: Relay & Bridge, through the bridge");
+assert.ok(s.guest?.locations >= 2, "Firefox VPN's held back, its invite");
+await phone.connect("DE");
+assert.deepEqual([phone.state().signInOpen, phone.state().signInAsked, phone.state().active], [true, 1, null], "a phone's connect to Firefox VPN brings its sign-in screen up");
+await phone.connectRelay();
+s = phone.state();
+assert.deepEqual(toPhone, ["RELAY"], "made by the phone's own connect");
+assert.deepEqual([s.active, s.signInOpen], ["RELAY", false], `a phone's, connected through Relay & Bridge: ${s.message?.text}`);
+await phone.disconnect();
+
+// ── a TV's: no Relay row, its sign-in screen up all along (nothing to bring up, nor closed by a start)
+const tv = new Controller({ copy: () => {}, updates: { state: () => ({}), on() {} }, android: { tv: true, name: "TV", connectTo: () => assert.fail("a TV has no Relay & Bridge to connect to") } });
+await Promise.race([tv.start(), sleep(15_000).then(() => assert.fail("a TV's start() waited on a sign-in"))]);
+s = tv.state();
+assert.deepEqual([s.auth.stage, s.signInOpen, s.guest, s.countries.some((r) => r.code === "RELAY")], ["choose", true, null, false], "a TV's: its sign-in screen, no Relay row");
+await tv.connect("DE");
+assert.deepEqual([tv.state().signInAsked, tv.state().active], [0, null], "nothing brought up: it's up");
+
+console.log("ok - without an account: Firefox VPN's locations held back (and not looked at), a connect to one brings the sign-in screen up and is made once signed in; Relay & Bridge connects with none (a bridge kept turns its switch on), at once from a wait for the internet, and stays on as the account's signed out of; a start with it set up opens with the sign-in screen closed; a phone's as a computer's, its connect made the phone's way; a TV's with its sign-in screen and no Relay row");
 process.exit(0);

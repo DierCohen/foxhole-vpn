@@ -21,6 +21,13 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import kotlin.math.roundToInt
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.ui.semantics.invisibleToUser
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.sp
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -206,7 +213,7 @@ fun Home(s: State, nav: Nav) {
       Column(Modifier.weight(1f).scrolls(scroll).padding(start = 24.dp, end = 24.dp, bottom = 24.dp)) { Hero(s, nav, orbFocus) }
     }
   }
-  val orbOn = (s.phase != Phase.BUSY || s.cancellable) && s.signedIn
+  val orbOn = (s.phase != Phase.BUSY || s.cancellable) && (s.signedIn || s.guest != null)
   // something over the home screen: a sheet, a dialog, the sign-in screen, Mozilla's page
   val covered = nav.top != null
   // a TV's remote: on the orb at first (Compose would start on the title bar's first chip), once the window has it
@@ -326,14 +333,36 @@ private fun DataChip(s: State, phone: Boolean, words: Boolean, nav: Nav) {
   val fraction = if (r != null) (1f - r.relayed / 20000f).coerceAtLeast(0f) else if (u == null) 0f else if (u.unlimited) 1f else u.fraction
   val shown by animateFloatAsState(fraction, tween(1400, easing = Out), label = "ring")
   Chip(w.t("Data: what's left, and the sites that spend it"), start = if (!words) 4.dp else if (phone) 3.dp else 4.dp, end = if (words) (if (phone) 11.dp else 14.dp) else 4.dp, onClick = { nav.open(SheetId.DATA) }) {
-    Canvas(Modifier.size(if (phone) 30.dp else 32.dp)) {
-      val k = size.width / 36f
-      val sw = 3.4f * k
-      val rad = 15f * k
-      drawCircle(Color.White.copy(alpha = 0.08f), rad, style = Stroke(sw))
-      if (shown > 0.001f) {
-        val brush = if (p.unentitled) androidx.compose.ui.graphics.SolidColor(Color(0xFFE0384F)) else linear(135f, Color(0xFF2EF2B0), Color(0xFF45B6FF))
-        drawArc(brush, -90f, 360f * shown, false, Offset(center.x - rad, center.y - rad), Size(2 * rad, 2 * rad), style = Stroke(sw, cap = StrokeCap.Round))
+    Box(contentAlignment = Alignment.Center) {
+      Canvas(Modifier.size(if (phone) 30.dp else 32.dp)) {
+        val k = size.width / 36f
+        val sw = 3.4f * k
+        val rad = 15f * k
+        drawCircle(Color.White.copy(alpha = 0.08f), rad, style = Stroke(sw))
+        if (shown > 0.001f) {
+          val brush = if (p.unentitled) androidx.compose.ui.graphics.SolidColor(Color(0xFFE0384F)) else linear(135f, Color(0xFF2EF2B0), Color(0xFF45B6FF))
+          drawArc(brush, -90f, 360f * shown, false, Offset(center.x - rad, center.y - rad), Size(2 * rad, 2 * rad), style = Stroke(sw, cap = StrokeCap.Round))
+        }
+      }
+      // standing alone, without its words: the percent left, rounded down as Bridge & Relay's; ∞ unlimited; — not known
+      if (!words) {
+        val part = fraction.coerceIn(0f, 1f)
+        val pct = kotlin.math.floor(part * 100).toInt()
+        val inf = r == null && u?.unlimited == true
+        val said = when {
+          r == null && u == null -> AnnotatedString("—")
+          inf -> AnnotatedString("∞")
+          else -> buildAnnotatedString {
+            append(if (part > 0f && pct == 0) "<1" else pct.toString())
+            withStyle(SpanStyle(fontSize = 6.5.sp, fontWeight = FontWeight(700))) { append("%") }
+          }
+        }
+        CssText(
+          said,
+          Modifier.semantics { invisibleToUser() },
+          style = baseText().css(if (inf) 15f else 9f, if (inf) 700 else 800, p.ink, lineHeight = 1f, spacing = if (inf) 0f else -0.04f).merge(TextStyle(fontFeatureSettings = "tnum")),
+          maxLines = 1, softWrap = false,
+        )
       }
     }
     if (words) {
@@ -372,9 +401,14 @@ private fun AccountChip(s: State, phone: Boolean, nav: Nav) {
   val w = LocalWords.current
   // a TV's has the account's name, unless the Update button needs its room
   val name = !phone && s.update == null
-  Chip(w.t("Account and settings"), start = if (name) 6.dp else 5.dp, end = if (name) 14.dp else 5.dp, onClick = { nav.open(SheetId.SETTINGS) }) {
+  // signed out (controller.js #guest), it brings the sign-in screen up, as its "?" asks (app.js "account")
+  val guest = s.guest != null
+  Chip(
+    if (guest) w.t("Sign in") else w.t("Account and settings"), start = if (name) 6.dp else 5.dp, end = if (name) 14.dp else 5.dp,
+    onClick = { if (guest) Client.fire("showSignIn") else nav.open(SheetId.SETTINGS) },
+  ) {
     Avatar(s.email)
-    if (name) Line(s.email ?: w.t("Mozilla account"), baseText().css(13f, 600, p.ink2), Modifier.widthIn(max = 150.dp))
+    if (name) Line(s.email ?: if (guest) w.t("Sign in") else w.t("Mozilla account"), baseText().css(13f, 600, p.ink2), Modifier.widthIn(max = 150.dp))
   }
 }
 
@@ -385,8 +419,17 @@ private fun UpdatePill(up: Update, phone: Boolean, nav: Nav, modifier: Modifier 
   val w = LocalWords.current
   val clock = LocalClock.current
   val shape = RoundedCornerShape(if (phone) 13.dp else 14.dp)
-  val text = updateWords(up, w, w.t("Update to {}", up.version))
+  // pressed, the core not yet heard from (app.js updateAsked): it answers the press at once
+  val asked = nav.updateAsked && up.phase == null
+  val busy = up.phase != null || asked
+  val down = up.phase == "downloading" || asked
+  // its ways tried, Firefox VPN turning on for it, and while it installs: the wave runs through it (style.css .pill.update.wait)
+  val waits = (up.phase == "downloading" && up.waiting) || up.phase == "installing" || asked
+  val text = if (asked) w.t("Starting download…") else updateWords(up, w, w.t("Update to {}", up.version))
   val rtl = LocalType.current.rtl
+  val spin = rememberSpinClock(on = busy)
+  val waveShown by animateFloatAsState(if (waits) 1f else 0f, tween(500), label = "wave")
+  val turned by animateFloatAsState(if (busy) 180f else 0f, tween(450, easing = Out), label = "turn")
   Row(
     modifier.height(if (phone) 38.dp else 40.dp).then(if (phone) Modifier.width(38.dp) else Modifier)
       .tap(13.dp, label = text) { nav.update(up) }
@@ -399,6 +442,7 @@ private fun UpdatePill(up: Update, phone: Boolean, nav: Nav, modifier: Modifier 
         offset = Offset(0f, 8.dp.toPx())
         color = p.fox2
       }
+      .clip(shape)
       .background(linear(135f, p.fox, p.fox2), shape)
       .then(
         if (up.phase != null) Modifier.drawBehind {
@@ -406,19 +450,44 @@ private fun UpdatePill(up: Update, phone: Boolean, nav: Nav, modifier: Modifier 
           drawRect(Color.White.copy(alpha = 0.3f), Offset(if (rtl) size.width - fill else 0f, 0f), Size(fill, size.height))
         } else Modifier,
       )
+      .then(if (waveShown > 0f) Modifier.drawBehind { wave(spin.value, waveShown) } else Modifier)
       .insetShadow(shape, 1.dp, 0.dp, 0.dp, Color.White.copy(alpha = 0.3f))
       .padding(horizontal = if (phone) 0.dp else 14.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
   ) {
-    Ico(R.drawable.ic_up, tint = Color.White)
+    // turned over once pressed; dropping on and on while it downloads (style.css @keyframes drop), not with Reduce Motion
+    Ico(
+      R.drawable.ic_up,
+      Modifier.graphicsLayer {
+        rotationZ = turned
+        if (down && !Motion.still) {
+          // each step eased on its own, as CSS eases between keyframes
+          val f = cycle(spin.value, 1.4f, delay = 0.4f)
+          val ease = { x: Float -> DROP.transform(x) }
+          val (y, a) = when {
+            f < 0.18f -> 0f to 1f
+            f < 0.52f -> ease((f - 0.18f) / 0.34f).let { 8f * it to 1f - it }
+            f < 0.53f -> -8f to 0f
+            f < 0.86f -> ease((f - 0.53f) / 0.33f).let { -8f * (1f - it) to it }
+            else -> 0f to 1f
+          }
+          translationY = y.dp.toPx()
+          alpha = a
+        }
+      },
+      tint = Color.White,
+    )
     if (!phone) CssText(text, style = baseText().css(12.5f, 700, Color.White, lineHeight = 1.2f).merge(TextStyle(fontFeatureSettings = "tnum")), maxLines = 1)
   }
 }
 
+/** The Update button's arrow's drop, each step's easing (style.css .pill.update.down .i). */
+private val DROP = CubicBezierEasing(0.45f, 0f, 0.55f, 1f)
+
 /** What the Update button does now (app.js "update"'s words): downloading, installing, failed; else `get`. */
 private fun updateWords(up: Update, w: Words, get: String): String = when {
-  up.phase == "downloading" -> w.t("Downloading {}%", up.progress ?: 0)
+  up.phase == "downloading" -> if (up.waiting && (up.progress ?: 0) == 0) w.t("Starting download…") else w.t("Downloading {}%", up.progress ?: 0)
   up.phase == "installing" -> w.t("Installing…")
   up.error != null && up.file != null -> w.t("Install update")
   up.error != null -> w.t("Update failed · retry")
@@ -652,7 +721,8 @@ private fun Hero(s: State, nav: Nav, orbFocus: FocusRequester, toasting: Mutable
       val (title, sub, label) = heroWords(s, ph, c, screen.tv)
       Box(Modifier.padding(top = m.orbTop, bottom = m.orbBottom)) {
         // connecting, it's a Cancel (main.mjs: power cancels it)
-        Orb(ph, s.lost != null && ph != Phase.BUSY, label, (ph != Phase.BUSY || s.cancellable) && s.signedIn, m.orb, orbFocus) { Client.fire("power") }
+        // signed out (controller.js #guest), it connects through Relay & Bridge, or brings the sign-in up for Firefox VPN's
+        Orb(ph, s.lost != null && ph != Phase.BUSY, label, (ph != Phase.BUSY || s.cancellable) && (s.signedIn || s.guest != null), m.orb, orbFocus) { Client.fire("power") }
       }
       Status(title, sub, screen)
       // no mode switch (the window's #mode): Android has no Proxy only, connecting goes on to the whole system (main.mjs whole())
@@ -682,13 +752,23 @@ private fun heroWords(s: State, ph: Phase, c: Country?, tv: Boolean): Triple<Str
       )
     }
     ph == Phase.GLOBAL && s.relayOn -> Triple(w.t("Relay, system-wide"), w.t("The web through your relay · the rest direct"), w.t("Disconnect"))
-    ph == Phase.ON && s.relayOn -> Triple(w.t("Relay on"), w.t("Through your Google script · apps set to use the proxy"), w.t("Disconnect"))
+    ph == Phase.ON && s.relayOn -> Triple(
+      w.t("Relay on"),
+      if (relayWay(s) == "cloudflare") w.t("Through your Cloudflare Worker · apps set to use the proxy") else w.t("Through your Google script · apps set to use the proxy"),
+      w.t("Disconnect"),
+    )
     ph == Phase.GLOBAL -> Triple(w.t("Fully protected"), w.t("{} · all of this {}'s traffic", where, device), w.t("Disconnect"))
     ph == Phase.ON -> Triple(w.t("Connected"), w.t("{} · apps set to use the proxy", where), w.t("Disconnect"))
     s.paused != null -> Triple(w.t("Paused"), w.t("{} to resume · {}", tap, where), w.t("Resume"))
     s.entitled == false -> Triple(w.t("VPN not turned on"), w.t("Turn it on in Firefox, for this account"), w.t("Connect"))
     // the one picked is blocked here: said before it's tried (the list says so too), "Fastest here" never is
     c?.here?.blocked == true && c.code != s.active && c.code != FASTEST -> Triple(w.t("Not connected"), w.t("{} is blocked on this network", where), w.t("Connect"))
+    // signed out, none of its own picked: Relay & Bridge, or the sign-in Connect brings up for Firefox VPN's
+    c == null && s.guest != null -> Triple(
+      w.t("Not connected"),
+      if (s.country(RELAY) != null) w.t("Pick Relay & Bridge, or sign in for Firefox VPN's locations") else w.t("Sign in to a Mozilla account to connect"),
+      w.t("Connect"),
+    )
     else -> Triple(w.t("Not connected"), if (c != null) w.t("{} to connect · {}", tap, where) else w.t("Pick a location to connect"), w.t("Connect"))
   }
 }
@@ -773,10 +853,18 @@ private fun Cards(s: State, c: Country?, nav: Nav, m: HomeSize) {
         // the one picked is blocked here (ServerCheck), said before it's tried: not once it's connected. "Fastest here":
         // where it goes now (Locations.kt fastestLine)
         {
-          when {
-            l?.code == FASTEST -> FlagText(fastestLine(l, s, w), small)
-            l?.here?.blocked == true && l.code != s.active -> Line(w.t("Blocked on this network"), small.copy(color = BlockedText))
-            else -> Line(w.t("Tap to change"), small)
+          // only through the user's bridge ("Fastest here": where it goes now), its tag after it, as its row has
+          val via = if (l?.code == FASTEST) s.country(l.to) else l
+          val bridged = via?.here?.ok == true && via.here.bridge
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f, fill = false)) {
+              when {
+                l?.code == FASTEST -> FlagText(fastestLine(l, s, w), small)
+                l?.here?.blocked == true && l.code != s.active -> Line(w.t("Blocked on this network"), small.copy(color = BlockedText))
+                else -> Line(w.t("Tap to change"), small)
+              }
+            }
+            if (bridged) BridgeTag(12f)
           }
         },
         Modifier.fillMaxSize(), onClick = { tapped("locations"); nav.open(SheetId.LOCATIONS) }, end = { Chevron() },

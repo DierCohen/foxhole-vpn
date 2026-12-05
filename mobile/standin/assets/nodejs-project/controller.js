@@ -152,7 +152,7 @@ function base() {
     proxy: null,
     splitSummary: null, // state(): from the split, as src/split.ts says it
     helper: null,
-    settings: { share: false, port: 1080, username: "fox", password: "hunter22", relay: null, relayOn: false, lang: "en" },
+    settings: { share: false, port: 1080, username: "fox", password: "hunter22", relay: null, relayOn: false, lang: "en", bridge: null, bridges: [], relays: [] },
     lanIp: "192.168.1.23",
     shareTg: null,
     smartDns: null,
@@ -197,8 +197,30 @@ function base() {
     relayTest: null,
     relayOld: false,
     disguise: null,
+    signInAsked: 0,
   };
 }
+
+// Bridge & Relay kept (controller.js state()'s settings.bridges and relays): each one's link or ID and key, and this
+// device's requests through it today, of its day (usage.ts: 100,000 a Worker, 20,000 a script), or spent till when
+const DAY = { bridge: 100_000, relay: 20_000 };
+const bridgeOf = (link, today = 0, { old = false, spent = null } = {}) => {
+  const host = new URL(link).hostname;
+  return { link, host, account: /^[^.]+\.([^.]+)\.workers\.dev$/.exec(host)?.[1] ?? null, old, today, day: DAY.bridge, spent };
+};
+const relayOf = (deploymentId, authKey, today = 0, spent = null) => ({ deploymentId, authKey, today, day: DAY.relay, spent });
+const BRIDGES = [
+  bridgeOf("https://fox-a.foxacct1.workers.dev/k3yStandInBridgeOne", 23410),
+  bridgeOf("https://fox-b.foxacct2.workers.dev/k3yStandInBridgeTwo", 61200),
+];
+const RELAYS = [relayOf("AKfycbx-stand-in-deployment-one", "k3y-stand-in-relay-0001", 4120), relayOf("AKfycbx-stand-in-deployment-two", "k3y-stand-in-relay-0002", 9800)];
+/** Settings with these kept: the first of each in use, as the core's settings.bridge and settings.relay. */
+const waysSettings = (bridges, relays, relayOn = true) => ({
+  bridges, relays, relayOn,
+  bridge: bridges[0] ? { host: bridges[0].host, set: true, old: bridges[0].old } : null,
+  relay: relays[0] ? { deploymentId: relays[0].deploymentId, set: true } : null,
+});
+const IN_AN_HOUR = Date.now() + 3_600_000;
 
 const proxy = { addr: "127.0.0.1:1080", shared: false };
 
@@ -338,6 +360,27 @@ const STATES = {
   // the account's other accounts, to use one of them instead (expired and offline list them)
   noothers: { accounts: [{ id: "a1", current: true, firefox: false, send: true, email: ACCOUNT, usage: null, error: null }] },
   hiddennet: { net: "Wi-Fi, name hidden" },
+  // Bridge & Relay (Settings' summary, Manage): two Workers and two scripts kept; one's Worker older; running low and
+  // spent; Relay off with its scripts kept; a bridge alone; Relay connected through Cloudflare
+  ways: { settings: waysSettings(BRIDGES, RELAYS) },
+  waysold: { settings: waysSettings([{ ...BRIDGES[0], old: true }, BRIDGES[1]], RELAYS) },
+  wayslow: { settings: waysSettings([{ ...BRIDGES[0], today: 91_500 }, { ...BRIDGES[1], today: 100_000, spent: IN_AN_HOUR }], [{ ...RELAYS[0], today: 17_900 }]) },
+  waysspent: { settings: waysSettings(BRIDGES.map((b) => ({ ...b, today: 100_000, spent: IN_AN_HOUR })), RELAYS) },
+  waysoff: { settings: waysSettings(BRIDGES, RELAYS, false) },
+  bridgeonly: { settings: waysSettings([BRIDGES[0]], []) },
+  relaycf: {
+    countries: [RELAY_ROW, ...COUNTRIES], active: "RELAY", selected: "RELAY", global: "RELAY", globalOn: true, proxy,
+    relayOn: true, relayStats: { relayed: 1234, fronted: 5678 }, caOk: true, settings: { ...waysSettings(BRIDGES, RELAYS), relayVia: "cloudflare" },
+  },
+  // a location that answers here only through the bridge (servercheck.ts `bridge`): its row's and the card's Bridge tag
+  bridged: {
+    countries: heard(false).map((c) => (c.code === "DE" || c.code === "FR" ? { ...c, here: { s: "ok", ms: c.code === "DE" ? 212 : 248, bridge: true } } : c)),
+    servers: { checking: false, done: 33, total: 33, looked: true, ok: 6, of: 33, at: LOOKED }, settings: waysSettings([BRIDGES[0]], []),
+  },
+  // signed out with the sign-in screen closed (hideSignIn: controller.js #guest): Relay & Bridge, and the invite
+  guest: { auth: { stage: "choose", firefox: null }, email: null, usage: null, accounts: [], signInClosed: true },
+  // the Update button pressed, its ways tried: nothing come yet (updater.js `waiting`)
+  updatewaiting: { update: { version: "10.0.0", auto: true, kind: "apk", phase: "downloading", progress: 0, via: "bridge", waiting: true, ready: false, error: null, file: null, notes: null } },
   en: { settings: { lang: "en" } },
   fa: { settings: { lang: "fa" } },
   ru: { settings: { lang: "ru" } },
@@ -431,6 +474,9 @@ export class Controller extends EventEmitter {
     }
     // a wait for a sign-in from another device is the controller's own, as the real one's: it stays, unless a state has one
     if (!named.has("tvWait")) s.tvWait = this.#s.tvWait;
+    // the sign-in screen closed (hideSignIn), as a state says; up again with the next
+    this.#signInClosed = !!s.signInClosed;
+    delete s.signInClosed;
     this.#s = s;
     this.#names = names;
     this.#log(`stand-in: ${line}`);
@@ -516,8 +562,23 @@ export class Controller extends EventEmitter {
     }
     s.motion ??= this.#motionView(); // a state's own (still, …), else as the stand-in keeps it
     s.splitSummary = splitSummary(s.split);
-    // Relay's row with its switch on (Settings → Bridge & Relay) and one set up, as the core's #relayRow
-    if (!s.settings?.relayOn || !s.settings?.relay) s.countries = s.countries.filter((c) => c.code !== "RELAY");
+    // the Relay row's way (httprelay.ts relayVia): the one picked while it's set up, else Cloudflare where a bridge is
+    const st = s.settings ?? {};
+    const google = !!st.relay;
+    const bridge = !!st.bridge;
+    s.relayVia = st.relayVia === "google" && google ? "google" : st.relayVia === "cloudflare" && bridge ? "cloudflare" : bridge ? "cloudflare" : google ? "google" : (st.relayVia ?? "cloudflare");
+    // Relay's row with its switch on (Settings → Bridge & Relay) and its way set up, as the core's #relayRow (a TV's none)
+    const row = !s.tv && !!st.relayOn && (s.relayVia === "cloudflare" ? bridge : google);
+    if (!row) s.countries = s.countries.filter((c) => c.code !== "RELAY");
+    else if (!s.countries.some((c) => c.code === "RELAY")) s.countries = [RELAY_ROW, ...s.countries];
+    // signed out (controller.js #guest): Relay & Bridge alone, Firefox VPN's locations held back for the sign-in
+    const guest = !s.tv && s.auth.stage !== "ready" && s.auth.stage !== "checking";
+    s.guest = guest ? { locations: COUNTRIES.length } : null;
+    s.signInOpen = s.auth.stage !== "ready" && !this.#signInClosed;
+    if (guest) {
+      s.countries = s.countries.filter((c) => c.code === "RELAY");
+      return s;
+    }
     s.countries = sortedAs(s.countries, s.settings?.sort);
     // "Fastest here" first (controller.js #heads, #rowView): the one connected through it, else the quickest heard
     const quickest = s.countries.filter((c) => c.here?.s === "ok").sort((a, b) => a.here.ms - b.here.ms)[0];
@@ -538,7 +599,14 @@ export class Controller extends EventEmitter {
   }
 
   // ── the actions, as a core would answer them ──
+  #signInClosed = false;
   async connect(code = this.#s.selected) {
+    // signed out: Firefox VPN's locations bring the sign-in screen up (controller.js #askSignIn)
+    if (this.#s.auth.stage !== "ready" && code !== "RELAY") {
+      this.#signInClosed = false;
+      this.#s.signInAsked = (this.#s.signInAsked ?? 0) + 1;
+      return this.emit("change");
+    }
     // "Fastest here": the quickest heard (Netherlands, as the states have it), it staying the one picked
     const fastest = code === FASTEST;
     const to = fastest ? "NL" : code;
@@ -547,7 +615,88 @@ export class Controller extends EventEmitter {
     this.#set({ busy: false, connecting: null, active: to, viaFastest: fastest, proxy });
   }
   async power() {
-    return this.#s.active ? this.disconnect() : this.connect();
+    if (this.#s.active) return this.disconnect();
+    // signed out: Relay & Bridge where its row is, else the sign-in screen
+    if (this.#s.auth.stage !== "ready") return this.state().countries.some((c) => c.code === "RELAY") ? this.connectRelay() : this.connect();
+    return this.connect();
+  }
+  // the sign-in screen closed and brought up again (controller.js hideSignIn, showSignIn)
+  async hideSignIn() {
+    this.#signInClosed = true;
+    this.emit("change");
+    return true;
+  }
+  async showSignIn() {
+    this.#signInClosed = false;
+    this.emit("change");
+    return true;
+  }
+  /** Relay & Bridge, from the sign-in screen or the offline dialog: its switch on, and connected through it, in relay mode. */
+  async connectRelay() {
+    this.#signInClosed = true;
+    this.#set({ settings: { relayOn: true }, offline: null });
+    await this.connect("RELAY");
+    this.#set({ relayOn: true, global: "RELAY", globalOn: true, relayStats: { relayed: 0, fronted: 0 } });
+    return true;
+  }
+  // the Relay row's way (controller.js setRelayVia)
+  async setRelayVia(via) {
+    if (via !== "cloudflare" && via !== "google") return false;
+    this.#set({ settings: { relayVia: via } });
+    return true;
+  }
+  /**
+   * The bridges, a link a line (controller.js setBridge): each asked before it's kept, here in a moment; a line that
+   * isn't a Worker's link, or two on one Cloudflare account, refused as the core does ({ line, why }).
+   */
+  async setBridge(text) {
+    const lines = String(text ?? "").split("\n").map((l) => l.trim()).filter(Boolean);
+    const kept = this.#s.settings.bridges ?? [];
+    const got = [];
+    for (const [i, typed] of lines.entries()) {
+      const link = /^https?:\/\//i.test(typed) ? typed : `https://${typed}`;
+      let host = "";
+      try {
+        host = new URL(link).hostname;
+      } catch {}
+      if (!/^[^.]+\.[^.]+\.workers\.dev$/.test(host) || !/\/[\w-]{8,}\/?$/.test(link)) {
+        return { line: i + 1, why: lines.length > 1 ? `Line ${i + 1} isn't a bridge's link: it's the Worker's address with its key after it.` : "That isn't a bridge's link: it's the Worker's address with its key after it." };
+      }
+      got.push(link);
+    }
+    const accounts = got.map((l) => bridgeOf(l).account);
+    const twice = accounts.findIndex((a, i) => accounts.indexOf(a) !== i);
+    if (twice >= 0) {
+      const first = accounts.indexOf(accounts[twice]);
+      return { line: twice + 1, why: `Lines ${first + 1} and ${twice + 1} are on the same Cloudflare account, ${accounts[twice]}: its Workers share its 100,000 requests a day, so a second one there adds none. Make each bridge on another account.` };
+    }
+    if (got.length) this.#set({ settingsNote: { tone: "info", text: got.length > 1 ? "Checking the bridges…" : "Checking the bridge…" } });
+    await new Promise((r) => setTimeout(r, 900));
+    const bridges = got.map((l) => kept.find((b) => b.link === l) ?? bridgeOf(l));
+    this.#set({ settings: waysSettings(bridges, this.#s.settings.relays ?? [], this.#s.settings.relayOn), settingsNote: null });
+    return true;
+  }
+  /** The relays, "ID key" a line (controller.js setRelays): kept, the new ones tested as the core does. */
+  async setRelays(text) {
+    const lines = String(text ?? "").split("\n").map((l) => l.trim()).filter(Boolean);
+    const kept = this.#s.settings.relays ?? [];
+    const relays = [];
+    for (const [i, line] of lines.entries()) {
+      const [id, key] = line.split(/\s+/);
+      if (!/^[\w-]{20,}$/.test(id ?? "")) return { line: i + 1, why: "That isn't a Deployment ID or web app URL: copy it again from Google." };
+      if (!key) return { line: i + 1, why: "Type its auth key too." };
+      if (relays.some((r) => r.deploymentId === id)) return { line: i + 1, why: `The same relay as row ${relays.findIndex((r) => r.deploymentId === id) + 1}: put each script in once.` };
+      relays.push(kept.find((r) => r.deploymentId === id && r.authKey === key) ?? relayOf(id, key));
+    }
+    const added = relays.some((r) => !kept.includes(r));
+    this.#set({ settings: waysSettings(this.#s.settings.bridges ?? [], relays, relays.length ? true : this.#s.settings.relayOn), settingsNote: null, ...(relays.length ? {} : { relayTest: null }) });
+    if (added) void this.#testRelay("settings", false);
+    return true;
+  }
+  // a bridge's Worker code, copied (controller.js bridgeCode)
+  async bridgeCode(host) {
+    this.#log(`stand-in: bridgeCode ${host ?? ""}`);
+    return true;
   }
   async disconnect() {
     this.#set({ busy: true });

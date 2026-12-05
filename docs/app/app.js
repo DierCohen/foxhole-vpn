@@ -200,14 +200,14 @@ const FLAGS = new Set("AR AT AU BE BG BR CA CL CO DE DK ES FI FR GB GH HK IE IR 
 const flagSrc = (code) => `flags/${code.toLowerCase()}.svg`;
 const RELAY = "RELAY"; // the Relay "location" (controller.js): the web through the user's own Apps Script
 const FASTEST = "FASTEST"; // "Fastest here" (servercheck.ts FASTEST_CODE): whichever answers here quickest, picked as it connects
-const NEAREST = "NEAREST"; // "Firefox's pick" (serverlist.ts NEAREST_CODE): wherever Firefox VPN's network sends you from here; no country's flag
+const HUB = "HUB"; // "Fox Knocks Hub" (serverlist.ts HUB_CODE): wherever Firefox VPN's network sends you from here (or the hub's proxies); no country's flag
 const flag = (code) =>
   code === RELAY ? `<span class="flag relay">${icon("relay")}</span>`
   : code === FASTEST ? `<span class="flag fastest">${icon("bolt")}</span>`
-  : code === NEAREST ? `<span class="flag nearest"><img src="${flagSrc(code)}" alt=""></span>` // Firefox's logo, flags/nearest.svg
+  : code === HUB ? `<span class="flag hub"><img src="${flagSrc(code)}" alt=""></span>` // Firefox's logo, flags/hub.svg
   : FLAGS.has(code) ? `<span class="flag"><img src="${flagSrc(code)}" alt=""></span>` : `<span class="flag code">${esc(code)}</span>`;
-/** A small flag inside a line of text (Firefox's logo for "Firefox's pick"), or nothing. */
-const flagInline = (code) => (FLAGS.has(code) || code === NEAREST ? `<img class="flag-i" src="${flagSrc(code)}" alt="">` : "");
+/** A small flag inside a line of text (Firefox's logo for "Fox Knocks Hub"), or nothing. */
+const flagInline = (code) => (FLAGS.has(code) || code === HUB ? `<img class="flag-i" src="${flagSrc(code)}" alt="">` : "");
 const icon = (name) => `<svg class="i"><use href="#i-${name}"/></svg>`;
 const act = (name, ...args) => fh.act(name, ...args);
 const CIRCUMFERENCE = 94.25; // the data ring's: 2π × 15
@@ -640,10 +640,10 @@ function renderList() {
   const age = ago(S.servers?.at); // "Fastest here"'s line says it: drawn again as the minutes go by
   section("list", [S.countries, S.active, S.connecting, S.selected, S.listError, q, S.auth.stage === "ready", S.servers, age, !!S.settings?.relay, !!S.settings?.relayOn, !!S.settings?.bridge, !!S.settings?.bridge?.old, S.relayVia], () => {
     const list = $("#list");
-    // "Fastest here" first; Relay, where its switch is on (Settings → Bridge & Relay), after it and "Firefox's pick", set up or
+    // "Fastest here" first; Relay, where its switch is on (Settings → Bridge & Relay), after it and "Fox Knocks Hub", set up or
     // not (then dimmed: a click says what it is): Firefox VPN's own ways first. A line between them and the countries
     const relay = S.countries.find((c) => c.code === RELAY) ?? (S.settings?.relayOn ? { code: RELAY, name: t`Relay & Bridge`, en: "Relay", locked: false, available: false, intro: true } : null);
-    const heads = [...S.countries.filter((c) => c.code === FASTEST), ...(relay ? [...S.countries.filter((c) => c.code === NEAREST), relay] : [])];
+    const heads = [...S.countries.filter((c) => c.code === FASTEST), ...(relay ? [...S.countries.filter((c) => c.code === HUB), relay] : [])];
     const count = S.countries.filter((c) => c.code !== RELAY && c.code !== FASTEST).length;
     const shown = [...heads, ...S.countries.filter((c) => !heads.includes(c))].filter((c) => c && (!q || c.name.toLowerCase().includes(q) || c.en?.toLowerCase().includes(q) || c.code.toLowerCase() === q));
     locCount(count);
@@ -720,7 +720,7 @@ function locCount(count) {
   btn.disabled = !!sv?.checking;
 }
 
-/** A location's row: a country, "Firefox's pick", or one of their own (fastestRow, relayRow). */
+/** A location's row: a country, "Fox Knocks Hub", or one of their own (fastestRow, relayRow). */
 function rowHtml(c, i, rise) {
   if (c.code === FASTEST) return fastestRow(c, i, rise);
   if (c.code === RELAY) return relayRow(c, i, rise);
@@ -737,7 +737,7 @@ function rowHtml(c, i, rise) {
     : blocked ? `<span class="here no">${t`blocked here`}</span>`
     : h?.s === "checking" ? `<span class="here wait">${t`checking…`}</span>` : "";
   return `<button class="row ${cls}" data-code="${esc(c.code)}" style="--i:${i}" title="${title}">
-    ${flag(c.code)}<span><div class="nm">${esc(c.name)}</div><div class="cd">${(c.code === NEAREST ? t`No fixed country` : esc(c.code)) + here}</div></span>
+    ${flag(c.code)}<span><div class="nm">${esc(c.name)}</div><div class="cd">${(c.code === HUB ? t`No fixed country` : esc(c.code)) + here}</div></span>
     <span class="tiers">${tiers}</span><span class="state-dot"><i></i></span></button>`;
 }
 

@@ -8,11 +8,12 @@ import { hot } from "./hot.js";
 import { userHome } from "./profile.js";
 import { bridgeFor, bridgeHost, parseBridge, useBridges } from "./bridge.js";
 import { bridgesOf, loadSettings } from "./settings.js";
+import { hubProxies, type HubProxy } from "./hub.js";
 
 export const SERVERLIST_URL =
   "https://firefox.settings.services.mozilla.com/v1/buckets/main/collections/vpn-serverlist/records";
 
-// Reserved code for the anycast "recommended" entry; not a real country: it's the "Firefox's pick" location's own (withDoors).
+// Reserved code for the anycast "recommended" entry; not a real country: it's the "Fox Knocks Hub" location's own (withDoors).
 const RECOMMENDED_CODE = "REC";
 
 export interface Server {
@@ -31,6 +32,18 @@ export interface Server {
   via?: string;
   /** Pinned connect IP (global mode): dial this exact address, SNI the hostname. Through a bridge: the bridge's. */
   ip?: string;
+  /**
+   * A hub proxy's (hub.ts), where it's one: no server of Firefox VPN's, but an HTTPS proxy of the developer's list,
+   * signed in with this login in place of Mozilla's pass. The "Fox Knocks Hub" location's last servers (withHub).
+   */
+  hub?: HubLogin;
+}
+
+/** A hub proxy's login, and where it is ("France, Paris"), for the log. */
+export interface HubLogin {
+  username: string;
+  password: string;
+  place?: string;
 }
 
 /** What `server`'s connection is made to, a name or an address: its bridge, a door's own address, else its name. Pure. */
@@ -95,19 +108,33 @@ type Body = { data?: RawCountry[] };
 // more servers of its own, after the list's: its own address dropped, another of them may not be (servercheck.ts looks,
 // a connect picks one that answers).
 
-/** The "Firefox's pick" location (it was "Firefox's pick"): Fastly's nearest place, wherever that is from here, so no country is promised. The list's catch-all, with the block's addresses that go the same way. */
-export const NEAREST_CODE = "NEAREST";
+/**
+ * The "Fox Knocks Hub" location (it was "Firefox's pick", and "Nearest" before that): Fastly's nearest place, wherever
+ * that is from here, so no country is promised. The list's catch-all, with the block's addresses that go the same way;
+ * and after them, the hub's proxies (withHub), for when none of those answers.
+ */
+export const HUB_CODE = "HUB";
+/**
+ * Its code before (2.0.0 and older): a last location saved then, a hot config's doors (which apps of then read by it
+ * alone) and the command line's --country may still say it. codeNow makes it HUB.
+ */
+export const OLD_HUB_CODE = "NEAREST";
+/** `code` as the list has it now: the old code of "Fox Knocks Hub" is HUB (any case), the rest as they are. Pure. */
+export const codeNow = (code: string): string => (code.toUpperCase() === OLD_HUB_CODE ? HUB_CODE : code);
+/** Its name, the same in every language. */
+const HUB_NAME = "Fox Knocks Hub";
 const CATCH_ALL = "p.m1.fastly-masque.net";
 const VPN_PORT = 2499;
 const FASTLY = /\.fastly-masque\.net$/i; // the names of Fastly's servers for the VPN
 
 /**
  * The doors, by location: an address, or a range of a block's last numbers ("23.235.42.42-254"). A hot config's
- * (hot.ts Hot.doors) replaces these whole, when Mozilla or Fastly moves them.
+ * (hot.ts Hot.doors) replaces these whole, when Mozilla or Fastly moves them; its "Fox Knocks Hub" ones go under
+ * NEAREST (OLD_HUB_CODE), which apps of before read, as well as HUB.
  */
-export const DOORS: Record<string, string[]> = { US: ["23.235.42.6"], HK: ["23.235.42.41"], [NEAREST_CODE]: ["23.235.42.42-254"] };
+export const DOORS: Record<string, string[]> = { US: ["23.235.42.6"], HK: ["23.235.42.41"], [HUB_CODE]: ["23.235.42.42-254"] };
 /** The locations doors make that the list doesn't have, by name; another (a hot config's) is named by its code. */
-const DOOR_NAMES: Record<string, string> = { HK: "Hong Kong", [NEAREST_CODE]: "Firefox's pick" };
+const DOOR_NAMES: Record<string, string> = { HK: "Hong Kong", [HUB_CODE]: HUB_NAME };
 
 /** The addresses `specs` name: each one, and each of a range's; what isn't an IPv4 address or a range of them, dropped. Pure. */
 export function addressesIn(specs: string[]): string[] {
@@ -133,7 +160,7 @@ function shuffled<T>(list: T[]): T[] {
 /**
  * `list` with the doors: each location's, as more servers of it after its own, under its own server's name (the
  * catch-all's, where it has none); and a location the list doesn't have, made of its doors, after the list's: Hong Kong
- * (not on the free tier's list: paid, as the list's others are), and "Firefox's pick", whose own server is the catch-all's
+ * (not on the free tier's list: paid, as the list's others are), and "Fox Knocks Hub", whose own server is the catch-all's
  * (`catchAll`: the list's, when it had one), free as that is. A location with many doors has them in another order
  * each time (`order`), so no address is every device's first. The doors are Fastly's: a list with no server of
  * Fastly's (Mozilla's moved the VPN elsewhere) is left as it is. Pure, but for the order.
@@ -141,13 +168,15 @@ function shuffled<T>(list: T[]): T[] {
 export function withDoors(list: Country[], doors: Record<string, string[]> = hot()?.doors ?? DOORS, catchAll: Server | null = null, order: <T>(l: T[]) => T[] = shuffled): Country[] {
   if (![...list.flatMap((c) => c.servers), ...(catchAll ? [catchAll] : [])].some((s) => FASTLY.test(s.hostname))) return list;
   const out = list.map((c) => ({ ...c, servers: [...c.servers] }));
-  for (const [code, specs] of Object.entries(doors)) {
+  const by = new Map<string, string[]>(); // NEAREST's are HUB's (codeNow): a hot config may have either, or both
+  for (const [code, specs] of Object.entries(doors)) by.set(codeNow(code), [...(by.get(codeNow(code)) ?? []), ...specs]);
+  for (const [code, specs] of by) {
     const at = order(addressesIn(specs));
     if (!at.length) continue;
     let c = out.find((x) => x.code === code);
     if (!c) {
-      const nearest = code === NEAREST_CODE;
-      c = { code, name: DOOR_NAMES[code] ?? code, locked: !nearest, available: true, servers: nearest ? [catchAll ?? { hostname: CATCH_ALL, port: VPN_PORT, quarantined: false }] : [] };
+      const hub = code === HUB_CODE;
+      c = { code, name: DOOR_NAMES[code] ?? code, locked: !hub, available: true, servers: hub ? [catchAll ?? { hostname: CATCH_ALL, port: VPN_PORT, quarantined: false }] : [] };
       out.push(c);
     }
     const own = c.servers.find((s) => !s.quarantined) ?? c.servers[0];
@@ -181,23 +210,77 @@ export const bridgeInUse = (): string | null => {
 };
 
 /**
- * `list` with a server through `link` for each location that has one of Fastly's to use (the Worker carries to no
- * other): its own, by its name, or its door where it has only those; last of its servers. A list that has servers
- * through a bridge already has them through this one after (none, with no `link`): one made before the bridge was
- * set, changed or removed is brought up to it, with no wait for Mozilla's. Pure.
+ * A location's servers through `link` (none, with no `link`), from those it has as they are (`direct`): one of Fastly's,
+ * its own by its name or its door where it has only those; and each hub proxy (hub.ts), which the Worker carries too.
+ * Pure.
+ */
+function bridgedOf(direct: Server[], link: string | null): Server[] {
+  if (!link) return [];
+  const usable = direct.filter((s) => !s.quarantined && !s.hub && FASTLY.test(s.hostname));
+  const own = usable.find((s) => !s.at) ?? usable[0];
+  return [
+    ...(own ? [{ hostname: own.hostname, port: own.port, quarantined: false, ...(own.at && { at: own.at }), via: link }] : []),
+    ...direct.filter((s) => s.hub && !s.quarantined).map((s) => ({ ...s, via: link })),
+  ];
+}
+
+/** Two lists of servers through a bridge alike: the same ones, through the same link. Pure. */
+const sameVia = (a: Server[], b: Server[]): boolean => a.length === b.length && a.every((s, i) => s.hostname === b[i].hostname && s.port === b[i].port && s.at === b[i].at && s.via === b[i].via);
+
+/**
+ * `list` with servers through `link` for each location that has one to use (bridgedOf): last of its servers. A list
+ * that has servers through a bridge already has them through this one after (none, with no `link`): one made before the
+ * bridge was set, changed or removed is brought up to it, with no wait for Mozilla's. Pure.
  */
 export function withBridge(list: Country[], link: string | null = bridgeInUse()): Country[] {
   if (!link && !list.some((c) => c.servers.some((s) => s.via))) return list;
   return list.map((c) => {
-    const across = c.servers.filter((s) => s.via);
-    if (link ? across.length === 1 && across[0].via === link : !across.length) return c; // as it should be
-    const servers = c.servers.filter((s) => !s.via);
-    const usable = link ? servers.filter((s) => !s.quarantined && FASTLY.test(s.hostname)) : [];
-    const own = usable.find((s) => !s.at) ?? usable[0];
-    if (!own) return across.length ? { ...c, servers } : c;
-    return { ...c, servers: [...servers, { hostname: own.hostname, port: own.port, quarantined: false, ...(own.at && { at: own.at }), via: link! }] };
+    const direct = c.servers.filter((s) => !s.via);
+    const across = bridgedOf(direct, link);
+    return sameVia(c.servers.filter((s) => s.via), across) ? c : { ...c, servers: [...direct, ...across] };
   });
 }
+
+// ── The hub (hub.ts): the developer's HTTPS proxies, for where none of Firefox VPN's gateways answer. The "Fox Knocks
+// Hub" location has them as its last servers, after its own and the bridge's: looked at only once none of those
+// answers (servercheck.ts), and picked only then (pickServer).
+
+/** `p` as a server of the location's. Pure. */
+const hubServer = (p: HubProxy): Server => ({ hostname: p.host, port: p.port, quarantined: false, hub: { username: p.username, password: p.password, ...(p.place && { place: p.place }) } });
+
+/**
+ * `list` with the hub's proxies (hub.ts hubProxies, the newest hub.json kept) as the "Fox Knocks Hub" location's last
+ * servers, in place of the ones it had, and each through `link` after them too (bridgedOf): a list made before hub.json
+ * came, or changed, brought up to it, with no wait for Mozilla's. None with no Mozilla list: the location's Firefox
+ * VPN's first (hubAlone, signed out). Pure.
+ */
+export function withHub(list: Country[], proxies: HubProxy[] = hubProxies(), link: string | null = bridgeInUse()): Country[] {
+  const servers = proxies.map(hubServer);
+  const at = list.findIndex((c) => c.code === HUB_CODE);
+  if (at < 0) return servers.length && list.length ? [{ code: HUB_CODE, name: HUB_NAME, locked: false, available: true, servers: [...servers, ...bridgedOf(servers, link)] }, ...list] : list;
+  const c = list[at];
+  if (!servers.length && !c.servers.some((s) => s.hub)) return list;
+  const direct = [...c.servers.filter((s) => !s.hub && !s.via), ...servers];
+  const next = { ...c, servers: [...direct, ...bridgedOf(direct, link)], available: direct.some((s) => !s.quarantined) };
+  return list.map((x, i) => (i === at ? next : x));
+}
+
+/**
+ * "Fox Knocks Hub" for one with no Mozilla account, who has no pass for Firefox VPN's servers: the hub's proxies, and
+ * only through the user's bridge (`link`), whose Worker is theirs: the network sees the bridge, not the proxies, and the
+ * hub's list isn't given to anyone with Foxhole alone. Always the location, so its row's there to be picked: with no
+ * bridge, or while hub.json has none, it has no servers, and a connect says what it needs (hubNeeds). Pure.
+ */
+export function hubAlone(proxies: HubProxy[] = hubProxies(), link: string | null = bridgeInUse()): Country {
+  const servers = link ? proxies.map((p) => ({ ...hubServer(p), via: link })) : [];
+  return { code: HUB_CODE, name: HUB_NAME, locked: false, available: true, servers };
+}
+
+/**
+ * What Fox Knocks Hub needs before one with no Mozilla account can connect through it (hubAlone): "bridge", the user's
+ * Cloudflare bridge; "list", hub.json's proxies (none came yet, or this build has no key for them); null: nothing.
+ */
+export const hubNeeds = (proxies: HubProxy[] = hubProxies(), link: string | null = bridgeInUse()): "bridge" | "list" | null => (!link ? "bridge" : !proxies.length ? "list" : null);
 
 // The list last fetched, kept in serverlist.json for when it can't be: where the network drops most of Fastly's
 // addresses (Iran, in the evening), Remote Settings' answer often doesn't come, and without a relay 2 of 6 starts
@@ -233,9 +316,9 @@ async function fetchBody(signal?: AbortSignal): Promise<Body> {
 
 /**
  * Fetches the public country/server list; failing, the one kept from before (`orKept`: the doctor asks for the fetch's
- * own result). The reserved anycast entry isn't a country of it: its server is the "Firefox's pick" location's own (withDoors,
- * which adds the doors). Picks the first record per country code (the collection ships duplicates for the anycast
- * catch-all). By name, "Firefox's pick" first.
+ * own result). The reserved anycast entry isn't a country of it: its server is the "Fox Knocks Hub" location's own
+ * (withDoors, which adds the doors; withHub, the hub's proxies). Picks the first record per country code (the
+ * collection ships duplicates for the anycast catch-all). By name, "Fox Knocks Hub" first.
  */
 export async function fetchServerList(signal?: AbortSignal, orKept = true): Promise<Country[]> {
   let body: Body;
@@ -256,22 +339,30 @@ export async function fetchServerList(signal?: AbortSignal, orKept = true): Prom
     seen.add(raw.code);
     list.push(toCountry(raw));
   }
-  const out = withBridge(withDoors(list, undefined, catchAll));
-  out.sort((a, b) => Number(b.code === NEAREST_CODE) - Number(a.code === NEAREST_CODE) || a.name.localeCompare(b.name));
+  const out = withHub(withBridge(withDoors(list, undefined, catchAll)));
+  out.sort((a, b) => Number(b.code === HUB_CODE) - Number(a.code === HUB_CODE) || a.name.localeCompare(b.name));
   return out;
 }
 
 /**
+ * How far down a server comes, of a location's: Firefox VPN's own (0), reached as it is; through the user's bridge
+ * (1), whose connections are counted, and a step longer; a hub proxy (2), no server of Firefox's, for when neither
+ * answers; and a hub proxy through the bridge (3), for when it's blocked too. Pure.
+ */
+export const tierOf = (s: Pick<Server, "via" | "hub">): number => (s.hub ? 2 : 0) + (s.via ? 1 : 0);
+
+/**
  * Picks a random non-quarantined server for a country, or null if none: by `answers` (servercheck.ts: whether it
  * answers on this network, undefined when not known), one that does, else one not known not to, else any. Of those,
- * one reached as it is before one through a bridge: the bridge's connections are counted, and a step longer.
+ * one of the first tier there is (tierOf): Firefox VPN's own, else through the bridge, else a hub proxy, else one
+ * through the bridge.
  */
 export function pickServer(country: Country, answers?: (s: Server) => boolean | undefined): Server | null {
   const usable = country.servers.filter((s) => !s.quarantined);
   if (usable.length === 0) return null;
   const heard = answers ? usable.map((s) => answers(s)) : [];
   const best = heard.includes(true) ? usable.filter((_, i) => heard[i]) : heard.includes(undefined) ? usable.filter((_, i) => heard[i] === undefined) : usable;
-  const own = best.filter((s) => !s.via);
-  const from = own.length ? own : best;
+  const top = Math.min(...best.map(tierOf));
+  const from = best.filter((s) => tierOf(s) === top);
   return from[Math.floor(Math.random() * from.length)];
 }

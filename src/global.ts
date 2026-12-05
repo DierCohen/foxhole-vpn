@@ -994,12 +994,12 @@ export async function runGlobal(conn: Connection, opts: GlobalOptions): Promise<
   const other = opts.force ? null : await otherVpn();
   if (other) throw new Error(`${other.message} (or pass --force)`);
 
-  // Start the local proxy and prove auth works BEFORE touching the system.
+  // Start the local proxy and prove auth works BEFORE touching the system (a hub proxy, hub.ts: its own login, no pass).
   const proxy = await startProxy(conn, opts.host, opts.port, opts.login);
   let priv: Priv;
   let tun2socksPath: string;
   try {
-    await conn.currentPass();
+    if (!conn.server.hub) await conn.currentPass();
     const tun2socks = () => ensureTun2socks({ proxy: { host: dialHost(opts.host), port: proxy.port } }); // a download goes through the VPN
     if (root) {
       priv = directPriv();

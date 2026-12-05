@@ -51,7 +51,7 @@ const ACTIONS = new Set([
   "setShare", "setLang", "setSmartDns", "allowRouter", "setPort", "setLogin", "setRelay", "setRelays", "setRelayOn", "setRelayVia", "checkRelay", "setBridge", "bridgeCode", "bridgeSetup", "bridgeFinish", "closeRelayTest", "relaySetup", "openSettings", "openSplit", "appIcons", "traffic", "hideSite", "setCounting", "motionEnv", "setReduceMotion", "motionNoticeSeen", "setSplitDefault", "setSmart", "checkSite", "shareOpen", "importCheck", "importSettings", "newsShown", "posts", "postImages", "postSeen", "badgesSeen", "badgeClicked", "setNetRule", "addRule", "toggleRule", "removeRule",
   "setBlockList", "addBlockRule", "toggleBlockRule", "removeBlockRule", "setYoutubeAds",
   "logs", "copy", "copyLogs", "openFirefox", "copySnippet", "reloadList", "checkServers", "checkServersAgain", "setSort",
-  "addAccount", "useAccount", "removeAccount", "refreshAccounts", "avatars", "dismissLow", "retrySignIn", "hideSignIn", "showSignIn", "connectRelay", "checkEntitled", "tvWait", "tvFind", "tvSend", "showWifiName", "phoneOpen",
+  "addAccount", "useAccount", "removeAccount", "refreshAccounts", "avatars", "dismissLow", "retrySignIn", "hideSignIn", "showSignIn", "connectRelay", "connectHub", "checkEntitled", "tvWait", "tvFind", "tvSend", "showWifiName", "phoneOpen",
   "trustCa", "untrustCa", "dismissTrust", "copyEnv",
 ]);
 

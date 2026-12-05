@@ -196,7 +196,7 @@ function vpnFlow(conn: Conn, host: string, port: number, back: (data: Buffer) =>
   // datagrams still queued, so the flow that found it out goes through too, not only the next.
   const open = async (again: boolean): Promise<void> => {
     const server = conn.server;
-    if (!server) return flow.close();
+    if (!server || server.hub) return flow.close(); // a hub proxy's (hub.ts): TCP only
     const ready = sessionTo(server);
     const pass = await conn.currentPass();
     const session = await ready;

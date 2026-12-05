@@ -401,8 +401,6 @@ fun ColumnScope.OfflineDialog(s: State, nav: Nav, first: FocusRequester) {
     // OK (Enter) tries again
     Btn(w.t("Try again"), m.focusRequester(first), icon = R.drawable.ic_refresh, primary = true, enabled = !o.checking) { Client.fire("retryOffline") }
   }
-  // Relay & Bridge instead (not while it's what waits, nor on a TV, which has no Relay row): through it now, or its setup
-  if (o.code != RELAY && !tv) OfflineWays(s, nav)
   // .links: Connect anyway, and the Logs over it (the wait goes on under them)
   Row(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
     LinkPill(w.t("Connect anyway")) { Client.fire("connectAnyway") }

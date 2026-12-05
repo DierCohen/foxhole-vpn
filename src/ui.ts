@@ -37,9 +37,9 @@ export const EMOJI = process.env.FOXHOLE_EMOJI ? process.env.FOXHOLE_EMOJI !== "
 /** e where the TUI shows emoji (EMOJI), else alt. */
 export const emoji = (e: string, alt = "") => (EMOJI ? e : alt);
 
-/** ISO 3166-1 alpha-2 → regional-indicator flag emoji; "Firefox's pick" (serverlist.ts NEAREST_CODE), no country's: a globe. */
+/** ISO 3166-1 alpha-2 → regional-indicator flag emoji; "Fox Knocks Hub" (serverlist.ts HUB_CODE), no country's: a globe. */
 export function flag(code: string): string {
-  if (code === "NEAREST") return "🌐";
+  if (code === "HUB") return "🌐";
   if (code.length !== 2) return "  ";
   const A = 0x1f1e6;
   return String.fromCodePoint(A + (code.charCodeAt(0) - 65), A + (code.charCodeAt(1) - 65));

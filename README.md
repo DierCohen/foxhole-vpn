@@ -19,7 +19,8 @@ routing**, on Linux, macOS, Windows and Android (phones and TVs). A desktop app,
 
 - 🌍 **Free VPN servers**: US, Germany, Japan, Australia, Argentina, South Africa
 - 🚦 **Which locations work here**: Foxhole tries each location's server in the background, the way a connect does (a TLS handshake: no data counted), and Locations marks the ones this network blocks, with how quickly the others answer and how long ago it looked. **Sorted** the fastest here first, or free first (Firefox's way), or A–Z. A connect to a blocked one offers one that works, a click away (in the tray too, and in a notification when the window's behind); when none works here, it offers Relay. In the app, on Android and in the terminal (`c` checks again, `f` sorts, `n` takes what's offered)
-- 🚪 **More ways in**: Firefox VPN has more addresses than its list names, and a network that blocks a location's own may not block another that goes to the same place. **Firefox's pick**, first in Locations, is wherever Firefox VPN's network sends you: its nearest place to you (from Iran: the Netherlands, now and then Belgium), or, through a bridge, to Cloudflare's machine, so no country is promised; it's reached by any of some 200 addresses; the **US** has one more; and **Hong Kong**, which isn't on Firefox's list, is reached by one. Foxhole knocks on them as it does on the list's servers and connects by one that answers: on an Iranian network where Thailand's was the only one of the list's 34 servers to answer, Firefox's pick, the US and Hong Kong did too. On the command line, `--country nearest`
+- 🚪 **More ways in**: Firefox VPN has more addresses than its list names, and a network that blocks a location's own may not block another that goes to the same place. **Fox Knocks Hub**, first in Locations, is wherever Firefox VPN's network sends you: its nearest place to you (from Iran: the Netherlands, now and then Belgium), or, through a bridge, to Cloudflare's machine, so no country is promised; it's reached by any of some 200 addresses; the **US** has one more; and **Hong Kong**, which isn't on Firefox's list, is reached by one. Foxhole knocks on them as it does on the list's servers and connects by one that answers: on an Iranian network where Thailand's was the only one of the list's 34 servers to answer, Fox Knocks Hub, the US and Hong Kong did too. On the command line, `--country hub` (`nearest`, as before, too)
+- 🛰️ **The hub**: where none of Firefox VPN's addresses for Fox Knocks Hub answer (nor your bridge, if you have one), Fox Knocks Hub goes through one of the HTTPS proxies the developer lists in [`hub.json`](hub.json) instead, signed as `hot.json` is, encrypted so that GitHub shows none of them nor their logins (the apps carry the key), and published again as proxies come and go. Firefox VPN's own come first: a hub proxy is knocked on only once they're all silent, then through your bridge if it's blocked too, and it needs no pass from Mozilla, only its own login. **Without a Mozilla account**, Fox Knocks Hub is in Locations too, and goes through your own [bridge](#a-bridge-for-blocked-locations-experimental): its proxies are reached through your Worker alone, so the network sees your Worker, not them (with no bridge, picking it says so and offers its setup). It carries the web (TCP), not UDP; it sees which sites you connect to, as Firefox VPN's servers do, and none of what HTTPS carries. The app says when you're connected through it, and so does Locations in the terminal (`hub proxy`)
 - 🌉 **A bridge of your own** (experimental): a location the network still blocks can be reached through a free Cloudflare Worker on your own account, which passes Foxhole's encrypted connection on to Firefox VPN's server. Foxhole uses it only where a location doesn't answer by itself, and Locations says `bridge` on those; it also reaches Mozilla and Foxhole's updates where they're blocked, before the relay. See [A bridge for blocked locations](#a-bridge-for-blocked-locations-experimental)
 - ⚡ **Fastest here**: first in Locations, it connects to whichever location answers quickest on this network, and to the next if that one's blocked by then. New installs start on it; on the command line, `--country fastest`
 - 🚧 **Blocked while you're on it**: when this network starts blocking the location in use, Foxhole looks again and says so, with **Switch to** one that works (on Android, in its notification too); through Fastest here, it moves on by itself
@@ -185,7 +186,7 @@ Set up a **relay**: a free Google Apps Script on your own account. In the deskto
   each next token through Firefox VPN while it's connected, and a TV or phone
   signed in from another device gets its first token with the sign-in.
   Without a relay, foxhole says which one is blocked and offers the setup; and
-- can carry your browsing itself: pick **Relay** in Locations, after **Fastest here** and **Firefox's pick**.
+- can carry your browsing itself: pick **Relay** in Locations, after **Fastest here** and **Fox Knocks Hub**.
   In the desktop and Android apps its row has a dropdown for the way it goes (`v` in the TUI): **Cloudflare**, through your
   [bridge](#a-bridge-for-blocked-locations-experimental)'s Worker (the default where you have both), or **Google**,
   through this script. One you haven't set up is dimmed; picking it opens **Manage** (below) with its card lit for a
@@ -265,6 +266,19 @@ which it checks against the developer's signing key. It fetches the file at star
 jsDelivr and githack, through the VPN when connected and through your relay when nothing else answers. A file that
 doesn't verify, or is older than the one it has, is ignored.
 
+**The hub's proxies** come the same way, from [`hub.json`](hub.json), refreshed at start and every 6 hours, but
+sealed: it's the list (each proxy as its provider lists it: `username`, `password`, `protocol` `https`, `port`,
+`addresses`, `regionDescription`…) signed with the same key as the hub's, so neither file passes for the other, then
+encrypted (AES-256-GCM) with the hub's key. No file in the repo has that key: it's `~/.foxhole-release/hub.key`
+(`node sign-hub.mjs --new-key` makes it, once) and the repository's secret `FOXHOLE_HUB_KEY` (`gh secret set
+FOXHOLE_HUB_KEY < ~/.foxhole-release/hub.key`), and the build puts it into `dist/` alone (`hub-key.mjs`); a build
+without it has no hub. So GitHub and its mirrors show no proxy and no login; but every app carries the key, so whoever
+takes one apart can open the list, and a proxy in use shows in its users' traffic. `node sign-hub.mjs list.json`, with
+the provider's list kept outside the repo, tries each proxy (TLS, a CONNECT on its login, a page through it: where it
+exits), then signs and seals it into `hub.json` (`--working`: only the ones that answered); `node sign-hub.mjs` alone
+does it again for the proxies it has, and `--show` prints them. `FOXHOLE_HUB=$PWD/hub.json foxhole` tries a list
+before it's pushed.
+
 **News** come the same way: posts written in [`news/`](news/README.md) (a title, a description in Markdown with
 pictures and YouTube or Aparat videos, a button that opens a site or goes to a place in Foxhole, such as Settings or
 the bridge's setup), signed with the same key and fetched from the same mirrors. Each comes up once on a device, till
@@ -314,11 +328,11 @@ bridge made on a computer: its link is the Worker's address, then `/` and the `K
   Mozilla took a sign-in, a token and the VPN's pass through a Worker in a test from Iran (2026-11-29).
 - **A blind pipe**: Foxhole's TLS runs inside it, each site's certificate checked as ever, so Cloudflare sees which
   of these you reach and how much you send, not what. Foxhole sends it only Firefox VPN's servers, Mozilla's three
-  hosts and GitHub's four (port 443).
-- **Keep the link to yourself**: the Worker opens Firefox VPN's servers and any site on ports 80 and 443 for whoever
-  has the key in its link, and fetches a page itself for a site on Cloudflare, which a Worker can't open as a
-  connection (its `/fetch`: that request it sees whole, as the relay's script does). Anyone with the link can browse
-  through your Worker, on your account and its daily requests.
+  hosts and GitHub's four (port 443), and the hub's proxies (each on its own port, above 1023).
+- **Keep the link to yourself**: the Worker opens Firefox VPN's servers and any site on ports 80 and 443 (and above
+  1023, for the hub's proxies) for whoever has the key in its link, and fetches a page itself for a site on
+  Cloudflare, which a Worker can't open as a connection (its `/fetch`: that request it sees whole, as the relay's
+  script does). Anyone with the link can browse through your Worker, on your account and its daily requests.
 - **100,000 requests a day**, on Cloudflare's free plan: each connection an app opens through a bridged location is
   one. When they're spent, Foxhole goes on with your next bridge, if you have one; else those locations stop answering
   until midnight UTC. Every device you send the bridge to
@@ -404,7 +418,8 @@ t\`…\` (the core's messages as they are); `node gui/i18n.test.mjs --missing [r
 the ones with no translation yet, and the GUI's tests fail on them.
 
 Release: push a tag (`git tag v2.0.0 && git push origin v2.0.0`); GitHub builds
-the apps into a draft release.
+the apps into a draft release, with the hub's key from the repository's secret `FOXHOLE_HUB_KEY` (without it, the
+build stops).
 
 ## License
 

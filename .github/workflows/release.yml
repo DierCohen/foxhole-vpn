@@ -28,7 +28,10 @@ jobs:
       - name: Build
         working-directory: gui
         shell: bash
+        env:
+          FOXHOLE_HUB_KEY: ${{ secrets.FOXHOLE_HUB_KEY }} # hub.json's key: the core's build puts it into the app (hub-key.mjs)
         run: |
+          [ -n "$FOXHOLE_HUB_KEY" ] || { echo "::error::No FOXHOLE_HUB_KEY secret: the app couldn't open hub.json (gh secret set FOXHOLE_HUB_KEY < ~/.foxhole-release/hub.key)"; exit 1; }
           npm ci
           npm pkg set version="${GITHUB_REF_NAME#v}" # the tag's: in the file names, and what the app's updater compares
           npm run dist -- --publish never
@@ -63,7 +66,9 @@ jobs:
           KEYSTORE_BASE64: ${{ secrets.FOXHOLE_KEYSTORE_BASE64 }}
           FOXHOLE_KEYSTORE_PASSWORD: ${{ secrets.FOXHOLE_KEYSTORE_PASSWORD }}
           FOXHOLE_KEY_ALIAS: ${{ secrets.FOXHOLE_KEY_ALIAS }}
+          FOXHOLE_HUB_KEY: ${{ secrets.FOXHOLE_HUB_KEY }} # hub.json's key: the core's build puts it into the app (hub-key.mjs)
         run: |
+          [ -n "$FOXHOLE_HUB_KEY" ] || { echo "::error::No FOXHOLE_HUB_KEY secret: the app couldn't open hub.json (gh secret set FOXHOLE_HUB_KEY < ~/.foxhole-release/hub.key)"; exit 1; }
           v="${GITHUB_REF_NAME#v}"
           npm pkg set version="$v" # the APK's versionName and versionCode come from it
           # the release key, so a new APK installs over the last one; without the secret, the debug key

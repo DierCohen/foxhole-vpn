@@ -2,20 +2,22 @@
 // blocked here before one's picked. Where a network drops most of Fastly's addresses, a pick of a blocked one meant 12 s
 // of waiting to be told so (proxy.ts checkVpn): in Iran one evening (2026-11-25) 27 of the 34 servers didn't answer, the
 // same ones each time, while Firefox's own VPN worked, on one of the 7 that did. A look is a server's TLS handshake
-// (proxy.ts knockServer): no pass, so Mozilla counts nothing, and a few KB each.
-import type { Country, Server } from "./serverlist.js";
+// (proxy.ts knockServer): no pass, so Mozilla counts nothing, and a few KB each. The hub's proxies (hub.ts), "Fox Knocks
+// Hub"'s last servers, are looked at the same way, but only once none of Firefox VPN's for it answers.
+import { tierOf, type Country, type Server } from "./serverlist.js";
 import { knockServer, reach } from "./proxy.js";
 import { log } from "./log.js";
 
 /**
- * A location as heard here (ServerCheck.of): "ok" (its quickest server's ms, when a look timed it), "blocked" (none of
- * its servers answered), "checking" (being looked at, not heard yet).
+ * A location as heard here (ServerCheck.of): "ok" (its quickest server's ms, when a look timed it; `bridge`, only its
+ * server through the user's bridge answers; `hub`, only a hub proxy; both, only a hub proxy through the bridge),
+ * "blocked" (none of its servers answered), "checking" (being looked at, not heard yet).
  */
-export type Here = { s: "ok"; ms?: number; bridge?: true } | { s: "blocked" } | { s: "checking" };
+export type Here = { s: "ok"; ms?: number; bridge?: true; hub?: true } | { s: "blocked" } | { s: "checking" };
 
 /**
  * What the Locations' head says (ServerCheck.summary): a look under way, `done` of its `total` locations it has its word
- * on so far (the rows, not their servers: "Firefox's pick" is one, however many of its doors are knocked on); once one's
+ * on so far (the rows, not their servers: "Fox Knocks Hub" is one, however many of its doors are knocked on); once one's
  * ended (`looked`), how many of the `of` locations answer (`ok`), and when it ended (`at`, ms since 1970: "3 min ago").
  */
 export interface HereSummary {
@@ -103,15 +105,26 @@ const SAMPLE = 48;
 // answers: each knock is a request of the Worker's day. So many at once; and when the first so many all fail, the
 // bridge itself is what doesn't answer (its link's wrong, or its day's requests are spent), and the rest aren't asked.
 const BRIDGE_EACH = 6;
+// The hub's proxies (serverlist.ts withHub), only once none of the location's own, nor its bridge's, answers: so many
+// at once, till ENOUGH answer
+const HUB_EACH = 6;
 // A server's time heard again within this of the one it's shown with (or a tenth of it, for the far ones) stays as
 // shown: the Fastest sort doesn't swap two rows over a few ms between looks, and the list says what it's sorted by.
 const STEADY_MS = 25;
 
 type Heard = { ok: boolean; ms?: number };
-/** A server as the book knows it: its name and port, a door's address, and its bridge where it's reached through one (serverlist.ts). */
-type Named = Pick<Server, "hostname" | "port" | "at" | "via">;
-/** A server's key in the book: its name and port (one name could serve on two); a door's, its address and port; through a bridge, another than as it is. */
-const id = (s: Named) => `${s.via ? "bridge " : ""}${s.at ?? s.hostname}:${s.port}`;
+/** A server as the book knows it: its name and port, a door's address, its bridge where it's reached through one, and whether it's a hub proxy (serverlist.ts). */
+type Named = Pick<Server, "hostname" | "port" | "at" | "via" | "hub">;
+/**
+ * A server's key in the book: its name and port (one name could serve on two); a door's, its address and port; through
+ * a bridge, another than as it is; a hub proxy's, its own.
+ */
+const id = (s: Named) => `${s.via ? "bridge " : s.hub ? "hub " : ""}${s.at ?? s.hostname}:${s.port}`;
+/**
+ * A location's servers that come after its own (serverlist.ts tierOf): through the bridge, the hub's proxies, and those
+ * through the bridge; looked at in turn, once none before answers.
+ */
+type After = { code: string; own: Server[]; through: Server[]; hubs: Server[]; hubsVia: Server[] };
 /** The time to show for a server heard in `ms`, as it was heard before (`was`): the old one, if this isn't far from it. Pure. */
 const steady = (was: Heard | undefined, ms: number) =>
   was?.ok && was.ms !== undefined && Math.abs(ms - was.ms) < Math.max(STEADY_MS, was.ms / 10) ? was.ms : ms;
@@ -153,7 +166,8 @@ export class ServerCheck {
   /**
    * Looks at `countries`' servers, each name once, if the last look is older than STALE_MS (`force`: anyway); one look
    * at a time. A location with many servers (more than ENOUGH) is looked at till ENOUGH of them answer (#few); its
-   * server through a bridge, only once none of its own has (BRIDGE_EACH).
+   * server through a bridge, only once none of its own has (BRIDGE_EACH); its hub proxies, only once none of those has
+   * either (HUB_EACH).
    */
   look(countries: Country[], force = false): Promise<void> {
     if (this.#round) return this.#round;
@@ -161,13 +175,13 @@ export class ServerCheck {
     const codes = new Map<string, string>();
     const ones: Server[] = [];
     const many: Server[][] = [];
-    const bridged: { code: string; own: Server[]; through: Server[] }[] = [];
+    const bridged: After[] = [];
     for (const c of countries) {
       const all = c.servers.filter((s) => !s.quarantined && !codes.has(id(s)) && !!codes.set(id(s), c.code)); // each name once
-      const own = all.filter((s) => !s.via);
+      const own = all.filter((s) => !tierOf(s));
       if (own.length > ENOUGH) many.push(own);
       else ones.push(...own);
-      if (own.length < all.length) bridged.push({ code: c.code, own: c.servers.filter((s) => !s.quarantined && !s.via), through: all.filter((s) => s.via) });
+      if (own.length < all.length) bridged.push({ code: c.code, own: c.servers.filter((s) => !s.quarantined && !tierOf(s)), through: all.filter((s) => s.via && !s.hub), hubs: all.filter((s) => s.hub && !s.via), hubsVia: all.filter((s) => s.hub && s.via) });
     }
     if (!codes.size) return Promise.resolve();
     const stop = (this.#stop = new AbortController());
@@ -204,12 +218,12 @@ export class ServerCheck {
    * then the silent ones, the longest unasked first; within each, as the list has them (by chance: serverlist.ts).
    */
   #few(servers: Server[]): Server[] {
-    // one through a bridge, not known to answer: after every one of the location's own
-    const rank = (s: Server) => (this.#heard.get(id(s))?.ok ? -1 : s.via ? Infinity : (this.#asked.get(id(s)) ?? 0));
+    // one through a bridge, not known to answer: after every one of the location's own; a hub proxy, after that (tierOf)
+    const rank = (s: Server) => (this.#heard.get(id(s))?.ok ? tierOf(s) - 3 : tierOf(s) * 1e15 + (this.#asked.get(id(s)) ?? 0));
     return servers.map((s, i) => [rank(s), i, s] as const).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(([, , s]) => s);
   }
 
-  async #run(ones: Server[], many: Server[][], codes: Map<string, string>, bridged: { code: string; own: Server[]; through: Server[] }[], signal: AbortSignal): Promise<void> {
+  async #run(ones: Server[], many: Server[][], codes: Map<string, string>, bridged: After[], signal: AbortSignal): Promise<void> {
     const gen = this.#gen;
     const stale = () => gen !== this.#gen || signal.aborted; // another network (forget), or stopped for a look from the start (again)
     const silent: string[] = []; // not said till a server's answered, or the network's looked at: it may be down
@@ -222,7 +236,7 @@ export class ServerCheck {
     const settle = (code: string | undefined) => code !== undefined && !over.has(code) && (over.add(code), (this.#done = over.size));
     const left = new Map<string, number>(); // by location: its few not heard yet
     for (const s of ones) left.set(codes.get(id(s))!, (left.get(codes.get(id(s))!) ?? 0) + 1);
-    const later = new Set(bridged.map((b) => b.code)); // their own's silence isn't the end of them: the bridge is asked after
+    const later = new Set(bridged.map((b) => b.code)); // their own's silence isn't the end of them: the bridge (or the hub) is asked after
     this.#done = 0;
     this.#total = new Set(codes.values()).size;
     for (const s of ones) this.#looking.add(id(s));
@@ -308,7 +322,44 @@ export class ServerCheck {
       for (const s of across) this.#looking.delete(id(s)), this.#heard.get(id(s))?.ok || silent.push(id(s));
       if (cantTell) return void silent.forEach((name) => this.#looking.delete(name));
     }
-    // the bridged ones' word: their own answered, or the bridge did or didn't (the rest, not asked, silent as those)
+    // the locations none of whose own servers, nor their bridge's, answered: their hub proxies, HUB_EACH at once, till
+    // ENOUGH answer; the rest, not asked, as they were where one answers, else silent as those asked
+    const hubs = bridged.filter((b) => ![...b.own, ...b.through].some((s) => this.#heard.get(id(s))?.ok)).flatMap((b) => b.hubs);
+    if (hubs.length && (answered || (await this.#online()))) {
+      if (stale()) return;
+      let ok = 0;
+      for (const s of hubs) this.#looking.add(id(s));
+      this.#changed();
+      await Promise.all(
+        Array.from({ length: Math.min(HUB_EACH, hubs.length) }, async () => {
+          for (let s; going() && ok < ENOUGH && (s = hubs.shift()); ) if (await one(s)) ok++;
+        }),
+      );
+      if (stale()) return;
+      for (const s of hubs) this.#looking.delete(id(s)), ok || this.#heard.get(id(s))?.ok || silent.push(id(s));
+      if (cantTell) return void silent.forEach((name) => this.#looking.delete(name));
+    }
+    // the locations none of whose hub proxies answered either: those through the bridge, as the bridge's own (BRIDGE_EACH
+    // at once; the first so many failing, the bridge is what doesn't answer), till ENOUGH answer
+    const hubsVia = bridged.filter((b) => ![...b.own, ...b.through, ...b.hubs].some((s) => this.#heard.get(id(s))?.ok)).flatMap((b) => b.hubsVia);
+    if (hubsVia.length && (answered || (await this.#online()))) {
+      if (stale()) return;
+      let ok = 0, asked = 0;
+      for (const s of hubsVia) this.#looking.add(id(s));
+      this.#changed();
+      await Promise.all(
+        Array.from({ length: Math.min(BRIDGE_EACH, hubsVia.length) }, async () => {
+          for (let s; going() && ok < ENOUGH && (ok > 0 || asked < BRIDGE_EACH) && (s = hubsVia.shift()); ) {
+            asked++;
+            if (await one(s)) ok++;
+          }
+        }),
+      );
+      if (stale()) return;
+      for (const s of hubsVia) this.#looking.delete(id(s)), ok || this.#heard.get(id(s))?.ok || silent.push(id(s));
+      if (cantTell) return void silent.forEach((name) => this.#looking.delete(name));
+    }
+    // the bridged ones' word: their own answered, or the bridge or the hub did or didn't (the rest, not asked, silent as those)
     if (bridged.length) bridged.forEach((b) => settle(b.code)), this.#changed();
     if (silent.length) {
       const online = await this.#online();
@@ -325,31 +376,36 @@ export class ServerCheck {
    * Before a connect to `c`: where it has several servers and none is known to answer here (no look's heard one yet: a
    * start that connects at once), they're knocked on now, EACH at once in #few's order, till one answers, so that the
    * connect picks that one, where a pick by chance among the nearest place's two hundred would mostly be one this
-   * network drops. Those silent meanwhile are said so once one's answered (the network's up). A location with one
+   * network drops: SAMPLE of them (its server through the bridge after its own), and its hub proxies only once none of
+   * those answers. Those silent meanwhile are said so once one's answered (the network's up). A location with one
    * server is left to the connect's own check; `signal` stops the wait.
    */
   async sure(c: Country, signal?: AbortSignal): Promise<void> {
     const usable = c.servers.filter((s) => !s.quarantined);
     if (usable.length < 2 || usable.some((s) => this.#heard.get(id(s))?.ok)) return;
     const gen = this.#gen;
-    const queue = this.#few(usable).slice(0, SAMPLE);
     const silent: string[] = [];
     let found = false, cantTell = false;
-    let hear = () => {};
-    const first = new Promise<void>((resolve) => (hear = resolve)); // one's answered: the silent ones' knocks aren't waited out
-    const all = Promise.all(
-      Array.from({ length: Math.min(EACH, queue.length) }, async () => {
-        for (let s; !found && !cantTell && !signal?.aborted && gen === this.#gen && (s = queue.shift()); ) {
-          this.#asked.set(id(s), ++this.#asks);
-          const ms = await this.#knock(s).catch(() => null);
-          if (gen !== this.#gen) return;
-          if (ms === undefined) cantTell = true;
-          else if (ms === null) silent.push(id(s));
-          else (found = true), this.#heard.set(id(s), { ok: true, ms }), hear(); // one after the first too: a pick prefers its own to the bridged one
-        }
-      }),
-    );
-    await Promise.race([all, first]);
+    // Firefox VPN's own and through the bridge, then the hub's proxies, then those through the bridge (tierOf)
+    for (const some of [usable.filter((s) => tierOf(s) < 2), usable.filter((s) => tierOf(s) === 2), usable.filter((s) => tierOf(s) === 3)]) {
+      const queue = this.#few(some).slice(0, SAMPLE);
+      let hear = () => {};
+      const first = new Promise<void>((resolve) => (hear = resolve)); // one's answered: the silent ones' knocks aren't waited out
+      const all = Promise.all(
+        Array.from({ length: Math.min(EACH, queue.length) }, async () => {
+          for (let s; !found && !cantTell && !signal?.aborted && gen === this.#gen && (s = queue.shift()); ) {
+            this.#asked.set(id(s), ++this.#asks);
+            const ms = await this.#knock(s).catch(() => null);
+            if (gen !== this.#gen) return;
+            if (ms === undefined) cantTell = true;
+            else if (ms === null) silent.push(id(s));
+            else (found = true), this.#heard.set(id(s), { ok: true, ms }), hear(); // one after the first too: a pick prefers its own to the bridged one
+          }
+        }),
+      );
+      await Promise.race([all, first]);
+      if (found || cantTell || signal?.aborted || gen !== this.#gen) break;
+    }
     if (gen !== this.#gen || !found) return;
     for (const name of silent) if (!this.#heard.get(name)?.ok) this.#heard.set(name, { ok: false });
     this.#changed();
@@ -397,18 +453,17 @@ export class ServerCheck {
   of(c: Country): Here | null {
     const usable = c.servers.filter((s) => !s.quarantined);
     let ms: number | undefined;
-    let ok = false;
-    let own = false; // one of its own answers, not only the one through a bridge: its time's what's said
+    let tier = Infinity; // the first tier (serverlist.ts tierOf) one of whose servers answers: its time's what's said
     let heard = 0;
     let looking = false;
     for (const s of usable) {
       const h = this.#heard.get(id(s));
       if (h) heard++;
-      if (h?.ok && !s.via && !own) (own = true), (ms = undefined);
-      if (h?.ok && (!s.via || !own)) (ok = true), h.ms !== undefined && (ms = Math.min(ms ?? Infinity, h.ms));
+      if (h?.ok && tierOf(s) < tier) (tier = tierOf(s)), (ms = undefined);
+      if (h?.ok && tierOf(s) === tier && h.ms !== undefined) ms = Math.min(ms ?? Infinity, h.ms);
       if (this.#looking.has(id(s))) looking = true;
     }
-    if (ok) return { s: "ok", ...(ms !== undefined && { ms }), ...(!own && { bridge: true as const }) };
+    if (tier < Infinity) return { s: "ok", ...(ms !== undefined && { ms }), ...(tier % 2 === 1 && { bridge: true as const }), ...(tier >= 2 && { hub: true as const }) };
     if (usable.length && heard === usable.length) return { s: "blocked" };
     return looking ? { s: "checking" } : null;
   }
@@ -421,7 +476,10 @@ export class ServerCheck {
     return { checking: !!this.#round, done: this.#done, total: this.#total, looked: !!this.#at, ok, of, at: this.#at || null };
   }
 
-  /** The quickest location that answers here, other than those in `but`: what a connect to a blocked one suggests. */
+  /**
+   * The quickest location that answers here, other than those in `but`: what a connect to a blocked one suggests. One
+   * only a hub proxy answers for (hub.ts), after every one Firefox VPN's servers answer for.
+   */
   best(countries: Country[], ...but: (Country | null | undefined)[]): Country | null {
     const not = new Set(but.map((c) => c?.code));
     let best: Country | null = null;
@@ -429,7 +487,7 @@ export class ServerCheck {
     for (const c of countries) {
       const h = this.of(c);
       if (not.has(c.code) || h?.s !== "ok") continue;
-      const ms = h.ms ?? 1e9; // answered at a connect, not timed: after the timed ones
+      const ms = (h.ms ?? 1e9) + (h.hub ? 1e12 : 0); // answered at a connect, not timed: after the timed ones
       if (ms < bestMs) (best = c), (bestMs = ms);
     }
     return best;

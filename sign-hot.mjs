@@ -15,7 +15,8 @@
 //                        Firefox VPN's addresses that no name of Mozilla's list has, by the location each goes to, in
 //                        place of the built-in ones (serverlist.ts DOORS: all of them, not only what's changed): an
 //                        address, or a range of a block's last numbers. Ask a page through one before naming it:
-//                        where a connection exits is its address's alone
+//                        where a connection exits is its address's alone. "Fox Knocks Hub"'s go under NEAREST, its
+//                        code in 2.0.0 and before: later apps read it as HUB, and those read only that
 //   "fronted": ["example.google.com"]   more of Google's sites relay mode sends straight to Google
 //   "youtube": { "keys": ["adBreakParams"], "hide": ["ytd-new-ad-renderer"] }
 //                        Shield's YouTube switch (youtube.ts), data only: more keys of YouTube's answers to rename as

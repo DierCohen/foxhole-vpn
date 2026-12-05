@@ -75,9 +75,8 @@ import java.util.Locale
 // summary in Settings, and Manage, all of it: each way's card, the bridges and relays kept (a row each, with this
 // device's requests through it today), Relay's switch and its certificate. A phone or TV has no setup step by step (the
 // window's wizard, a computer's): it gets them from a computer (DialogId.RELAY_WAIT), or a bridge's link is pasted, a
-// relay's ID and key typed. Then Relay & Bridge offered on its own, without an account (the sign-in screen's foot, the
-// Locations' invite, the offline dialog), tagged for emergencies (app.js sosTag); the Relay row's way, picked on it; and
-// the Bridge tag's note: why a location goes through the bridge.
+// relay's ID and key typed. Then Fox Knocks Hub offered without an account at the sign-in screen's foot (it goes through
+// the bridge then); the Relay row's way, picked on it; and the Bridge tag's note: why a location goes through the bridge.
 
 /** Any bridge or relay kept, whatever Relay's switch (app.js waysKept): Relay & Bridge can connect (that turns its switch on). */
 fun waysKept(s: State) = s.settings.bridges.isNotEmpty() || s.settings.relays.isNotEmpty()
@@ -342,7 +341,6 @@ fun ColumnScope.WaysDialog(s: State, nav: Nav) {
     }
     IconBtn(R.drawable.ic_close, w.t("Close")) { nav.hide(DialogId.WAYS) }
   }
-  if (s.guest != null && !tv) GuestWays(s, nav)
   val get = if (tv) w.t("Get it from your phone or computer") else w.t("Get it from your computer")
   val cards: List<@Composable (Modifier) -> Unit> = listOf(
     { m ->
@@ -385,42 +383,6 @@ private fun WaysSection(content: @Composable ColumnScope.() -> Unit) {
     verticalArrangement = Arrangement.spacedBy(10.dp),
     content = content,
   )
-}
-
-/** Signed out (#ways-guest): Relay & Bridge needs no account, and once one's kept, it connects from here. */
-@Composable
-private fun GuestWays(s: State, nav: Nav) {
-  val w = LocalWords.current
-  val p = LocalPalette.current
-  val on = s.active == RELAY
-  val kept = waysKept(s)
-  val shape = RoundedCornerShape(16.dp)
-  Row(
-    Modifier.fillMaxWidth().background(WAYS_GROUND, shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, WAYS_EDGE).padding(horizontal = 14.dp, vertical = 12.dp),
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(12.dp),
-  ) {
-    Ico(R.drawable.ic_user, size = 22.dp, tint = Color(0xFFE6C2FF))
-    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-      FlowLine {
-        CssText(w.t("No Mozilla account needed"), style = baseText().css(13.5f, 700))
-        SosTag()
-      }
-      CssText(
-        when {
-          on -> w.t("You're connected through Relay & Bridge.")
-          kept -> w.t("Relay & Bridge is a location of its own: connect through it now, and sign in later for Firefox VPN's.")
-          else -> w.t("Relay & Bridge is a location of its own: set up either way below, then connect through it.")
-        },
-        style = baseText().css(12.5f, 400, p.ink3),
-      )
-    }
-    if (kept && !on) Btn(w.t("Connect"), icon = R.drawable.ic_power, primary = true, fill = WAYS_FILL, enabled = !s.busy) {
-      nav.hide(DialogId.WAYS)
-      nav.close() // the orb shows the connecting
-      Client.fire("connectRelay")
-    }
-  }
 }
 
 /** Words and a tag on one line where they fit, the tag under them where not (the window's inline .sos). */
@@ -825,84 +787,49 @@ private fun RelayTable(s: State, nav: Nav) {
 // ── Relay & Bridge without an account ───────────────────────────────────────────────────────────────
 
 /**
- * Relay & Bridge at the sign-in screen's foot (app.js signInWays; none while it's checking, nor on a TV): it needs no
- * Mozilla account, so it's there to browse with meanwhile, or instead. Kept, it connects; else its setup, in Manage
- * (the sign-in screen closed for it). `own`: the screen's own button says it already (Mozilla blocked, none kept).
+ * At the sign-in screen's foot (app.js signInWays; none while it's checking, nor on a TV): Fox Knocks Hub, to browse
+ * without an account meanwhile, or instead (SignInHub). Relay & Bridge isn't offered here: Fox Knocks Hub, through the
+ * same bridge, takes its place.
  */
 @Composable
-fun SignInWays(s: State, nav: Nav, own: Boolean) {
-  val w = LocalWords.current
-  val p = LocalPalette.current
-  val a = s.auth
-  val kept = waysKept(s)
-  if (a.stage == "checking" || (own && !kept)) return
-  val on = s.active == RELAY
-  val line = when {
-    on -> w.t("Connected through it now: no account needed.")
-    kept -> w.t("Browse now without an account, through your own Cloudflare Worker or Google script.")
-    a.stage == "offline" -> w.t("Your own Worker on Cloudflare, or script on Google, gets the sign-in through, and browses without an account. Free, on your own account.")
-    else -> w.t("Or browse without an account, through your own Worker on Cloudflare or script on Google. Free, on your own account.")
-  }
-  val shape = RoundedCornerShape(18.dp)
-  Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-    Column(
-      Modifier.fillMaxWidth().background(WAYS_GROUND, shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, WAYS_EDGE).padding(horizontal = 16.dp, vertical = 14.dp),
-      verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        Flag(RELAY, 36.dp)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-          FlowLine {
-            CssText(w.t("Relay & Bridge"), style = baseText().css(14.5f, 700))
-            SosTag()
-          }
-          CssText(line, style = baseText().css(12.5f, 400, p.ink3, lineHeight = 1.45f))
-        }
-      }
-      when {
-        on -> Btn(w.t("Keep using it"), Modifier.fillMaxWidth()) { Client.fire("hideSignIn") }
-        kept -> Btn(w.t("Connect"), Modifier.fillMaxWidth(), icon = R.drawable.ic_power, primary = true, fill = WAYS_FILL, enabled = !s.busy) { Client.fire("connectRelay") }
-        else -> Btn(w.t("Set up"), Modifier.fillMaxWidth()) { nav.waysOpen() }
-      }
-    }
-    // Manage over the sign-in screen, which waits under it (app.js data-signin-ways="setup")
-    if (kept && !on) LinkPill(w.t("Manage Relay & Bridge")) { nav.waysOpen() }
-  }
+fun SignInWays(s: State, nav: Nav) {
+  if (s.auth.stage == "checking") return
+  SignInHub(s, nav)
 }
 
 /**
- * Relay & Bridge instead, in the offline dialog (index.html .offline-ways; not while it's what waits, nor on a TV): the
- * look knocks at a few sites abroad, and a network that lets only some through may still let a Worker or Google's
- * script through. Kept, it connects through it now; else its setup, the wait ended.
+ * Fox Knocks Hub without an account, at the sign-in screen's foot (app.js signInHub; signed out: controller.js
+ * #guestHub): the hub's proxies through the user's own Cloudflare bridge. With one kept, it connects (controller.js
+ * connectHub); else Manage at Cloudflare, where a bridge's link is pasted.
  */
 @Composable
-fun OfflineWays(s: State, nav: Nav) {
+private fun SignInHub(s: State, nav: Nav) {
   val w = LocalWords.current
   val p = LocalPalette.current
-  val kept = waysKept(s)
-  val shape = RoundedCornerShape(16.dp)
+  if (s.guest == null || s.country(HUB) == null) return
+  val on = s.active == HUB
+  val bridge = s.settings.bridges.isNotEmpty()
+  val line = when {
+    on -> w.t("Connected through it now: no account needed.")
+    bridge -> w.t("Browse now without an account, through the hub's free proxies and your own Cloudflare bridge.")
+    else -> w.t("Browse without an account through the hub's free proxies: it needs your own Cloudflare bridge.")
+  }
+  val shape = RoundedCornerShape(18.dp)
   Column(
-    Modifier.fillMaxWidth().background(WAYS_GROUND, shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, WAYS_EDGE).padding(horizontal = 14.dp, vertical = 12.dp),
-    verticalArrangement = Arrangement.spacedBy(10.dp),
+    Modifier.fillMaxWidth().padding(top = 8.dp).background(WAYS_GROUND, shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, WAYS_EDGE).padding(horizontal = 16.dp, vertical = 14.dp),
+    verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-      Flag(RELAY, 36.dp)
-      Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        SosTag()
-        CssText(
-          if (kept) w.t("Not offline after all? Your own Worker or Google script may still get through where the look finds nothing.")
-          else w.t("Not offline after all? A network that lets only some sites through may still let your own Cloudflare Worker or Google script through."),
-          style = baseText().css(12.5f, 400, p.ink2, lineHeight = 1.45f),
-        )
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+      Flag(HUB, 36.dp)
+      Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        CssText("Fox Knocks Hub", style = baseText().css(14.5f, 700))
+        CssText(line, style = baseText().css(12.5f, 400, p.ink3, lineHeight = 1.45f))
       }
     }
-    Btn(if (kept) w.t("Connect through Relay & Bridge") else w.t("Set up Relay & Bridge"), Modifier.fillMaxWidth()) {
-      if (kept) return@Btn Client.fire("connectRelay")
-      // its setup: the wait ended, Manage where it was (app.js offline-ways)
-      Client.scope.launchCatching {
-        Client.act("cancelOffline")
-        nav.waysOpen()
-      }
+    when {
+      on -> Btn(w.t("Keep using it"), Modifier.fillMaxWidth()) { Client.fire("hideSignIn") }
+      bridge -> Btn(w.t("Connect"), Modifier.fillMaxWidth(), icon = R.drawable.ic_power, primary = true, fill = WAYS_FILL, enabled = !s.busy) { Client.fire("connectHub") }
+      else -> Btn(w.t("Set up a bridge"), Modifier.fillMaxWidth()) { nav.waysOpen("cloudflare") }
     }
   }
 }
@@ -912,11 +839,11 @@ private val INVITE_FLAGS = listOf("US", "DE", "GB", "JP", "NL")
 
 /**
  * Signed out (controller.js #guest; app.js guestInvite): in place of Firefox VPN's locations, held back, an invite to
- * sign in for them, as the sign-in stands (its button brings the sign-in screen up); and `ways`, with no Relay & Bridge
- * row, Relay & Bridge's own: its setup, or its switch where one's kept but it's off.
+ * sign in for them, as the sign-in stands (its button brings the sign-in screen up). Nothing of Relay & Bridge's: Fox
+ * Knocks Hub, over it, is the way without an account.
  */
 @Composable
-fun GuestInvite(s: State, nav: Nav, ways: Boolean) {
+fun GuestInvite(s: State, nav: Nav) {
   val w = LocalWords.current
   val p = LocalPalette.current
   val n = s.guest?.locations ?: 0
@@ -956,26 +883,6 @@ fun GuestInvite(s: State, nav: Nav, ways: Boolean) {
       nav.close()
       Client.fire("showSignIn")
     }
-  }
-  if (!ways) return
-  val kept = waysKept(s)
-  Column(
-    card.background(WAYS_GROUND, shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, WAYS_EDGE).padding(start = 18.dp, end = 18.dp, top = 20.dp, bottom = 18.dp),
-    horizontalAlignment = Alignment.CenterHorizontally,
-    verticalArrangement = Arrangement.spacedBy(6.dp),
-  ) {
-    Flag(RELAY, 36.dp, modifier = Modifier.padding(bottom = 4.dp))
-    FlowLine {
-      CssText(w.t("Relay & Bridge"), style = baseText().css(15f, 720))
-      SosTag()
-    }
-    CssText(
-      if (kept) w.t("Kept, and switched off. Turn it on to browse without an account.")
-      else w.t("Or browse without an account, through your own Worker on Cloudflare or script on Google. Free, on your own account."),
-      Modifier.widthIn(max = 300.dp), style = text,
-    )
-    if (kept) Btn(w.t("Turn it on"), Modifier.padding(top = 8.dp)) { Client.fire("setRelayOn", true) }
-    else Btn(w.t("Set up"), Modifier.padding(top = 8.dp)) { nav.waysOpen() } // over the Locations (app.js data-signin-ways="setup")
   }
 }
 
@@ -1079,7 +986,7 @@ private class MenuPlace(val rtl: Boolean, val gap: Int, val margin: Int) : Popup
  * goes to the row, not into it.
  */
 @Composable
-fun BridgeTag(size: Float = 11f) {
+fun BridgeTag(size: Float = 11f, hub: Boolean = false, guest: Boolean = false) {
   val w = LocalWords.current
   val p = LocalPalette.current
   val tv = LocalTv.current
@@ -1093,13 +1000,16 @@ fun BridgeTag(size: Float = 11f) {
       CssText(w.t("bridge"), style = baseText().css(size, 400, BridgeText, spacing = 0.02f), maxLines = 1, softWrap = false)
       if (!tv) Ico(R.drawable.ic_info, Modifier.padding(start = 3.dp), size = (size * 1.15f).dp, tint = BridgeText)
     }
-    if (open) BridgeNote { open = false }
+    if (open) BridgeNote(hub, guest) { open = false }
   }
 }
 
-/** The Bridge tag's note (index.html #bridge-tip): under the tag, or over it where the window ends first. */
+/**
+ * The Bridge tag's note (index.html #bridge-tip, app.js bridgeTip): under the tag, or over it where the window ends
+ * first. A hub proxy through the bridge (`hub`): always so signed out (`guest`), else where the network blocks them too.
+ */
 @Composable
-private fun BridgeNote(close: () -> Unit) {
+private fun BridgeNote(hub: Boolean, guest: Boolean, close: () -> Unit) {
   val w = LocalWords.current
   val p = LocalPalette.current
   val density = androidx.compose.ui.platform.LocalDensity.current
@@ -1117,7 +1027,11 @@ private fun BridgeNote(close: () -> Unit) {
     ) {
       CssText(w.t("Why through the bridge?"), style = baseText().css(13.5f, 700, Color(0xFFD6EDFF), lineHeight = 1.3f))
       CssText(
-        w.t("This network blocks Firefox VPN's servers for this location. Foxhole reaches them through your bridge, your own Cloudflare Worker, which the network lets through."),
+        when {
+          !hub -> w.t("This network blocks Firefox VPN's servers for this location. Foxhole reaches them through your bridge, your own Cloudflare Worker, which the network lets through.")
+          guest -> w.t("Without a Mozilla account, Fox Knocks Hub's proxies go through your bridge, your own Cloudflare Worker: the network sees it, not them.")
+          else -> w.t("This network blocks Firefox VPN's servers and the hub's proxies here. Foxhole reaches the hub's through your bridge, your own Cloudflare Worker, which the network lets through.")
+        },
         style = baseText().css(12f, 500, p.ink2, lineHeight = 1.45f),
       )
     }

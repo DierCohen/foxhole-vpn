@@ -459,8 +459,6 @@
       <button class="icon-btn" type="button" id="ways-close" title="Close"><svg class="i"><use href="#i-close"/></svg></button>
     </header>
     <div class="ways-body">
-      <!-- signed out: Relay & Bridge needs no account, and connects from here once one's kept (app.js renderWays) -->
-      <div class="ways-guest" id="ways-guest" hidden></div>
       <div class="way-cards">
         <button class="way-card cf" type="button" id="way-cf">
           <span class="way-top"><span class="way-logo"><svg class="brand"><use href="#i-cloudflare"/></svg></span><span class="tier rec">Recommended</span></span>
@@ -670,12 +668,6 @@
     <div class="actions">
       <button class="btn" type="button" id="offline-cancel">Cancel</button>
       <button class="btn primary" type="button" id="offline-retry"><svg class="i"><use href="#i-refresh"/></svg><span>Try again</span></button>
-    </div>
-    <!-- Relay & Bridge instead (app.js renderOffline): through it now, or its setup; not while it's what waits; for emergencies (app.js sosTag) -->
-    <div class="offline-ways" hidden>
-      <span class="flag relay"><svg class="i"><use href="#i-relay"/></svg></span>
-      <div class="words"><small class="sos" title="For when Firefox VPN can't be used: on its own, Relay &amp; Bridge is slower, your Worker or script sees more of what you browse, and heavy use puts your Cloudflare or Google account at risk.">Emergency use only</small><p id="offline-ways-line"></p></div>
-      <button class="btn" type="button" id="offline-ways"><span>Connect through Relay &amp; Bridge</span></button>
     </div>
     <div class="links"><span class="link fine" id="offline-anyway">Connect anyway</span><button class="link fine" type="button" data-logs>See logs</button></div>
   </div>

@@ -6,7 +6,8 @@
 // time and not again till it's old, what a connect heard, another network, the head's count and when, the quickest that
 // answers, steady times, a second knock before a server that answered is called blocked, "Fastest here"'s pick, the
 // server in use failing, the log, a location with many servers (its doors) knocked on till three answer, the knock
-// before a connect to one, and a pick among a country's servers by what's heard.
+// before a connect to one, "Fox Knocks Hub"'s hub proxies after its own and its bridge's, and a pick among a country's
+// servers by what's heard.
 process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0"; // the stand-in server's own certificate
 
 import assert from "node:assert/strict";
@@ -19,7 +20,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 process.env.HOME = process.env.USERPROFILE = mkdtempSync(path.join(os.tmpdir(), "foxhole-home-")); // nothing in ~/.config
 const { knockServer } = await import("../dist/proxy.js");
 const { ServerCheck, STALE_MS, sortLocations } = await import("../dist/servercheck.js");
-const { pickServer } = await import("../dist/serverlist.js");
+const { hubAlone, pickServer } = await import("../dist/serverlist.js");
 const { logLines } = await import("../dist/log.js");
 
 setTimeout(() => {
@@ -318,7 +319,7 @@ void STALE_MS;
 // ── a location with many servers (its doors: serverlist.ts): knocked on till three answer, not all of them
 {
   const door = (n) => ({ hostname: "any", port: 2499, quarantined: false, at: `10.0.0.${n}` });
-  const near = { code: "NEAREST", name: "Firefox's pick", locked: false, available: true, servers: [server("any"), ...Array.from({ length: 11 }, (_, i) => door(i + 1))] };
+  const near = { code: "HUB", name: "Fox Knocks Hub", locked: false, available: true, servers: [server("any"), ...Array.from({ length: 11 }, (_, i) => door(i + 1))] };
   const list = [country("NL", "nl"), near];
   const say = { nl: null, any: null, "10.0.0.2": 80, "10.0.0.5": 60, "10.0.0.7": 70, "10.0.0.10": 90 };
   const asked = [];
@@ -336,7 +337,7 @@ void STALE_MS;
   assert.deepEqual(check.of(list[0]), { s: "blocked" });
   const { at: _, ...head } = check.summary(list);
   assert.deepEqual(head, { checking: false, done: 2, total: 2, looked: true, ok: 1, of: 2 }, "the head counts locations: its doors are one, however many were asked");
-  assert.match(logLines.at(-1), /servers: 1 of 2 locations answer on this network \(NEAREST\); it blocks the rest$/);
+  assert.match(logLines.at(-1), /servers: 1 of 2 locations answer on this network \(HUB\); it blocks the rest$/);
   // a pick among them: one that answers
   for (let i = 0; i < 20; i++) assert.ok(["10.0.0.2", "10.0.0.5", "10.0.0.7"].includes(pickServer(near, (s) => check.answers(s)).at), "a connect picks a door that answers");
 
@@ -358,7 +359,7 @@ void STALE_MS;
   assert.deepEqual(check.of(near), { s: "ok", ms: 60 });
 
   // none of a sample answers: blocked, the ones not asked taken as silent too; the next look asks those first
-  const big = { code: "NEAREST", name: "Firefox's pick", locked: false, available: true, servers: Array.from({ length: 60 }, (_, i) => door(i + 1)) };
+  const big = { code: "HUB", name: "Fox Knocks Hub", locked: false, available: true, servers: Array.from({ length: 60 }, (_, i) => door(i + 1)) };
   const quiet = [];
   const none = new ServerCheck(() => {}, async (s) => (quiet.push(s.at), null), async () => true);
   await none.look([big]);
@@ -455,6 +456,145 @@ void STALE_MS;
   assert.deepEqual(pickServer(list[2], (s) => sure.answers(s)), list[2].servers[1]);
   assert.deepEqual(sure.of(list[2]), { s: "ok", ms: 250, bridge: true });
   await wait(420);
+}
+
+// ── "Fox Knocks Hub"'s hub proxies (serverlist.ts withHub, hub.ts): looked at only once none of its own, nor its server
+// through the bridge, answers; then so many at once, till three answer; picked, and its row said, only then
+{
+  const B = "https://fox.me.workers.dev/abcdefgh";
+  const proxy = (n) => ({ hostname: `h${n}.example`, port: 49120, quarantined: false, hub: { username: "u", password: "p" } });
+  const door = (n) => ({ hostname: "any", port: 2499, quarantined: false, at: `10.0.0.${n}` });
+  const key = (s) => `${s.via ? "bridge " : s.hub ? "hub " : ""}${s.at ?? s.hostname}`;
+  const hubLoc = (...more) => ({ code: "HUB", name: "Fox Knocks Hub", locked: false, available: true, servers: [server("any"), ...Array.from({ length: 5 }, (_, i) => door(i + 1)), ...more, ...Array.from({ length: 12 }, (_, i) => proxy(i + 1))] });
+  const hubs = (asked) => asked.filter((k) => k.startsWith("hub "));
+
+  // its own answers: no hub proxy's asked
+  let asked = [];
+  let hub = hubLoc();
+  let check = new ServerCheck(() => {}, async (s) => (asked.push(key(s)), await wait(5), s.at === "10.0.0.3" ? 70 : s.hub ? 40 : null), async () => true);
+  await check.look([country("NL", "nl"), hub]);
+  assert.deepEqual(hubs(asked), [], "Firefox VPN's own answer: the hub's proxies aren't asked");
+  assert.deepEqual(check.of(hub), { s: "ok", ms: 70 });
+
+  // none of its own answers: the hub's, after all of them, six at once, and no more once three answer
+  asked = [];
+  const say = { "hub h1.example": null, "hub h2.example": 90, "hub h3.example": 50, "hub h4.example": 60, "hub h5.example": null, "hub h6.example": 80, "hub h7.example": 20 };
+  // a silence is waited out, an answer comes sooner
+  check = new ServerCheck(() => {}, async (s) => (asked.push(key(s)), await wait(!s.hub ? 5 : say[key(s)] ? 10 : 50), say[key(s)] ?? null), async () => true);
+  const list = [country("NL", "nl"), hub];
+  await check.look(list);
+  const first = asked.findIndex((k) => k.startsWith("hub "));
+  assert.ok(first > 0 && asked.slice(first).every((k) => k.startsWith("hub ")), "after every one of its own");
+  assert.deepEqual(hubs(asked), [1, 2, 3, 4, 5, 6, 7, 8].map((n) => `hub h${n}.example`), "six at once, as hub.json has them, and one more as each of the first two answers; the third answers, and no more are asked");
+  assert.deepEqual(check.of(hub), { s: "ok", ms: 20, hub: true }, "only a hub proxy answers: said so, with its quickest's time");
+  assert.equal(check.answers(proxy(3)), true);
+  assert.equal(check.answers(proxy(1)), false);
+  assert.equal(check.answers(proxy(9)), undefined, "one not asked: not known");
+  assert.equal(check.answers(door(1)), false, "its doors, silent");
+  for (let i = 0; i < 20; i++) assert.ok(["h2.example", "h3.example", "h4.example", "h6.example", "h7.example"].includes(pickServer(hub, (s) => check.answers(s)).hostname), "a connect's pick: a hub proxy that answers");
+  const { at: _, ...head } = check.summary(list);
+  assert.deepEqual(head, { checking: false, done: 2, total: 2, looked: true, ok: 1, of: 2 }, "the head counts it once");
+  assert.match(logLines.at(-1), /servers: 1 of 2 locations answer on this network \(HUB\); it blocks the rest$/);
+  // "Fastest here", and a blocked one's way out: a location Firefox VPN's servers answer for before it, slower or not
+  const th = country("TH", "th");
+  check.heard(server("th"), true);
+  assert.equal(check.best([...list, th])?.code, "TH", "Firefox VPN's before the hub's, whatever the times");
+  assert.equal(check.best(list)?.code, "HUB", "the hub alone answers: it");
+  // one of its own answers again: the hub's aren't asked, and its time is its own
+  say["10.0.0.4"] = 110;
+  asked = [];
+  await check.look(list, true);
+  assert.ok(asked.includes("10.0.0.4") && !hubs(asked).length, "its own answers: no hub proxy asked");
+  assert.deepEqual(check.of(hub), { s: "ok", ms: 110 }, "its own time, though hub proxies answered before");
+  for (let i = 0; i < 10; i++) assert.equal(pickServer(hub, (s) => check.answers(s)).at, "10.0.0.4", "and the pick's its own");
+  delete say["10.0.0.4"];
+
+  // the bridge before the hub: through it answers, no hub proxy's asked; neither does, the hub's are
+  asked = [];
+  const bridged = hubLoc({ hostname: "any", port: 2499, quarantined: false, via: B });
+  check = new ServerCheck(() => {}, async (s) => (asked.push(key(s)), await wait(5), s.via ? 300 : s.hub ? 40 : null), async () => true);
+  await check.look([bridged]);
+  assert.ok(asked.includes("bridge any") && !hubs(asked).length, "the bridge answers: the hub's aren't asked");
+  assert.deepEqual(check.of(bridged), { s: "ok", ms: 300, bridge: true });
+  asked = [];
+  check = new ServerCheck(() => {}, async (s) => (asked.push(key(s)), await wait(5), s.hub ? 40 : null), async () => true);
+  await check.look([bridged]);
+  assert.ok(asked.indexOf("bridge any") >= 0 && asked.indexOf("bridge any") < asked.findIndex((k) => k.startsWith("hub ")), "the bridge first, then the hub's");
+  assert.deepEqual(check.of(bridged), { s: "ok", ms: 40, hub: true });
+
+  // the network down: no hub proxy's asked, nothing said
+  asked = [];
+  check = new ServerCheck(() => {}, async (s) => (asked.push(key(s)), null), async () => false);
+  await check.look([hub]);
+  assert.deepEqual(hubs(asked), [], "nothing answers and the network's down: the hub's aren't asked");
+  assert.equal(check.of(hub), null);
+
+  // before a connect (sure): its own knocked first, the silence waited out, then the hub's, and the pick's one of those
+  asked = [];
+  check = new ServerCheck(() => {}, async (s) => (asked.push(key(s)), await wait(s.hub ? 10 : 150), s.hub ? 30 : null), async () => true);
+  t0 = Date.now();
+  await check.sure(hub);
+  const took = Date.now() - t0;
+  assert.ok(took >= 140 && took < 600, `its own's silence waited out, then a hub proxy (${took} ms)`);
+  const firstHub = asked.findIndex((k) => k.startsWith("hub "));
+  assert.ok(firstHub === 6 && asked.slice(0, 6).every((k) => !k.startsWith("hub ")), "its own six, then the hub's");
+  assert.equal(pickServer(hub, (s) => check.answers(s)).hub?.username, "u", "the pick: a hub proxy");
+  assert.equal(check.answers(door(2)), false, "its own, silent, said so once one answered");
+  // its own answering: no hub proxy knocked
+  asked = [];
+  check = new ServerCheck(() => {}, async (s) => (asked.push(key(s)), await wait(5), s.at === "10.0.0.2" ? 60 : s.hub ? 30 : null), async () => true);
+  await check.sure(hub);
+  assert.deepEqual(hubs(asked), [], "one of its own answers: the hub's aren't knocked");
+  assert.equal(pickServer(hub, (s) => check.answers(s)).at, "10.0.0.2");
+  await wait(200);
+}
+
+// ── a hub proxy through the bridge (serverlist.ts tierOf 3): looked at only once none of the location's own, its
+// bridge's, nor the hub's proxies as they are answers; as the bridge's own, so many at once, and once those all fail the
+// rest aren't asked; picked, and its row said, only then. Signed out (hubAlone), the hub's alone, and through the bridge
+{
+  const B = "https://fox.me.workers.dev/abcdefgh";
+  const proxy = (n, via) => ({ hostname: `h${n}.example`, port: 49120, quarantined: false, hub: { username: "u", password: "p" }, ...(via && { via }) });
+  const key = (s) => `${s.via ? "bridge " : ""}${s.hub ? "hub " : ""}${s.at ?? s.hostname}`;
+  const twelve = (via) => Array.from({ length: 12 }, (_, i) => proxy(i + 1, via));
+  const loc = { code: "HUB", name: "Fox Knocks Hub", locked: false, available: true, servers: [server("any"), { ...server("any"), via: B }, ...twelve(), ...twelve(B)] };
+  const across = (asked) => asked.filter((k) => k.startsWith("bridge hub "));
+  let asked = [];
+  // a hub proxy as it is answers: none through the bridge asked
+  let check = new ServerCheck(() => {}, async (s) => (asked.push(key(s)), await wait(5), s.hub && !s.via ? 40 : null), async () => true);
+  await check.look([loc]);
+  assert.deepEqual(across(asked), [], "the hub's answer as they are: none through the bridge");
+  assert.deepEqual(check.of(loc), { s: "ok", ms: 40, hub: true });
+  // they're blocked too: through the bridge, after every other
+  asked = [];
+  check = new ServerCheck(() => {}, async (s) => (asked.push(key(s)), await wait(5), s.hub && s.via ? 70 : null), async () => true);
+  await check.look([loc]);
+  const first = asked.findIndex((k) => k.startsWith("bridge hub "));
+  assert.ok(first > 0 && asked.slice(0, first).filter((k) => k.startsWith("hub ")).length === 12 && asked.slice(first).every((k) => k.startsWith("bridge hub ")), "after the location's own, its bridge's and all of the hub's as they are");
+  assert.equal(across(asked).length, 8, "six at once, and one more as each of the first two answers; the third answers, and no more are asked");
+  assert.deepEqual(check.of(loc), { s: "ok", ms: 70, bridge: true, hub: true }, "said: a hub proxy, through the bridge");
+  for (let i = 0; i < 10; i++) assert.equal(pickServer(loc, (s) => check.answers(s)).via, B, "a connect's pick: one through the bridge");
+  // the bridge doesn't answer either: the first six asked, the rest not, and the location's blocked
+  asked = [];
+  check = new ServerCheck(() => {}, async (s) => (asked.push(key(s)), await wait(5), null), async () => true);
+  await check.look([loc]);
+  assert.equal(across(asked).length, 6, "six through the bridge, all silent: the bridge's what doesn't answer, no more asked");
+  assert.deepEqual(check.of(loc), { s: "blocked" });
+  // before a connect (sure): its own and its bridge's, then the hub's as they are, then through the bridge
+  asked = [];
+  check = new ServerCheck(() => {}, async (s) => (asked.push(key(s)), await wait(s.hub && s.via ? 10 : 60), s.hub && s.via ? 30 : null), async () => true);
+  await check.sure(loc);
+  const at = (k) => asked.findIndex((x) => x.startsWith(k));
+  assert.ok(at("bridge any") < at("hub ") && at("hub ") < at("bridge hub ") && asked.slice(0, at("bridge hub ")).filter((k) => k.startsWith("hub ")).length === 12, "in that order: each tier's silence waited out");
+  assert.equal(pickServer(loc, (s) => check.answers(s)).via, B);
+  // signed out (hubAlone): the hub's proxies through the bridge alone, no server of Firefox VPN's, none as it is
+  const alone = hubAlone([1, 2].map((n) => ({ host: `h${n}.example`, port: 49120, username: "u", password: "p" })), B);
+  asked = [];
+  check = new ServerCheck(() => {}, async (s) => (asked.push(key(s)), await wait(5), 50), async () => true);
+  await check.look([alone]);
+  assert.deepEqual(asked.sort(), ["bridge hub h1.example", "bridge hub h2.example"], "the hub's, through the bridge, and nothing else");
+  assert.deepEqual(check.of(alone), { s: "ok", ms: 50, bridge: true, hub: true });
+  await wait(100);
 }
 
 // ── the Locations' sorts (sortLocations): Firefox's way, by name, the quickest here first
@@ -566,7 +706,7 @@ void STALE_MS;
 {
   const B = "https://fox.me.workers.dev/abcdefgh";
   const door = (n) => ({ hostname: "any", port: 2499, quarantined: false, at: `10.1.0.${n}` });
-  const near = { code: "NEAREST", name: "Firefox's pick", locked: false, available: true, servers: [server("any"), ...Array.from({ length: 60 }, (_, i) => door(i + 1))] };
+  const near = { code: "HUB", name: "Fox Knocks Hub", locked: false, available: true, servers: [server("any"), ...Array.from({ length: 60 }, (_, i) => door(i + 1))] };
   const bridgedDe = { code: "DE", name: "DE", locked: false, available: true, servers: [server("de"), { ...server("de"), via: B }] };
   const list = [near, country("NL", "nl"), country("BE", "be"), country("US", "us1", "us2"), bridgedDe, country("CH")];
   const say = { nl: 50, be: null, us1: null, us2: null, de: null, "bridge de": 200 };

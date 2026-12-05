@@ -1351,5 +1351,5 @@ globalThis.RU_COUNTRIES = {
   US: "США",
   ZA: "ЮАР",
   RELAY: "Ретранслятор",
-  NEAREST: "Выбирает сеть Firefox",
+  // HUB: none, "Fox Knocks Hub" (serverlist.ts) is a name, the same in every language
 };

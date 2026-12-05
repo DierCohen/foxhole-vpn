@@ -1353,7 +1353,7 @@ globalThis.FA_COUNTRIES = {
   US: "ایالات متحده",
   ZA: "آفریقای جنوبی",
   RELAY: "رله",
-  NEAREST: "انتخاب با شبکهٔ Firefox",
+  // HUB: none, "Fox Knocks Hub" (serverlist.ts) is a name, the same in every language
 };
 
 /** A language's words by their English (fa.js here, ru.js Russian's); null for English, as written. */

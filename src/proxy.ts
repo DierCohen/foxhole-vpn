@@ -20,7 +20,7 @@ import { relayServe, workerServe, workerOpen, fakeName, realIp, setDirectTo, set
 import { udpAssociate, closeUdp } from "./udp.js";
 import { passRefused, useTunnel, tunnelInUse } from "./guardian.js";
 import { dialBridge } from "./bridge.js";
-import { dialled } from "./serverlist.js";
+import { dialled, type HubLogin } from "./serverlist.js";
 
 // Throttled stderr: a browser opens many connections, so don't repeat the same
 // failure more than once every few seconds.
@@ -144,6 +144,17 @@ interface Upstream {
   at?: string; // a door's address (serverlist.ts): dialled as it is, its name never looked up
   via?: string; // the bridge it's reached through (bridge.ts): the connection's made to that, which opens the server's
   ip?: string; // global mode's pinned address: the server's, or its bridge's
+  hub?: HubLogin; // a hub proxy's login (hub.ts): no server of Firefox VPN's, so no pass of Mozilla's
+}
+
+/**
+ * The CONNECT's sign-in for `server`: a hub proxy's own login (HTTP Basic; none, where its list gives none), else
+ * Mozilla's pass. Pure.
+ */
+function signIn(server: Pick<Upstream, "hub">, passToken: string): string {
+  const h = server.hub;
+  if (!h) return `Proxy-Authorization: Bearer ${passToken}\r\n`;
+  return h.username || h.password ? `Proxy-Authorization: Basic ${Buffer.from(`${h.username}:${h.password}`).toString("base64")}\r\n` : "";
 }
 
 // Each new connection to a VPN server takes one of the network's routes to it, which one set by its port numbers, and
@@ -264,8 +275,11 @@ async function connectTls(server: Upstream): Promise<tls.TLSSocket> {
   return (await dialServer(server, UPSTREAM_TIMEOUT_MS)).up;
 }
 
-/** Issues HTTP CONNECT for `target` with the proxy pass on the TLS connection `up`, which is the tunnel once it's up. */
-function connectThrough(up: tls.TLSSocket, passToken: string, target: Target): Promise<tls.TLSSocket> {
+/**
+ * Issues HTTP CONNECT for `target` on the TLS connection `up` to `server`, which is the tunnel once it's up: with the
+ * proxy pass, or a hub proxy's own login (signIn).
+ */
+function connectThrough(up: tls.TLSSocket, server: Pick<Upstream, "hub">, passToken: string, target: Target): Promise<tls.TLSSocket> {
   return new Promise((resolve, reject) => {
     let settled = false;
     const fail = (err: Error) => {
@@ -289,7 +303,7 @@ function connectThrough(up: tls.TLSSocket, passToken: string, target: Target): P
       const statusLine = head.split("\r\n", 1)[0].trim();
       const code = Number(statusLine.split(" ")[1]);
       if (code !== 200) {
-        const pass = /^x-fastly-proxy-auth-failed:[ \t]*(.*)$/im.exec(head);
+        const pass = server.hub ? null : /^x-fastly-proxy-auth-failed:[ \t]*(.*)$/im.exec(head);
         if (pass) passRefused(passToken, pass[1].trim());
         fail(new UpstreamStatusError(code, statusLine, /^proxy-status:.*destination_ip_prohibited/im.test(head), !!pass));
         return;
@@ -305,7 +319,7 @@ function connectThrough(up: tls.TLSSocket, passToken: string, target: Target): P
     up.once("error", fail);
     up.once("close", () => fail(new Error("upstream closed the connection")));
     const hostHeader = target.host.includes(":") ? `[${target.host}]` : target.host;
-    up.write(`CONNECT ${hostHeader}:${target.port} HTTP/1.1\r\nHost: ${hostHeader}:${target.port}\r\nProxy-Authorization: Bearer ${passToken}\r\n\r\n`);
+    up.write(`CONNECT ${hostHeader}:${target.port} HTTP/1.1\r\nHost: ${hostHeader}:${target.port}\r\n${signIn(server, passToken)}\r\n`);
   });
 }
 
@@ -368,7 +382,7 @@ function takeWarm(server: Upstream): tls.TLSSocket | null {
 
 /** Opens a tunnel to `target` through the upstream: on a ready connection, if one's waiting, else on a new one. */
 function openUpstream(server: Upstream, passToken: string, target: Target): Promise<tls.TLSSocket> {
-  const fresh = () => connectTls(server).then((up) => connectThrough(up, passToken, target));
+  const fresh = () => connectTls(server).then((up) => connectThrough(up, server, passToken, target));
   const ready = takeWarm(server);
   if (!ready) return fresh();
   return new Promise((resolve, reject) => {
@@ -394,7 +408,7 @@ function openUpstream(server: Upstream, passToken: string, target: Target): Prom
     };
     const timer = setTimeout(race, WARM_GRACE_MS);
     // The server's own answer stands; a ready connection that turns out dead gives way to a new one at once.
-    connectThrough(ready, passToken, target).then(win, (err) => (err instanceof UpstreamStatusError ? lose(err) : race()));
+    connectThrough(ready, server, passToken, target).then(win, (err) => (err instanceof UpstreamStatusError ? lose(err) : race()));
   });
 }
 
@@ -449,7 +463,7 @@ async function isGithubSsh(target: Target): Promise<boolean> {
 // that connection on its own port, around the VPN, where nothing closes it.
 const PUSH_PORTS: ReadonlySet<number> = new Set([5228, 5229, 5230]);
 
-/** Opens the VPN tunnel to `target`, or null (with a warning) if it can't. */
+/** Opens the VPN tunnel to `target`, or null (with a warning) if it can't. A hub proxy's (hub.ts) needs no pass: its own login. */
 async function dial(conn: Connection, target: Target): Promise<tls.TLSSocket | null> {
   const server = conn.server;
   if (!server) return null;
@@ -459,16 +473,18 @@ async function dial(conn: Connection, target: Target): Promise<tls.TLSSocket | n
   if (await isGithubSsh(target)) target = GITHUB_SSH;
   else if (PUSH_PORTS.has(target.port)) target = { host: target.host, port: 443 };
   for (let again = true; ; again = false) {
-    let pass;
-    try {
-      pass = await conn.currentPass();
-    } catch (err) {
-      warn(`cannot get a VPN pass: ${(err as Error).message}`);
-      dialed(false); // offline, maybe, as a new pass was due
-      return null;
+    let token = "";
+    if (!server.hub) {
+      try {
+        token = (await conn.currentPass()).token;
+      } catch (err) {
+        warn(`cannot get a VPN pass: ${(err as Error).message}`);
+        dialed(false); // offline, maybe, as a new pass was due
+        return null;
+      }
     }
     try {
-      const up = await openUpstreamWithRetry(server, pass.token, target);
+      const up = await openUpstreamWithRetry(server, token, target);
       dialed(true);
       return up;
     } catch (err) {
@@ -483,26 +499,30 @@ async function dial(conn: Connection, target: Target): Promise<tls.TLSSocket | n
 
 /**
  * A tunnel for foxhole's own calls to Mozilla (guardian.ts useTunnel), on the pass in hand: renewing the pass goes
- * through here, so it can't wait for the new one. Null in relay mode, or with no pass that's still good.
+ * through here, so it can't wait for the new one. Null in relay mode, or with no pass that's still good; through a hub
+ * proxy, on its own login, pass or none.
  */
 function ownTunnel(conn: Connection, target: Target): Promise<tls.TLSSocket | null> {
   const server = conn.server, pass = conn.passInHand;
+  if (server?.hub && !relayed(conn)) return openUpstream(server, "", target);
   return !server || relayed(conn) || !pass ? Promise.resolve(null) : openUpstream(server, pass.token, target);
 }
 
 /**
  * A tunnel to `target` through Firefox VPN while it's off (an update's download, ways.ts): to the server last picked or
- * the catch-all, on a pass got for it, and a connection of its own (the ready ones are the proxy's). Its failure says
- * "Firefox VPN: …" and has no status, which is the site's answer alone.
+ * the catch-all, on a pass got for it (a hub proxy, the one picked: its own login), and a connection of its own (the
+ * ready ones are the proxy's). Its failure says "Firefox VPN: …" (or "the hub's proxy: …") and has no status, which is
+ * the site's answer alone.
  */
 export async function vpnTunnel(conn: Pick<Connection, "anyServer" | "currentPass">, target: Target): Promise<tls.TLSSocket> {
+  const server = conn.anyServer;
   const open = async () =>
-    openUpstreamWithRetry(conn.anyServer, (await conn.currentPass()).token, target, (s, token, t) => connectTls(s).then((up) => connectThrough(up, token, t)));
+    openUpstreamWithRetry(server, server.hub ? "" : (await conn.currentPass()).token, target, (s, token, t) => connectTls(s).then((up) => connectThrough(up, s, token, t)));
   try {
     // the pass refused (passRefused): once more, on the new one currentPass gets
     return await open().catch((err) => (err instanceof UpstreamStatusError && err.pass ? open() : Promise.reject(err)));
   } catch (err) {
-    throw new Error(`Firefox VPN: ${describe(err)}`);
+    throw new Error(`${server.hub ? "the hub's proxy" : "Firefox VPN"}: ${describe(err)}`);
   }
 }
 
@@ -524,7 +544,7 @@ export class VpnCheckError extends Error {
 
 type Tried = Error & { code?: string; reached?: boolean };
 
-/** A page asked for through `server` on a pass, plain HTTP in the tunnel: resolves as its answer comes; rejects saying whether the server was reached. */
+/** A page asked for through `server` on a pass (a hub proxy: its login), plain HTTP in the tunnel: resolves as its answer comes; rejects saying whether the server was reached. */
 function askThrough(server: Upstream, token: string, site: (typeof VPN_CHECKS)[number], ms: number): Promise<void> {
   return new Promise((resolve, reject) => {
     let up: tls.TLSSocket | null = null;
@@ -545,7 +565,7 @@ function askThrough(server: Upstream, token: string, site: (typeof VPN_CHECKS)[n
         if (done) return void s.destroy();
         up = s;
         reached = true;
-        return connectThrough(s, token, { host: site.host, port: site.port }).then((t) => {
+        return connectThrough(s, server, token, { host: site.host, port: site.port }).then((t) => {
           if (done) return;
           // any bytes back: inside the server's TLS, nothing on the way could have made them up
           t.once("data", () => end());
@@ -560,11 +580,12 @@ function askThrough(server: Upstream, token: string, site: (typeof VPN_CHECKS)[n
 
 /**
  * The internet through Firefox VPN now: through `server` (the one picked, before it's in use: in global mode its address
- * pinned first) on `conn`'s pass, a page asked of ipify and of Cloudflare at once, for one being down; the first answer
- * does. Throws VpnCheckError when neither comes within `ms`; the pass's own errors (the sign-in, Guardian) as they are.
+ * pinned first) on `conn`'s pass (a hub proxy, on its own login: no pass), a page asked of ipify and of Cloudflare at
+ * once, for one being down; the first answer does. Throws VpnCheckError when neither comes within `ms`; the pass's own
+ * errors (the sign-in, Guardian) as they are.
  */
 export async function checkVpn(conn: Pick<Connection, "currentPass">, server: Upstream, ms = VPN_CHECK_MS, again = true): Promise<void> {
-  const { token } = await conn.currentPass();
+  const token = server.hub ? "" : (await conn.currentPass()).token;
   try {
     await Promise.any(VPN_CHECKS.map((site) => askThrough(server, token, site, ms)));
   } catch (err) {
@@ -573,11 +594,17 @@ export async function checkVpn(conn: Pick<Connection, "currentPass">, server: Up
     // the pass refused (passRefused): looked again on a new one, once, as the connect would fail on it
     if (again && (refused as UpstreamStatusError | undefined)?.pass) return checkVpn(conn, server, ms, false);
     const reached = tried.find((e) => e.reached);
-    const why = refused
-      ? new VpnCheckError(`Firefox VPN's server refused it: ${refused.message}`, true)
-      : reached
-        ? new VpnCheckError(`Firefox VPN's server took the connection, but nothing came back through it (${reached.code ?? reached.message})`, true)
-        : new VpnCheckError(`Firefox VPN's server doesn't answer on this network (${tried[0].code ?? tried[0].message}): it seems blocked here`, false);
+    const why = server.hub
+      ? refused
+        ? new VpnCheckError(`the hub's proxy refused it: ${refused.message}`, true)
+        : reached
+          ? new VpnCheckError(`the hub's proxy took the connection, but nothing came back through it (${reached.code ?? reached.message})`, true)
+          : new VpnCheckError(`the hub's proxy doesn't answer on this network (${tried[0].code ?? tried[0].message}): it seems blocked here`, false)
+      : refused
+        ? new VpnCheckError(`Firefox VPN's server refused it: ${refused.message}`, true)
+        : reached
+          ? new VpnCheckError(`Firefox VPN's server took the connection, but nothing came back through it (${reached.code ?? reached.message})`, true)
+          : new VpnCheckError(`Firefox VPN's server doesn't answer on this network (${tried[0].code ?? tried[0].message}): it seems blocked here`, false);
     log(`vpn check: ${server.hostname}${server.ip ?? server.at ? ` (${server.ip ?? server.at})` : ""}:${server.port}: ${why.message}`);
     throw why;
   }
@@ -1288,8 +1315,9 @@ async function handleSocks(socket: net.Socket, conn: Connection, greeting: Buffe
   } else socket.write(Buffer.from([SOCKS_VERSION, 0x00])); // no authentication required
   const target = await readRequest(socket);
   if (target.udp) {
-    // the relay carries only the web: as before UDP was carried at all, an app's UDP finds no way and it falls back
-    if (relayed(conn)) return void socket.end(Buffer.from([SOCKS_VERSION, 0x07, 0x00, ATYP_IPV4, 0, 0, 0, 0, 0, 0]));
+    // the relay carries only the web, and a hub proxy (hub.ts) only TCP: as before UDP was carried at all, an app's UDP
+    // finds no way and it falls back
+    if (relayed(conn) || conn.server?.hub) return void socket.end(Buffer.from([SOCKS_VERSION, 0x07, 0x00, ATYP_IPV4, 0, 0, 0, 0, 0, 0]));
     return udpAssociate(socket, conn, pastTun);
   }
   if (probing && target.host === PROBE.host && target.port === PROBE.port) return void ((probeSeen = true), socket.destroy());

@@ -60,7 +60,7 @@ data class Usage(
 @Immutable data class Country(val code: String, val name: String, val en: String, val locked: Boolean, val available: Boolean, val here: Here? = null, val to: String? = null)
 
 /** Whether a location's servers answer here: "ok" (`ms`: its quickest's, 0 when a connect heard it, not a look), "blocked", "checking". */
-@Immutable data class Here(val s: String, val ms: Int = 0, val bridge: Boolean = false) { // bridge: it answers only through the user's bridge (src/bridge.ts)
+@Immutable data class Here(val s: String, val ms: Int = 0, val bridge: Boolean = false, val hub: Boolean = false) { // bridge: it answers only through the user's bridge (src/bridge.ts); hub: only a hub proxy (src/hub.ts)
   val ok: Boolean get() = s == "ok"
   val blocked: Boolean get() = s == "blocked"
   val checking: Boolean get() = s == "checking"
@@ -413,7 +413,7 @@ data class State(
         countries = o.optJSONArray("countries").map { c ->
           Country(
             c.optString("code"), c.optString("name"), c.optString("name"), c.optBoolean("locked"), c.optBoolean("available"),
-            c.obj("here")?.let { h -> Here(h.optString("s"), h.optInt("ms"), h.optBoolean("bridge")) }, c.str("to"),
+            c.obj("here")?.let { h -> Here(h.optString("s"), h.optInt("ms"), h.optBoolean("bridge"), h.optBoolean("hub")) }, c.str("to"),
           )
         },
         servers = o.obj("servers")?.let {

@@ -79,6 +79,33 @@ const closed = net.createServer();
 const closedPort = await listen(closed);
 closed.close();
 
+// a hub proxy (hub.ts): TLS, a CONNECT on its own login (HTTP Basic), to the echo or to a stand-in of the pages
+// checkVpn asks for; what each CONNECT said, kept
+const hubHeads = [];
+const site = net.createServer((s) => s.on("error", () => {}).once("data", () => s.end("HTTP/1.1 200 OK\r\nContent-Length: 20\r\nConnection: close\r\n\r\nip=203.0.113.7\nloc=NL")));
+const sitePort = await listen(site);
+const hubProxy = tls.createServer(keys, (s) => {
+  s.on("error", () => {});
+  let buf = Buffer.alloc(0);
+  const onData = (d) => {
+    buf = Buffer.concat([buf, d]);
+    const end = buf.indexOf("\r\n\r\n");
+    if (end < 0) return;
+    s.removeListener("data", onData);
+    const head = buf.toString("latin1", 0, end);
+    hubHeads.push(head);
+    if (!head.includes(`Proxy-Authorization: Basic ${Buffer.from("u:p").toString("base64")}`)) return s.end("HTTP/1.1 407 Proxy Authentication Required\r\n\r\n");
+    const [, host, port] = /^CONNECT (\S+):(\d+) /.exec(head);
+    const t = net.connect(host === "127.0.0.1" ? Number(port) : sitePort, "127.0.0.1", () => {
+      s.write("HTTP/1.1 200 Connection established\r\n\r\n");
+      s.pipe(t).pipe(s);
+    });
+    t.on("error", () => s.destroy());
+  };
+  s.on("data", onData);
+});
+const hubPort = await listen(hubProxy);
+
 const KEY = "the-key-0123456789";
 /** A server's frame, not masked: `fin` false for one more to come. */
 const sframe = (op, data, fin = true) => {
@@ -91,7 +118,7 @@ const seen = { pongs: [], closes: 0, sockets: new Set(), taken: [] }; // taken: 
 let mode = "whole"; // how the server's bytes are sent: "whole" frames, or "pieces" (three frames a chunk, written a few bytes at a time)
 let answer = "ok"; // "ok", or what's said in place of the WebSocket: "200" (a page), "accept" (another's Sec-WebSocket-Accept)
 /** Where the bridge takes a server asked for: a stand-in's port; null, not one it carries to. */
-const where = (host, port) => (host === "echo.m1.fastly-masque.net" ? echoPort : host === "down.m1.fastly-masque.net" ? closedPort : /\.m1\.fastly-masque\.net$|^23\.235\.42\.\d+$/.test(host) && port === 2499 ? vpnPort : null);
+const where = (host, port) => (host === "echo.m1.fastly-masque.net" ? echoPort : host === "down.m1.fastly-masque.net" ? closedPort : /\.m1\.fastly-masque\.net$|^23\.235\.42\.\d+$/.test(host) && port === 2499 ? vpnPort : host === "hub-1.proxy.example" && port === 49120 ? hubPort : null);
 const bridge = https.createServer(keys, (req, res) => {
   const [, key, ...more] = req.url.split("/");
   if (key !== KEY || more.length) return void res.writeHead(404).end("Not found");
@@ -301,7 +328,8 @@ assert.match(await checkBridge(`https://127.0.0.1:${closedPort}/${KEY}`), /can't
   };
   assert.deepEqual(await ask(null, KEY, false), [200, `foxhole bridge ${BRIDGE_VERSION}\n`], "its check");
   assert.equal((await ask("example.com:443", "another-key-000"))[0], 404, "not its key");
-  // carried: Firefox VPN's servers on their port, and any site on 80 and 443, by name or address
+  // carried: Firefox VPN's servers on their port, and any site on 80 and 443, or above 1023 (the hub's proxies, each on
+  // its provider's port), by name or address
   const carried = [
     ["p.m1.fastly-masque.net:2499", "p.m1.fastly-masque.net", 2499],
     ["23.235.42.6:2499", "23.235.42.6", 2499],
@@ -313,15 +341,22 @@ assert.match(await checkBridge(`https://127.0.0.1:${closedPort}/${KEY}`), /can't
     ["93.184.215.14:443", "93.184.215.14", 443],
     ["[2606:2800:21f:cb07:6820:80da:af6b:8b2c]:443", "[2606:2800:21f:cb07:6820:80da:af6b:8b2c]", 443], // its […] kept: workerd takes none without
     ["p.m1.fastly-masque.net:443", "p.m1.fastly-masque.net", 443],
+    ["proxy-9-nl.example.net:49120", "proxy-9-nl.example.net", 49120],
+    ["example.com:8443", "example.com", 8443],
+    ["example.com:1024", "example.com", 1024],
+    ["example.com:65535", "example.com", 65535],
+    ["203.0.113.9:40478", "203.0.113.9", 40478],
+    ["23.235.43.6:2499", "23.235.43.6", 2499],
   ];
   for (const [to, hostname, port] of carried) {
     dials.length = 0;
     assert.deepEqual(await ask(to), [502, "The server can't be reached"], to);
     assert.deepEqual(dials, [{ hostname, port }], `${to}: dialled as it was asked`);
   }
-  // refused before anything's dialled: other ports, and what isn't a name or an address
+  // refused before anything's dialled: the other ports (below 1024: mail's, SSH's…, and none above 65535), and what
+  // isn't a name or an address
   dials.length = 0;
-  for (const to of ["example.com:22", "example.com:25", "example.com:8443", "example.com:2499", "github.com:0", "p.m1.fastly-masque.net:22", "23.235.43.6:2499", "example.com", "example.com:", ":443", "exa mple.com:443", "a@example.com:443", "-x.example.com:443", "x-.example.com:443", "a..b:443", "example.com/x:443", `${"a.".repeat(127)}a:443`, `${"a".repeat(64)}.com:443`, "[]:443", "[::1:443", "[zz::1]:443"])
+  for (const to of ["example.com:22", "example.com:25", "example.com:1023", "example.com:65536", "example.com:99999", "github.com:0", "p.m1.fastly-masque.net:22", "example.com", "example.com:", ":443", "exa mple.com:443", "a@example.com:443", "-x.example.com:443", "x-.example.com:443", "a..b:443", "example.com/x:443", `${"a.".repeat(127)}a:443`, `${"a".repeat(64)}.com:443`, "[]:443", "[::1:443", "[zz::1]:443"])
     assert.deepEqual(await ask(to), [403, "Not a place this bridge carries to"], to);
   assert.deepEqual(dials, [], "none of them dialled");
   // a connection that fails, at once or as it's opened: one answer, whatever connect() says. Cloudflare's own
@@ -507,6 +542,35 @@ assert.match(await checkBridge(`https://127.0.0.1:${closedPort}/${KEY}`), /can't
   assert.equal(bridgeInUse(), null, "turned off");
 }
 
+// ── a hub proxy through the bridge (serverlist.ts tierOf 3): the Worker carries the connection to it, as to one of
+// Firefox VPN's servers; TLS to the proxy by its name, inside, then a CONNECT on its own login, no pass of Mozilla's
+{
+  const { VpnCheckError, checkVpn, startProxy } = await import("../dist/proxy.js");
+  let passAsked = 0;
+  const server = { hostname: "hub-1.proxy.example", port: 49120, quarantined: false, hub: { username: "u", password: "p", place: "Netherlands" }, via: LINK };
+  const conn = { server, anyServer: server, currentPass: async () => (passAsked++, Promise.reject(new Error("no account"))) };
+  asked.length = hubHeads.length = 0;
+  await checkVpn(conn, server, 5000);
+  assert.ok(asked.includes("hub-1.proxy.example:49120"), "the bridge is asked for the hub proxy, by its name and port");
+  assert.ok(hubHeads.length >= 1 && hubHeads.every((h) => /^CONNECT /.test(h) && !/Bearer/.test(h)), "the proxy gets CONNECTs on its own login, no pass");
+  const handle = await startProxy(conn, "127.0.0.1", 0);
+  const c = net.connect(handle.port, "127.0.0.1");
+  c.on("error", () => {});
+  await new Promise((r) => c.once("connect", r));
+  c.write(`CONNECT 127.0.0.1:${echoPort} HTTP/1.1\r\nHost: 127.0.0.1:${echoPort}\r\n\r\n`);
+  assert.match((await new Promise((r) => c.once("data", r))).toString(), /^HTTP\/1\.1 200 /, "an app's connection, through the local proxy, the bridge and the hub proxy");
+  c.write("through the bridge and the hub");
+  assert.equal((await new Promise((r) => c.once("data", r))).toString(), "through the bridge and the hub", "its bytes both ways");
+  c.destroy();
+  await handle.close();
+  assert.equal(passAsked, 0, "no pass asked for");
+  // a wrong login: refused, said as the hub's
+  const wrong = { ...server, hub: { username: "u", password: "nope" } };
+  await assert.rejects(checkVpn({ ...conn, server: wrong, anyServer: wrong }, wrong, 5000), (err) => err instanceof VpnCheckError && /^the hub's proxy refused it: HTTP\/1\.1 407 /.test(err.message));
+  hubProxy.close();
+  site.close();
+}
+
 // ── the setting: a link kept as one, anything else dropped
 assert.equal(parseSettings(JSON.stringify({ bridge: " https://fox.me.workers.dev/abcdefgh/ " })).bridge, "https://fox.me.workers.dev/abcdefgh");
 for (const bad of ["http://fox.me.workers.dev/abcdefgh", "x", 5, null, { url: "https://fox.me.workers.dev/abcdefgh" }]) assert.ok(!("bridge" in parseSettings(JSON.stringify({ bridge: bad }))), `not kept: ${JSON.stringify(bad)}`);
@@ -527,5 +591,5 @@ assert.equal(bridgeFromAddress("https://photo-notes.me.workers.dev", null), null
 for (const bad of ["", "two words", "http://photo-notes.me.workers.dev", "https://photo-notes.me.workers.dev/?x=1", "https://photo-notes.me.workers.dev/a/b", "https://photo-notes.me.workers.dev/short"])
   assert.equal(bridgeFromAddress(bad, wk), null, bad);
 
-console.log("bridge: its link, the WebSocket both ways, what's refused, its check and code, a server knocked on through it, the list and the pick, its setup's steps all ok");
+console.log("bridge: its link, the WebSocket both ways, what's refused, its check and code, a server knocked on through it, the list and the pick, a hub proxy through it, its setup's steps all ok");
 process.exit(0);

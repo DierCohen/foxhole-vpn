@@ -404,7 +404,7 @@ function lay(s, over) {
 
 /**
  * The list in Settings' sort, as the core's (controller.js #shownRows, servercheck.ts sortLocations): the quickest here
- * first (the default), or by name; the relay, where it's on, after "Firefox's pick" ("Fastest here" goes first: state()).
+ * first (the default), or by name; the relay, where it's on, after "Fox Knocks Hub" ("Fastest here" goes first: state()).
  * Firefox's way is the order the states have, as are a speed's ties.
  */
 function sortedAs(list, by = "speed") {
@@ -412,7 +412,7 @@ function sortedAs(list, by = "speed") {
   const rest = list.filter((c) => c.code !== "RELAY");
   if (by === "name" || by === "speed") rest.sort((a, b) => (by === "speed" ? speed(a) - speed(b) : a.name.localeCompare(b.name)));
   const relay = list.filter((c) => c.code === "RELAY");
-  return relay.length ? [...rest.filter((c) => c.code === "NEAREST"), ...relay, ...rest.filter((c) => c.code !== "NEAREST")] : rest;
+  return relay.length ? [...rest.filter((c) => c.code === "HUB"), ...relay, ...rest.filter((c) => c.code !== "HUB")] : rest;
 }
 
 /** The log, as src/log.ts keeps it: "HH:MM:SS  text", its last 1000 lines. */

@@ -1,9 +1,10 @@
-// Foxhole's bridge: a Cloudflare Worker that carries a connection to one of Firefox VPN's servers, or to a site on the
-// web's ports (80 and 443), and back, as it is. For a network that drops the servers' own addresses and not
-// Cloudflare's (README: Bridge). Foxhole connects to this Worker as a WebSocket and asks for a server or a site; the
-// Worker opens a TCP connection to it and passes the bytes both ways. Foxhole's are TLS made between it and the server,
-// the VPN's own or the site's: this Worker can't read them (plain HTTP, on 80, it could), and never has the pass or the
-// account's tokens. And for a site on Cloudflare, which it can't open so, it fetches the page itself (fetchFor, below).
+// Foxhole's bridge: a Cloudflare Worker that carries a connection to one of Firefox VPN's servers, to a site on the
+// web's ports (80 and 443), or to one of the hub's proxies (on a port above 1023), and back, as it is. For a network
+// that drops the servers' own addresses and not Cloudflare's (README: Bridge). Foxhole connects to this Worker as a
+// WebSocket and asks for a server or a site; the Worker opens a TCP connection to it and passes the bytes both ways.
+// Foxhole's are TLS made between it and the server, the VPN's own, the site's or the hub proxy's: this Worker can't read
+// them (plain HTTP, on 80, it could), and never has the pass, the account's tokens or a hub proxy's login. And for a
+// site on Cloudflare, which it can't open so, it fetches the page itself (fetchFor, below).
 //
 // Set up: at dash.cloudflare.com, Workers & Pages → Create → Start with Hello World → Deploy, then Edit code, paste
 // this file over what's there, put a long key of your own in KEY (letters, digits, - and _: at least 8), and Deploy.
@@ -27,10 +28,14 @@ const isServer = (host) => /^[a-z0-9-]{1,40}\.m1\.fastly-masque\.net$/i.test(hos
 // connect() fails on them in the same words as on a site that doesn't answer, so both are a 502 here, and Foxhole
 // tells them apart by their addresses (Cloudflare publishes its ranges).
 const WEB_PORTS = new Set([80, 443]);
+// And any of those on a port above 1023: the hub's proxies (Foxhole's hub.json, which this Worker doesn't have), each on
+// the port its provider gave it, for where the network blocks them as it does Firefox VPN's servers. Not the ports
+// below, but the web's: mail's (25, which Cloudflare refuses anyway), SSH's and the like stay closed
+const HIGH = (port) => port >= 1024 && port <= 65535;
 const label = "[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?";
 const NAME = new RegExp(`^(?=.{1,253}$)${label}(?:\\.${label})*$`, "i"); // a name, or an IPv4 address
 const isSite = (host) => NAME.test(host) || /^\[[0-9a-f:.]{2,45}\]$/i.test(host);
-const carries = (host, port) => (port === VPN_PORT && isServer(host)) || (WEB_PORTS.has(port) && isSite(host));
+const carries = (host, port) => (port === VPN_PORT && isServer(host)) || ((WEB_PORTS.has(port) || HIGH(port)) && isSite(host));
 
 // The fetch route, for a site this Worker can't open as a connection: one on Cloudflare (a Worker's connect() isn't let
 // reach Cloudflare's own addresses; its fetch() is). Foxhole opens the site's HTTPS on its own device, with relay mode's

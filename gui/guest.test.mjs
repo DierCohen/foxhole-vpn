@@ -4,7 +4,9 @@
 // with no account turns Relay's switch on, and its row connects through the bridge's Worker (a stand-in answering as
 // assets/bridge/worker.js does) with no account. A connect waiting for the internet goes through Relay & Bridge at once
 // when asked, without the look that found none. A start with no account and Relay & Bridge set up opens with the
-// sign-in screen closed and doesn't wait on it.
+// sign-in screen closed and doesn't wait on it. Fox Knocks Hub is there to pick with no account: its proxies (hub.ts,
+// a list of this test's own) go through the user's bridge alone, so with none a pick says so and offers its setup, and
+// with one it's asked for through the bridge, with no pass and no sign-in.
 process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0"; // the stand-in's own certificate
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -36,6 +38,18 @@ mkdirSync(dir, { recursive: true });
 writeFileSync(join(dir, "accounts.json"), JSON.stringify({ current: null, firefox: false, own: [], lowSeen: {} }));
 writeFileSync(join(dir, "settings.json"), JSON.stringify({ port: PORT }));
 const kept = () => JSON.parse(readFileSync(join(dir, "settings.json"), "utf8"));
+
+// the hub's list (hub.ts): this test's own, one proxy, signed and sealed with keys of its own, in place of GitHub's
+const { generateKeyPairSync, randomBytes, sign } = await import("node:crypto");
+const hubMod = await import("./dist/hub.js");
+const hubKeys = generateKeyPairSync("ed25519");
+const hubAes = randomBytes(32);
+hubMod.trustForTest(hubKeys.publicKey, hubAes);
+const hubData = { issued: "2026-12-06T00:00:00.000Z", proxies: [{ username: "u", password: "p", protocol: "https", port: 49120, addresses: ["hub-1.proxy.example"], regionDescription: "Netherlands" }] };
+const hubSigned = JSON.stringify({ data: hubData, sig: sign(null, Buffer.from(hubMod.SIGNED_AS + JSON.stringify(hubData)), hubKeys.privateKey).toString("base64") });
+writeFileSync(join(process.env.HOME, "hub.json"), hubMod.sealHub(hubSigned, hubAes));
+process.env.FOXHOLE_HUB = join(process.env.HOME, "hub.json");
+const throughBridge = (u) => /^upgrade \/the-key-0123456789\/hub-1\.proxy\.example(:|%3A)49120$/.test(u); // the hub's proxy, asked for of the bridge
 
 // the bridge: a Worker of this Foxhole's code (v2, which carries Relay), at its key
 const certs = mkdtempSync(join(tmpdir(), "foxhole-gui-guest-cert-"));
@@ -82,7 +96,7 @@ let s = c.state();
 // ── Firefox VPN's locations held back: none listed, the invite says how many; the sign-in screen's up
 assert.deepEqual(s.guest, { locations: c.state().guest.locations }, "signed out: held back");
 assert.ok(s.guest.locations >= 2, `as many as there are (${s.guest.locations})`);
-assert.deepEqual(s.countries, [], "nothing to pick, with no Relay & Bridge either");
+assert.deepEqual(s.countries.map((r) => r.code), ["HUB"], "Fox Knocks Hub alone, with no Relay & Bridge: its row there to pick");
 assert.equal(s.signInOpen, true, "the sign-in screen's up");
 assert.equal(s.usage, null);
 
@@ -96,15 +110,37 @@ c.hideSignIn();
 await c.pick("NL");
 assert.deepEqual([c.state().signInOpen, c.state().signInAsked], [true, 2], "each time");
 
+// ── Fox Knocks Hub with no bridge: no connect, nor the sign-in screen: said it goes through one's own bridge, and its
+// setup offered (the toast's button); the sign-in screen's card the same
+c.hideSignIn();
+await c.connect("HUB");
+s = c.state();
+assert.deepEqual([s.active, s.signInOpen, s.signInAsked], [null, false, 2], "not connected, and no sign-in screen for it");
+assert.equal(s.message?.text, "Without a Mozilla account, Fox Knocks Hub goes through your own Cloudflare bridge");
+assert.deepEqual(s.message.act, { kind: "setupBridge" }, "its button: the bridge's setup");
+c.showSignIn();
+await c.connectHub();
+assert.deepEqual([c.state().active, c.state().signInOpen], [null, false], "from the sign-in screen's card: the same, the screen closed for its setup");
+
 // ── a bridge kept with no account: Relay's switch on (it was never set), its row the one location, no location looked at through it
 asked.length = 0;
 assert.equal(await c.setBridge(LINK), true);
 assert.equal(kept().relayOn, true, "Relay's switch on: Relay & Bridge is the one way without an account");
 s = c.state();
-assert.deepEqual(s.countries.map((r) => r.code), ["RELAY"], "Relay & Bridge alone");
+assert.deepEqual(s.countries.map((r) => r.code), ["HUB", "RELAY"], "Fox Knocks Hub, through the bridge now, and Relay & Bridge");
 assert.equal(s.relayVia, "cloudflare");
 await sleep(300);
-assert.deepEqual([...new Set(asked)], [`/${KEY}`], "only the bridge's own check: none of its requests spent on locations held back");
+assert.ok(asked.includes(`/${KEY}`) && asked.every((u) => u === `/${KEY}` || throughBridge(u)), `only the bridge's own check, and the hub's proxy through it: none of its requests spent on locations held back (${asked.join(" ")})`);
+
+// ── Fox Knocks Hub with the bridge: its proxy asked for through the bridge (this stand-in carries nothing, so it fails
+// there), with no pass and no sign-in asked for
+asked.length = 0;
+c.hideSignIn();
+await c.connect("HUB");
+s = c.state();
+assert.ok(asked.some(throughBridge), `the hub's proxy, through the bridge (${asked.join(" ")})`);
+assert.deepEqual([s.active, s.signInOpen, s.signInAsked, s.auth.stage], [null, false, 2, "choose"], `not through (the stand-in carries nothing), no sign-in asked for: ${s.message?.text}`);
+assert.match(s.message?.text ?? "", /the hub's proxy/, "said as the hub's");
 
 // ── connected through it with no account; the sign-in screen closed by it
 c.showSignIn();
@@ -138,7 +174,7 @@ c.signedIn({ uid: "u1", email: "me@example.com", sessionToken: "a".repeat(64) })
 assert.ok(await until(() => c.state().auth.stage === "ready"), "signed in");
 s = c.state();
 assert.equal(s.guest, null);
-assert.deepEqual(s.countries.map((r) => r.code).filter((x) => x !== "RELAY").sort(), ["DE", "FASTEST", "NL"].sort(), "Firefox VPN's locations back");
+assert.deepEqual(s.countries.map((r) => r.code).filter((x) => x !== "RELAY").sort(), ["DE", "FASTEST", "HUB", "NL"].sort(), "Firefox VPN's locations back, Fox Knocks Hub among them (the hub's proxies, for this list that has none of Firefox's for it)");
 assert.ok(await until(() => c.logs().some((l) => / connect: to DE/.test(l))), "the connect it held, made");
 await until(() => !c.state().busy, 20_000);
 await c.disconnect();
@@ -157,7 +193,7 @@ await c.disconnect();
 const started = make();
 await Promise.race([started.start(), sleep(15_000).then(() => assert.fail("start() waited on a sign-in there's no account for"))]);
 s = started.state();
-assert.deepEqual([s.auth.stage, s.signInOpen, s.countries.map((r) => r.code)], ["choose", false, ["RELAY"]], "Foxhole's window, Relay & Bridge in it");
+assert.deepEqual([s.auth.stage, s.signInOpen, s.countries.map((r) => r.code)], ["choose", false, ["HUB", "RELAY"]], "Foxhole's window, Fox Knocks Hub and Relay & Bridge in it");
 
 // ── a phone's (mobile/node/main.mjs's Controller): as a computer's, its Relay row through Cloudflare; Relay & Bridge's
 // Connect made as the phone's screens make theirs (android.connectTo: the whole system there, a Resume while paused)
@@ -165,7 +201,7 @@ const toPhone = [];
 const phone = new Controller({ copy: () => {}, updates: { state: () => ({}), on() {} }, android: { tv: false, name: "Phone", connectTo: (code) => (toPhone.push(code), phone.connect(code, { again: () => {} })) } });
 await Promise.race([phone.start(), sleep(15_000).then(() => assert.fail("a phone's start() waited on a sign-in there's no account for"))]);
 s = phone.state();
-assert.deepEqual([s.auth.stage, s.signInOpen, s.countries.map((r) => r.code), s.relayVia], ["choose", false, ["RELAY"], "cloudflare"], "a phone's: Relay & Bridge, through the bridge");
+assert.deepEqual([s.auth.stage, s.signInOpen, s.countries.map((r) => r.code), s.relayVia], ["choose", false, ["HUB", "RELAY"], "cloudflare"], "a phone's: Fox Knocks Hub and Relay & Bridge, through the bridge");
 assert.ok(s.guest?.locations >= 2, "Firefox VPN's held back, its invite");
 await phone.connect("DE");
 assert.deepEqual([phone.state().signInOpen, phone.state().signInAsked, phone.state().active], [true, 1, null], "a phone's connect to Firefox VPN brings its sign-in screen up");
@@ -183,5 +219,5 @@ assert.deepEqual([s.auth.stage, s.signInOpen, s.guest, s.countries.some((r) => r
 await tv.connect("DE");
 assert.deepEqual([tv.state().signInAsked, tv.state().active], [0, null], "nothing brought up: it's up");
 
-console.log("ok - without an account: Firefox VPN's locations held back (and not looked at), a connect to one brings the sign-in screen up and is made once signed in; Relay & Bridge connects with none (a bridge kept turns its switch on), at once from a wait for the internet, and stays on as the account's signed out of; a start with it set up opens with the sign-in screen closed; a phone's as a computer's, its connect made the phone's way; a TV's with its sign-in screen and no Relay row");
+console.log("ok - without an account: Firefox VPN's locations held back (and not looked at), a connect to one brings the sign-in screen up and is made once signed in; Fox Knocks Hub there, which needs the user's bridge (said, its setup offered) and goes through it; Relay & Bridge connects with none (a bridge kept turns its switch on), at once from a wait for the internet, and stays on as the account's signed out of; a start with it set up opens with the sign-in screen closed; a phone's as a computer's, its connect made the phone's way; a TV's with its sign-in screen and no Relay row");
 process.exit(0);

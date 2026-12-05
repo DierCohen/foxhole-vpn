@@ -2,7 +2,7 @@
 import net from "node:net";
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { bridgeInUse, fetchServerList, NEAREST_CODE } from "./serverlist.js";
+import { bridgeInUse, codeNow, fetchServerList, hubAlone, hubNeeds, HUB_CODE, type Country } from "./serverlist.js";
 import { findAccount, openBrowser, FULL_DISK_ACCESS, type AccountState, type ProfileAccessError } from "./profile.js";
 import { FirefoxAuth, FxaError, StaticAuth, type Authenticator } from "./auth.js";
 import { FIREFOX, authFor, loadAccounts, peekFirefox, saveAccounts, withFirefox, withOwn, without } from "./accounts.js";
@@ -19,23 +19,24 @@ import { countryOf, useSplit, splitSummary, type Split } from "./split.js";
 import { useBlocker, blockerOf, refreshBlocker } from "./blocker.js";
 import { useYoutube } from "./youtube.js";
 import { runGlobal, directPriv, isPrivileged, dialHost, staleCleanupScript, parseDefaultRoute } from "./global.js";
-import { bridgesOf, relaysOf, loadSettings, saveSettings, proxyHost, loginFor, type Settings } from "./settings.js";
+import { bridgesOf, loadSettings, saveSettings, proxyHost, loginFor, type Settings } from "./settings.js";
 import { askBridge, bridgeHost, bridgeKey, bridgeWorker, newBridgeKey, parseBridge, BRIDGE_VERSION } from "./bridge.js";
 import { restoreWindows, serveElevated, uacPriv, HELPER_CMD } from "./global-win32.js";
 import { planMacRestore, parseRouteGet, parseServices, dnsBefore, forgetDnsBack, macDnsServers } from "./global-darwin.js";
 import { UNINSTALL_CMD, winUninstall } from "./helper.js";
 import { strandedDns, quietPriv, putDnsBack } from "./dnsback.js";
 import { freePort } from "./restore.js";
-import { NO_ACCOUNT, Tui } from "./tui.js";
+import { NO_ACCOUNT, Tui, loadLastCountry } from "./tui.js";
 import { envLines, caTrusted } from "./catrust.js";
 import { loadCa } from "./mitm.js";
 import { useFastlyFallback } from "./dns.js";
 import { checkUpdate, updateNotice, versionLines } from "./update.js";
 import { hot, refreshHot } from "./hot.js";
+import { hubProxies, refreshHub } from "./hub.js";
 import { TERMINAL, postUp, refreshNews } from "./news.js";
 import { whereHere } from "./where.js";
 import { startTokenReceiver, loadSavedToken, saveToken, forgetToken, tokenFile, tokenTtl, tokenProblem } from "./tokenserver.js";
-import { bold, dim, green, red, yellow, cyan, purple, sosTag, under, code, flag, countryName, gb, shortDate, box, vw, centerIn, copyText, openUrl } from "./ui.js";
+import { bold, dim, green, red, yellow, cyan, under, code, flag, countryName, gb, shortDate, box, vw, centerIn, copyText, openUrl } from "./ui.js";
 
 // Node gives each server address only 250 ms before moving on; far VPN servers
 // take 600-900 ms to answer, so every attempt failed with a blank AggregateError.
@@ -51,7 +52,7 @@ const ENV_TOKEN = "FOXHOLE_ACCESS_TOKEN";
 
 /** ensureAuth found Mozilla's account server blocked here (no relay set): the TUI says so as it opens. */
 let blockedAtStart: GuardianBlocked | null = null;
-/** The TUI's start (cmdTui): with no account, the first sign-in offers Relay & Bridge without one too (r: tui.ts NO_ACCOUNT). */
+/** The TUI's start (cmdTui): with no account, the first sign-in offers Fox Knocks Hub without one too (h: tui.ts NO_ACCOUNT). */
 let guestOffer = false;
 
 /** The access token to use: the env var if set, else the one saved from Firefox. */
@@ -133,7 +134,7 @@ async function ensureAuth(): Promise<Authenticator> {
   if (!accounts.current) {
     const way = process.stdin.isTTY ? await firstSignIn(guestOffer) : "firefox";
     if (way === "signed") return ensureAuth(); // signed in with an email
-    if (way === "guest") return NO_ACCOUNT; // the TUI's Relay & Bridge, without an account: Accounts signs in later
+    if (way === "guest") return NO_ACCOUNT; // the TUI without an account (Fox Knocks Hub, Relay & Bridge): Accounts signs in later
     saveAccounts(withFirefox(accounts));
   }
   else if (accounts.current !== FIREFOX) {
@@ -377,7 +378,7 @@ async function cmdCountries() {
   const list = await fetchServerList();
   const free = list.filter((c) => !c.locked);
   console.log(bold(`\n${list.length} countries (${free.length} on the free tier):\n`));
-  const wide = Math.max(...list.map((c) => c.code.length)); // "Firefox's pick"'s code is a word, NEAREST (serverlist.ts)
+  const wide = Math.max(...list.map((c) => c.code.length)); // "Fox Knocks Hub"'s code is a word, HUB (serverlist.ts)
   for (const c of list) {
     const name = countryName(c.code, c.name);
     const tier = c.locked ? dim("paid") : green("free");
@@ -517,14 +518,13 @@ async function cmdLogin(): Promise<boolean> {
 /**
  * A first start (no account yet): how to sign in, asked as the desktop app does, before Firefox is opened or read
  * (macOS would ask first). "signed" once signed in with an email, or from another device; "firefox": Firefox's sign-in
- * it is. `ways` (the TUI's start): Relay & Bridge without an account is offered too, as the window's sign-in screen
- * does, for emergencies ("guest": the TUI starts on it alone).
+ * it is. `ways` (the TUI's start): Fox Knocks Hub without an account is offered too, as the window's sign-in screen
+ * does (h, "guest": the TUI starts signed out, on it and Relay & Bridge).
  */
 async function firstSignIn(ways = false): Promise<"signed" | "firefox" | "guest"> {
   const ff = peekFirefox(); // Firefox's account, where reading it asks nothing
   const firefoxWhat = ff ? "Firefox is signed in to it on this computer." : process.platform === "darwin" ? "macOS asks you to let foxhole read Firefox's data." : "Firefox signs in to your account, on this computer.";
-  const s = loadSettings();
-  const kept = bridgesOf(s).length > 0 || relaysOf(s).length > 0;
+  const bridged = bridgesOf(loadSettings()).length > 0;
   console.log(
     "\n" +
       box(
@@ -542,8 +542,8 @@ async function firstSignIn(ways = false): Promise<"signed" | "firefox" | "guest"
           ...(ways
             ? [
                 "",
-                `${bold(purple("r"))}  ${purple("Relay & Bridge, without an account")} ${sosTag()}`,
-                dim(kept ? "   browse now, through your own Worker or Google script" : "   your own Worker at Cloudflare or script at Google: free"),
+                `${bold(cyan("h"))}  Fox Knocks Hub, without an account`,
+                dim(bridged ? "   browse now, through your own Cloudflare bridge" : "   through your own Cloudflare bridge: free, on your own account"),
               ]
             : []),
         ],
@@ -551,8 +551,8 @@ async function firstSignIn(ways = false): Promise<"signed" | "firefox" | "guest"
       ).join("\n"),
   );
   for (;;) {
-    console.log(dim(`\npress ${under("e")}, ${under("f")}${ways ? `, ${under("d")} or ${under("r")}` : ` or ${under("d")}`} · ${under("q")} or ${under("Ctrl+C")} to cancel`));
-    const keys = ways ? cancelKeys("e", "f", "d", "r") : cancelKeys("e", "f", "d");
+    console.log(dim(`\npress ${under("e")}, ${under("f")}${ways ? `, ${under("d")} or ${under("h")}` : ` or ${under("d")}`} · ${under("q")} or ${under("Ctrl+C")} to cancel`));
+    const keys = ways ? cancelKeys("e", "f", "d", "h") : cancelKeys("e", "f", "d");
     const key = await keys.cancelled;
     keys.stop();
     if (key === null) {
@@ -560,7 +560,7 @@ async function firstSignIn(ways = false): Promise<"signed" | "firefox" | "guest"
       process.exit(130); // the app can't connect without a sign-in
     }
     if (key === "f") return "firefox";
-    if (key === "r") return "guest"; // Accounts signs in later, for Firefox VPN's locations
+    if (key === "h") return "guest"; // Fox Knocks Hub (and Relay & Bridge) without one: Accounts signs in later, for Firefox VPN's locations
     if (await (key === "d" ? fromDevice() : windowLogin())) return "signed"; // cancelled, or no window here: asked again
   }
 }
@@ -620,13 +620,45 @@ const here = new ServerCheck(() => {});
 /**
  * `country`'s server for `conn`: of its several (its doors: serverlist.ts), one that answers on this network, looked for
  * now where "fastest"'s look hasn't heard one; with none known to, one by chance, as before. Null (no --country):
- * Firefox's recommended, its nearest place, which is the "Firefox's pick" location: the catch-all's own server or another of
- * its addresses, where this network drops that one; the catch-all by its name when there's no list.
+ * Firefox's recommended, its nearest place, which is the "Fox Knocks Hub" location: the catch-all's own server or another of
+ * its addresses, where this network drops that one, or a hub proxy where it drops them all (hub.ts); the catch-all by
+ * its name when there's no list.
  */
 async function selectHere(conn: Connection, country: Awaited<ReturnType<typeof findCountry>>) {
-  const to = country ?? (await fetchServerList().catch(() => [])).find((c) => c.code === NEAREST_CODE) ?? null;
+  if (!country) await hubFirst();
+  const to = country ?? (await fetchServerList().catch(() => [])).find((c) => c.code === HUB_CODE) ?? null;
   if (to) await here.sure(to);
   return conn.selectServer(to, undefined, (s) => here.answers(s));
+}
+
+/**
+ * --country hub with no Mozilla account (none signed in, no token): Fox Knocks Hub as the apps have it signed out, its
+ * proxies through the user's own Cloudflare bridge alone (serverlist.ts hubAlone), no sign-in asked for. Without a
+ * bridge, or with no hub list come, it's said, and it ends. Null for any other: a sign-in as ever.
+ */
+async function hubWithoutAccount(code: string | undefined): Promise<Country | null> {
+  if (!code || codeNow(code).toUpperCase() !== HUB_CODE || tokenEnv() || loadAccounts().current) return null;
+  if (hubNeeds() === "bridge") {
+    console.error(red("Fox Knocks Hub without a Mozilla account goes through your own Cloudflare bridge") + dim(": keep one with foxhole bridge <its link> (foxhole bridge new gives its code), or sign in (foxhole login)"));
+    process.exit(1);
+  }
+  await hubFirst();
+  const hub = hubAlone();
+  if (!hub.servers.length) {
+    console.error(red("Fox Knocks Hub's list hasn't come yet") + dim(": try again in a minute, or sign in (foxhole login)"));
+    process.exit(1);
+  }
+  console.error(dim("no Mozilla account: Fox Knocks Hub's proxies, through your bridge"));
+  return hub;
+}
+
+/**
+ * Before "Fox Knocks Hub" is picked from (--country hub, or none): where no hub proxies are kept yet (hub.ts: the first
+ * start), hub.json's looked for now, for a network that blocks Firefox VPN's servers; a while, not the mirrors' every
+ * wait: one that comes later is kept for the next start.
+ */
+async function hubFirst(): Promise<void> {
+  if (!hubProxies().length) await Promise.race([refreshHub(), new Promise((r) => setTimeout(r, 8000).unref())]);
 }
 
 /**
@@ -634,6 +666,7 @@ async function selectHere(conn: Connection, country: Awaited<ReturnType<typeof f
  * network, looked at now (servercheck.ts). None answering, that's said, and it ends.
  */
 async function pickCountry(code: string): Promise<Awaited<ReturnType<typeof findCountry>>> {
+  if (codeNow(code).toUpperCase() === HUB_CODE) await hubFirst();
   if (code.toUpperCase() !== FASTEST_CODE) return findCountry(code);
   console.error(dim("finding the quickest location here…"));
   const pick = await here.quickest(await fetchServerList());
@@ -740,10 +773,11 @@ async function cmdProxy() {
     console.error(red(`--port must be a number from 1 to 65535, not ${JSON.stringify(portArg ?? "")}`));
     process.exit(1);
   }
-  const auth = await ensureAuth();
-  const conn = new Connection(auth);
   const code = arg("country");
-  const country = code ? await pickCountry(code) : null;
+  const alone = await hubWithoutAccount(code);
+  const auth = alone ? NO_ACCOUNT : await ensureAuth();
+  const conn = new Connection(auth);
+  const country = alone ?? (code ? await pickCountry(code) : null);
   if (code && !country) {
     console.error(red(`Unknown country code: ${code}`));
     process.exit(1);
@@ -759,7 +793,9 @@ async function cmdProxy() {
   const handle = await startProxy(conn, host, port, (address) => loginFor(settings, address));
   console.log(green(`\nProxy on ${bold(`${host}:${handle.port}`)} (SOCKS5 and HTTP)  →  ${where}`));
   splitNote(settings.split);
-  console.log(dim(`upstream ${server.hostname}${server.at ? ` at ${server.at}` : ""}:${server.port}`));
+  // a hub proxy: where it is, through the bridge if so, and why it's the one: no account, or Firefox VPN's blocked here
+  const why = auth === NO_ACCOUNT ? "no Mozilla account" : "Firefox VPN's servers don't answer here";
+  console.log(dim(`upstream ${server.hostname}${server.at ? ` at ${server.at}` : ""}:${server.port}${server.hub ? ` (the hub's proxy${server.hub.place ? `, ${server.hub.place}` : ""}${server.via ? ", through your bridge" : ""}: ${why})` : ""}`));
   if (host === "0.0.0.0") {
     // listening on all addresses: other devices use this computer's LAN address
     console.log(`Other devices on this network: ${bold(cyan(`${lanIp() ?? "this computer's IP"}:${handle.port}`))}`);
@@ -769,9 +805,9 @@ async function cmdProxy() {
   const here = `${dialHost(host)}:${handle.port}`; // 0.0.0.0 is where it listens, not an address to dial
   console.log(dim(`e.g.  export ALL_PROXY=socks5://${here}`));
   console.log(dim(`  or  export HTTPS_PROXY=http://${here} HTTP_PROXY=http://${here}\n`));
-  // Warm the pass so auth errors surface immediately, not on first request.
+  // Warm the pass so auth errors surface immediately, not on first request. A hub proxy (hub.ts) needs none: its own login.
   try {
-    await conn.currentPass();
+    if (!server.hub) await conn.currentPass();
     console.log(green("Connected. Press Ctrl+C to stop."));
   } catch (err) {
     await handle.close();
@@ -790,9 +826,10 @@ async function cmdTui() {
   const s = loadSettings();
   const host = arg("host") ?? proxyHost(s);
   const port = Number(arg("port") ?? s.port);
-  // No account, and Relay & Bridge set up and on: the TUI opens on it alone, as the window does (Accounts signs in for
-  // Firefox VPN's locations); else the first sign-in offers it too (r), as it needs no account
-  const guest = !process.env[ENV_TOKEN] && !loadAccounts().current && relayEnabled(s) && !!(bridgeInUse() || loadRelay(s));
+  // No account, and Relay & Bridge set up and on, or Fox Knocks Hub last used without one (through the bridge): the TUI
+  // opens on what needs none, as the window does (Accounts signs in for Firefox VPN's locations); else the first sign-in
+  // offers Fox Knocks Hub (h)
+  const guest = !process.env[ENV_TOKEN] && !loadAccounts().current && ((relayEnabled(s) && !!(bridgeInUse() || loadRelay(s))) || (loadLastCountry() === HUB_CODE && !hubNeeds()));
   guestOffer = true;
   const auth = guest ? NO_ACCOUNT : await ensureAuth();
   // "logout": the last account signed out in the TUI's Accounts popup (the next start uses Firefox's sign-in again)
@@ -805,9 +842,10 @@ async function cmdGlobal() {
     console.error(red("Global mode needs Administrator rights.") + ` Open ${bold("Terminal (Admin)")} and run ${bold("foxhole global")} there.`);
     process.exit(1);
   }
-  const conn = new Connection(await ensureAuth());
   const code = arg("country");
-  const country = code ? await pickCountry(code) : null;
+  const alone = await hubWithoutAccount(code);
+  const conn = new Connection(alone ? NO_ACCOUNT : await ensureAuth());
+  const country = alone ?? (code ? await pickCountry(code) : null);
   if (code && !country) {
     console.error(red(`Unknown country code: ${code}`));
     process.exit(1);
@@ -899,7 +937,9 @@ ${bold("Commands:")}
   proxy [--country XX] [--port N] [--host H]
                        Run a local SOCKS5 + HTTP proxy through the VPN
                        (--country fastest: the quickest that answers on this network;
-                        nearest: Firefox's pick, the place Firefox VPN chooses)
+                        hub: Fox Knocks Hub, the place Firefox VPN chooses, or the
+                        hub's proxies where this network blocks Firefox VPN; with no
+                        account, the hub's proxies through your bridge)
   global [--country XX] [--force]
                        Route ALL system traffic through the VPN
                        (${WIN ? "Administrator" : "asks for your password once, for the network helper"})
@@ -966,7 +1006,8 @@ async function main() {
   // the DNS a whole-system session that never stopped left pointing at it: nothing below works without lookups
   if (["tui", "up", "proxy", "global"].includes(cmd) && !(await dnsBack(true))) process.exit(1);
   if (cmd === "status" || cmd === "doctor") await dnsBack();
-  if (["tui", "up", "proxy", "global"].includes(cmd)) void refreshHot(), void refreshNews(); // the network's newest fixes (hot.ts) and Foxhole's news (news.ts): a quick command would wait for them
+  // the network's newest fixes (hot.ts), Foxhole's news (news.ts) and the hub's proxies (hub.ts): a quick command would wait for them
+  if (["tui", "up", "proxy", "global"].includes(cmd)) void refreshHot(), void refreshNews(), void refreshHub();
   switch (cmd) {
     // Long-running commands show the update notice themselves.
     case "tui":

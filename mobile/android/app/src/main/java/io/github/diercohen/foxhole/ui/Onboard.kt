@@ -108,8 +108,8 @@ fun Onboard(s: State, nav: Nav) {
             e.tag == "x-fox" -> ({ FoxHero() })
             e.tag == "div" && e.has("tvpair") -> ({ TvPair(e, s, relay = false, look = BlockLook.OVERLAY) { signInTap(it, nav, tv) } })
             e.tag == "div" && e.has("accounts") -> ({ Accounts(others) })
-            // Relay & Bridge at its foot (Ways.kt): it needs no account (a phone's; a TV has no Relay row)
-            e.tag == "x-ways" -> ({ SignInWays(s, nav, own = said.stage == "offline" && said.blocked != null) })
+            // Fox Knocks Hub at its foot (Ways.kt): it needs no account (a phone's; a TV has no signed-out locations)
+            e.tag == "x-ways" -> ({ SignInWays(s, nav) })
             else -> null
           }
         }

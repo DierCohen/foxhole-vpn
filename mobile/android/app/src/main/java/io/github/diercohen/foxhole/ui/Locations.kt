@@ -104,17 +104,17 @@ fun ColumnScope.Locations(s: State, nav: Nav) {
   val relay = if (screen.tv) null
   else s.countries.firstOrNull { it.code == RELAY }?.let { Spot(it.code, it.name, it.en, it.locked, it.available) }
     ?: if (s.settings.relayOn) Spot(RELAY, w.t("Relay & Bridge"), "Relay", locked = false, available = false, intro = true) else null
-  // signed out (controller.js #guest): Relay & Bridge, and Firefox VPN's locations held back, an invite to sign in for
-  // them; nothing to count, search or sort (style.css .locations.guest)
+  // signed out (controller.js #guest): Fox Knocks Hub and Relay & Bridge, and Firefox VPN's locations held back, an
+  // invite to sign in for them; nothing to count, search or sort (style.css .locations.guest)
   val guest = s.guest != null
   val count = if (guest) 0 else s.countries.count { it.code != RELAY && it.code != FASTEST }
-  // "Fastest here" first, then the relay after "Firefox's pick" (app.js renderList: Firefox VPN's own ways first), then the countries
+  // "Fastest here" first, then the relay after "Fox Knocks Hub" (app.js renderList: Firefox VPN's own ways first), then the countries
   val spots = s.countries.filter { it.code != RELAY }.map { Spot(it.code, it.name, it.en, it.locked, it.available, here = it.here, to = it.to) }
-  val heads = spots.filter { it.code == FASTEST } + (if (relay != null) spots.filter { it.code == NEAREST } + relay else emptyList())
+  val heads = spots.filter { it.code == FASTEST } + (if (relay != null) spots.filter { it.code == HUB } + relay else emptyList())
   val all = heads + spots.filter { it !in heads }
   val focus = LocalFocusManager.current
   val shown = all.filter { q.isEmpty() || it.name.lowercase().contains(q) || it.en.lowercase().contains(q) || it.code.lowercase() == q }
-  // the line goes under the last of "Fastest here", "Firefox's pick" and the relay (when they're at the top) shown, when countries follow
+  // the line goes under the last of "Fastest here", "Fox Knocks Hub" and the relay (when they're at the top) shown, when countries follow
   val lastHead = shown.indexOfLast { it in heads }
   Column(
     Modifier.weight(1f).fillMaxWidth().windowInsetsPadding(WindowInsets.ime)
@@ -163,8 +163,12 @@ fun ColumnScope.Locations(s: State, nav: Nav) {
       }
       when {
         guest -> {
+          // Fox Knocks Hub (the hub's proxies through the user's bridge: controller.js #guestHub; without one, a pick says
+          // it needs one), then Relay & Bridge
+          val hub = spots.firstOrNull { it.code == HUB }
+          if (hub != null) item(key = HUB) { LocRow(hub, s, nav) { connect(hub) } }
           if (relay != null) item(key = RELAY) { LocRow(relay, s, nav) { connect(relay) } }
-          item(key = "invite") { GuestInvite(s, nav, ways = relay == null) }
+          item(key = "invite") { GuestInvite(s, nav) }
         }
         // the relay still goes: it's for when Mozilla can't be reached
         s.listError != null -> {
@@ -305,13 +309,13 @@ private fun LocRow(c: Spot, s: State, nav: Nav, onClick: () -> Unit) {
             when {
               c.intro -> AnnotatedString(w.t("Not set up yet"))
               relay -> AnnotatedString(if (via == "cloudflare") w.t("Your bridge's Worker") else w.t("Your Apps Script"))
-              else -> codeLine(if (c.code == NEAREST) w.t("No fixed country") else c.code, here, blocked, w, p.ink3, p.ink4)
+              else -> codeLine(if (c.code == HUB) w.t("No fixed country") else c.code, here, blocked, w, p.ink3, p.ink4)
             },
             Modifier.weight(1f, fill = false),
             style = baseText().css(11f, color = p.ink3, spacing = if (LocalType.current.rtl || relay) (if (relay && !LocalType.current.rtl) 0.02f else 0f) else 0.08f), maxLines = 1, overflow = TextOverflow.Ellipsis,
           )
           // only through the user's bridge (servercheck.ts `bridge`): its tag, a tap on it says why
-          if (here?.ok == true && here.bridge) BridgeTag()
+          if (here?.ok == true && here.bridge) BridgeTag(hub = here.hub, guest = s.guest != null)
         }
       }
       // Relay & Bridge's way, picked on it (app.js relayRow's .via-pick); a location's badges

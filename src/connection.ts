@@ -7,7 +7,7 @@ import {
   type ProxyPass,
   type Usage,
 } from "./guardian.js";
-import { fetchServerList, pickServer, type Country, type Server } from "./serverlist.js";
+import { codeNow, fetchServerList, pickServer, type Country, type Server } from "./serverlist.js";
 import type { RelayConfig } from "./httprelay.js";
 import { FRONT_AT } from "./relaymode.js";
 import { bridgeHost } from "./bridge.js";
@@ -163,8 +163,9 @@ export class Connection {
   }
 
   /**
-   * Where Firefox VPN is reached while it's off (an update's download, proxy.ts vpnTunnel): the server last picked, else
-   * the catch-all; by its name, looked up anew (an address pinned for global mode was this network's then).
+   * Where Firefox VPN is reached while it's off (an update's download, proxy.ts vpnTunnel): the server last picked (a
+   * hub proxy, where the hub was what answered), else the catch-all; by its name, looked up anew (an address pinned for
+   * global mode was this network's then).
    */
   get anyServer(): Server {
     const { ip: _, ...server } = (!this.#relay && !this.#relayWorker && this.#server) || anycast();
@@ -228,9 +229,9 @@ export class Connection {
   }
 }
 
-/** Convenience: fetch the list and find one country by ISO code. */
+/** Convenience: fetch the list and find one country by ISO code (or HUB, "Fox Knocks Hub": NEAREST too, its code before). */
 export async function findCountry(code: string): Promise<Country | null> {
   const list = await fetchServerList();
-  const upper = code.toUpperCase();
+  const upper = codeNow(code).toUpperCase();
   return list.find((c) => c.code === upper) ?? null;
 }

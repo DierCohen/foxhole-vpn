@@ -766,7 +766,9 @@ private fun heroWords(s: State, ph: Phase, c: Country?, tv: Boolean): Triple<Str
     // signed out, none of its own picked: Relay & Bridge, or the sign-in Connect brings up for Firefox VPN's
     c == null && s.guest != null -> Triple(
       w.t("Not connected"),
-      if (s.country(RELAY) != null) w.t("Pick Relay & Bridge, or sign in for Firefox VPN's locations") else w.t("Sign in to a Mozilla account to connect"),
+      if (s.country(RELAY) != null) w.t("Pick Fox Knocks Hub or Relay & Bridge, or sign in for Firefox VPN's locations")
+      else if (s.country(HUB) != null) w.t("Pick Fox Knocks Hub, or sign in for Firefox VPN's locations")
+      else w.t("Sign in to a Mozilla account to connect"),
       w.t("Connect"),
     )
     else -> Triple(w.t("Not connected"), if (c != null) w.t("{} to connect · {}", tap, where) else w.t("Pick a location to connect"), w.t("Connect"))
@@ -864,7 +866,7 @@ private fun Cards(s: State, c: Country?, nav: Nav, m: HomeSize) {
                 else -> Line(w.t("Tap to change"), small)
               }
             }
-            if (bridged) BridgeTag(12f)
+            if (bridged) BridgeTag(12f, hub = via?.here?.hub == true, guest = s.guest != null)
           }
         },
         Modifier.fillMaxSize(), onClick = { tapped("locations"); nav.open(SheetId.LOCATIONS) }, end = { Chevron() },
@@ -1081,14 +1083,19 @@ private fun Toast(s: State, nav: Nav, modifier: Modifier, toasting: MutableState
 private fun actLabel(a: Act?, s: State, w: Words): String? = when (a?.kind) {
   "relay" -> w.t("Use Relay")
   "setupRelay" -> w.t("Set up Relay")
+  "setupBridge" -> w.t("Set up a bridge")
   "connect" -> s.country(a.code)?.let { if (s.active != null) w.t("Switch to {}", it.name) else w.t("Connect to {}", it.name) }
   else -> null
 }
 
-/** Does what a message's button offers (app.js doAct): connects there, or to the relay, or opens the relay's setup. */
+/**
+ * Does what a message's button offers (app.js doAct): connects there, or to the relay, or opens the relay's setup, or
+ * the bridge's (Fox Knocks Hub signed out: Manage at Cloudflare, as a phone has no setup step by step).
+ */
 private fun doAct(a: Act?, nav: Nav) {
   when (a?.kind) {
     "setupRelay" -> nav.show(DialogId.RELAY_INTRO)
+    "setupBridge" -> goSetUp(nav, "cloudflare")
     "relay" -> Client.fire("connect", RELAY)
     "connect" -> a.code?.let { Client.fire("connect", it) }
   }

@@ -55,10 +55,13 @@ const bridgeWay = (bridge: string): Way => ({
   tunnel: (host, port) => (bridgeCarries(host, port) ? openBridge(bridge, host, port, 15_000) : Promise.reject(new Error(`the bridge doesn't carry to ${host}`))),
 });
 
-/** Firefox VPN opened for this alone while it's off: as it is, then over the bridge (unless its server's reached through it already). */
+/**
+ * Firefox VPN opened for this alone while it's off: as it is, then over the bridge (unless its server's reached through
+ * it already, or it's a hub proxy's, which the bridge's Worker doesn't carry to).
+ */
 function vpnOpened(conn: NonNullable<WayState["conn"]>, bridge: string | null | undefined): Way[] {
   const ways: Way[] = [{ via: "vpn", tunnel: (host, port) => vpnTunnel(conn, { host, port }) }];
-  if (bridge && !conn.anyServer.via) {
+  if (bridge && !conn.anyServer.via && !conn.anyServer.hub) {
     const over = { get anyServer() { return { ...conn.anyServer, via: bridge }; }, currentPass: () => conn.currentPass() };
     ways.push({ via: "vpn", tunnel: (host, port) => vpnTunnel(over, { host, port }) });
   }

@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { findAccount, openBrowser, macApp } from "./dist/profile.js";
-import { fetchServerList, useBridge, withBridge, bridgeInUse, NEAREST_CODE } from "./dist/serverlist.js";
+import { fetchServerList, useBridge, withBridge, withHub, hubAlone, hubNeeds, bridgeInUse, HUB_CODE } from "./dist/serverlist.js";
 import { askBridge, bridgeAccount, bridgeHost, bridgeKey, bridgeWay, bridgeWorker, newBridgeKey, parseBridge, sameAccounts, BRIDGE_DAY, BRIDGE_VERSION, SPENT } from "./dist/bridge.js";
 import { Connection, RELAY_CODE, CONNECT_LIMIT_MS, timeUp, unlessStopped } from "./dist/connection.js";
 import { FirefoxAuth, FxaError, StaticAuth, destroyToken, fetchAvatar } from "./dist/auth.js";
@@ -14,6 +14,7 @@ import { askAgain, askTv, findTvs, parseTvLink, sendToTv, waitForSignIn, TV_PORT
 import { qrSvgPath } from "./dist/qr.js";
 import { SHARE_PORT, serveShare, shareData, shareLink, parseShared, sharedWhat, importPlan } from "./dist/share.js";
 import { newNotice, noticeShown, onHot, refreshHot } from "./dist/hot.js";
+import { onHub, refreshHub } from "./dist/hub.js";
 import { newsLink, newsState, onNews, postImages, postList, postSeen, refreshNews } from "./dist/news.js";
 import { whereHere } from "./dist/where.js";
 import { badgeClicked, badges, badgesSeen } from "./dist/badges.js";
@@ -162,7 +163,8 @@ export class Controller extends EventEmitter {
   #globalDown = false; // whole-system mode's session says the network's down
   #netWatch = null; // the looks at the network (proxy.ts watchReach) while something waits for it
   // { tone: info | ok | warn | error, text, line, id, act }; act, what its button does: { kind: "connect", code, from }
-  // (a location that works here, `from` the one blocked), { kind: "relay" } or { kind: "setupRelay" } (none works here)
+  // (a location that works here, `from` the one blocked), { kind: "relay" } or { kind: "setupRelay" } (none works
+  // here), or { kind: "setupBridge" } (Fox Knocks Hub signed out, with no bridge: #hubNeeds)
   #message = null;
   #viaFastest = false; // connected through "Fastest here": blocked here later, it moves on by itself
   #troubleRun = null; // a look at the server in use, its connections failing (#serverTrouble)
@@ -305,6 +307,13 @@ export class Controller extends EventEmitter {
     void refreshHot(); // the network's newest fixes (hot.ts), before Mozilla's hosts are needed
     onNews(() => this.#changed()); // a post to bring up, and Settings → News
     void refreshNews(); // Foxhole's news (news.ts), as hot.json comes
+    // a newer hub.json (hub.ts): "Fox Knocks Hub"'s last servers are its proxies at once, no wait for Mozilla's list, and looked at
+    onHub(() => {
+      this.#countries = withHub(this.#countries);
+      this.checkServers(true);
+      this.#changed();
+    });
+    void refreshHub(); // the hub's proxies, as hot.json comes
     void this.#caTrusted().then((ok) => ((this.#caOk = ok), this.#changed()));
     const list = this.reloadList(); // needs no login: ready once the sign-in is
     this.#refreshNet();
@@ -325,9 +334,10 @@ export class Controller extends EventEmitter {
         had = has;
       });
     }, 5000).unref();
-    // No account, and Relay & Bridge set up: the window opens on Foxhole itself, the sign-in screen closed (a Location
-    // row of its own invites it), as Relay & Bridge needs none; a phone's too. Not a TV's, which has no Relay row.
-    if (!this.#android?.tv && !this.#accounts.current && this.#relayWay()) this.#signInClosed = true;
+    // No account, and Relay & Bridge set up, or Fox Knocks Hub last used without one (through the bridge): the window
+    // opens on Foxhole itself, the sign-in screen closed (a Location row of its own invites it), as neither needs one; a
+    // phone's too. Not a TV's, which has no Relay row, nor signed-out locations.
+    if (!this.#android?.tv && !this.#accounts.current && (this.#relayWay() || (loadLastCountry() === HUB_CODE && !hubNeeds()))) this.#signInClosed = true;
     const signing = this.#resignIn();
     // A connect at login waits for the sign-in, unless it's to Relay & Bridge, which needs none; with no account to
     // sign in with, nothing comes to wait for (the connect asks for one, or goes through Relay & Bridge)
@@ -462,7 +472,7 @@ export class Controller extends EventEmitter {
     this.#followNet();
     if (!this.#active) return this.#changed();
     log("network: back online");
-    if (!this.#relayOn()) void this.#conn?.currentPass().catch(() => {}); // before the first page needs it
+    if (!this.#relayOn() && !this.#conn?.server?.hub) void this.#conn?.currentPass().catch(() => {}); // before the first page needs it (a hub proxy needs none)
     this.#say("ok", this.#relayOn() ? "back online · connected through your relay again" : `back online · connected to ${label(this.#active)} again`);
     this.#refreshNet();
     this.#refreshUsage();
@@ -1255,7 +1265,18 @@ export class Controller extends EventEmitter {
    * again if the last look is older than 10 minutes (servercheck.ts STALE_MS); `force` (their head's button): at once.
    */
   checkServers(force) {
-    if (!this.#guest()) void this.#servers.look(this.#countries, force === true); // held back: none of a bridge's requests spent on them
+    const at = this.#looked();
+    if (at) void this.#servers.look(at, force === true);
+  }
+
+  /**
+   * What the Locations' look is at: Firefox VPN's locations; signed out, the hub's proxies alone (#guestHub), as Firefox
+   * VPN's are held back (none of a bridge's requests spent on them); null: nothing.
+   */
+  #looked() {
+    if (!this.#guest()) return this.#countries;
+    const hub = this.#guestHub();
+    return hub?.servers.length ? [hub] : null;
   }
 
   /**
@@ -1263,7 +1284,8 @@ export class Controller extends EventEmitter {
    * location looked at again from the start (servercheck.ts again).
    */
   checkServersAgain() {
-    if (!this.#guest()) void this.#servers.again(this.#countries);
+    const at = this.#looked();
+    if (at) void this.#servers.again(at);
   }
 
   /**
@@ -1288,7 +1310,8 @@ export class Controller extends EventEmitter {
       this.#countries = order(await fetchServerList());
       // none picked yet (or one that's gone from the list): "Fastest here", which goes where it works
       if (!this.#rows().some((c) => c.code === this.#selected)) this.#selected = this.#countries.length ? FASTEST_CODE : null;
-      if (!this.#guest()) void this.#servers.look(this.#countries); // which answer here, for the Locations to say (signed in: #signIn)
+      const at = this.#looked();
+      if (at) void this.#servers.look(at); // which answer here, for the Locations to say (signed in: #signIn)
     } catch (err) {
       this.#saysBlocked(err); // with no relay set: the window offers one
       this.#listError = `server list failed: ${err.message}`;
@@ -1438,8 +1461,12 @@ export class Controller extends EventEmitter {
     // Relay asked for (the blocked prompt's "Use Relay") with its switch off and one saved: it's switched on, its row back
     if (code === RELAY_CODE && !this.#relayWay() && !relayEnabled(this.#settings) && (this.#settings.relay || bridgeInUse()) && (await this.setRelayOn(true)) !== true) return;
     // Firefox VPN's locations need the account's token: the sign-in screen comes up, and once signed in, this connect's
-    // made as it was asked. Relay & Bridge needs none. A TV's sign-in screen is up all along: nothing to bring up
-    if ((code ?? this.#selected) !== RELAY_CODE && this.#auth.stage !== "ready") return this.#android?.tv ? undefined : this.#askSignIn(code, how);
+    // made as it was asked. Relay & Bridge needs none, nor Fox Knocks Hub signed out (#guestHub: the hub's proxies
+    // through the user's bridge), once there's a bridge (#hubNeeds says what's missing). A TV's sign-in screen is up all
+    // along: nothing to bring up
+    const to = code ?? this.#selected;
+    if (to === HUB_CODE && this.#guestHub() && hubNeeds()) return this.#hubNeeds();
+    if (to !== RELAY_CODE && !(to === HUB_CODE && this.#guestHub()) && this.#auth.stage !== "ready") return this.#android?.tv ? undefined : this.#askSignIn(code, how);
     const stop = new AbortController();
     const limit = setTimeout(() => stop.abort(timeUp()), this.#connectLimit);
     let over = () => {};
@@ -1517,10 +1544,20 @@ export class Controller extends EventEmitter {
       } else {
         step = "getting a VPN pass from Mozilla";
         const gen = this.#gen;
-        await unlessStopped(signal, this.#conn.currentPass()); // warm the pass; surfaces auth/quota errors now, while the relay (if on) still works
-        // Mozilla gave one: the VPN's turned on for this account, whatever the last look said (turned on in Firefox
-        // since). The window's back to its colors as it connects, where it stayed red, connected too, till the next look
-        if (this.#entitled !== true && gen === this.#gen) this.#setEntitled(true, false);
+        // warm the pass; surfaces auth/quota errors now, while the relay (if on) still works. Mozilla gave one: the VPN's
+        // turned on for this account, whatever the last look said (turned on in Firefox since). The window's back to its
+        // colors as it connects, where it stayed red, connected too, till the next look. None asked for where all of
+        // the location's servers are hub proxies (signed out: #guestHub), which need none
+        const pass = country.servers.some((s) => !s.hub)
+          ? this.#conn.currentPass().then((p) => {
+              if (this.#entitled !== true && gen === this.#gen) this.#setEntitled(true, false);
+              return p;
+            })
+          : null;
+        // a location with hub proxies (hub.ts: "Fox Knocks Hub") waits for it once one of Firefox VPN's servers is
+        // picked: a hub proxy needs none, its own login, where Mozilla may be as blocked as Firefox VPN's servers are
+        if (!country.servers.some((s) => s.hub)) await unlessStopped(signal, pass);
+        else pass?.catch(() => {});
         // the internet through the server picked, before anything moves to it: a pass is no proof (a network that blocks
         // the VPN's servers), and the window would say connected with nothing getting through. Failing, the one in use stays.
         const conn = this.#conn;
@@ -1534,6 +1571,10 @@ export class Controller extends EventEmitter {
               conn.selectServer(
                 country.locked ? country : country.available ? country : null,
                 async (s) => {
+                  if (!s.hub) {
+                    if (!signal.aborted) step = "getting a VPN pass from Mozilla";
+                    await unlessStopped(signal, pass);
+                  } else log(`connect: none of Firefox VPN's servers for ${country.code} answer here: the hub's proxy, ${s.hostname}:${s.port}${s.hub.place ? ` (${s.hub.place})` : ""}`);
                   if (!signal.aborted) step = `checking the internet through ${s.at ?? s.hostname}`;
                   await session?.addServer(s);
                   // what it found, the Locations say too: blocked here, or not
@@ -1573,7 +1614,7 @@ export class Controller extends EventEmitter {
       this.#offline = this.#again = null; // a wait for the internet, made by another way meanwhile (the tray's)
       this.#followNet();
       log(`connect: connected in ${took()}`);
-      this.#say("ok", relay ? "connected through your relay" : "connected");
+      this.#say("ok", relay ? "connected through your relay" : this.#conn.server?.hub ? "connected through the hub's proxy" : "connected");
       void refreshBlocker(); // a list that didn't come directly comes through the VPN now
       if (relay) void this.#askTrust();
       else this.#refreshUsage();
@@ -1607,8 +1648,10 @@ export class Controller extends EventEmitter {
           const blocked = this.#saysBlocked(err);
           // fetch's own message is just "fetch failed"; the network reason is in its cause
           const cause = err.cause;
-          // its server blocked here: the toast's button goes to the quickest location that answers, else to the relay
-          const here = err instanceof VpnCheckError && !err.answered;
+          // its server blocked here: the toast's button goes to the quickest location that answers, else to the relay. Not
+          // for one of hub proxies alone (signed out: #guestHub), which none of Firefox VPN's stands in for: its own words
+          const hubOnly = !!country?.servers?.length && country.servers.every((x) => x.hub);
+          const here = err instanceof VpnCheckError && !err.answered && !hubOnly;
           const on = this.#active && this.#active !== RELAY_ROW ? this.#active : null; // a server that answers here, in use
           const works = here ? this.#servers.best(this.#countries, country, on) : null; // not the one it's on already
           const hint = !works && this.#rows().includes(RELAY_ROW) ? " · or pick Relay in Locations" : "";
@@ -1679,6 +1722,18 @@ export class Controller extends EventEmitter {
    * through: the look's knock at Cloudflare's and Microsoft's own sites isn't let through, a Worker or Google's script
    * is). The sign-in screen's closed, a wait for the internet ended, and it's connected without that look first.
    */
+  /**
+   * Fox Knocks Hub without an account (the sign-in screen's, as connectRelay): through the hub's proxies alone
+   * (#guestHub), the sign-in screen closed.
+   */
+  connectHub() {
+    if (this.#busy || this.#connectRun || !this.#guestHub()) return;
+    this.#signInClosed = true;
+    if (hubNeeds()) return this.#hubNeeds();
+    log("connect: Fox Knocks Hub without an account: the hub's proxies");
+    return this.#android ? this.#android.connectTo(HUB_CODE) : this.pick(HUB_CODE);
+  }
+
   connectRelay() {
     if (this.#busy || this.#connectRun) return;
     if (this.#auth.stage !== "ready") this.#signInClosed = true;
@@ -2779,7 +2834,30 @@ export class Controller extends EventEmitter {
    * mode's certificate (Android's own store, which apps leave out), so there the relay only reaches Mozilla.
    */
   #rows() {
-    return [...this.#heads(), ...this.#relayRow(), ...this.#countries];
+    const hub = this.#guestHub(); // signed out: Fox Knocks Hub is the hub's proxies alone
+    return [...this.#heads(), ...this.#relayRow(), ...(hub ? [hub] : []), ...this.#countries.filter((c) => !hub || c.code !== HUB_CODE)];
+  }
+
+  /**
+   * Fox Knocks Hub signed out (#guest): the hub's proxies through the user's bridge alone (serverlist.ts hubAlone), as
+   * Firefox VPN's servers need a pass; its row's there with no bridge too, and a connect says what it needs (#hubNeeds).
+   * Null signed in. Not on a TV (no signed-out locations).
+   */
+  #guestHub() {
+    return this.#guest() ? hubAlone() : null;
+  }
+
+  /**
+   * A connect to Fox Knocks Hub signed out, with what it needs missing (serverlist.ts hubNeeds): said, and how to get it.
+   * Without an account, the hub's proxies go through the user's own Cloudflare bridge: its setup; or the hub's list,
+   * which hasn't come (through the bridge too, where GitHub's blocked): asked for again.
+   */
+  #hubNeeds() {
+    const need = hubNeeds();
+    log(`connect: Fox Knocks Hub without an account needs ${need === "bridge" ? "a bridge" : "the hub's list"}`);
+    if (need === "bridge") return this.#say("warn", "Without a Mozilla account, Fox Knocks Hub goes through your own Cloudflare bridge", { kind: "setupBridge" });
+    void refreshHub();
+    this.#say("warn", "Fox Knocks Hub's list hasn't come yet: try again in a minute, or sign in");
   }
 
   /** The row before the countries: "Fastest here", once there are countries. */
@@ -2795,15 +2873,15 @@ export class Controller extends EventEmitter {
   /**
    * The Locations as shown (the window's, the phone's, the tray's): "Fastest here", then the countries in Settings'
    * sort (servercheck.ts sortLocations), by their names in the app's language (fa.js and ru.js foxholeCountry). Relay,
-   * where it's on, after "Fastest here" and "Firefox's pick": Firefox VPN's own ways first.
+   * where it's on, after "Fastest here" and "Fox Knocks Hub": Firefox VPN's own ways first.
    */
   #shownRows() {
-    if (this.#guest()) return this.#relayRow(); // signed out: Relay & Bridge alone (the window invites the sign-in)
+    if (this.#guest()) return [this.#guestHub(), ...this.#relayRow()]; // signed out: Fox Knocks Hub (through the bridge) and Relay & Bridge (the window invites the sign-in)
     const lang = this.#settings.lang ?? "en";
     const name = (c) => globalThis.foxholeCountry?.(lang, c.code) ?? label(c);
     const sorted = sortLocations(this.#countries, this.#settings.sort ?? "speed", (c) => this.#servers.of(c), name, lang);
     if (!this.#relayRow().length) return [...this.#heads(), ...sorted];
-    return [...this.#heads(), ...sorted.filter((c) => c.code === NEAREST_CODE), RELAY_ROW, ...sorted.filter((c) => c.code !== NEAREST_CODE)];
+    return [...this.#heads(), ...sorted.filter((c) => c.code === HUB_CODE), RELAY_ROW, ...sorted.filter((c) => c.code !== HUB_CODE)];
   }
 
   /** Where "Fastest here" goes: the one it's connected to, else the quickest that answers here now (null: none heard yet). */

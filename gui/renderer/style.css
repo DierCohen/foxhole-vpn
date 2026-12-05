@@ -611,13 +611,15 @@ input:focus { background: rgba(0, 0, 0, 0.34); box-shadow: inset 0 0 0 1px color
 /* "Fastest here": the bolt, in the Fastest sort's colors (#loc-sort's thumb) */
 .flag.fastest { color: #08100d; background: linear-gradient(135deg, var(--mint), var(--sky)); }
 .flag.fastest .i { width: 19px; height: 19px; stroke-width: 2.1; fill: currentColor; fill-opacity: 0.18; }
-/* "Firefox's pick": no country's flag but Firefox's logo (flags/nearest.svg), with room around it on the logo's own dark
+/* "Fox Knocks Hub": no country's flag but Firefox's logo (flags/hub.svg), with room around it on the logo's own dark
    purple (its square, cut round here, nearly touches its edge); as it is: not zoomed in as a flag is, nor on hover, nor
    its colors pushed */
-.flag.nearest { padding: 12%; background: #321a69; }
-.flag.nearest img, .row:hover .flag.nearest img { border-radius: 50%; transform: none; filter: none; }
+.flag.hub { padding: 12%; background: #321a69; }
+/* in a wide box (the sign-in screen's card), where 12% of its width would leave the logo no room: a row's own 4px */
+.signin-ways .flag.hub { padding: 4px; }
+.flag.hub img, .row:hover .flag.hub img { border-radius: 50%; transform: none; filter: none; }
 /* and no glass bead's shine over it, nor the shine sweeping across it while it's connected (.flag:has(img)'s ::after, ::before) */
-.flag.nearest::after, .flag.nearest::before { content: none; }
+.flag.hub::after, .flag.hub::before { content: none; }
 .flag.code { font-size: 12px; font-weight: 800; letter-spacing: 0.04em; color: var(--ink-2); background: linear-gradient(135deg, #2e2545, #171222); }
 .row .nm { font-size: 14px; font-weight: 640; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row .cd { margin-top: 1px; font-size: 11px; letter-spacing: 0.08em; color: var(--ink-3); }
@@ -1431,30 +1433,19 @@ kbd { font-family: var(--mono); font-size: 12px; padding: 1px 6px; border-radius
 
 /* the sign-in screen's close: Foxhole's window behind it (app.js renderOnboard) */
 .onboard-close { position: absolute; top: 16px; inset-inline-end: 16px; z-index: 1; }
-/* Relay & Bridge, in Relay's purple into Cloudflare's orange as its Locations row: the sign-in screen's foot, the offline
-   dialog's, Manage's while signed out, the Locations' invite */
-.signin-ways, .offline-ways, .ways-guest, .loc-invite.way {
+/* the sign-in screen's foot (Fox Knocks Hub without an account, through the bridge), in Relay's purple into Cloudflare's
+   orange as the bridge's Locations row */
+.signin-ways {
   background: linear-gradient(135deg, rgba(155, 77, 255, 0.16), rgba(155, 77, 255, 0.06) 45%, rgba(243, 128, 32, 0.16));
   box-shadow: inset 0 0 0 1px rgba(224, 168, 255, 0.2); }
-:is(.signin-ways, .offline-ways, .ways-guest, .loc-invite.way) .btn.primary { background: linear-gradient(135deg, #9b4dff, #f38020); }
-:is(.signin-ways, .offline-ways, .ways-guest, .loc-invite.way) .btn.primary:hover { box-shadow: 0 14px 38px -10px #b76bff, inset 0 1px 0 rgba(255, 255, 255, 0.35); }
+.signin-ways .btn.primary { background: linear-gradient(135deg, #9b4dff, #f38020); }
+.signin-ways .btn.primary:hover { box-shadow: 0 14px 38px -10px #b76bff, inset 0 1px 0 rgba(255, 255, 255, 0.35); }
 .signin-ways { width: 100%; display: flex; align-items: center; gap: 14px; margin-top: 8px; padding: 14px 16px; border-radius: 18px; text-align: start; }
 .signin-ways .words { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .signin-ways b { font-size: 14.5px; font-weight: 700; }
 .signin-ways .words span { font-size: 12.5px; color: var(--ink-3); line-height: 1.45; }
 @media (max-width: 520px) { .signin-ways { flex-wrap: wrap; } .signin-ways .btn { width: 100%; } }
-/* the offline dialog's: its flag and words, its button under them */
-.offline-ways { display: grid; grid-template-columns: 36px minmax(0, 1fr); align-items: center; gap: 10px 12px; padding: 12px 14px; border-radius: 16px; text-align: start; }
-.offline-ways[hidden], .ways-guest[hidden] { display: none; }
-.modal .offline-ways p { font-size: 12.5px; line-height: 1.45; }
-.offline-ways .btn { grid-column: 1 / -1; }
-/* Manage's, at its top */
-.ways-guest { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 16px; }
-.ways-guest > .i { width: 22px; height: 22px; flex: none; color: #e6c2ff; }
-.ways-guest > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.ways-guest b { font-size: 13.5px; font-weight: 700; }
-.ways-guest span { font-size: 12.5px; line-height: 1.45; color: var(--ink-3); }
-/* the Locations, signed out: Relay & Bridge, then an invite to sign in for Firefox VPN's, a few of their flags on it;
+/* the Locations, signed out: Fox Knocks Hub, then an invite to sign in for Firefox VPN's, a few of their flags on it;
    nothing to search or sort, and the paid locations' tip isn't for now */
 .locations.guest :is(.search, #loc-sort, .tip) { display: none; }
 .loc-invite { display: flex; flex-direction: column; align-items: center; gap: 6px; margin: 8px 4px 10px; padding: 20px 18px 18px; border-radius: 18px; text-align: center;
@@ -1463,17 +1454,15 @@ kbd { font-family: var(--mono); font-size: 12px; padding: 1px 6px; border-radius
 .loc-invite p { max-width: 300px; font-size: 12.5px; line-height: 1.5; color: var(--ink-3); }
 .loc-invite p b { font-size: inherit; font-weight: 650; color: var(--ink-2); }
 .loc-invite .btn { margin-top: 8px; }
-.loc-invite.way .flag { margin-bottom: 4px; }
-/* Relay & Bridge offered alone, without Firefox VPN (app.js sosTag): for emergencies, in amber, after its name; the offline
-   dialog's over its words, the blocked note's over its button, the toast's before its button */
+/* Relay & Bridge offered alone, without Firefox VPN (app.js sosTag): for emergencies, in amber, after its name; the blocked
+   note's over its button, the toast's before its button */
 .sos { display: inline-block; vertical-align: middle; margin-inline-start: 8px; padding: 3px 7px; border-radius: 999px; font-size: 9.5px; font-weight: 800;
   line-height: 1.3; letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; cursor: help;
   color: #ffd27a; background: rgba(255, 194, 71, 0.12); box-shadow: inset 0 0 0 1px rgba(255, 194, 71, 0.34); }
 [dir="rtl"] .sos { font-size: 11px; }
 .sos[hidden] { display: none; }
-.offline-ways .words { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; }
 .loc-note .sos-go { flex: none; display: flex; flex-direction: column; align-items: center; gap: 6px; }
-:is(.offline-ways, .loc-note) .sos { margin-inline-start: 0; }
+.loc-note .sos { margin-inline-start: 0; }
 .toast-acts { flex: none; display: flex; align-items: center; gap: 8px; margin-inline-start: auto; }
 .toast-acts[hidden] { display: none; }
 .toast-acts .sos { margin-inline-start: 0; }

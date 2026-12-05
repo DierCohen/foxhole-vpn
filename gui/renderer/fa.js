@@ -120,7 +120,7 @@ globalThis.FA = {
   "{} min ago": "{} دقیقه پیش",
   "{} h ago": "{} ساعت پیش",
   "{} is blocked on this network": "{} در این شبکه مسدود است",
-  "<div class=\"loc-note\"><div><b>Firefox VPN is blocked on this network</b>None of its locations answer here. Relay goes through your own Cloudflare Worker or Google script instead.</div><button class=\"btn\" data-go=\"{}\">{}</button></div>": "<div class=\"loc-note\"><div><b>Firefox VPN در این شبکه مسدود است</b>هیچ کدام از مکانهایش اینجا پاسخ نمی دهند. رله به جای آن از Worker خودتان در Cloudflare یا اسکریپت Google شما می رود.</div><button class=\"btn\" data-go=\"{}\">{}</button></div>",
+  "<div class=\"loc-note\"><div><b>Firefox VPN is blocked on this network</b>None of its locations answer here. Relay goes through your own Cloudflare Worker or Google script instead.</div><span class=\"sos-go\">{}<button class=\"btn\" data-go=\"{}\">{}</button></span></div>": "<div class=\"loc-note\"><div><b>Firefox VPN در این شبکه مسدود است</b>هیچ کدام از مکانهایش اینجا پاسخ نمی دهند. رله به جای آن از Worker خودتان در Cloudflare یا اسکریپت Google شما می رود.</div><span class=\"sos-go\">{}<button class=\"btn\" data-go=\"{}\">{}</button></span></div>",
   "Use Relay": "استفاده از رله",
   "Set up Relay": "راه اندازی رله",
   "Set up Relay…": "راه اندازی رله…",
@@ -1359,7 +1359,9 @@ globalThis.FA = {
   "No Mozilla account needed": "حساب Mozilla لازم نیست",
   "You're connected through Relay & Bridge.": "از راه رله و پل وصل هستید.",
   "Relay & Bridge is a location of its own: connect through it now, and sign in later for Firefox VPN's.": "رله و پل خودش یک مکان است: همین حالا از راه آن وصل شوید، و بعداً برای مکان های Firefox VPN وارد شوید.",
-  "Relay & Bridge is a location of its own: set up either way below, then connect through it.": "رله و پل خودش یک مکان است: یکی از دو راه زیر را راه بیندازید، بعد از راه آن وصل شوید."
+  "Relay & Bridge is a location of its own: set up either way below, then connect through it.": "رله و پل خودش یک مکان است: یکی از دو راه زیر را راه بیندازید، بعد از راه آن وصل شوید.",
+  "Emergency use only": "فقط برای مواقع اضطراری",
+  "For when Firefox VPN can't be used: on its own, Relay & Bridge is slower, your Worker or script sees more of what you browse, and heavy use puts your Cloudflare or Google account at risk.": "برای وقتی که Firefox VPN کار نمی کند: رله و پل به تنهایی کندتر است، Worker یا اسکریپتتان چیزهای بیشتری از وبگردی شما را می بیند، و استفادهٔ زیاد حساب Cloudflare یا Google شما را به خطر می اندازد."
 };
 
 // The locations by code, as Intl.DisplayNames has them in Persian: for the tray and the phone's core (nodejs-mobile has

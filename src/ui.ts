@@ -20,6 +20,8 @@ export const unlit = wrap("48;5;237;38;5;245"); // gray on dark gray: one that's
 // relay mode's colors, where Firefox VPN's are green
 export const purple = wrap("38;5;141");
 export const litPurple = wrap("1;7;38;5;141");
+/** Relay offered on its own, without Firefox VPN: for emergencies (the window's .sos tag), amber on brown; bracketed without color. */
+export const sosTag = (): string => (useColor ? "\x1b[1;38;5;222;48;5;94m EMERGENCY USE ONLY \x1b[0m" : "[emergency use only]");
 
 /** --verbose: also print per-connection proxy failures and tun2socks logs. */
 export const verbose = process.argv.includes("--verbose");

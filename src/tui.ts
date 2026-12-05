@@ -34,7 +34,7 @@ import { hot, onHot } from "./hot.js";
 import { TERMINAL, onNews, postList, postSeen, postUp, type PostView } from "./news.js";
 import { checkUpdate, canUpdate, canDownload, downloadUpdate, runUpdate, restart, versionLines, latestVersion, fetchNotes, updateHint, UPDATE_COMMAND, VERSION, type Notes, type Block, type Span } from "./update.js";
 import { updateWays, wayName, triedText, type Way } from "./ways.js";
-import { bold, dim, under, italic, strike, green, red, yellow, cyan, lit, purple, litPurple, flag, EMOJI, emoji, countryName, gb, shortDate, vw, fit, box, grid, centerIn, draw, overlay, repoLink, channelLink, REPO_URL, linkAt, linked, openUrl, copyText } from "./ui.js";
+import { bold, dim, under, italic, strike, green, red, yellow, cyan, lit, purple, litPurple, sosTag, flag, EMOJI, emoji, countryName, gb, shortDate, vw, fit, box, grid, centerIn, draw, overlay, repoLink, channelLink, REPO_URL, linkAt, linked, openUrl, copyText } from "./ui.js";
 import { fox, FOX_W, FOX_H, type Mood } from "./fox.js";
 import { loadRelay, relayEnabled, type RelayConfig } from "./httprelay.js";
 import { newAuthKey } from "./relaysetup.js";
@@ -3613,7 +3613,7 @@ export class Tui {
 
   /** After a failure Firefox VPN can't get past: where a relay is set up, how to browse through it instead. */
   #relayHint(): string {
-    return this.#countries.includes(RELAY_ROW) && !this.#relayOn() ? dim(" · R: browse through your relay") : "";
+    return this.#countries.includes(RELAY_ROW) && !this.#relayOn() ? `${dim(" · R: browse through your relay")} ${sosTag()}` : ""; // on its own: for emergencies
   }
 
   /** The status line, and what n does while it's on screen (Offer): the window's toast and its button. */
@@ -3657,8 +3657,9 @@ export class Tui {
   #offerLine(): string | null {
     const o = this.#offer;
     if (!o || o.for !== this.#message || this.#busy) return null;
-    if (o.kind === "relay") return purple("browse through your relay");
-    if (o.kind === "setupRelay") return purple("set up Relay, through Google");
+    // Relay on its own, without Firefox VPN: for emergencies (the window's tag on its button)
+    if (o.kind === "relay") return `${purple("browse through your relay")} ${sosTag()}`;
+    if (o.kind === "setupRelay") return `${purple("set up Relay, through Google")} ${sosTag()}`;
     const to = this.#list.find((c) => c.code === o.code);
     return to ? cyan(`${this.#active ? "switch" : "connect"} to ${flagged(to.code, countryName(to.code, to.name))}`) : null;
   }

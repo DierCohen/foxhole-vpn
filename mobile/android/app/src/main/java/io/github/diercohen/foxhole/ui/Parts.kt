@@ -285,10 +285,10 @@ fun Chip(label: String, start: Dp, end: Dp, onClick: () -> Unit, content: @Compo
 }
 
 /**
- * A badge (style.css .tier): free, on, the relay's, off, a card's New or Updated (Home.kt CardBadge); and a location's paid (struck through)
- * and no servers (plain words), neither on a ground.
+ * A badge (style.css .tier): free, on, the relay's, off, a card's New or Updated (Home.kt CardBadge), Relay offered on its own,
+ * for emergencies (style.css .sos); and a location's paid (struck through) and no servers (plain words), neither on a ground.
  */
-enum class TierKind { FREE, ON, RELAY, OFF, NEW, PAID, NONE }
+enum class TierKind { FREE, ON, RELAY, OFF, NEW, SOS, PAID, NONE }
 
 @Composable
 fun Tier(text: String, kind: TierKind, modifier: Modifier = Modifier) {
@@ -299,6 +299,7 @@ fun Tier(text: String, kind: TierKind, modifier: Modifier = Modifier) {
     TierKind.RELAY -> Triple(RelayColors.text, Color(0x1FB76BFF), Color(0x4DB76BFF))
     TierKind.OFF -> Triple(p.ink3, Color.White.copy(alpha = 0.05f), p.line2)
     TierKind.NEW -> Triple(Color(0xFFFFB27A), Color(0xFF2A1810), Color(0x52FF7A1A))
+    TierKind.SOS -> Triple(Color(0xFFFFD27A), Color(0x1FFFC247), Color(0x57FFC247))
     TierKind.PAID, TierKind.NONE -> Triple(p.ink3, Color.Transparent, Color.Transparent)
   }
   val shape = RoundedCornerShape(999.dp)
@@ -313,11 +314,14 @@ fun Tier(text: String, kind: TierKind, modifier: Modifier = Modifier) {
     )
     return
   }
-  val small = kind == TierKind.NEW
+  val small = kind == TierKind.NEW || kind == TierKind.SOS
+  // Persian's letters at 9 are hard to read: the emergency tag a size up there (style.css [dir="rtl"] .sos)
+  val size = if (kind == TierKind.SOS && rtl) 10.5f else if (small) 9f else 10f
   CssText(
-    if (LocalType.current.rtl) text else text.uppercase(),
+    if (rtl) text else text.uppercase(),
     modifier.background(bg, shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, edge).padding(horizontal = if (small) 7.dp else 8.dp, vertical = if (small) 3.dp else 4.dp),
-    style = baseText().css(if (small) 9f else 10f, 800, ink, spacing = if (LocalType.current.rtl) 0f else 0.1f),
+    style = baseText().css(size, 800, ink, spacing = if (rtl) 0f else if (kind == TierKind.SOS) 0.08f else 0.1f),
+    maxLines = 1, softWrap = false,
   )
 }
 

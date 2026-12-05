@@ -488,7 +488,7 @@ body:not([data-phase="busy"]) .ring { display: none; }
 
 /* ── Toast ────────────────────────────────────────────────────────────────────────────────── */
 
-/* its button (.toast-go) beside the text when all of it fits on a line next to it, else under it at the end (Home.kt Toast) */
+/* its button (.toast-go, with its tag when it offers Relay: .toast-acts) beside the text when all of it fits on a line next to it, else under it at the end (Home.kt Toast) */
 .toast { --tone: var(--sky); position: absolute; top: 18px; left: 50%; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; row-gap: 8px;
   width: max-content; max-width: calc(100% - 48px); padding: 9px 16px 9px 13px; border-radius: 16px; font-size: 13px; font-weight: 550;
   background: rgba(16, 12, 26, 0.75); -webkit-backdrop-filter: blur(20px) saturate(140%); backdrop-filter: blur(20px) saturate(140%);
@@ -1446,6 +1446,19 @@ kbd { font-family: var(--mono); font-size: 12px; padding: 1px 6px; border-radius
 .loc-invite p b { font-size: inherit; font-weight: 650; color: var(--ink-2); }
 .loc-invite .btn { margin-top: 8px; }
 .loc-invite.way .flag { margin-bottom: 4px; }
+/* Relay & Bridge offered alone, without Firefox VPN (app.js sosTag): for emergencies, in amber, after its name; the offline
+   dialog's over its words, the blocked note's over its button, the toast's before its button */
+.sos { display: inline-block; vertical-align: middle; margin-inline-start: 8px; padding: 3px 7px; border-radius: 999px; font-size: 9.5px; font-weight: 800;
+  line-height: 1.3; letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; cursor: help;
+  color: #ffd27a; background: rgba(255, 194, 71, 0.12); box-shadow: inset 0 0 0 1px rgba(255, 194, 71, 0.34); }
+[dir="rtl"] .sos { font-size: 11px; }
+.sos[hidden] { display: none; }
+.offline-ways .words { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; }
+.loc-note .sos-go { flex: none; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+:is(.offline-ways, .loc-note) .sos { margin-inline-start: 0; }
+.toast-acts { flex: none; display: flex; align-items: center; gap: 8px; margin-inline-start: auto; }
+.toast-acts[hidden] { display: none; }
+.toast-acts .sos { margin-inline-start: 0; }
 .flag-stack { display: flex; align-items: center; margin-bottom: 8px; }
 .flag-stack > * { width: 34px; height: 34px; flex: none; border-radius: 50%; object-fit: cover; box-shadow: 0 0 0 2.5px #1a1424, 0 6px 14px -6px rgba(0, 0, 0, 0.9); }
 .flag-stack > * + * { margin-inline-start: -10px; }

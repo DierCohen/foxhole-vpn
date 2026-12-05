@@ -695,6 +695,13 @@ function renderList() {
 const INVITE_FLAGS = ["US", "DE", "GB", "JP", "NL"]; // a few of Firefox VPN's locations, on the invite to sign in for them
 
 /**
+ * Relay & Bridge offered alone, without Firefox VPN (the sign-in screen, the Locations' invite and blocked note, Manage
+ * signed out; index.html's offline dialog and toast have their own): a tag that it's for emergencies, why on hover.
+ */
+const sosTag = () =>
+  `<small class="sos" title="${esc(t`For when Firefox VPN can't be used: on its own, Relay & Bridge is slower, your Worker or script sees more of what you browse, and heavy use puts your Cloudflare or Google account at risk.`)}">${t`Emergency use only`}</small>`;
+
+/**
  * Signed out (controller.js #guest): in place of Firefox VPN's locations, held back, an invite to sign in for them, as
  * the sign-in stands (its button brings the sign-in screen up); and `ways`, with no Relay & Bridge row, Relay & Bridge's
  * own: its setup, or its switch, where one's kept but it's off.
@@ -711,7 +718,7 @@ function guestInvite(ways) {
   const kept = waysKept();
   return `<div class="loc-invite"><div class="flag-stack" aria-hidden="true">${INVITE_FLAGS.map((c) => `<img src="${flagSrc(c)}" alt="">`).join("")}${more}</div>
       <b>${title}</b><p>${line}</p><button class="btn primary" type="button" data-signin-show>${icon("user")}${go}</button></div>`
-    + (!ways ? "" : `<div class="loc-invite way"><span class="flag relay">${icon("relay")}</span><b>${t`Relay & Bridge`}</b>
+    + (!ways ? "" : `<div class="loc-invite way"><span class="flag relay">${icon("relay")}</span><b>${t`Relay & Bridge`}${sosTag()}</b>
       <p>${kept ? t`Kept, and switched off. Turn it on to browse without an account.` : t`Or browse without an account, through your own Worker on Cloudflare or script on Google. Free, on your own account.`}</p>
       ${kept ? `<button class="btn" type="button" data-act="setRelayOn" data-arg="1">${t`Turn it on`}</button>` : `<button class="btn" type="button" data-signin-ways="setup">${t`Set up`}</button>`}</div>`);
 }
@@ -724,7 +731,7 @@ function noneNote() {
   const sv = S.servers;
   if (!sv?.looked || sv.checking || sv.ok || !sv.of || S.tv) return "";
   const set = !!S.settings?.relay || !!S.settings?.bridge;
-  return t`<div class="loc-note"><div><b>Firefox VPN is blocked on this network</b>None of its locations answer here. Relay goes through your own Cloudflare Worker or Google script instead.</div><button class="btn" data-go="${set ? "relay" : "setupRelay"}">${set ? t`Use Relay` : t`Set up Relay`}</button></div>`;
+  return t`<div class="loc-note"><div><b>Firefox VPN is blocked on this network</b>None of its locations answer here. Relay goes through your own Cloudflare Worker or Google script instead.</div><span class="sos-go">${sosTag()}<button class="btn" data-go="${set ? "relay" : "setupRelay"}">${set ? t`Use Relay` : t`Set up Relay`}</button></span></div>`;
 }
 
 /** How long ago a look ended (`at`, ms since 1970), in words: nothing under a minute. */
@@ -1096,9 +1103,10 @@ function renderToast(ph) {
     // what it offers (controller.js #message's act): where it works, or the relay
     const go = $("#toast-go");
     const said = actLabel(m.act);
-    go.hidden = !said;
+    $("#toast-acts").hidden = !said;
     go.textContent = said ?? "";
     go.classList.toggle("relay", m.act?.kind === "relay" || m.act?.kind === "setupRelay");
+    $("#toast-sos").hidden = !go.classList.contains("relay"); // Relay instead of Firefox VPN: for emergencies (sosTag)
     replay(el, "on");
     if (m.tone === "ok" || m.tone === "info") toastTimer = setTimeout(() => el.classList.remove("on"), 6000);
   });
@@ -1751,7 +1759,7 @@ function signInWays(a, own) {
   const btn = on ? `<button class="btn" type="button" data-signin-ways="close">${t`Keep using it`}</button>`
     : kept ? `<button class="btn primary" type="button" data-signin-ways="connect"${S.busy ? " disabled" : ""}>${icon("power")}${t`Connect`}</button>`
     : `<button class="btn" type="button" data-signin-ways="setup">${t`Set up`}</button>`;
-  return `<div class="signin-ways"><span class="flag relay">${icon("relay")}</span><div class="words"><b>${t`Relay & Bridge`}</b><span>${line}</span></div>${btn}</div>`
+  return `<div class="signin-ways"><span class="flag relay">${icon("relay")}</span><div class="words"><b>${t`Relay & Bridge`}${sosTag()}</b><span>${line}</span></div>${btn}</div>`
     + (kept && !on ? `<p class="fine"><span class="link" data-signin-ways="setup">${t`Manage Relay & Bridge`}</span></p>` : "");
 }
 
@@ -3160,7 +3168,7 @@ function renderWays() {
   guest.hidden = !S.guest;
   if (S.guest) {
     const on = S.active === RELAY, kept = waysKept();
-    setHtml(guest, `${icon("user")}<div><b>${t`No Mozilla account needed`}</b><span>${on ? t`You're connected through Relay & Bridge.`
+    setHtml(guest, `${icon("user")}<div><b>${t`No Mozilla account needed`}${sosTag()}</b><span>${on ? t`You're connected through Relay & Bridge.`
       : kept ? t`Relay & Bridge is a location of its own: connect through it now, and sign in later for Firefox VPN's.`
       : t`Relay & Bridge is a location of its own: set up either way below, then connect through it.`}</span></div>`
       + (kept && !on ? `<button class="btn primary" type="button" data-signin-ways="connect"${S.busy ? " disabled" : ""}>${icon("power")}${t`Connect`}</button>` : ""));

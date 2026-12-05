@@ -119,7 +119,7 @@ globalThis.RU = {
   "{} min ago": "{} мин назад",
   "{} h ago": "{} ч назад",
   "{} is blocked on this network": "{}: заблокировано в этой сети",
-  "<div class=\"loc-note\"><div><b>Firefox VPN is blocked on this network</b>None of its locations answer here. Relay goes through your own Cloudflare Worker or Google script instead.</div><button class=\"btn\" data-go=\"{}\">{}</button></div>": "<div class=\"loc-note\"><div><b>Firefox VPN заблокирован в этой сети</b>Ни одна из его локаций здесь не отвечает. Ретранслятор идёт через ваш собственный Worker в Cloudflare или скрипт Google.</div><button class=\"btn\" data-go=\"{}\">{}</button></div>",
+  "<div class=\"loc-note\"><div><b>Firefox VPN is blocked on this network</b>None of its locations answer here. Relay goes through your own Cloudflare Worker or Google script instead.</div><span class=\"sos-go\">{}<button class=\"btn\" data-go=\"{}\">{}</button></span></div>": "<div class=\"loc-note\"><div><b>Firefox VPN заблокирован в этой сети</b>Ни одна из его локаций здесь не отвечает. Ретранслятор идёт через ваш собственный Worker в Cloudflare или скрипт Google.</div><span class=\"sos-go\">{}<button class=\"btn\" data-go=\"{}\">{}</button></span></div>",
   "Use Relay": "Через ретранслятор",
   "Set up Relay": "Настроить ретранслятор",
   "Set up Relay…": "Настроить ретранслятор…",
@@ -1358,7 +1358,9 @@ globalThis.RU = {
   "No Mozilla account needed": "Аккаунт Mozilla не нужен",
   "You're connected through Relay & Bridge.": "Вы подключены через ретранслятор и мост.",
   "Relay & Bridge is a location of its own: connect through it now, and sign in later for Firefox VPN's.": "Ретранслятор и мост — отдельная локация: подключитесь через него сейчас, а ради локаций Firefox VPN войдите позже.",
-  "Relay & Bridge is a location of its own: set up either way below, then connect through it.": "Ретранслятор и мост — отдельная локация: настройте любой из двух способов ниже, затем подключитесь через него."
+  "Relay & Bridge is a location of its own: set up either way below, then connect through it.": "Ретранслятор и мост — отдельная локация: настройте любой из двух способов ниже, затем подключитесь через него.",
+  "Emergency use only": "Только на крайний случай",
+  "For when Firefox VPN can't be used: on its own, Relay & Bridge is slower, your Worker or script sees more of what you browse, and heavy use puts your Cloudflare or Google account at risk.": "Для случаев, когда Firefox VPN недоступен: ретранслятор и мост сами по себе медленнее, ваш Worker или скрипт видит больше того, что вы открываете, а частое использование ставит под угрозу ваш аккаунт Cloudflare или Google."
 };
 
 // The locations by code, as the tray and the phone's core have them (nodejs-mobile has no ICU), and first in the window

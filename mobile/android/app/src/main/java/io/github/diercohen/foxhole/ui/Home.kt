@@ -940,19 +940,23 @@ private fun Toast(s: State, nav: Nav, modifier: Modifier, toasting: MutableState
       if (said != null) {
         val relay = msg.act?.kind == "relay" || msg.act?.kind == "setupRelay"
         val pill = RoundedCornerShape(11.dp)
-        Box(
-          Modifier.padding(start = 4.dp)
-            .boxShadow(pill, 6.dp, 16.dp, (-8).dp, if (relay) Color(0xFF9B4DFF) else p.mint)
-            .background(if (relay) linear(135f, Stop(Color(0xFFD9A0FF)), Stop(Color(0xFF9B4DFF), 0.55f), Stop(Color(0xFFFF5AD8))) else linear(135f, p.mint, p.sky), pill)
-            .tap(11.dp, enabled = on, pressed = 0.97f, label = said) {
-              on = false
-              doAct(msg.act, nav)
-              // a TV's remote back on the orb (a Cancel while it connects), not on whatever's next as the toast goes
-              if (tv) runCatching { orbFocus?.requestFocus() }
-            }
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        ) {
-          CssText(said, style = baseText().css(12f, 700, if (relay) Color.White else Color(0xFF08100D)), maxLines = 1, softWrap = false)
+        // its button, and before it, where it offers Relay instead of Firefox VPN, that that's for emergencies (app.js sosTag)
+        Row(Modifier.padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          if (relay) Tier(w.t("Emergency use only"), TierKind.SOS)
+          Box(
+            Modifier
+              .boxShadow(pill, 6.dp, 16.dp, (-8).dp, if (relay) Color(0xFF9B4DFF) else p.mint)
+              .background(if (relay) linear(135f, Stop(Color(0xFFD9A0FF)), Stop(Color(0xFF9B4DFF), 0.55f), Stop(Color(0xFFFF5AD8))) else linear(135f, p.mint, p.sky), pill)
+              .tap(11.dp, enabled = on, pressed = 0.97f, label = said) {
+                on = false
+                doAct(msg.act, nav)
+                // a TV's remote back on the orb (a Cancel while it connects), not on whatever's next as the toast goes
+                if (tv) runCatching { orbFocus?.requestFocus() }
+              }
+              .padding(horizontal = 12.dp, vertical = 6.dp),
+          ) {
+            CssText(said, style = baseText().css(12f, 700, if (relay) Color.White else Color(0xFF08100D)), maxLines = 1, softWrap = false)
+          }
         }
       }
     },

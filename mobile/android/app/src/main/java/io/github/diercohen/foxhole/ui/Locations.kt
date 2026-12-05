@@ -448,10 +448,14 @@ private fun NoneNote(s: State, nav: Nav) {
       CssText(plain(head?.inner ?: ""), Modifier.padding(bottom = 2.dp), style = baseText().css(13f, 700, Color(0xFFFFB3BD)))
       CssText(plain(rest).trim(), style = baseText().css(12f, color = p.ink3, lineHeight = 1.45f))
     }
-    Btn(plain(button?.inner ?: "").trim(), height = 32.dp, padX = 12.dp, size = 12f, radius = 11.dp) {
-      if (!set) return@Btn nav.show(DialogId.RELAY_INTRO)
-      nav.close() // the orb behind it shows the connecting
-      Client.fire("connect", RELAY)
+    // Relay on its own, without Firefox VPN: for emergencies, over its button (app.js sosTag)
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+      Tier(w.t("Emergency use only"), TierKind.SOS)
+      Btn(plain(button?.inner ?: "").trim(), height = 32.dp, padX = 12.dp, size = 12f, radius = 11.dp) {
+        if (!set) return@Btn nav.show(DialogId.RELAY_INTRO)
+        nav.close() // the orb behind it shows the connecting
+        Client.fire("connect", RELAY)
+      }
     }
   }
 }

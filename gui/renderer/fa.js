@@ -1259,6 +1259,11 @@ globalThis.FA = {
   "That isn't the Worker's address: copy it again from Cloudflare (it ends in .workers.dev).": "این نشانی Worker نیست: دوباره از Cloudflare کپی اش کنید (به .workers.dev ختم می شود).",
   "Copy the code in step 3 first, and paste it at Cloudflare: the bridge's link needs the key that's in it.": "اول کد را در مرحلهٔ 3 کپی کنید و در Cloudflare بچسبانید: پیوند پل به کلیدی که در آن است نیاز دارد.",
   "Couldn't keep the bridge.": "پل نگه داشته نشد.",
+  // Both setups' first step (relaysetup.ts LIMITS, app.js limitsBox): Relay & Bridge doesn't open every site
+  "Most sites, not all": "بیشتر سایتها، نه همه",
+  "Without Firefox VPN, Relay & Bridge opens more than 80% of sites and services. Some that check for bots won't open through it.": "بدون Firefox VPN، رله و پل بیش از 80% سایتها و سرویسها را باز می کند. بعضی از سایتهایی که بررسی ضد ربات دارند، از این راه باز نمی شوند.",
+  "I understand that some sites won't open": "متوجه هستم که بعضی سایتها باز نمی شوند",
+  "Tick the box above to go on.": "برای ادامه، تیک کادر بالا را بزنید.",
   // Bridge & Relay's Manage (app.js renderWays, drawWaysSum, index.html #ways-modal)
   "Cloudflare account: {}": "حساب Cloudflare: {}",
   "Cloudflare Bridge": "پل Cloudflare",

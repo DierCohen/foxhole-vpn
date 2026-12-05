@@ -1258,6 +1258,11 @@ globalThis.RU = {
   "That isn't the Worker's address: copy it again from Cloudflare (it ends in .workers.dev).": "Это не адрес Worker: скопируйте его снова из Cloudflare (он оканчивается на .workers.dev).",
   "Copy the code in step 3 first, and paste it at Cloudflare: the bridge's link needs the key that's in it.": "Сначала скопируйте код на шаге 3 и вставьте его в Cloudflare: ссылке моста нужен ключ из него.",
   "Couldn't keep the bridge.": "Не удалось сохранить мост.",
+  // Both setups' first step (relaysetup.ts LIMITS, app.js limitsBox): Relay & Bridge doesn't open every site
+  "Most sites, not all": "Большинство сайтов, но не все",
+  "Without Firefox VPN, Relay & Bridge opens more than 80% of sites and services. Some that check for bots won't open through it.": "Без Firefox VPN ретранслятор и мост открывают больше 80% сайтов и сервисов. Некоторые сайты с проверкой на ботов через них не откроются.",
+  "I understand that some sites won't open": "Понимаю, что некоторые сайты не откроются",
+  "Tick the box above to go on.": "Чтобы продолжить, отметьте пункт выше.",
   // Bridge & Relay's Manage (app.js renderWays, drawWaysSum, index.html #ways-modal)
   "Cloudflare account: {}": "Аккаунт Cloudflare: {}",
   "Cloudflare Bridge": "Мост Cloudflare",

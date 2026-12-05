@@ -168,6 +168,8 @@ assert.equal(await again.setBridge(""), true);
 const wizard = new Controller({ copy: (text) => copied.push(text), updates: { state: () => ({}), on() {} } });
 const setup = wizard.bridgeSetup();
 assert.deepEqual(setup.steps.map((x) => x.short), ["Open", "Create", "Paste", "Finish"]);
+assert.ok(setup.limits.check && setup.limits.text.includes("80%"), "its first step's note: not every site opens through Relay & Bridge");
+assert.deepEqual(wizard.relaySetup().limits, setup.limits, "the relay's setup says the same");
 const shown = setup.tokens.map((tk) => tk[1]).join("");
 assert.equal(shown.split(setup.placeholder).length, 2, "its key's place, marked once");
 assert.ok(shown.includes('if (KEY === "YOUR_KEY"'), "the Worker's own check of an unset key stays as it is");

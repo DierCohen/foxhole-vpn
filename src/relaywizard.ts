@@ -6,7 +6,7 @@ import type readline from "node:readline";
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { inflateSync } from "node:zlib";
-import { STEPS, KEY_PLACEHOLDER, KEY_CHARS, keyOk, newAuthKey, relayScript, relayTemplate, highlightJs, deploymentId, relayAsset, type Token } from "./relaysetup.js";
+import { STEPS, LIMITS, KEY_PLACEHOLDER, KEY_CHARS, keyOk, newAuthKey, relayScript, relayTemplate, highlightJs, deploymentId, relayAsset, type Token } from "./relaysetup.js";
 import { bold, dim, cyan, green, yellow, red, magenta, useColor, fit, pad, box, openUrl, copyText } from "./ui.js";
 import { userHome } from "./profile.js";
 
@@ -19,8 +19,29 @@ export interface Picture { file: string; row: number; col: number; cols: number;
 /** What a key did: close the wizard, finish with this relay, or nothing to tell (redraw). */
 export type WizardResult = "close" | { deploymentId: string; authKey: string } | undefined;
 
+/**
+ * The first step's note, both setups' (relaysetup.ts LIMITS), in a yellow box `width` wide, a blank line above it: its
+ * box [✓] ticked or [ ] not (space ticks it, and Next goes on only then). Its rows are kept clear of the popup's own
+ * cut (limitsAt), so a short terminal still shows what space ticks.
+ */
+export function limitsLines(width: number, ticked: boolean): string[] {
+  const check = ticked ? `${bold(green("[✓]"))} ${LIMITS.check}` : `${bold(yellow("[ ]"))} ${LIMITS.check}`;
+  return ["", ...box([...wrap(LIMITS.text, width - 4), check], { title: bold(yellow(LIMITS.title)), width: width - 4, color: yellow })];
+}
+/**
+ * body cut to room rows, the limits' rows (none past the first step) at its end whatever's cut above them; short of
+ * rows, without the blank line above them first.
+ */
+export function limitsAt(body: string[], limits: string[], room: number): string[] {
+  const below = body.length + limits.length > room ? limits.slice(1) : limits;
+  return [...body.slice(0, Math.max(0, room - below.length)), ...below].slice(0, Math.max(0, room));
+}
+/** The first step's Enter or → with its box not ticked. */
+export const LIMITS_FIRST = "Tick the box first: press space.";
+
 export class RelayWizard {
   #step = 0;
+  #understood: boolean; // the first step's box (limitsLines) ticked
   #shot = 0; // in a step with a screenshot a line: the line, and its screenshot, being shown
   #key = newAuthKey();
   #editKey = false; // the key is being typed
@@ -31,8 +52,15 @@ export class RelayWizard {
   picture: Picture | null = null; // the last render's: the TUI draws it there (pictureAt) after the text
   readonly #redraw: () => void;
 
-  constructor(redraw: () => void) {
+  /** `understood`: the first step's box, ticked already (the TUI keeps it for both setups while it runs). */
+  constructor(redraw: () => void, understood = false) {
     this.#redraw = redraw;
+    this.#understood = understood;
+  }
+
+  /** The first step's box: ticked. */
+  get understood(): boolean {
+    return this.#understood;
   }
 
   key(s: string, key: readline.Key): WizardResult {
@@ -56,6 +84,7 @@ export class RelayWizard {
     if (n === "right" || n === "return") {
       if (this.#shot < STEPS[this.#step].shots.length - 1) return void (this.#shot += 1);
       if (!last) {
+        if (this.#step === 0 && !this.#understood) return void (this.#note = red(LIMITS_FIRST));
         if (this.#step === 1 && !keyOk(this.#key)) return void (this.#note = red("Make a key first: press r."));
         return void ((this.#step += 1), (this.#shot = 0), (this.#scroll = 0));
       }
@@ -72,6 +101,7 @@ export class RelayWizard {
     }
     if (n === "o") return void openUrl(this.#image());
     if (this.#step === 0 && n === "b") return void openUrl("https://script.google.com/home");
+    if (this.#step === 0 && n === "space") return void (this.#understood = !this.#understood);
     if (this.#step !== 1) return;
     const lines = relayTemplate().split("\n").length;
     const page = Math.max(1, this.#codeRows - 1);
@@ -116,7 +146,7 @@ export class RelayWizard {
     const keys = [
       this.#step > 0 ? "← back" : "",
       this.#step < STEPS.length - 1 ? "⏎ next" : "⏎ finish",
-      ...(this.#step === 0 ? ["b open script.google.com"] : []),
+      ...(this.#step === 0 ? ["b open script.google.com", this.#understood ? "space untick" : "space tick the box"] : []),
       ...(this.#step === 1 ? (this.#editKey ? ["type the key · ⏎ done"] : ["c copy code", "↑↓ scroll", "r new key", "e edit key"]) : []),
       "esc close",
     ].filter(Boolean);
@@ -127,8 +157,9 @@ export class RelayWizard {
     const foot = [this.#note, ...keyLines.map(dim)];
     const room = rows - 2 - head.length - foot.length; // inside the border
 
-    // The text, with the screenshot beside it when there's room for both and (step 2) the code below
-    const extra = this.#step === 1 ? 2 + 5 : this.#step === STEPS.length - 1 ? 2 : 0; // key + gap + 5 lines of code; the input
+    // The text, with the screenshot beside it when there's room for both and (step 2) the code below; the first's note
+    const limits = this.#step === 0 ? limitsLines(inner, this.#understood) : [];
+    const extra = this.#step === 1 ? 2 + 5 : this.#step === STEPS.length - 1 ? 2 : limits.length; // key + gap + 5 lines of code; the input
     const real = canDraw(this.#image());
     const [iw, ih] = real ? [PIC_W, PIC_H] : [IMG_W, IMG_H];
     const img = inner >= 64 ? (real ? Array<string>(ih).fill("") : halfBlocks(this.#image(), iw, ih)) : null; // a real one's room is left blank
@@ -160,7 +191,7 @@ export class RelayWizard {
       const id = this.#id.length > inner - 22 ? "…" + this.#id.slice(-(inner - 23)) : this.#id;
       body.push("", `${dim("Deployment ID")}  ${id}${cyan("▏")}${this.#id ? "" : dim(" paste it here")}`);
     }
-    return box([...head, ...body.slice(0, Math.max(0, room)), ...foot], { title: bold(cyan("Set up the VPN relay")), right: dim(`step ${this.#step + 1} of ${STEPS.length}`), width: inner });
+    return box([...head, ...limitsAt(body, limits, room), ...foot], { title: bold(cyan("Set up the VPN relay")), right: dim(`step ${this.#step + 1} of ${STEPS.length}`), width: inner });
   }
 
   /** `rows` of the script from the scroll position under a heading: highlighted, numbered, cut to the width, a scrollbar on the right. */

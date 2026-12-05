@@ -32,6 +32,18 @@ export function deploymentId(text: string): string | null {
 }
 
 /**
+ * What both setups say on their first step, the relay's and the bridge's (bridgesetup.ts), in the window and the TUI:
+ * on its own, without Firefox VPN, Relay & Bridge doesn't open everything. Its box (`check`) is ticked before Next
+ * goes on, once for both setups while Foxhole runs. With Firefox VPN through the bridge, sites see Firefox VPN: this
+ * isn't about that.
+ */
+export const LIMITS = {
+  title: "Most sites, not all",
+  text: "Without Firefox VPN, Relay & Bridge opens more than 80% of sites and services. Some that check for bots won't open through it.",
+  check: "I understand that some sites won't open",
+};
+
+/**
  * The steps. **…** marks what to look for on screen (bold); each UI adds its own buttons and keys. `shots` are the
  * step's screenshots in assets/relay (a missing one is simply not shown): one for the step, or one a line for a step
  * of several clicks, shown in turn as Next goes through its lines.

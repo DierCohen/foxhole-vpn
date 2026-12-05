@@ -1078,6 +1078,24 @@ code { padding: 1px 6px; border-radius: 6px; background: rgba(255, 255, 255, 0.0
 .wz-acct[data-tone="error"], .wz-acct[data-tone="error"] .i { color: var(--rose); }
 .wz-acct mark { padding: 1px 6px; border-radius: 6px; font: 12px var(--mono); color: #ffe2c4; background: rgba(243, 128, 32, 0.22); }
 .wizard input.bad, .wizard input.bad:focus { background: rgba(255, 90, 118, 0.08); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--rose) 70%, transparent), 0 0 0 4px rgba(255, 90, 118, 0.12); }
+/* The first step's note, both setups' (app.js limitsBox): not every site opens through Relay & Bridge, in the emergency
+   tag's amber (.sos); its box is ticked before Next goes on, which looks held back till then (a click says why, and shakes it) */
+.wz-limits { display: flex; flex-direction: column; gap: 6px; padding: 13px 15px 14px; border-radius: 14px;
+  background: rgba(255, 194, 71, 0.07); box-shadow: inset 0 0 0 1px rgba(255, 194, 71, 0.3); }
+.wz-limits > b { display: flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 740; color: #ffd27a; }
+.wz-limits > b .i { width: 17px; height: 17px; }
+.wz-limits p { font-size: 12.5px; line-height: 1.55; color: var(--ink-2); }
+.wz-ack { position: relative; display: flex; align-items: center; gap: 10px; width: fit-content; margin-top: 4px; font-size: 13px; font-weight: 650; color: var(--ink); cursor: pointer; }
+.wizard .wz-ack input { position: absolute; inset-inline-start: 0; width: 20px; height: 20px; margin: 0; opacity: 0; cursor: pointer; } /* the real one, under its look */
+.ack-box { flex: none; width: 20px; height: 20px; border-radius: 6px; display: grid; place-items: center;
+  background: rgba(255, 255, 255, 0.05); box-shadow: inset 0 0 0 1.5px rgba(255, 194, 71, 0.6); transition: background 0.2s, box-shadow 0.25s; }
+.ack-box .i { width: 14px; height: 14px; stroke-width: 3; color: #1d1200; opacity: 0; transform: scale(0.5); transition: opacity 0.15s, transform 0.35s var(--spring); }
+.wz-ack:hover .ack-box { background: rgba(255, 194, 71, 0.12); }
+.wz-ack input:checked + .ack-box { background: var(--amber); box-shadow: 0 0 18px -4px var(--amber); }
+.wz-ack input:checked + .ack-box .i { opacity: 1; transform: none; }
+.wz-ack input:focus-visible + .ack-box { outline: 2px solid var(--amber); outline-offset: 2px; }
+.wizard .btn[aria-disabled="true"] { opacity: 0.55; cursor: default; }
+.wizard .btn.primary[aria-disabled="true"]::after { display: none; } /* no glint */
 .wizard .note { padding: 0 22px; min-height: 0; }
 .wizard .actions { justify-content: space-between; padding: 14px 22px 20px; margin: 0; }
 .wizard .actions .btn { flex: none; min-width: 120px; }

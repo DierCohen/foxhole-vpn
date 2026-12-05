@@ -21,7 +21,7 @@ import { fetchEntitlement, fetchUsage } from "./dist/guardian.js";
 import { GuardianError, GuardianBlocked, GUARDIAN_HOST, useRelay } from "./dist/guardian.js";
 import { loadRelay, relayEnabled, relayUrl, relayVia, relayWay, RELAY_DAY } from "./dist/httprelay.js";
 import { onUsage, spentUntil, used } from "./dist/usage.js";
-import { STEPS, KEY_PLACEHOLDER, relayTemplate, highlightJs, deploymentId, keyOk } from "./dist/relaysetup.js";
+import { STEPS, LIMITS, KEY_PLACEHOLDER, relayTemplate, highlightJs, deploymentId, keyOk } from "./dist/relaysetup.js";
 import { BRIDGE_STEPS, BRIDGE_PLACEHOLDER, bridgeFromAddress, bridgeTemplate } from "./dist/bridgesetup.js";
 import { network, publicIp, lanIp, firewallHint } from "./dist/netinfo.js";
 import { helperFor, helperInstalled, helperReady } from "./dist/helper.js";
@@ -2317,16 +2317,20 @@ export class Controller extends EventEmitter {
     if (this.#relayTest) this.#relayTest = { ...this.#relayTest, closed: true };
     this.#changed();
   }
-  /** The setup wizard's content (relaysetup.ts): its steps, and the script as highlighted tokens with the key's placeholder. */
+  /**
+   * The setup wizard's content (relaysetup.ts): its steps, the script as highlighted tokens with the key's placeholder,
+   * and what its first step has ticked before going on (LIMITS: not every site opens through Relay & Bridge).
+   */
   relaySetup() {
-    return { steps: STEPS, tokens: highlightJs(relayTemplate()), placeholder: KEY_PLACEHOLDER };
+    return { steps: STEPS, tokens: highlightJs(relayTemplate()), placeholder: KEY_PLACEHOLDER, limits: LIMITS };
   }
   /**
    * The bridge's setup wizard's content (bridgesetup.ts): its steps, and the Worker's code as highlighted tokens with
-   * its key's place marked, for the window to put the wizard's own key in (shown, and copied with it), as the relay's.
+   * its key's place marked, for the window to put the wizard's own key in (shown, and copied with it), as the relay's;
+   * its first step's LIMITS, the relay's.
    */
   bridgeSetup() {
-    return { steps: BRIDGE_STEPS, tokens: highlightJs(bridgeTemplate()), placeholder: BRIDGE_PLACEHOLDER };
+    return { steps: BRIDGE_STEPS, tokens: highlightJs(bridgeTemplate()), placeholder: BRIDGE_PLACEHOLDER, limits: LIMITS };
   }
   /**
    * The bridge wizard's last step: the Worker's address pasted, `key` put after it (the wizard's, in the code it

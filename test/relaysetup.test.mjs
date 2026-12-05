@@ -2,8 +2,9 @@
 // Deployment ID, and the PNG decoder that draws the step screenshots in the terminal.
 import assert from "node:assert";
 import { deflateSync } from "node:zlib";
-import { relayTemplate, relayScript, KEY_PLACEHOLDER, newAuthKey, keyOk, deploymentId, highlightJs, relayAsset, STEPS } from "../dist/relaysetup.js";
-import { decodePng, halfBlocks, wrap, sixel } from "../dist/relaywizard.js";
+import { relayTemplate, relayScript, KEY_PLACEHOLDER, newAuthKey, keyOk, deploymentId, highlightJs, relayAsset, STEPS, LIMITS } from "../dist/relaysetup.js";
+import { decodePng, halfBlocks, wrap, sixel, RelayWizard, LIMITS_FIRST } from "../dist/relaywizard.js";
+import { BridgeWizard } from "../dist/bridgewizard.js";
 
 // The script: the placeholder is there once, and the key replaces it
 assert.equal(relayTemplate().split(KEY_PLACEHOLDER).length, 2, "Code.gs has the key placeholder once");
@@ -68,5 +69,47 @@ for (const st of STEPS) {
 // Sixels: the 2×2 image above (red, green / magenta, cyan) fit into 8×4 pixels keeps its shape, 4×4. Each color's
 // columns of six: red's top two rows set is 63 + 0b000011 = "B", magenta's bottom two 63 + 0b001100 = "K"
 assert.equal(sixel(img, 8, 4), '\x1bP0;1;0q"1;1;4;4#180;2;100;0;0#30;2;0;100;0#185;2;100;0;100#35;2;0;100;100#180BB??$#30??BB$#185KK??$#35??KK-\x1b\\');
+
+// Both setups' first step: not every site opens through Relay & Bridge (LIMITS), its box ticked (space) before Next
+// goes on; ticked already when the TUI opens one again; the box and its line never the rows a short terminal cuts
+const plain = (lines) => lines.map((l) => l.replace(/\x1b\[[0-9;]*m/g, "")).join("\n");
+const flat = (text) => text.replace(/[\s│]+/g, " ");
+const press = (wz, name) => wz.key(name === "space" ? " " : "", { name });
+const stepOf = (wz) => +/step (\d+) of/.exec(plain(wz.render(120, 46)))[1]; // the popup's border says it
+for (const [what, make] of [
+  ["relay", (ticked) => new RelayWizard(() => {}, ticked)],
+  ["bridge", (ticked) => new BridgeWizard(() => {}, async () => ({ ok: true, text: "" }), newAuthKey(), ticked)],
+]) {
+  const wz = make(false);
+  let shown = plain(wz.render(120, 46));
+  assert.ok(shown.includes(LIMITS.title) && flat(shown).includes(LIMITS.text) && shown.includes(`[ ] ${LIMITS.check}`), `${what}: the note, its box not ticked`);
+  assert.ok(shown.includes("space tick the box"), `${what}: the key that ticks it`);
+  assert.equal(press(wz, "return"), undefined);
+  shown = plain(wz.render(120, 46));
+  assert.ok(shown.includes(LIMITS_FIRST), `${what}: Enter says to tick it`);
+  assert.equal(stepOf(wz), 1, `${what}: and stays on step 1`);
+  press(wz, "right");
+  assert.equal(stepOf(wz), 1, `${what}: → doesn't go on either`);
+  press(wz, "space");
+  assert.equal(wz.understood, true);
+  shown = plain(wz.render(120, 46));
+  assert.ok(shown.includes(`[✓] ${LIMITS.check}`) && shown.includes("space untick") && !shown.includes(LIMITS_FIRST), `${what}: ticked`);
+  press(wz, "return");
+  assert.equal(stepOf(wz), 2, `${what}: on to step 2`);
+  assert.ok(!plain(wz.render(120, 46)).includes(LIMITS.check), `${what}: the note's the first step's only`);
+  press(wz, "left");
+  assert.equal(stepOf(wz), 1);
+  assert.ok(plain(wz.render(120, 46)).includes(`[✓] ${LIMITS.check}`), `${what}: back on step 1, still ticked`);
+  press(wz, "space");
+  assert.equal(wz.understood, false, `${what}: space unticks it`);
+  const again = make(true);
+  press(again, "return");
+  assert.equal(stepOf(again), 2, `${what}: ticked before, the TUI opens it again ticked`);
+  for (const [cols, rows] of [[80, 24], [60, 20]]) {
+    const small = plain(make(false).render(cols, rows));
+    assert.ok(small.includes(`[ ] ${LIMITS.check}`) && small.includes(LIMITS.title), `${what}: at ${cols}×${rows}, the box still shows`);
+    assert.ok(small.split("\n").length <= rows, `${what}: at ${cols}×${rows}, the popup fits`);
+  }
+}
 
 console.log("relaysetup: ok");

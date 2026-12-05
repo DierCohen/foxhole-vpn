@@ -206,6 +206,10 @@ are spent, Foxhole goes on with the next. Each bridge needs its own Cloudflare a
 its 100,000 requests a day: two on one account are refused on their rows, as you type them. In the TUI, `s` has the
 same short lines, and Enter on one opens its **Manage**, with the same lists and setups.
 
+Both setups start by saying what Relay & Bridge can't do: without Firefox VPN it opens more than 80% of sites and
+services, but some that check for bots won't open through it. You tick that you understand (in the TUI, `space`)
+before going on, once for both setups while the app runs.
+
 **On an Android phone or TV**, make the bridge and relay on a computer (Cloudflare's and Apps Script's setups need
 one), then bring them over on the same Wi-Fi, both at once, with the relay's switch as it is there: on the phone or TV,
 **Settings → Bridge & Relay → Get them from your computer** shows a QR code and a 6-character code; on the computer,

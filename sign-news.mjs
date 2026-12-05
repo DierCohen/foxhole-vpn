@@ -21,11 +21,11 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 if (!existsSync(here("./dist/news.js"))) throw new Error("the core isn't built: npm run build first");
-const { LIMITS, PLATFORMS, SIGNED_AS, feedOf, viewOf } = await import("./dist/news.js");
+const { COUNTRIES, LIMITS, PLATFORMS, SIGNED_AS, feedOf, viewOf } = await import("./dist/news.js");
 const { httpsUrl, markdownBlocks } = await import("./dist/markdown.js");
 
 const LANGS = ["en", "fa", "ru"];
-const KEYS = ["id", "date", "title", "description", "submitText", "submitUrl", "closeText", "platforms", "expires", "popup"];
+const KEYS = ["id", "date", "title", "description", "submitText", "submitUrl", "closeText", "platforms", "countries", "expires", "popup"];
 const isDay = (d) => typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d) && Number.isFinite(Date.parse(`${d}T00:00:00Z`));
 
 /** A picture's kind and size in pixels, read from its first bytes: PNG, JPEG, GIF or WebP; null for anything else. */
@@ -153,6 +153,9 @@ export function buildFeed(dir, { drafts = false } = {}) {
     for (const [k, t] of [["submitText", submitText], ["closeText", closeText]])
       for (const l of Object.keys(title ?? {})) if (t && !t[l] && !t.en) note(`"${k}" has no ${l}: that reader's button is in ${Object.keys(t)[0]}`);
     if (raw.platforms !== undefined && !(Array.isArray(raw.platforms) && raw.platforms.length && raw.platforms.every((p) => PLATFORMS.includes(p)))) bad(`"platforms" must be a list of ${PLATFORMS.join(", ")}`);
+    // written "IR" or "ir": the feed has them as ISO 3166 writes them, each once
+    const countries = Array.isArray(raw.countries) ? [...new Set(raw.countries.map((c) => (typeof c === "string" ? c.toUpperCase() : c)))] : null;
+    if (raw.countries !== undefined && !(countries?.length && countries.every((c) => COUNTRIES.includes(c)))) bad(`"countries" must be a list of ${COUNTRIES.join(", ")} (Iran, Russia)`);
     if (raw.expires !== undefined && !isDay(raw.expires)) bad(`"expires" must be a day, as "2027-01-31"`);
     if (isDay(raw.expires) && Date.parse(`${raw.expires}T00:00:00Z`) <= Date.now()) note(`expired on ${raw.expires}: it's in the list, and comes up for no one`);
     if (raw.popup !== undefined && typeof raw.popup !== "boolean") bad(`"popup" must be true or false`);
@@ -189,6 +192,7 @@ export function buildFeed(dir, { drafts = false } = {}) {
       ...(submitText && raw.submitUrl && { submitText, submitUrl: raw.submitUrl }),
       ...(closeText && { closeText }),
       ...(raw.platforms && { platforms: raw.platforms }),
+      ...(countries && { countries }),
       ...(raw.expires && { expires: raw.expires }),
       ...(raw.popup === false && { popup: false }),
     };
@@ -202,15 +206,25 @@ export function buildFeed(dir, { drafts = false } = {}) {
   const sorted = Object.fromEntries(Object.entries(images).sort(([a], [b]) => a.localeCompare(b)));
   // the apps take what the feed's checker lets through: a post that isn't all of what was written here would be read otherwise there
   if (!problems.length) {
-    const taken = feedOf({ issued: new Date(0).toISOString(), posts, images: sorted });
-    if (JSON.stringify(taken?.posts) !== JSON.stringify(posts) || JSON.stringify(taken?.images) !== JSON.stringify(sorted)) problems.push("the apps would read these posts otherwise than written here (src/news.ts feedOf and this script disagree)");
+    const data = feedData(new Date(0).toISOString(), posts, sorted);
+    const taken = feedOf(data);
+    if (JSON.stringify(taken?.posts) !== JSON.stringify([...data.posts, ...(data.countryPosts ?? [])]) || JSON.stringify(taken?.images) !== JSON.stringify(sorted)) problems.push("the apps would read these posts otherwise than written here (src/news.ts feedOf and this script disagree)");
   }
   return { posts, images: sorted, problems, notes };
 }
 
+/**
+ * The feed's data, as it's signed: the posts for some countries alone ("countries") apart from the rest, in
+ * "countryPosts". A Foxhole from before them (2.0.0 and older) reads only "posts", and would show them everywhere.
+ */
+export function feedData(issued, posts, images) {
+  const limited = posts.filter((p) => p.countries);
+  return { issued, posts: posts.filter((p) => !p.countries), ...(limited.length && { countryPosts: limited }), images };
+}
+
 /** How a post reads in each of its languages: its title, what its description comes to, its buttons. */
 function say(feed, post) {
-  const lines = [`${post.id} · ${post.date}${post.platforms ? ` · for ${post.platforms.join(", ")}` : ""}${post.expires ? ` · comes up till ${post.expires}` : ""}${post.popup === false ? " · only in the list" : ""}`];
+  const lines = [`${post.id} · ${post.date}${post.platforms ? ` · for ${post.platforms.join(", ")}` : ""}${post.countries ? ` · only in ${post.countries.join(", ")}` : ""}${post.expires ? ` · comes up till ${post.expires}` : ""}${post.popup === false ? " · only in the list" : ""}`];
   for (const lang of Object.keys(post.description)) {
     const v = viewOf(feed, post, lang, true);
     const count = (kind) => v.blocks.filter((b) => b.kind === kind).length;
@@ -224,7 +238,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const dir = here("./news");
   const check = process.argv.includes("--check");
   const { posts, images, problems, notes } = buildFeed(dir, { drafts: check && process.argv.includes("--drafts") });
-  const data = { issued: new Date().toISOString(), posts, images };
+  const data = feedData(new Date().toISOString(), posts, images);
   for (const p of posts) console.log(say(data, p));
   for (const n of notes) console.log(`note: ${n}`);
   if (problems.length) {

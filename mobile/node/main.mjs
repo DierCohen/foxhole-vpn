@@ -129,9 +129,12 @@ function closeSignIn() {
   send({ t: "signIn", open: false });
 }
 
-// what this device is: a TV (Android TV) signs in from another device (tvpair.ts); its name is shown on both
+// what this device is: a TV (Android TV) signs in from another device (tvpair.ts); its name is shown on both. And where
+// it is, for the news (where.ts): its time zone and its mobile network's country (Phone.kt), asked again each time the
+// app comes back to the screen, as the phone may be in another country by then
 const device = {};
-const deviceKnown = process.platform === "android" ? ask("device").then((d) => (Object.assign(device, d), controller.emit("change")), () => {}) : Promise.resolve();
+const askDevice = () => (process.platform === "android" ? ask("device").then((d) => (Object.assign(device, d), controller.emit("change")), () => {}) : Promise.resolve());
+const deviceKnown = askDevice();
 // the Update button's download by a proxy first: the bridge, the relay, Firefox VPN (opened for it while it's off), directly last
 const updater = new Updater({ dir: join(homedir(), "update"), downloads: join(homedir(), "apk"), target: apk || null, ways: () => controller.updateWays(), downloadWays: () => controller.downloadWays(), changed: () => controller.emit("change") });
 const controller = new Controller({
@@ -144,6 +147,9 @@ const controller = new Controller({
     },
     get name() {
       return typeof device.name === "string" ? device.name : "";
+    },
+    get place() { // where the phone says it is (where.ts whereHere): Node has no time zone here, built without ICU
+      return { zone: typeof device.zone === "string" ? device.zone : "", network: typeof device.network === "string" ? device.network : "" };
     },
     openSignIn, // its session comes back as "signedIn"
     globalSession,
@@ -357,6 +363,7 @@ function handle(msg) {
       return void controller.disconnect();
     case "ui": // the app came to the screen or left it
       shown = !!msg.on;
+      if (shown) void askDevice(); // where it is now, for the news
       if (shown) controller.openSettings(); // e.g. back from Settings, where the certificate was installed
       if (shown) controller.backInView(); // or from Firefox, where the VPN's turned on for the account
       return;

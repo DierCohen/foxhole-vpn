@@ -5,6 +5,7 @@
 // when connected, else directly, else through the relay; never one older than what's kept) and keeps it in
 // ~/.config/foxhole-vpn/news.json. The apps bring a post up once, in a dialog, till it's closed or its button's
 // pressed: its id is kept in news-seen.json, and it isn't brought up again. All of them are listed in Settings → News.
+// A post can be for some platforms alone, and for some countries alone (where.ts: where the device itself says it is).
 // A post's pictures are files of the repo too, got when the post is to be shown, and only taken if they're the ones
 // the signed feed has the SHA-256 of.
 //
@@ -19,6 +20,9 @@ import { httpsUrl, markdownBlocks } from "./markdown.js";
 import { userHome } from "./profile.js";
 import { fetchBytes } from "./smart.js";
 import type { Block } from "./update.js";
+import { COUNTRIES, whereHere } from "./where.js";
+
+export { COUNTRIES };
 
 export type Lang = "en" | "fa" | "ru";
 const LANGS: readonly Lang[] = ["en", "fa", "ru"];
@@ -50,6 +54,7 @@ export interface Post {
   submitUrl?: string; // …the https address the button opens: both, or the dialog has only its Close
   closeText?: Texts; // the other button's words, where "Close" isn't it
   platforms?: string[]; // who it's for (PLATFORMS); everyone, unless said
+  countries?: string[]; // where it's for (COUNTRIES: "IR", "RU"), by where the device says it is (where.ts); everywhere, unless said
   expires?: string; // a day from which it no longer comes up by itself (it stays in the list)
   popup?: false; // it never comes up by itself: only in the list
 }
@@ -64,7 +69,7 @@ export interface Picture {
 /** What feed.json's "data" holds. */
 export interface Feed {
   issued: string; // ISO time: a newer feed replaces an older one, never the reverse
-  posts: Post[];
+  posts: Post[]; // its "posts", then its "countryPosts" (feedOf)
   images: Record<string, Picture>; // by their path under news/, as a description writes it: media/x.png
 }
 
@@ -102,6 +107,8 @@ export function postOf(p: unknown): Post | null {
     ...(closeText && { closeText }),
     // a platform this version doesn't know isn't this device's: a post for those alone is for no one here
     ...(Array.isArray(o.platforms) && { platforms: o.platforms.filter((x): x is string => PLATFORMS.includes(x as string)) }),
+    // and a country it doesn't know isn't where this device is
+    ...(Array.isArray(o.countries) && { countries: o.countries.filter((x): x is string => COUNTRIES.includes(x as string)) }),
     ...(isDay(o.expires) && { expires: o.expires }),
     ...(o.popup === false && { popup: false as const }),
   };
@@ -112,10 +119,16 @@ export function feedOf(data: unknown): Feed | null {
   const o = (data && typeof data === "object" ? data : {}) as Record<string, unknown>;
   if (typeof o.issued !== "string" || !Number.isFinite(Date.parse(o.issued))) return null;
   const posts: Post[] = [];
-  for (const raw of Array.isArray(o.posts) ? o.posts.slice(0, LIMITS.posts) : []) {
-    const p = postOf(raw);
-    if (p && !posts.some((x) => x.id === p.id)) posts.push(p);
-  }
+  const add = (list: unknown, limited: boolean): void => {
+    for (const raw of Array.isArray(list) ? list : []) {
+      const p = posts.length < LIMITS.posts ? postOf(raw) : null;
+      if (p && (!limited || p.countries) && !posts.some((x) => x.id === p.id)) posts.push(p);
+    }
+  };
+  add(o.posts, false);
+  // the posts for some countries alone, apart from the rest (sign-news.mjs): a Foxhole from before `countries` reads
+  // only "posts", and would show them everywhere. One here without its countries is for no one
+  add(o.countryPosts, true);
   const images: Feed["images"] = {};
   const whole = (n: unknown, max: number): n is number => Number.isInteger(n) && (n as number) > 0 && (n as number) <= max;
   for (const [path, v] of Object.entries(o.images && typeof o.images === "object" ? o.images : {})) {
@@ -139,9 +152,14 @@ export function textIn(t: Texts | undefined, lang: Lang): { text: string; lang: 
   return null;
 }
 
-/** The posts for someone on `on` (PLATFORMS: the desktop app on Linux is "desktop" and "linux"), the newest first. Pure. */
-export const postsFor = (feed: Feed, on: readonly string[]): Post[] =>
-  feed.posts.filter((p) => !p.platforms || p.platforms.some((x) => on.includes(x))).sort((a, b) => dayMs(b.date) - dayMs(a.date));
+/**
+ * The posts for someone on `on` (PLATFORMS: the desktop app on Linux is "desktop" and "linux") in `where` (the
+ * countries the device is in: where.ts), the newest first. Pure.
+ */
+export const postsFor = (feed: Feed, on: readonly string[], where: readonly string[] = []): Post[] =>
+  feed.posts
+    .filter((p) => (!p.platforms || p.platforms.some((x) => on.includes(x))) && (!p.countries || p.countries.some((c) => where.includes(c))))
+    .sort((a, b) => dayMs(b.date) - dayMs(a.date));
 
 /** What a device has shown: the posts' ids, and when the last that came up by itself was closed (ms since 1970; 0: none yet). */
 export interface Seen {
@@ -155,34 +173,48 @@ export const GAP_MS = 6 * 3600_000;
  * The post to bring up by itself at `now`: the newest for this reader that hasn't been shown here, isn't past its
  * `expires`, and may come up at all; none within GAP_MS of the last one's closing. Pure.
  */
-export function popupOf(feed: Feed, on: readonly string[], seen: Seen, now: number): Post | null {
+export function popupOf(feed: Feed, on: readonly string[], seen: Seen, now: number, where: readonly string[] = []): Post | null {
   if (now >= seen.at && now - seen.at < GAP_MS) return null;
-  return postsFor(feed, on).find((p) => p.popup !== false && !seen.ids.includes(p.id) && !(p.expires && dayMs(p.expires) <= now)) ?? null;
+  return postsFor(feed, on, where).find((p) => p.popup !== false && !seen.ids.includes(p.id) && !(p.expires && dayMs(p.expires) <= now)) ?? null;
 }
 
 /**
  * What's kept of it (news-seen.json), for every Foxhole on the device (a computer's app and its terminal's foxhole
  * keep one file): `ids` and `at` are theirs together, so a post closed in one doesn't come up in the other. `first`:
- * for each of them (readerKey), the posts that were there before its first look (firstLook). Those count as shown to
- * it alone: the newest for one reader may be an older one for another, which mustn't lose it.
+ * for each of them (readerKey), the posts that were there before its first look (firstLook); and for each country it
+ * has been in (countryKey), the posts for there that were there before it first was. Those count as shown to it
+ * alone: the newest for one reader may be an older one for another, which mustn't lose it.
  */
 export interface Kept extends Seen {
   first: Record<string, string[]>;
 }
 /** Which reader `on` is, in what's kept: "desktop+linux", "terminal+linux", "android", "tv". Pure. */
 export const readerKey = (on: readonly string[]): string => on.join("+");
-/** What `on`'s reader has been shown, of what's kept. Pure. */
-export const shownTo = (kept: Kept, on: readonly string[]): Seen => ({ ids: [...kept.ids, ...(kept.first[readerKey(on)] ?? [])], at: kept.at });
+/** `on`'s reader in country `c` (COUNTRIES), in what's kept: "android+ir" (as a Foxhole from before it reads the file too). Pure. */
+export const countryKey = (on: readonly string[], c: string): string => `${readerKey(on)}+${c.toLowerCase()}`;
+/** What `on`'s reader has been shown, of what's kept, in `where` (the countries it's in). Pure. */
+export const shownTo = (kept: Kept, on: readonly string[], where: readonly string[] = []): Seen => ({
+  ids: [...kept.ids, ...[readerKey(on), ...where.map((c) => countryKey(on, c))].flatMap((k) => kept.first[k] ?? [])],
+  at: kept.at,
+});
 
 /**
  * A reader's first look at the news (a new install, or the first version that has them): only the newest post for it
  * comes up, and its others count as shown to it; they're in the list. Those others' ids (`shown`: the ids the device
  * has shown already, in another Foxhole). Pure.
  */
-export function firstLook(feed: Feed, on: readonly string[], shown: readonly string[], now: number): string[] {
-  const first = popupOf(feed, on, { ids: [...shown], at: 0 }, now);
-  return postsFor(feed, on).map((p) => p.id).filter((id) => id !== first?.id);
+export function firstLook(feed: Feed, on: readonly string[], shown: readonly string[], now: number, where: readonly string[] = []): string[] {
+  const first = popupOf(feed, on, { ids: [...shown], at: 0 }, now, where);
+  return postsFor(feed, on, where).map((p) => p.id).filter((id) => id !== first?.id);
 }
+
+/**
+ * A reader's first look at country `c`'s posts, as it's there for the first time (a new install too, or the phone
+ * went there, or Iran was picked for split tunneling): as at a first look, only the newest of them comes up, and the
+ * ones before it count as shown to it. Their ids (`shown`: what it has been shown already). Pure.
+ */
+export const countryLook = (feed: Feed, on: readonly string[], c: string, shown: readonly string[], now: number): string[] =>
+  firstLook({ ...feed, posts: feed.posts.filter((p) => p.countries?.includes(c)) }, on, shown, now, [c]);
 
 /** `seen` with post `id` shown at `now`; `cameUp`: it's the one that came up by itself, so the next waits. Pure. */
 export const withSeen = <T extends Seen>(seen: T, id: string, now: number, cameUp: boolean): T => ({
@@ -377,26 +409,39 @@ function keep(next: Kept): void {
   }
 }
 /**
- * What `on`'s reader has been shown (the file read again every quarter of a minute: withKept); at its first look at
- * `feed`, all its posts but the newest (firstLook).
+ * What `on`'s reader in `where` has been shown (the file read again every quarter of a minute: withKept); at its
+ * first look at `feed`, all its posts but the newest (firstLook); and in a country for the first time, all its posts
+ * for there but the newest (countryLook).
  */
-function seenOf(feed: Feed, on: readonly string[], now: number): Seen {
+function seenOf(feed: Feed, on: readonly string[], where: readonly string[], now: number): Seen {
   if (seen === undefined || Date.now() - seenRead > 15_000) seen = withKept(seen ?? null, readSeen());
   const k = readerKey(on);
   if (!seen?.first[k]) {
     const had = seen ?? { ids: [], at: 0, first: {} };
-    keep({ ...had, first: { ...had.first, [k]: firstLook(feed, on, had.ids, now) } });
+    keep({ ...had, first: { ...had.first, [k]: firstLook(feed, on, had.ids, now, where) } });
   }
-  return shownTo(seen!, on);
+  for (const c of where) {
+    if (seen!.first[countryKey(on, c)]) continue;
+    const had = seen!;
+    keep({ ...had, first: { ...had.first, [countryKey(on, c)]: countryLook(feed, on, c, shownTo(had, on, where).ids, now) } });
+  }
+  return shownTo(seen!, on, where);
 }
 
-/** Who reads the news: in which language (Settings'), and on what (PLATFORMS). */
+/** Who reads the news: in which language (Settings'), on what (PLATFORMS), and where (COUNTRIES: where.ts whereHere; none if left out). */
 export interface Reader {
   lang: Lang;
   on: readonly string[];
+  where?: readonly string[];
 }
-/** The terminal's foxhole as a reader: in English, as all of it is, on this computer's system. */
-export const TERMINAL: Reader = { lang: "en", on: ["terminal", ({ win32: "windows", darwin: "mac" } as Record<string, string>)[process.platform] ?? "linux"] };
+/** The terminal's foxhole as a reader: in English, as all of it is, on this computer's system, where it says it is. */
+export const TERMINAL: Reader = {
+  lang: "en",
+  on: ["terminal", ({ win32: "windows", darwin: "mac" } as Record<string, string>)[process.platform] ?? "linux"],
+  get where() {
+    return whereHere();
+  },
+};
 /** The news as an app's state has them: the feed's time, how many posts there are for the reader, how many of them not shown yet, the newest (what Settings' card says of them), and the one to bring up now. */
 export interface NewsState {
   at: string;
@@ -417,10 +462,11 @@ const handed = new Set<string>();
  */
 export function newsState(reader: Reader, changed: () => void = () => {}, now = Date.now()): NewsState | null {
   const feed = news();
-  const mine = feed ? postsFor(feed, reader.on) : [];
+  const where = reader.where ?? [];
+  const mine = feed ? postsFor(feed, reader.on, where) : [];
   if (!feed || !mine.length) return null;
-  const shown = seenOf(feed, reader.on, now);
-  let up = popupOf(feed, reader.on, shown, now);
+  const shown = seenOf(feed, reader.on, where, now);
+  let up = popupOf(feed, reader.on, shown, now, where);
   if (up) {
     // (by its pictures, not the feed: a newer feed with the same post in it doesn't take the post off the screen to ask again)
     const pics = view(feed, up, reader.lang, true).blocks.map((b) => b.src).filter(Boolean);
@@ -440,16 +486,18 @@ export function newsState(reader: Reader, changed: () => void = () => {}, now = 
 export function postList(reader: Reader, now = Date.now()): PostView[] {
   const feed = news();
   if (!feed) return [];
-  const shown = seenOf(feed, reader.on, now);
-  return postsFor(feed, reader.on).map((p) => view(feed, p, reader.lang, !shown.ids.includes(p.id)));
+  const where = reader.where ?? [];
+  const shown = seenOf(feed, reader.on, where, now);
+  return postsFor(feed, reader.on, where).map((p) => view(feed, p, reader.lang, !shown.ids.includes(p.id)));
 }
 
 /** Post `id` has been shown to `reader` (its dialog closed, or its button pressed): it doesn't come up again. */
 export function postSeen(id: unknown, reader: Reader, now = Date.now()): void {
   const feed = news();
   if (typeof id !== "string" || !feed?.posts.some((p) => p.id === id)) return;
-  const shown = seenOf(feed, reader.on, now);
-  const cameUp = handed.delete(id) || popupOf(feed, reader.on, shown, now)?.id === id;
+  const where = reader.where ?? [];
+  const shown = seenOf(feed, reader.on, where, now);
+  const cameUp = handed.delete(id) || popupOf(feed, reader.on, shown, now, where)?.id === id;
   keep(withSeen(seen!, id, now, cameUp));
 }
 
@@ -460,7 +508,8 @@ export function postSeen(id: unknown, reader: Reader, now = Date.now()): void {
 export function postUp(reader: Reader, now = Date.now()): PostView | null {
   const feed = news();
   if (!feed) return null;
-  const up = popupOf(feed, reader.on, seenOf(feed, reader.on, now), now);
+  const where = reader.where ?? [];
+  const up = popupOf(feed, reader.on, seenOf(feed, reader.on, where, now), now, where);
   if (up) handed.add(up.id);
   return up && view(feed, up, reader.lang, true);
 }

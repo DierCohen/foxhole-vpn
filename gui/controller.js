@@ -15,6 +15,7 @@ import { qrSvgPath } from "./dist/qr.js";
 import { SHARE_PORT, serveShare, shareData, shareLink, parseShared, sharedWhat, importPlan } from "./dist/share.js";
 import { newNotice, noticeShown, onHot, refreshHot } from "./dist/hot.js";
 import { newsLink, newsState, onNews, postImages, postList, postSeen, refreshNews } from "./dist/news.js";
+import { whereHere } from "./dist/where.js";
 import { badgeClicked, badges, badgesSeen } from "./dist/badges.js";
 import { AlreadySignedIn, FIREFOX, LOW_DATA, authFor, loadAccounts, peekFirefox, saveAccounts, signOut, takeSent, withFirefox, withOwn, withSent, without } from "./dist/accounts.js";
 import { fetchEntitlement, fetchUsage } from "./dist/guardian.js";
@@ -2948,10 +2949,14 @@ export class Controller extends EventEmitter {
     this.#changed();
   }
 
-  /** Who reads Foxhole's news here (news.ts Reader): in Settings' language, on a phone, a TV or a computer's app. */
+  /**
+   * Who reads Foxhole's news here (news.ts Reader): in Settings' language, on a phone, a TV or a computer's app, and
+   * where it says it is (where.ts): a phone by its own time zone and mobile network (main.mjs place), a computer by its
+   * time zone; either by split tunneling's country.
+   */
   #reader() {
     const on = this.#android ? [this.#android.tv ? "tv" : "android"] : ["desktop", { win32: "windows", darwin: "mac" }[process.platform] ?? "linux"];
-    return { lang: this.#settings.lang ?? "en", on };
+    return { lang: this.#settings.lang ?? "en", on, where: whereHere(this.#android?.place) };
   }
 
   /**

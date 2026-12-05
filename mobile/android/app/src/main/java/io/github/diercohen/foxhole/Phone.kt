@@ -23,10 +23,12 @@ import android.provider.MediaStore
 import android.provider.Settings
 import android.widget.Toast
 import android.security.KeyChain
+import android.telephony.TelephonyManager
 import androidx.core.content.FileProvider
 import androidx.core.graphics.drawable.toBitmap
 import java.io.File
 import java.security.KeyStore
+import java.util.TimeZone
 import kotlin.concurrent.thread
 import java.security.cert.CertificateFactory
 import org.json.JSONObject
@@ -47,7 +49,11 @@ object Phone {
         }
         "network" -> Core.answer(id, network(ctx))
         "wifiAccess" -> main.post { wifiAccess(ctx, id) }
-        "device" -> Core.answer(id, JSONObject().put("tv", isTv(ctx)).put("name", deviceName(ctx)).put("disguise", Disguise.code(ctx)))
+        "device" -> Core.answer(
+          id,
+          JSONObject().put("tv", isTv(ctx)).put("name", deviceName(ctx)).put("disguise", Disguise.code(ctx))
+            .put("zone", TimeZone.getDefault().id).put("network", networkCountry(ctx)), // where it is, for the news (where.ts)
+        )
         "disguise" -> { // Settings → Look like a calculator: its code, or null to be Foxhole again
           Disguise.set(ctx, if (args.isNull("code")) null else args.getString("code"))
           Core.answer(id, null)
@@ -95,6 +101,16 @@ object Phone {
   fun isTv(ctx: Context): Boolean =
     ctx.getSystemService(UiModeManager::class.java).currentModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
       ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+
+  /**
+   * The country of the mobile network the phone is on, else of its SIM ("ir"); "" with neither (a TV, a tablet without
+   * one). Android tells any app, with no permission, and nothing's asked of the internet: where the news take the phone
+   * to be (where.ts), with its time zone.
+   */
+  private fun networkCountry(ctx: Context): String = runCatching {
+    val tm = ctx.getSystemService(TelephonyManager::class.java)
+    tm?.networkCountryIso?.takeIf { it.isNotBlank() } ?: tm?.simCountryIso ?: ""
+  }.getOrDefault("")
 
   /** The name the user gave this device (Settings → About), else its model: shown on the other device. */
   private fun deviceName(ctx: Context): String =

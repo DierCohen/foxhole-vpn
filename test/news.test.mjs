@@ -1,7 +1,8 @@
 // Foxhole's news (news.ts, sign-news.mjs): a feed only its key signed, its posts as they should be; who a post is for,
 // in which language, and the one that comes up by itself, once; the posts written in a folder built into a feed, and
 // what's wrong with one said; then from a mirror (a stand-in here) to ~/.config in a throwaway HOME, a post's pictures
-// only if they're the ones the feed has, and what's been shown kept.
+// only if they're the ones the feed has, and what's been shown kept. And a post for Iran or Russia alone, by where the
+// device says it is (where.ts).
 process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0"; // the stand-in mirror's self-signed localhost cert
 import assert from "node:assert";
 import { execFile, execFileSync } from "node:child_process";
@@ -15,10 +16,12 @@ import { fileURLToPath } from "node:url";
 
 const home = mkdtempSync(join(tmpdir(), "foxhole-news-"));
 process.env.HOME = home; // userHome(): what's kept goes here, not in ~/.config
+process.env.TZ = "UTC"; // where.ts goes by the time zone: this computer's, in Iran or Russia, would put the terminal there
 delete process.env.FOXHOLE_NEWS;
-const { GAP_MS, LIMITS, NEWS_MIRRORS, SIGNED_AS, TERMINAL, withKept, feedOf, firstOf, firstLook, readerKey, shownTo, linksOf, news, newsLink, newsState, onNews, parseFeed, parseSeen, popupOf, postImages, postList, postOf, postSeen, postUp, postsFor, refreshNews, textIn, trustForTest, viewOf, withSeen } =
+const { GAP_MS, LIMITS, NEWS_MIRRORS, SIGNED_AS, TERMINAL, withKept, countryKey, countryLook, feedOf, firstOf, firstLook, readerKey, shownTo, linksOf, news, newsLink, newsState, onNews, parseFeed, parseSeen, popupOf, postImages, postList, postOf, postSeen, postUp, postsFor, refreshNews, textIn, trustForTest, viewOf, withSeen } =
   await import("../dist/news.js");
-const { buildFeed, exifTurn, pictureOf } = await import("../sign-news.mjs");
+const { whereHere, whereOf } = await import("../dist/where.js");
+const { buildFeed, exifTurn, feedData, pictureOf } = await import("../sign-news.mjs");
 const { parseHot } = await import("../dist/hot.js");
 const { MISSING, fetchAnswer, fetchBytes } = await import("../dist/smart.js");
 
@@ -70,6 +73,7 @@ assert.deepEqual(postOf({ id: "a", date: "2026-11-01", title: " Plain ", descrip
   { id: "a", date: "2026-11-01", title: { en: "Plain" }, description: { en: "Everyone's." }, platforms: ["tv"] }, "a plain text is the English; a button with no address, and what isn't known, dropped");
 assert.deepEqual(postOf({ ...tg, submitUrl: "http://t.me/FoxKnocks" }).submitText, undefined, "a button opens an https address, or there's none");
 assert.deepEqual(postOf({ ...tg, popup: false, expires: "2027-01-01", platforms: ["desktop"] }), { ...tg, platforms: ["desktop"], expires: "2027-01-01", popup: false });
+assert.deepEqual(postOf({ ...tg, countries: ["IR", "XX", "ru", 5], platforms: ["android"] }), { ...tg, platforms: ["android"], countries: ["IR"] }, "a country it doesn't know isn't where it is");
 for (const bad of [null, "x", {}, { ...tg, id: "Has Spaces" }, { ...tg, id: undefined }, { ...tg, date: "20 Nov" }, { ...tg, date: "2026-13-40" }, { ...tg, title: {} }, { ...tg, title: { de: "Nur" } },
   { ...tg, description: "" }, { ...tg, title: "x".repeat(LIMITS.title + 1) }, { ...tg, description: "x".repeat(LIMITS.description + 1) }])
   assert.equal(postOf(bad), null, JSON.stringify(bad)?.slice(0, 60));
@@ -102,6 +106,17 @@ const feed = feedOf(data);
 assert.deepEqual(postsFor(feed, ["desktop", "linux"]).map((p) => p.id), ["telegram", "hello"], "the newest first; the TV's isn't a computer's");
 assert.deepEqual(postsFor(feed, ["tv"]).map((p) => p.id), ["tv-remote", "telegram", "hello"]);
 assert.deepEqual(postsFor(feedOf({ ...data, posts: [{ ...tg, platforms: ["windows", "mac"] }, { ...older, platforms: [] }] }), ["terminal", "mac"]).map((p) => p.id), ["telegram"], "a system's, app or terminal; for no platform, no one's");
+// for Iran or Russia alone: apart from the rest in the feed ("countryPosts"), which is all a Foxhole from before them reads
+const forIran = { id: "iran", date: "2026-11-26", title: { en: "For Iran" }, description: { en: "Only there." }, countries: ["IR"] };
+const forBoth = { id: "both", date: "2026-11-24", title: { en: "For Iran and Russia" }, description: { en: "In both." }, countries: ["IR", "RU"] };
+const there = feedOf({ ...data, countryPosts: [forIran, forBoth, { ...older, id: "says-nowhere" }, { ...older, id: "elsewhere", countries: ["DE"] }, { ...forIran, title: "Again" }] });
+assert.deepEqual(there.posts.map((p) => [p.id, p.countries]), [["tv-remote", undefined], ["telegram", undefined], ["hello", undefined], ["iran", ["IR"]], ["both", ["IR", "RU"]], ["elsewhere", []]],
+  "one there that doesn't say where is dropped; one for a country this version doesn't know is for no one");
+assert.deepEqual(postsFor(there, ["desktop", "linux"]).map((p) => p.id), ["telegram", "hello"], "in neither: none of theirs");
+assert.deepEqual(postsFor(there, ["desktop", "linux"], ["IR"]).map((p) => p.id), ["iran", "both", "telegram", "hello"]);
+assert.deepEqual(postsFor(there, ["desktop", "linux"], ["RU"]).map((p) => p.id), ["both", "telegram", "hello"]);
+assert.deepEqual(postsFor(there, ["tv"], ["RU", "IR"]).map((p) => p.id), ["iran", "tv-remote", "both", "telegram", "hello"]);
+assert.deepEqual(postsFor(feedOf({ ...data, posts: [{ ...forIran, platforms: ["tv"] }] }), ["android"], ["IR"]), [], "its platforms too");
 assert.deepEqual(textIn({ en: "Hi", fa: "سلام" }, "fa"), { text: "سلام", lang: "fa" });
 assert.deepEqual(textIn({ en: "Hi", fa: "سلام" }, "ru"), { text: "Hi", lang: "en" }, "not in theirs: the English");
 assert.deepEqual(textIn({ fa: "سلام" }, "ru"), { text: "سلام", lang: "fa" }, "nor in English: whichever there is");
@@ -172,6 +187,33 @@ assert.equal(withKept(null, null), null);
     assert.equal(popupOf(both, term, shownTo(kept, term), NOW).id, "everyone", `the terminal's, ${readerKey(order[0])} first`);
   }
 }
+// in a country: its posts too; the first time there, only the newest of them comes up, the ones before it count as shown
+assert.equal(popupOf(there, pc, none, NOW, ["IR"]).id, "iran");
+assert.equal(popupOf(there, pc, none, NOW).id, "telegram", "not in Iran: Iran's isn't theirs");
+assert.deepEqual(firstLook(there, pc, [], NOW, ["IR"]), ["both", "telegram", "hello"], "a new install in Iran: Iran's newest is its newest");
+assert.deepEqual(countryLook(there, pc, "IR", [], NOW), ["both"], "in Iran for the first time: Iran's newest comes up");
+assert.deepEqual(countryLook(there, pc, "RU", [], NOW), [], "Russia's one post is Russia's newest");
+assert.deepEqual(countryLook(there, pc, "IR", ["iran"], NOW), ["iran"], "Iran's newest shown already (in another Foxhole here): the next of Iran's comes up");
+const latest2 = feedOf({ ...data, posts: [{ ...older, id: "latest", date: "2026-11-30" }], countryPosts: [forIran, forBoth] });
+assert.deepEqual(countryLook(latest2, pc, "IR", ["latest"], NOW), ["both"], "Iran's newest comes up, though one for everyone is newer");
+assert.equal(countryKey(pc, "IR"), "desktop+linux+ir");
+assert.deepEqual(shownTo({ ids: ["a"], at: 3, first: { "desktop+linux": ["b"], "desktop+linux+ir": ["c"], "desktop+linux+ru": ["d"] } }, pc, ["IR"]), { ids: ["a", "b", "c"], at: 3 }, "the countries it's in, not those it was");
+assert.deepEqual(parseSeen(JSON.stringify({ ids: [], first: { "android+ir": ["iran"] } })).first, { "android+ir": ["iran"] }, "kept as a reader's first look is, by a version before them too");
+
+// ── where the device is (where.ts): what it says itself, any one of the signs ──
+assert.deepEqual(whereOf({ zone: "Asia/Tehran" }), ["IR"]);
+assert.deepEqual(whereOf({ zone: "Asia/Vladivostok" }), ["RU"], "the far east's zones are Russia's too");
+assert.deepEqual(whereOf({ zone: "Europe/Berlin", network: "ir" }), ["IR"], "a phone on Iran's network, its clock on Berlin's");
+assert.deepEqual(whereOf({ zone: "Europe/Istanbul", network: "tr", split: "ru" }), ["RU"], "Russia's sites picked to go direct");
+assert.deepEqual(whereOf({ zone: "Asia/Tehran", network: "RU" }), ["IR", "RU"]);
+assert.deepEqual(whereOf({ zone: "Europe/Minsk", network: "by", split: null }), [], "Moscow's hour in another country's zone: neither");
+assert.deepEqual(whereOf({ zone: "Asia/Kabul", network: "af" }), [], "Persian's other countries aren't Iran");
+assert.deepEqual(whereOf({ zone: "Iran" }), ["IR"], "a zone's old name");
+assert.deepEqual(whereOf({}), []);
+assert.deepEqual(whereHere(), [], "this computer (in UTC here), split tunneling's country not picked");
+assert.deepEqual(whereHere({ zone: "Asia/Tehran", network: "" }), ["IR"], "a phone's own time zone: Android's Node has none");
+assert.deepEqual(whereHere({ network: "RU" }), ["RU"], "a phone's mobile network, its clock on UTC");
+assert.deepEqual(whereHere({}, "ir"), ["IR"], "split tunneling's country, as given (the terminal's quick commands: as saved)");
 
 // the first of several that's good, each given a while before the next begins
 const later = (v, ms) => () => new Promise((r) => setTimeout(() => r(v), ms));
@@ -206,7 +248,7 @@ put("media/big.png", png(100, 100, LIMITS.picture));
 put("media/really.png", gif);
 put("media/text.png", "not a picture at all, whatever its name says of it");
 put("bad.json", { date: "27 Nov", title: { en: "T", de: "T" }, description: { fa: "متن ![a](media/missing.png) ![b](https://example.com/b.png) ![c](media/big.png) ![d](media/really.png) ![e](media/text.png)" },
-  submitText: "Go", submitURL: "https://example.com", platforms: ["ios"], expires: "never", popup: "no" });
+  submitText: "Go", submitURL: "https://example.com", platforms: ["ios"], countries: ["DE"], expires: "never", popup: "no" });
 put("Bad Name.json", { date: "2026-11-01", title: "T", description: "D", submitText: "Go", submitUrl: "http://example.com" });
 put("telegram-again.json", { id: "telegram", date: "2026-11-01", title: "T", description: "<b>D</b> [x](http://example.com)" });
 put("broken.json", "{ not json");
@@ -219,6 +261,7 @@ wrong("bad.json", `"title" has "de"`);
 wrong("bad.json", "its title is in en and its description in fa");
 wrong("bad.json", `"submitText" and "submitUrl" go together`);
 wrong("bad.json", `"platforms" must be a list of`);
+wrong("bad.json", `"countries" must be a list of IR, RU`);
 wrong("bad.json", `"expires" must be a day`);
 wrong("bad.json", `"popup" must be true or false`);
 wrong("bad.json", "the picture news/media/missing.png (fa) isn't there");
@@ -233,6 +276,19 @@ wrong("broken.json", "isn't JSON");
 wrong("list.json", "isn't a JSON object");
 assert.ok(built.notes.includes("telegram-again.json: its description (en) has HTML, which shows as the text it is: Markdown only"));
 assert.ok(built.notes.includes(`telegram-again.json: "http://example.com" (en) isn't a link in the apps: only https addresses are`));
+// a post for some countries alone: written "ir" or "IR", each once, and signed apart from the rest
+const dir2 = mkdtempSync(join(tmpdir(), "foxhole-news-dir-"));
+writeFileSync(join(dir2, "iran.json"), JSON.stringify({ date: forIran.date, title: "For Iran", description: "Only there.", countries: ["ir", "IR"] }));
+writeFileSync(join(dir2, "hello.json"), JSON.stringify({ date: older.date, title: "Hello", description: "The first one." }));
+writeFileSync(join(dir2, "none.json"), JSON.stringify({ date: older.date, title: "T", description: "D", countries: [] }));
+const noCountry = buildFeed(dir2);
+assert.deepEqual(noCountry.problems, [`none.json: "countries" must be a list of IR, RU (Iran, Russia)`]);
+writeFileSync(join(dir2, "none.json"), JSON.stringify({ date: older.date, title: "T", description: "D", countries: ["RU"], platforms: ["tv"] }));
+const signedHere = feedData(data.issued, buildFeed(dir2).posts, {});
+assert.deepEqual(signedHere.posts.map((p) => p.id), ["hello"], "what a Foxhole from before countries reads: none of theirs");
+assert.deepEqual(signedHere.countryPosts.map((p) => [p.id, p.countries, p.platforms]), [["iran", ["IR"], undefined], ["none", ["RU"], ["tv"]]]);
+assert.deepEqual(feedOf(signedHere).posts.map((p) => p.id), ["hello", "iran", "none"], "all of them, for this version");
+assert.deepEqual(feedData(data.issued, [older], {}), { issued: data.issued, posts: [older], images: {} }, "with none of theirs, the feed as before them");
 
 // the repo's own: what's signed there is its key's, and is what its posts come to (one changed since isn't signed yet)
 const repo = new URL("../news/", import.meta.url);
@@ -243,7 +299,8 @@ if (existsSync(new URL("feed.json", repo))) {
   const kept = parseFeed(readFileSync(new URL("feed.json", repo), "utf8"));
   assert.ok(kept, "the repo's news/feed.json is signed with the key src/hot.ts trusts");
   const now = buildFeed(repoDir);
-  assert.deepEqual({ posts: kept.posts, images: kept.images }, { posts: now.posts, images: now.images }, "news/feed.json is its posts as they are now: run node sign-news.mjs");
+  const d = feedData(kept.issued, now.posts, now.images); // the countries' posts after the rest, as in the feed
+  assert.deepEqual({ posts: kept.posts, images: kept.images }, { posts: [...d.posts, ...(d.countryPosts ?? [])], images: now.images }, "news/feed.json is its posts as they are now: run node sign-news.mjs");
 } else assert.deepEqual(buildFeed(repoDir).posts, [], "the repo has posts and no news/feed.json: run node sign-news.mjs");
 
 // ── from a mirror to ~/.config, as it came; a post's pictures; what's been shown ──
@@ -460,5 +517,41 @@ const preview = `
   console.log("ok");
 `;
 assert.equal(await run(preview, { HOME: previewHome, FOXHOLE_NEWS: folder }), "ok");
+
+// for Iran or Russia alone: a reader's first look at a country's posts, kept as its first look is; the terminal (the
+// TUI) by split tunneling's country
+const countryHome = mkdtempSync(join(tmpdir(), "foxhole-news-country-"));
+files["/country/feed.json"] = signed({ issued: data.issued, posts: [tg, older], countryPosts: [forIran, forBoth], images: pics });
+const inCountry = `
+  process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
+  const assert = (await import("node:assert")).default;
+  const { readFileSync } = await import("node:fs");
+  const { NEWS_MIRRORS, TERMINAL, newsState, postList, postSeen, readerKey, refreshNews, trustForTest } = await import(${JSON.stringify(new URL("../dist/news.js", import.meta.url).href)});
+  const { useSplit } = await import(${JSON.stringify(new URL("../dist/split.js", import.meta.url).href)});
+  const { createPublicKey } = await import("node:crypto");
+  trustForTest(createPublicKey(${JSON.stringify(publicKey.export({ type: "spki", format: "pem" }))}));
+  NEWS_MIRRORS.splice(0, NEWS_MIRRORS.length, ${JSON.stringify(`${at}/country/feed.json`)});
+  await refreshNews();
+  const first = () => JSON.parse(readFileSync(${JSON.stringify(join(countryHome, ".config", "foxhole-vpn", "news-seen.json"))}, "utf8")).first;
+  // a phone in neither: none of theirs, and its first look as ever
+  const away = { lang: "en", on: ["android"], where: [] };
+  assert.deepEqual(postList(away).map((p) => [p.id, p.fresh]), [["telegram", true], ["hello", false]]);
+  // then in Iran (taken there, or Iran picked for split tunneling): Iran's newest comes up, the one before it counts as shown
+  const inIran = { ...away, where: ["IR"] };
+  assert.deepEqual(postList(inIran).map((p) => [p.id, p.fresh]), [["iran", true], ["both", false], ["telegram", true], ["hello", false]]);
+  assert.deepEqual(first(), { android: ["hello"], "android+ir": ["both"] });
+  assert.equal(newsState(inIran).popup.id, "iran");
+  postSeen("iran", inIran);
+  assert.equal(newsState(away).count, 2, "away again: Iran's aren't theirs");
+  // the terminal, with Russia's sites picked to go direct (its time zone UTC here)
+  assert.deepEqual(TERMINAL.where, []);
+  useSplit(() => ({ default: "vpn", rules: [], smart: "ru" }));
+  assert.deepEqual(TERMINAL.where, ["RU"]);
+  assert.deepEqual(postList(TERMINAL).map((p) => [p.id, p.fresh]), [["both", true], ["telegram", false], ["hello", false]]);
+  const term = readerKey(TERMINAL.on);
+  assert.deepEqual(first(), { android: ["hello"], "android+ir": ["both"], [term]: ["telegram", "hello"], [term + "+ru"]: [] }, "its first look brought up Russia's (both's) newest");
+  console.log("ok");
+`;
+assert.equal(await run(inCountry, { HOME: countryHome }), "ok");
 mirror.close();
-console.log("ok - news: a newer feed after a restart, a folder's in place of the mirrors'");
+console.log("ok - news: a newer feed after a restart, a folder's in place of the mirrors'; a country's posts, by where the device is");

@@ -15,7 +15,7 @@ import { loadRelay, relayEnabled } from "./httprelay.js";
 import { startProxy } from "./proxy.js";
 import { setCounting } from "./traffic.js";
 import { firewallHint, lanIp } from "./netinfo.js";
-import { useSplit, splitSummary, type Split } from "./split.js";
+import { countryOf, useSplit, splitSummary, type Split } from "./split.js";
 import { useBlocker, blockerOf, refreshBlocker } from "./blocker.js";
 import { useYoutube } from "./youtube.js";
 import { runGlobal, directPriv, isPrivileged, dialHost, staleCleanupScript, parseDefaultRoute } from "./global.js";
@@ -33,6 +33,7 @@ import { useFastlyFallback } from "./dns.js";
 import { checkUpdate, updateNotice, versionLines } from "./update.js";
 import { hot, refreshHot } from "./hot.js";
 import { TERMINAL, postUp, refreshNews } from "./news.js";
+import { whereHere } from "./where.js";
 import { startTokenReceiver, loadSavedToken, saveToken, forgetToken, tokenFile, tokenTtl, tokenProblem } from "./tokenserver.js";
 import { bold, dim, green, red, yellow, cyan, purple, sosTag, under, code, flag, countryName, gb, shortDate, box, vw, centerIn, copyText, openUrl } from "./ui.js";
 
@@ -934,7 +935,8 @@ async function notice() {
   if (updateNotice()) console.error("\n" + versionLines().join("\n"));
   const news = hot()?.notice;
   if (news) console.error("\n" + yellow(news));
-  const post = postUp(TERMINAL);
+  // where it is (where.ts) by split tunneling's country too, as saved: as the TUI has it, though a quick command takes up no rules
+  const post = postUp({ ...TERMINAL, where: whereHere({}, countryOf(loadSettings().split)) });
   // each part colored on its own: an inner style's reset would end an outer one
   if (post) console.error("\n" + [`news: ${post.title.replace(/[\x00-\x1f\x7f-\x9f]/g, "")} · run `, bold("foxhole"), " and press ", bold("e"), " to read it"].map(yellow).join(""));
 }

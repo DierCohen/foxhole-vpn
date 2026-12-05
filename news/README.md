@@ -53,6 +53,7 @@ Its newest post comes up on every start that way, and nothing is kept of what wa
 | `submitText`, `submitUrl` | The main button's words (up to 40 characters) and the `https` address it opens. Both, or neither: then the dialog has only its Close. On a TV, which has no browser, the post shows the address and its QR code for a phone's camera instead. |
 | `closeText` | The other button's words, where "Close" isn't it. |
 | `platforms` | Who it's for: any of `desktop` (the app's window), `terminal`, `android` (phones), `tv`, and `windows`, `mac`, `linux` (a computer's, app or terminal). Everyone, if left out. |
+| `countries` | Where it's for: `["IR"]` only Iran, `["RU"]` only Russia, `["IR", "RU"]` both, by where the device itself says it is (below). Everywhere, if left out. Foxhole 2.0.0 and older don't show such a post at all. |
 | `expires` | A day from which it no longer comes up by itself. It stays in the list. |
 | `popup` | `false`: it never comes up by itself, only in the list. |
 | `id` | In place of the file's name: small letters, digits, `.` `_` `-`. A device keeps the ids it has shown, so a post with a new id is a new post, and one corrected under its old id isn't shown again. |
@@ -60,6 +61,24 @@ Its newest post comes up on every start that way, and nothing is kept of what wa
 A text (`title`, `description`, `submitText`, `closeText`) is written once, for everyone, or for each language:
 `{ "en": …, "fa": …, "ru": … }`. A reader whose language isn't there gets the English, else whichever there is, the
 whole post in that one language. The title and the description must be in the same languages.
+
+## Where a device is
+
+For a post's `countries`, a device is in Iran or Russia when any of these says so, all of them on the device itself:
+nothing is asked of the internet (an address would be the VPN's, or another VPN's), and nothing of it is sent anywhere.
+It's read again each time, and `news-seen.json` keeps only that the device has been in a country, for its first look
+there (below).
+
+- **Its time zone**: `Asia/Tehran` is Iran's; Moscow's and Russia's other zones are Russia's. On every platform.
+- **A phone's mobile network**: the country of the network it's on, else of its SIM (Android gives it to any app,
+  with no permission). Phones only: a TV or a tablet without a SIM has none.
+- **Split tunneling → Your country's sites direct**: Iran or Russia, as picked there. In the app, on Android and in
+  the terminal.
+
+Any one is enough, so a post for Iran also reaches an Iranian abroad who keeps Tehran's time: better than missing
+someone in Iran whose phone is set otherwise. The first time a device is in a country (a new install, a phone taken
+there, the country picked for split tunneling), only the newest post for there comes up; the ones before it are in
+the list.
 
 ## What a description can have
 
@@ -97,4 +116,5 @@ couldn't reach YouTube where that's blocked); the terminal shows its address.
   post closed in one isn't brought up by the other.
 - After one is closed, the next waits 6 hours: one at a time.
 - A device's first look at the news (a new install) brings up only the newest post; the ones before it are in the list.
+  The same for a country's posts, the first time the device is there (above).
 - Not at all after its `expires`, or with `"popup": false`.

@@ -2,8 +2,8 @@
 // session is kept); another one is added. Sessions are made up: Mozilla turns them down, which changes nothing here.
 // Then a sign-in another device sends (tvAccept): one here already, its sign-in good, stays as it is (its sender's
 // told; an alert says so, with the relay that came with it); one whose sign-in has ended is replaced, and signed out;
-// a new one is added, and in use, with a bridge and a relay switched off as they were there; and Bridge & Relay's Send
-// sends both, Relay's switch as it's here. Then signing out: the account in use disconnected first, and an alert says so.
+// a new one is added, and in use, with a bridge and a relay switched off as they were there; a TV or phone waiting for
+// them alone gets both, Relay's switch as it's here, and the Bridge's Send or Relay's its own alone. Then signing out: the account in use disconnected first, and an alert says so.
 import assert from "node:assert";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -110,13 +110,17 @@ else {
   assert.equal(c.state().settings.relayOn, false);
   assert.equal(c.state().relayTest, null, "a relay that's off isn't tested");
 
-  // Bridge & Relay → Send to a TV or phone: to a phone waiting for them alone (by its QR code's link), both, and
-  // Relay's switch as it's here; one with an older Foxhole, a bridge alone isn't sent to (it takes a relay only)
+  // to a phone waiting for them alone (by its QR code's link): both, and Relay's switch as it's here; Settings → Bridge's
+  // Send, the bridge alone, Relay's, the relay alone, the other left there as it is (tvAccept patches what came)
   const { waitForSignIn } = await import("./dist/tvpair.js");
   const took = [];
   const phone = await waitForSignIn({ name: "Phone", want: "relay", host: () => "127.0.0.1", port: 47597, accept: async (a) => void took.push(a), changed: () => {} });
   assert.deepEqual(await c.tvSend({ link: phone.waiting().link }, null, { relayOnly: true }), { name: "Phone", account: false, relay: true, bridge: true, old: false });
   assert.deepEqual(took.pop(), { account: null, relay, relayOn: false, bridge, moreRelays: [], moreBridges: [] }, "both, the switch as it's here");
+  assert.deepEqual(await c.tvSend({ link: phone.waiting().link }, null, { relayOnly: true, only: "bridge" }), { name: "Phone", account: false, relay: false, bridge: true, old: false });
+  assert.deepEqual(took.pop(), { account: null, relay: null, relayOn: null, bridge, moreRelays: [], moreBridges: [] }, "the Bridge's Send: the bridge alone");
+  assert.deepEqual(await c.tvSend({ link: phone.waiting().link }, null, { relayOnly: true, only: "relay" }), { name: "Phone", account: false, relay: true, bridge: false, old: false });
+  assert.deepEqual(took.pop(), { account: null, relay, relayOn: false, bridge: null, moreRelays: [], moreBridges: [] }, "Relay's Send: the relay alone, with its switch");
   await c.setRelay("", "");
   assert.deepEqual(await c.tvSend({ link: phone.waiting().link }, null, { relayOnly: true }), { name: "Phone", account: false, relay: false, bridge: true, old: false });
   assert.deepEqual(took.pop(), { account: null, relay: null, relayOn: null, bridge, moreRelays: [], moreBridges: [] }, "the bridge alone");

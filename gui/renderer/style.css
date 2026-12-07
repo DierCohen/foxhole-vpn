@@ -605,8 +605,8 @@ input:focus { background: rgba(0, 0, 0, 0.34); box-shadow: inset 0 0 0 1px color
 /* a small one in a line of text */
 .flag-i { width: 1.2em; height: 1.2em; margin-inline-end: 0.45em; vertical-align: -0.24em; border-radius: 50%; object-fit: cover;
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.28), 0 2px 8px rgba(0, 0, 0, 0.55); }
-/* Relay & Bridge: Relay's purple into the bridge's orange (Cloudflare's, as Manage's card and the bridge's wizard have it) */
-.flag.relay { color: #fff; background: linear-gradient(135deg, #c98bff, #9b4dff 34%, #f38020 78%, #faae40); }
+/* Relay: its purple, as Settings' Relay and its setup have it */
+.flag.relay { color: #fff; background: linear-gradient(135deg, #d9a0ff, #9b4dff 55%, #ff5ad8); }
 .flag.relay .i { width: 20px; height: 20px; stroke-width: 2.2; }
 /* "Fastest here": the bolt, in the Fastest sort's colors (#loc-sort's thumb) */
 .flag.fastest { color: #08100d; background: linear-gradient(135deg, var(--mint), var(--sky)); }
@@ -658,46 +658,6 @@ input:focus { background: rgba(0, 0, 0, 0.34); box-shadow: inset 0 0 0 1px color
 .tier { font-size: 10px; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; padding: 4px 8px; border-radius: 999px; }
 .tier.free, .tier.on { color: #79ffcf; background: rgba(46, 242, 176, 0.1); box-shadow: inset 0 0 0 1px rgba(46, 242, 176, 0.24); }
 .tier.relay { color: #e6c2ff; background: rgba(183, 107, 255, 0.12); box-shadow: inset 0 0 0 1px rgba(183, 107, 255, 0.3); }
-/* Relay's row (app.js relayRow): a div clicked as a button is, the way it goes a dropdown at its end. Its way not set
-   up: its name and flag dimmed, the dropdown not */
-.relay-row { cursor: pointer; }
-.relay-row:not(.active) { background: linear-gradient(var(--end), rgba(155, 77, 255, 0.2), rgba(155, 77, 255, 0.08) 45%, rgba(243, 128, 32, 0.2));
-  box-shadow: inset 0 0 0 1px rgba(224, 168, 255, 0.16); }
-.relay-row:not(.active):hover { background: linear-gradient(var(--end), rgba(155, 77, 255, 0.28), rgba(155, 77, 255, 0.12) 45%, rgba(243, 128, 32, 0.28)); }
-.relay-row.off { opacity: 1; }
-.relay-row.off > :not(.tiers) { opacity: 0.42; }
-.relay-row:has(.tiers:active) { transform: translateX(calc(3px * var(--x))); } /* the dropdown pressed: not the row */
-.relay-row.open { z-index: 5; }
-.relay-row .cd { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: 0.02em; }
-.via-pick { display: inline-flex; align-items: center; gap: 2px; height: 26px; padding: 0 6px 0 10px; border: 0; border-radius: 999px;
-  font-size: 11.5px; font-weight: 700; letter-spacing: 0.02em; color: #e6c2ff;
-  background: rgba(183, 107, 255, 0.12); box-shadow: inset 0 0 0 1px rgba(183, 107, 255, 0.3); transition: background 0.2s, box-shadow 0.2s; }
-[dir="rtl"] .via-pick { padding: 0 10px 0 6px; }
-.via-pick:hover, .relay-row.open .via-pick { background: rgba(183, 107, 255, 0.24); box-shadow: inset 0 0 0 1px rgba(201, 150, 255, 0.6); }
-.via-pick .caret { width: 14px; height: 14px; stroke-width: 2.4; transition: transform 0.3s var(--out); }
-.relay-row.open .via-pick .caret { transform: rotate(180deg); }
-.relay-row[data-via="cloudflare"] .via-pick { color: #ffd3a6; background: rgba(243, 128, 32, 0.16); box-shadow: inset 0 0 0 1px rgba(243, 128, 32, 0.42); }
-.relay-row[data-via="cloudflare"] .via-pick:hover, .relay-row[data-via="cloudflare"].open .via-pick { background: rgba(243, 128, 32, 0.28); box-shadow: inset 0 0 0 1px rgba(250, 174, 64, 0.75); }
-.via-menu { position: absolute; z-index: 6; top: calc(100% - 2px); inset-inline-end: 10px; width: 256px; padding: 6px; border-radius: 16px;
-  display: flex; flex-direction: column; gap: 2px; cursor: default;
-  background: linear-gradient(160deg, rgba(43, 17, 88, 0.97), rgba(22, 10, 46, 0.98));
-  box-shadow: inset 0 0 0 1px rgba(201, 150, 255, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 24px 50px -16px rgba(0, 0, 0, 0.9), 0 14px 40px -20px rgba(155, 77, 255, 0.8);
-  opacity: 0; visibility: hidden; transform: translateY(-6px) scale(0.97); transform-origin: top right;
-  transition: opacity 0.2s, transform 0.3s var(--out), visibility 0s 0.3s; }
-[dir="rtl"] .via-menu { transform-origin: top left; }
-.relay-row.open .via-menu { opacity: 1; visibility: visible; transform: none; transition-delay: 0s; }
-.relay-row[data-via="cloudflare"] .via-menu { background: linear-gradient(160deg, rgba(84, 38, 10, 0.97), rgba(42, 18, 6, 0.98));
-  box-shadow: inset 0 0 0 1px rgba(250, 174, 64, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 24px 50px -16px rgba(0, 0, 0, 0.9), 0 14px 40px -20px rgba(243, 128, 32, 0.8); }
-.via-opt { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px; border: 0; border-radius: 11px; background: transparent; text-align: start; transition: background 0.2s, opacity 0.2s; }
-.via-opt:hover, .via-opt:focus-visible { background: rgba(255, 255, 255, 0.07); outline: none; }
-.via-opt .via-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.via-opt b { font-size: 13px; font-weight: 680; }
-.via-opt small { font-size: 11px; line-height: 1.35; color: var(--ink-3); }
-.via-opt .i { width: 16px; height: 16px; flex: none; color: #d9a0ff; }
-.via-opt[data-relay-via="cloudflare"] .i { color: #faae40; }
-/* not set up: dimmed, still there to pick (it opens its place in Settings) */
-.via-opt.unset { opacity: 0.45; }
-.via-opt.unset:hover, .via-opt.unset:focus-visible { opacity: 0.8; }
 .tier.paid { padding: 4px 2px; color: var(--ink-3); text-decoration: line-through; text-decoration-thickness: 1.5px; }
 .tier.new { position: absolute; top: -7px; inset-inline-end: 14px; padding: 3px 7px; font-size: 9px; color: #ffb27a; background: #2a1810; box-shadow: inset 0 0 0 1px rgba(255, 122, 26, 0.32); } /* the cards' (badges.ts: Shield's New, Split tunneling's Updated): top right, top left in Persian */
 .label .tier.new { position: static; margin-inline-start: 8px; } /* Settings' (Foxhole on your phone): after its name */
@@ -1199,13 +1159,22 @@ button.pic:hover { box-shadow: inset 0 0 0 1px var(--line-2), 0 14px 34px -18px 
   box-shadow: inset 0 0 0 1px rgba(201, 150, 255, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 22px 50px -26px rgba(155, 77, 255, 0.7); }
 .relay-zone .group { border-bottom: 0; }
 .relay-zone .label .i { color: #d9a0ff; filter: drop-shadow(0 0 6px rgba(183, 107, 255, 0.85)); }
+/* Settings' Bridge: the same card in Cloudflare's orange, as the bridge's setup has it, and before Relay's */
+.bridge-zone {
+  background:
+    radial-gradient(120% 80% at 100% 0%, rgba(250, 174, 64, 0.2), transparent 58%),
+    radial-gradient(100% 70% at 0% 100%, rgba(243, 128, 32, 0.22), transparent 62%),
+    linear-gradient(160deg, #4a1d06, #2a1004 52%, #170802);
+  box-shadow: inset 0 0 0 1px rgba(250, 174, 64, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 22px 50px -26px rgba(243, 128, 32, 0.55); }
+.bridge-zone .label .i { color: #faae40; filter: drop-shadow(0 0 6px rgba(243, 128, 32, 0.85)); }
+.relay-zone + .relay-zone { margin-top: 18px; }
+.sheet.on .relay-zone + .relay-zone { animation-delay: 240ms; }
 .sheet.on .relay-zone { animation: rise 0.8s var(--out) 180ms both; } /* rises as one */
 .sheet.on .relay-zone .group { animation: none; }
 /* the two ways' logos, in their own colors */
 svg.brand { width: 18px; height: 18px; flex: none; } /* not the title bar's .brand (a div): that one's as wide as its logo and name, or fitBar can't tell it overflows */
-/* Settings' Bridge & Relay, in short (app.js drawWaysSum): a line for each way, then Manage and Send */
-.ways-sum { display: flex; flex-direction: column; gap: 8px; margin: 2px 0; }
-.way-sum { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 16px; background: rgba(0, 0, 0, 0.22); box-shadow: inset 0 0 0 1px rgba(201, 150, 255, 0.14); }
+/* Settings' Bridge and Relay, in short (app.js drawWaysSum): the way's line, then Manage and Send */
+.way-sum { display: flex; align-items: center; gap: 12px; margin: 2px 0; padding: 10px 12px; border-radius: 16px; background: rgba(0, 0, 0, 0.22); box-shadow: inset 0 0 0 1px rgba(201, 150, 255, 0.14); }
 .way-sum .brand { width: 32px; height: 32px; padding: 6px; border-radius: 10px; background: #fff; }
 .way-sum > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .way-sum b { font-size: 13.5px; font-weight: 700; }
@@ -1227,54 +1196,32 @@ svg.brand { width: 18px; height: 18px; flex: none; } /* not the title bar's .bra
 .way-sum > div > .day-left.spent, .way-sum .donut.spent b { color: var(--rose); }
 .donut.spent .track { stroke: rgba(255, 90, 118, 0.3); }
 .way-sum > div > .day-left.off, .donut.off { opacity: 0.45; }
-#ways-warn { margin-top: -2px; }
+#bridge-warn, #relay-warn { margin-top: -2px; }
 
-/* Bridge & Relay's Manage (index.html #ways-modal, app.js renderWays): wide, as the setup is, over Settings */
+/* A way's Manage (index.html #ways-modal, app.js renderWays): wide, as the setup is, over Settings; in the way's
+   colors: the bridge's in Cloudflare's orange, Relay's in its purple */
 #ways-modal .box { width: min(920px, calc(100% - 40px)); max-height: calc(100% - 40px); padding: 0; text-align: start; gap: 0; overflow: hidden; }
 #ways-modal header { display: flex; align-items: center; gap: 14px; padding: 20px 22px 16px; border-bottom: 1px solid var(--line); }
 #ways-modal header > div { flex: 1; min-width: 0; }
 #ways-modal header p { margin-top: 2px; font-size: 12.5px; color: var(--ink-3); }
-#ways-modal header .badge { background: linear-gradient(135deg, #f38020, #b76bff); box-shadow: 0 10px 26px -10px #b76bff; }
+#ways-modal { --c1: #f38020; --c2: #faae40; --glow: rgba(243, 128, 32, 0.55); }
+#ways-modal[data-way="relay"] { --c1: #b76bff; --c2: #ff6bd6; --glow: rgba(155, 77, 255, 0.7); }
+#ways-modal header .badge { background: linear-gradient(135deg, var(--c1), var(--c2)); box-shadow: 0 10px 26px -10px var(--c1); }
+#ways-modal header .badge .brand { width: 24px; height: 24px; padding: 3px; border-radius: 8px; background: #fff; box-sizing: content-box; }
 .ways-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 22px; padding: 18px 22px 22px; container-type: inline-size; }
 .ways-body input { text-align: start; font-size: 12.5px; letter-spacing: normal; }
 .ways-body input:placeholder-shown { font-size: 12.5px; }
 .ways-body #cert-group { padding: 0; border: 0; }
 
-/* each way's card: Cloudflare's in its orange, at the start; Google's in Relay's purple, at the end. Clicked: its setup */
-.way-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-.way-card { --c1: #f38020; --c2: #faae40; --glow: rgba(243, 128, 32, 0.55);
-  position: relative; display: flex; flex-direction: column; align-items: stretch; gap: 10px; padding: 20px; border: 0; border-radius: 22px; text-align: start; color: var(--ink); font: inherit; cursor: pointer;
-  background:
-    radial-gradient(120% 80% at 100% 0%, rgba(250, 174, 64, 0.2), transparent 58%),
-    radial-gradient(100% 70% at 0% 100%, rgba(243, 128, 32, 0.22), transparent 62%),
-    linear-gradient(160deg, #4a1d06, #2a1004 52%, #170802);
-  box-shadow: inset 0 0 0 1px rgba(250, 174, 64, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 22px 50px -28px var(--glow);
-  transition: transform 0.4s var(--spring), box-shadow 0.4s; }
-.way-card.gs { --c1: #b76bff; --c2: #ff6bd6; --glow: rgba(155, 77, 255, 0.7);
-  background:
-    radial-gradient(120% 80% at 100% 0%, rgba(255, 107, 214, 0.16), transparent 58%),
-    radial-gradient(100% 70% at 0% 100%, rgba(124, 92, 255, 0.24), transparent 62%),
-    linear-gradient(160deg, #2b1158, #1b0b3a 52%, #12072a);
-  box-shadow: inset 0 0 0 1px rgba(201, 150, 255, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 22px 50px -28px var(--glow); }
-.way-card:hover { transform: translateY(-2px); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--c2) 60%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 26px 56px -24px var(--glow); }
-.way-card:active { transform: scale(0.985); }
-.way-card:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--c2), 0 0 0 4px color-mix(in oklab, var(--c1) 30%, transparent); }
-/* the way Relay's row pointed here for (app.js goSetUp): lit a few seconds, fading in and out */
-.way-card.lit { box-shadow: inset 0 0 0 2px var(--c2), 0 0 0 4px color-mix(in oklab, var(--c1) 35%, transparent), 0 0 44px -6px var(--glow); }
-.way-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
-.way-logo { width: 52px; height: 52px; flex: none; display: grid; place-items: center; border-radius: 16px; background: #fff; box-shadow: 0 10px 26px -10px var(--glow); }
-.way-logo .brand { width: 32px; height: 32px; }
-.tier.rec { color: #ffd9b3; background: rgba(243, 128, 32, 0.2); box-shadow: inset 0 0 0 1px rgba(250, 174, 64, 0.5); }
-.way-name { font-size: 18px; font-weight: 760; letter-spacing: -0.01em; }
-.way-lead { font-size: 13px; line-height: 1.5; color: var(--ink-2); }
+/* what the way does, and its setup step by step, in its colors: at the top, in place of the cards there were */
+.way-intro { display: flex; align-items: center; justify-content: space-between; gap: 12px 20px; flex-wrap: wrap; padding: 14px 16px; border-radius: 18px;
+  background: color-mix(in oklab, var(--c1) 9%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--c2) 26%, transparent); }
 .way-points { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; color: var(--ink-2); }
 .way-points > span { display: flex; align-items: flex-start; gap: 8px; }
-.way-points .i { width: 15px; height: 15px; margin-top: 1px; color: var(--c2); stroke-width: 2.4; }
-.way-go { margin-top: auto; align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; height: 38px; padding: 0 16px; border-radius: 999px; font-size: 13px; font-weight: 700; color: #fff;
-  background: linear-gradient(135deg, var(--c1), var(--c2)); box-shadow: 0 10px 26px -12px var(--glow); }
-.way-go .i { width: 15px; height: 15px; transition: transform 0.4s var(--spring); }
-.way-card:hover .way-go .i { transform: translateX(calc(3px * var(--x))); }
-:root[data-motion="still"] :is(.way-card, .way-card:hover .way-go .i) { transform: none !important; }
+.way-points .i { width: 15px; height: 15px; margin-top: 1px; flex: none; color: var(--c2); stroke-width: 2.4; }
+#ways-setup { flex: none; background: linear-gradient(135deg, var(--c1), var(--c2)); box-shadow: 0 10px 26px -12px var(--glow), inset 0 1px 0 rgba(255, 255, 255, 0.3); }
+#ways-setup:hover { box-shadow: 0 14px 34px -10px var(--glow), inset 0 1px 0 rgba(255, 255, 255, 0.35); }
+.way-table[hidden], #cert-group[hidden] { display: none; }
 
 /* the bridges' and relays' tables: a row each, saved as they're typed (app.js waysSave), each one's error under it */
 .way-table { --c1: #f38020; --c2: #faae40; display: flex; flex-direction: column; gap: 10px; }
@@ -1332,7 +1279,6 @@ svg.brand { width: 18px; height: 18px; flex: none; } /* not the title bar's .bra
 #relay-check-state .relay-steps li { font-size: 12.5px; }
 /* narrow: each row's link (or ID and key) a line of its own, its account, day and buttons under it */
 @container (max-width: 640px) {
-  .way-cards { grid-template-columns: 1fr; }
   .wt-th { display: none; }
   .wt, #relay-rows { display: flex; flex-direction: column; }
   .wt-row { grid-template-columns: 26px minmax(0, 1fr) auto; row-gap: 8px; padding: 10px 12px; }
@@ -1344,7 +1290,9 @@ svg.brand { width: 18px; height: 18px; flex: none; } /* not the title bar's .bra
 }
 /* the relay's own buttons, and the data ring counting its requests */
 #trust-modal.relay .btn.primary, #relay-modal .btn.primary, #cert-group .btn.primary, .relay-send .btn.primary, #blocked-modal .btn.primary, #notice-modal.relay .btn.primary, .relay-zone .btn.primary, #wizard.relay .btn.primary { background: linear-gradient(135deg, #b76bff, #ff6bd6); }
-#wizard.bridge .btn.primary { background: linear-gradient(135deg, #f38020, #faae40); }
+#wizard.bridge .btn.primary, .bridge-zone .btn.primary, .bridge-send .btn.primary { background: linear-gradient(135deg, #f38020, #faae40);
+  box-shadow: 0 12px 30px -12px #f38020, inset 0 1px 0 rgba(255, 255, 255, 0.35); }
+#wizard.bridge .btn.primary:hover, .bridge-zone .btn.primary:hover, .bridge-send .btn.primary:hover { box-shadow: 0 14px 38px -10px #f38020, inset 0 1px 0 rgba(255, 255, 255, 0.35); }
 #trust-modal.relay .btn.primary:hover, #relay-modal .btn.primary:hover, #blocked-modal .btn.primary:hover, #notice-modal.relay .btn.primary:hover { box-shadow: 0 14px 38px -10px #b76bff, inset 0 1px 0 rgba(255, 255, 255, 0.35); }
 /* Mozilla blocked or refusing the country: the relay's way through, in its purple; and a relay come from another device */
 #blocked-modal .lock-orb, #notice-modal.relay .lock-orb { background: linear-gradient(135deg, #e6b3ff, #b76bff 55%, #ff6bd6); box-shadow: 0 18px 44px -12px #b76bff, inset 0 1px 0 rgba(255, 255, 255, 0.45); }
@@ -1635,7 +1583,7 @@ body[data-signin] :is(#relaytest-modal, #trust-modal) { z-index: 80; }
    panel's insides would stay visible, and in the way, after it's gone) */
 :root[data-motion="still"] :is(.seg button, .card .ico, .card.link .chev, .mini, :is(span, button:not(.card)).link, .chip-btn, .shield-row .dot, .wz-stepper li, .wz-body .steps.clicks li) {
   transition-property: color, opacity, background-color, border-color, box-shadow !important; }
-:root[data-motion="still"] :is(.sheet, .locations, .popover, .overlay, .via-menu) { transition-property: opacity, visibility, background-color, border-color, box-shadow !important; }
+:root[data-motion="still"] :is(.sheet, .locations, .popover, .overlay) { transition-property: opacity, visibility, background-color, border-color, box-shadow !important; }
 :root[data-motion="still"] body { transition: --a1 0.5s ease, --a2 0.5s ease !important; }
 :root[data-motion="still"] .switch::after, :root[data-motion="still"] .seg .thumb { transition-property: transform !important; }
 /* coming and going in place, as a fade: not sliding in from the side, or up and grown */
@@ -1729,6 +1677,9 @@ body[data-signin] :is(#relaytest-modal, #trust-modal) { z-index: 80; }
 /* a relay sent from here: in the relay's purple */
 .relay-send .tv-net > .i { color: #d9a0ff; }
 .relay-send .lock-orb { background: linear-gradient(135deg, #e6b3ff, #b76bff 55%, #ff6bd6); box-shadow: 0 18px 44px -12px #b76bff, inset 0 1px 0 rgba(255, 255, 255, 0.45); }
+/* a bridge sent from here: in Cloudflare's orange */
+.bridge-send .tv-net > .i { color: #faae40; }
+.bridge-send .lock-orb { background: linear-gradient(135deg, #ffd29a, #f38020 55%, #faae40); box-shadow: 0 18px 44px -12px #f38020, inset 0 1px 0 rgba(255, 255, 255, 0.45); }
 #tvsend-relay.on, #relay-on.on { background: linear-gradient(135deg, #b76bff, #ff6bd6); }
 #tvsend-relay-wrap { text-align: start; }
 #tvsend-relay-wrap .label .i { color: #d9a0ff; }

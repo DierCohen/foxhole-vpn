@@ -100,12 +100,12 @@ fun ColumnScope.Locations(s: State, nav: Nav) {
   val p = LocalPalette.current
   val screen = LocalScreen.current
   val q = nav.search.trim().lowercase()
-  // Relay & Bridge, where Relay's switch is on (Settings → Bridge & Relay), set up or not; none on a TV (its apps don't
-  // trust relay mode's certificate: controller.js NO_RELAY)
+  // Relay, where its switch is on (Settings → Relay's Manage), set up or not; none on a TV (its apps don't trust relay
+  // mode's certificate: controller.js NO_RELAY)
   val relay = if (screen.tv) null
   else s.countries.firstOrNull { it.code == RELAY }?.let { Spot(it.code, it.name, it.en, it.locked, it.available) }
-    ?: if (s.settings.relayOn) Spot(RELAY, w.t("Relay & Bridge"), "Relay", locked = false, available = false, intro = true) else null
-  // signed out (controller.js #guest): Fox Knocks Hub and Relay & Bridge, and Firefox VPN's locations held back, an
+    ?: if (s.settings.relayOn) Spot(RELAY, w.t("Relay"), "Relay", locked = false, available = false, intro = true) else null
+  // signed out (controller.js #guest): Fox Knocks Hub and Relay, and Firefox VPN's locations held back, an
   // invite to sign in for them; nothing to count, search or sort (style.css .locations.guest)
   val guest = s.guest != null
   val count = if (guest) 0 else s.countries.count { it.code != RELAY && it.code != FASTEST }
@@ -156,7 +156,7 @@ fun ColumnScope.Locations(s: State, nav: Nav) {
     ) {
       val connect = { c: Spot ->
         focus.clearFocus() // the search's keyboard doesn't come back over what's next
-        if (c.intro) goSetUp(nav, relayWay(s)) // its way not set up: where it's set up
+        if (c.intro) nav.show(DialogId.RELAY_INTRO) // none set up: what Relay is, then its setup (the window's #relay-modal)
         else {
           nav.close() // the orb behind it shows the connecting
           Client.fire("connect", c.code)
@@ -165,7 +165,7 @@ fun ColumnScope.Locations(s: State, nav: Nav) {
       when {
         guest -> {
           // Fox Knocks Hub (the hub's proxies through the user's bridge: controller.js #guestHub; without one, a pick says
-          // it needs one), then Relay & Bridge
+          // it needs one), then Relay
           val hub = spots.firstOrNull { it.code == HUB }
           if (hub != null) item(key = HUB) { LocRow(hub, s, nav) { connect(hub) } }
           if (relay != null) item(key = RELAY) { LocRow(relay, s, nav) { connect(relay) } }
@@ -272,27 +272,21 @@ private fun LocRow(c: Spot, s: State, nav: Nav, onClick: () -> Unit) {
   val here = if (relay) null else c.here
   val blocked = here?.blocked == true && !active // its server doesn't answer on this network: dimmed, still there to try
   val shape = RoundedCornerShape(16.dp)
-  val via = relayWay(s)
   val label = when {
     active -> w.t("Connected")
-    c.intro -> w.t("Set up Relay's way through {}", VIA_NAME.getValue(via))
+    c.intro -> w.t("What's Relay? Set it up")
     relay -> w.t("Browse through your own relay")
     blocked -> w.t("{} is blocked on this network · try it anyway", c.name)
     here?.ok == true && here.ms > 0 -> w.t("Connect to {} · it answers here in {} ms", c.name, here.ms)
     else -> w.t("Connect to {}", c.name)
   }
-  // Relay & Bridge's way not set up: its flag and name dimmed, its dropdown not (style.css .relay-row.off)
-  val dim = if (relay) (if (off) 0.42f else 1f) else 1f
-  Box(Modifier.padding(bottom = 3.dp).fillMaxWidth().graphicsLayer { alpha = if (relay) 1f else if (off) 0.42f else if (blocked) 0.5f else 1f }) {
+  Box(Modifier.padding(bottom = 3.dp).fillMaxWidth().graphicsLayer { alpha = if (off) 0.42f else if (blocked) 0.5f else 1f }) {
     Row(
       Modifier.fillMaxWidth().tap(16.dp, pressed = 0.985f, label = label, onClick = onClick)
         .then(
           if (active) Modifier.boxShadow(shape, 14.dp, 34.dp, (-18).dp, p.a1)
             .background(linear(if (rtl) 270f else 90f, mix(p.a1, 0.17f), Color.White.copy(alpha = 0.025f)), shape)
             .insetShadow(shape, 0.dp, 0.dp, 1.dp, mix(p.a1, 0.4f))
-          // Relay & Bridge's: Relay's purple into Cloudflare's orange (style.css .relay-row)
-          else if (relay) Modifier.background(linear(if (rtl) 270f else 90f, Stop(Color(0x339B4DFF)), Stop(Color(0x149B4DFF), 0.45f), Stop(Color(0x33F38020))), shape)
-            .insetShadow(shape, 0.dp, 0.dp, 1.dp, Color(0x29E0A8FF))
           else Modifier,
         )
         // the window's height (its name's and code's lines, 14 × 1.45 + 1 + 11 × 1.45, and 9 above and below): Compose
@@ -302,15 +296,15 @@ private fun LocRow(c: Spot, s: State, nav: Nav, onClick: () -> Unit) {
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-      Flag(c.code, 36.dp, active = active, modifier = Modifier.graphicsLayer { alpha = dim })
-      Column(Modifier.weight(1f).graphicsLayer { alpha = dim }) {
+      Flag(c.code, 36.dp, active = active)
+      Column(Modifier.weight(1f)) {
         CssText(c.name, style = baseText().css(14f, 640), maxLines = 1, overflow = TextOverflow.Ellipsis)
         Row(Modifier.padding(top = 1.dp), verticalAlignment = Alignment.CenterVertically) {
           // "Fox Knocks Hub", once where it comes out is known: that, its flag in it (hubLine), words and not a code
-          val words = relay || (c.code == HUB && c.exit != null)
+          val words = c.code == HUB && c.exit != null
           val line = when {
             c.intro -> AnnotatedString(w.t("Not set up yet"))
-            relay -> AnnotatedString(if (via == "cloudflare") w.t("Your bridge's Worker") else w.t("Your Apps Script"))
+            relay -> AnnotatedString(w.t("via Google · your Apps Script"))
             else -> codeLine(if (c.code == HUB) hubLine(c.exit, w) else c.code, here, blocked, w, p.ink3, p.ink4)
           }
           val lineStyle = baseText().css(11f, color = p.ink3, spacing = if (LocalType.current.rtl || words) (if (words && !LocalType.current.rtl) 0.02f else 0f) else 0.08f)
@@ -320,9 +314,8 @@ private fun LocRow(c: Spot, s: State, nav: Nav, onClick: () -> Unit) {
           if (here?.ok == true && here.bridge) BridgeTag(hub = here.hub, guest = s.guest != null)
         }
       }
-      // Relay & Bridge's way, picked on it (app.js relayRow's .via-pick); a location's badges
-      if (relay) ViaPick(s, nav)
-      else Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+      // its badges: a location's, or Relay's purple "relay" (app.js relayRow)
+      Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
         for ((kind, text) in tiers(w, c)) Tier(text, kind)
       }
       Box(Modifier.width(14.dp), contentAlignment = Alignment.Center) { StateDot(active, connecting) }
@@ -466,10 +459,10 @@ private fun FastestRow(c: Spot, s: State, onClick: () -> Unit) {
 private fun NoneNote(s: State, nav: Nav) {
   val w = LocalWords.current
   val p = LocalPalette.current
-  val set = s.settings.relay != null || s.settings.bridge != null
+  val set = s.settings.relay != null
   val shape = RoundedCornerShape(16.dp)
   val html = w.t(
-    "<div class=\"loc-note\"><div><b>Firefox VPN is blocked on this network</b>None of its locations answer here. Relay goes through your own Cloudflare Worker or Google script instead.</div><span class=\"sos-go\">{}<button class=\"btn\" data-go=\"{}\">{}</button></span></div>",
+    "<div class=\"loc-note\"><div><b>Firefox VPN is blocked on this network</b>None of its locations answer here. Relay goes through Google instead.</div><span class=\"sos-go\">{}<button class=\"btn\" data-go=\"{}\">{}</button></span></div>",
     "", if (set) "relay" else "setupRelay", if (set) w.t("Use Relay") else w.t("Set up Relay"),
   )
   val div = parseHtml(html).filterIsInstance<El>().firstOrNull { it.has("loc-note") }

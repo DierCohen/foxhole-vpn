@@ -80,23 +80,10 @@ export async function withSpares<T>(relay: RelayConfig, n: number, call: (r: Rel
 export const relayUrl = (deploymentId: string): string => `https://script.google.com/macros/s/${deploymentId}/exec`;
 
 /**
- * Whether Relay's switch is on (Settings → Bridge & Relay): as it was set; else on for a relay saved before there was a
+ * Whether Relay's switch is on (Settings → Relay's Manage): as it was set; else on for a relay saved before there was a
  * switch, so nothing changes for those who had one, and off for none. Pure.
  */
 export const relayEnabled = (s?: Pick<Settings, "relay" | "relayOn"> | null): boolean => s?.relayOn ?? !!s?.relay;
-
-/**
- * Which way the Relay row goes: the one picked on it (settings.relayVia) while that one's set up; else the one that is,
- * Cloudflare (the bridge's Worker) where both are; with neither, the one picked, Cloudflare where none is. `google`: an
- * Apps Script relay saved; `bridge`: a bridge kept. Pure.
- */
-export function relayVia(picked: Settings["relayVia"], google: boolean, bridge: boolean): "cloudflare" | "google" {
-  if (picked === "google" && google) return "google";
-  if (picked === "cloudflare" && bridge) return "cloudflare";
-  if (bridge) return "cloudflare";
-  if (google) return "google";
-  return picked ?? "cloudflare";
-}
 
 /** A relay as Settings keeps it, to call. Pure. */
 export const relayConfig = (r: Relay): RelayConfig => ({ url: relayUrl(r.deploymentId), key: r.authKey });

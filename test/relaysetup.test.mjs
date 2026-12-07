@@ -70,7 +70,7 @@ for (const st of STEPS) {
 // columns of six: red's top two rows set is 63 + 0b000011 = "B", magenta's bottom two 63 + 0b001100 = "K"
 assert.equal(sixel(img, 8, 4), '\x1bP0;1;0q"1;1;4;4#180;2;100;0;0#30;2;0;100;0#185;2;100;0;100#35;2;0;100;100#180BB??$#30??BB$#185KK??$#35??KK-\x1b\\');
 
-// The relay setup's first step: not every site opens through Relay & Bridge (LIMITS), its box ticked (space) before
+// The relay setup's first step: not every site opens through Relay (LIMITS), its box ticked (space) before
 // Next goes on; ticked already when the TUI opens it again; the box and its line never the rows a short terminal cuts.
 // The bridge's has no such note: Enter goes on at once
 const plain = (lines) => lines.map((l) => l.replace(/\x1b\[[0-9;]*m/g, "")).join("\n");

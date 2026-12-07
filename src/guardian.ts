@@ -412,7 +412,7 @@ const RELAY_HOST = "script.google.com";
  */
 export class GuardianBlocked extends Error {
   constructor(cause: Error, readonly region = false, readonly host = GUARDIAN_HOST) {
-    super(region ? "Mozilla doesn't offer Firefox VPN in this region: set up a bridge or a relay (Settings → Bridge & Relay)" : `${host} seems blocked on this network: set up a bridge or a relay (Settings → Bridge & Relay)`, { cause });
+    super(region ? "Mozilla doesn't offer Firefox VPN in this region: set up a bridge or a relay (Settings → Bridge, Settings → Relay)" : `${host} seems blocked on this network: set up a bridge or a relay (Settings → Bridge, Settings → Relay)`, { cause });
   }
 }
 

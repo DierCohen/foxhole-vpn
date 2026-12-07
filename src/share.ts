@@ -20,7 +20,7 @@ export const SHARE_PORT = 47534;
 const PACKAGE = "io.github.diercohen.foxhole";
 
 /**
- * What a link carries: split tunneling with its sites (apps are each device's own), and Bridge & Relay: the relay with
+ * What a link carries: split tunneling with its sites (apps are each device's own), and the bridge and relay: the relay with
  * Relay's switch (`relayOn`: none in an older Foxhole's link, which had no switch: on), the bridge's link; and the
  * user's other bridges and relays after those (an older Foxhole takes the first alone).
  */

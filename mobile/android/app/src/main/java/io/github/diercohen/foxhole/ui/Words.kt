@@ -104,12 +104,8 @@ class Words(val lang: String, private val table: Map<String, String>?, private v
 
   /** The state's words from the core in this language, as it comes; what's matched or sent back (the network, a rule) stays. */
   fun localize(s: State): State {
-    // the Relay location is "Relay & Bridge" on the screens (the core's "Relay" stays its English, for the search and
-    // its texts: app.js localize)
-    val relay = { c: Country -> c.copy(name = t("Relay & Bridge")) }
-    if (table == null) return if (s.countries.none { it.code == RELAY }) s else s.copy(countries = s.countries.map { if (it.code == RELAY) relay(it) else it })
+    if (table == null) return s
     val cs = s.countries.map { c ->
-      if (c.code == RELAY) return@map relay(c)
       val name = country(c.code, c.en)
       if (countries[c.en] != name) {
         countries[c.en] = name

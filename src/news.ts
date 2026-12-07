@@ -33,7 +33,7 @@ export type Texts = Partial<Record<Lang, string>>;
 export const PLATFORMS: readonly string[] = ["desktop", "terminal", "android", "tv", "windows", "mac", "linux"];
 /**
  * Where a post's button can go in the app itself, its address written foxhole://<place>: Settings, one of the home
- * screen's sheets, or Bridge & Relay's Manage at a way's card (the bridge's, Cloudflare's; the relay's, Google's), and
+ * screen's sheets, or the bridge's or the relay's Manage (Settings → Bridge, Settings → Relay), and
  * with "/setup" that way's setup step by step where there's one (the window's, the terminal's: a phone gets either in
  * Manage). The button only goes there: it changes nothing. No app answers such an address but a post's button.
  */

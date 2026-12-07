@@ -138,7 +138,7 @@ data class TvWait(
   }
 }
 
-/** A bridge kept (Settings → Bridge & Relay → Manage): its link, its Worker's name, its Cloudflare account, whether its code is older; its day. */
+/** A bridge kept (Settings → Bridge → Manage): its link, its Worker's name, its Cloudflare account, whether its code is older; its day. */
 @Immutable data class BridgeKept(val link: String, val host: String, val account: String?, val old: Boolean, val day: Day)
 
 /** A relay kept: its Apps Script's deployment ID and auth key; its day. */
@@ -155,7 +155,7 @@ data class Settings(
   val sort: String = "speed", // how the Locations are listed (controller.js setSort): "speed" (the default), "free" or "name"
   val bridge: String? = null, // the user's bridge in use (src/bridge.ts): its Worker's name, never its link; null: none
   val bridgeOld: Boolean = false, // its Worker's code older than this Foxhole's (controller.js #askBridge): to update
-  val relayOn: Boolean = false, // Relay's switch (Settings → Bridge & Relay), as it's in force (httprelay.ts relayEnabled)
+  val relayOn: Boolean = false, // Relay's switch (Settings → Relay → Manage), as it's in force (httprelay.ts relayEnabled)
   val bridges: List<BridgeKept> = emptyList(), // all the bridges kept, the one in use first (controller.js setBridge)
   val relays: List<RelayKept> = emptyList(), // all the relays kept (controller.js setRelays)
 )
@@ -352,11 +352,9 @@ data class State(
   val shieldNote: Note?,
   val relayOn: Boolean,
   val relayStats: RelayStats?,
-  /** The Relay row's way (controller.js #relayVia): "cloudflare" (the bridge's Worker) or "google" (the Apps Script). */
-  val relayVia: String?,
   /**
    * Firefox VPN's locations held back for a sign-in (controller.js #guest): how many there are, for the Locations'
-   * invite; null when signed in, or on a TV. Relay & Bridge is the one location then.
+   * invite; null when signed in, or on a TV. Fox Knocks Hub and Relay are the locations then.
    */
   val guest: Guest?,
   /** The sign-in screen's up: not once signed in, nor while it's closed (controller.js hideSignIn). */
@@ -490,7 +488,6 @@ data class State(
         shieldNote = Note.of(o.obj("shieldNote")),
         relayOn = o.optBoolean("relayOn"),
         relayStats = o.obj("relayStats")?.let { RelayStats(it.optLong("relayed"), it.optLong("fronted")) },
-        relayVia = o.str("relayVia"),
         guest = o.obj("guest")?.let { Guest(it.optInt("locations")) },
         // a core from before it (none sent): up till signed in, as it was
         signInOpen = if (o.has("signInOpen")) o.optBoolean("signInOpen") else auth.optString("stage", "checking") != "ready",

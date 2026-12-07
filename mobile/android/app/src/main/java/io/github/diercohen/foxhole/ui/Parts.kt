@@ -203,8 +203,8 @@ fun Flag(code: String?, size: Dp = 36.dp, active: Boolean = false, modifier: Mod
     modifier.size(size).boxShadow(CircleShape, 8.dp, 18.dp, (-8).dp, Color.Black.copy(alpha = 0.95f)).then(ring).clip(CircleShape)
       .background(
         when {
-          // Relay & Bridge: Relay's purple into Cloudflare's orange (style.css .flag.relay)
-          code == RELAY -> linear(135f, Stop(Color(0xFFC98BFF)), Stop(Color(0xFF9B4DFF), 0.34f), Stop(Color(0xFFF38020), 0.78f), Stop(Color(0xFFFAAE40)))
+          // Relay: its purple (style.css .flag.relay)
+          code == RELAY -> linear(135f, Stop(Color(0xFFD9A0FF)), Stop(Color(0xFF9B4DFF), 0.55f), Stop(Color(0xFFFF5AD8)))
           code == FASTEST -> linear(135f, p.mint, p.sky) // the Fastest sort's colors (Locations.kt SortSeg)
           res == null -> linear(135f, Color(0xFF2E2545), Color(0xFF171222))
           else -> androidx.compose.ui.graphics.SolidColor(Color(0xFF1C1628))
@@ -519,7 +519,8 @@ fun Btn(
   size: Float = 13.5f,
   radius: Dp = 14.dp,
   wrap: Boolean = false,
-  fill: androidx.compose.ui.graphics.Brush? = null, // a primary's own ground (Relay & Bridge's: purple into orange)
+  fill: androidx.compose.ui.graphics.Brush? = null, // a primary's own ground (the bridge's: Cloudflare's orange)
+  glow: Color? = null, // its shadow's color with that ground (the bridge's: its orange), else the fox's
   onClick: () -> Unit,
 ) {
   val p = LocalPalette.current
@@ -535,7 +536,7 @@ fun Btn(
       .then(
         when {
           done -> Modifier.boxShadow(shape, 10.dp, 28.dp, (-12).dp, p.mint).background(linear(135f, p.mint, p.sky), shape)
-          primary -> Modifier.boxShadow(shape, 12.dp, 30.dp, (-12).dp, p.fox2).background(fill ?: if (relay) linear(135f, RelayColors.a, RelayColors.b) else linear(135f, p.fox, p.fox2), shape)
+          primary -> Modifier.boxShadow(shape, 12.dp, 30.dp, (-12).dp, glow ?: p.fox2).background(fill ?: if (relay) linear(135f, RelayColors.a, RelayColors.b) else linear(135f, p.fox, p.fox2), shape)
             .insetShadow(shape, 1.dp, 0.dp, 0.dp, Color.White.copy(alpha = 0.35f))
           else -> Modifier.background(Color.White.copy(alpha = 0.06f), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line2)
         },

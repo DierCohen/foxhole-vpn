@@ -116,22 +116,16 @@ VERSION = 2; // updated at Cloudflare: saved again, it's not old
 assert.equal(await c.setBridge(`https://${AT}/${KEY}`), true);
 assert.equal(c.state().settings.bridge.old, false);
 
-// ── Relay through Cloudflare: with a bridge kept, Relay's switch on shows its row, going by the bridge's Worker. Google
-// picked with no script saved: still the Worker's (the window opens the script's place in Settings), the pick kept for
-// when there's one
+// ── Relay is the user's Google script's alone: a bridge kept leaves its switch as it was, and with it on, there's no
+// Relay row to connect through the bridge's Worker (nor a way to pick one)
 const relayRow = () => c.state().countries.some((r) => r.code === "RELAY");
-assert.ok(relayRow(), "no account here: the first bridge kept turned Relay's switch on, Relay & Bridge the one way without one (guest.test.mjs)");
-assert.equal(await c.setRelayOn(false), true);
-assert.ok(!relayRow(), "Relay's switch off: no row");
+assert.equal(JSON.parse(readFileSync(join(process.env.HOME, ".config", "foxhole-vpn", "settings.json"), "utf8")).relayOn, undefined, "no account here: the bridge kept turned no switch on");
+assert.ok(!relayRow(), "a bridge alone: no Relay row");
 assert.equal(await c.setRelayOn(true), true);
-assert.ok(relayRow(), "on, with a bridge: Relay's row");
-assert.equal(c.state().relayVia, "cloudflare", "through the bridge's Worker");
-assert.equal(await c.setRelayVia("google"), true);
-assert.equal(c.state().relayVia, "cloudflare", "Google picked, none set up: still the Worker's");
-assert.equal(JSON.parse(readFileSync(join(process.env.HOME, ".config", "foxhole-vpn", "settings.json"), "utf8")).relayVia, "google", "the pick kept");
-assert.equal(await c.setRelayVia("pigeons"), undefined, "no other way");
+assert.ok(!relayRow(), "Relay's switch on, a bridge and no script: still none");
+assert.equal("relayVia" in c.state(), false, "no way to pick on its row");
+assert.equal(c.setRelayVia, undefined);
 assert.equal(await c.setRelayOn(false), true);
-assert.ok(!relayRow());
 
 // ── removed
 assert.equal(await c.setBridge(""), true);
@@ -169,7 +163,7 @@ const wizard = new Controller({ copy: (text) => copied.push(text), updates: { st
 const setup = wizard.bridgeSetup();
 assert.deepEqual(setup.steps.map((x) => x.short), ["Open", "Create", "Paste", "Finish"]);
 assert.equal(setup.limits, null, "no box to tick on its first step: that note is the relay's");
-assert.ok(wizard.relaySetup().limits.check && wizard.relaySetup().limits.text.includes("80%"), "the relay's first step's note: not every site opens through Relay & Bridge");
+assert.ok(wizard.relaySetup().limits.check && wizard.relaySetup().limits.text.includes("80%"), "the relay's first step's note: not every site opens through Relay");
 const shown = setup.tokens.map((tk) => tk[1]).join("");
 assert.equal(shown.split(setup.placeholder).length, 2, "its key's place, marked once");
 assert.ok(shown.includes('if (KEY === "YOUR_KEY"'), "the Worker's own check of an unset key stays as it is");
@@ -201,5 +195,5 @@ assert.deepEqual(await more.bridgeFinish("another.one.workers.dev"), {
 });
 assert.equal(more.state().settings.bridges[0].account, "one", "whose it is, for the window to light");
 
-console.log("ok - Settings' bridges: asked before they're kept, in use at once, a link a line in the window's box (two on one Cloudflare account refused), an older Worker said and updated with its own key, the Worker's code with its key, removed; its setup step by step (one more, on another account), the key kept from the window; Relay's row through its Worker");
+console.log("ok - Settings' bridges: asked before they're kept, in use at once, a link a line in the window's box (two on one Cloudflare account refused), an older Worker said and updated with its own key, the Worker's code with its key, removed; its setup step by step (one more, on another account), the key kept from the window; no Relay row of its own (Relay is a Google script's)");
 process.exit(0);

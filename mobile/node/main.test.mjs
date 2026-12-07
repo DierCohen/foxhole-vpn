@@ -211,7 +211,7 @@ try {
   await settle();
   assert.equal(notes.at(-1), "off");
 
-  // a connect the core asks for itself (controller.js connectRelay: Relay & Bridge's Connect on the sign-in screen or in
+  // a connect the core asks for itself (controller.js connectRelay: Relay's Connect on the sign-in screen or in
   // the offline dialog): made as the screens' are, the whole system; paused, a Resume there instead
   await act("checkSite", "connectTo:US");
   await settle();
@@ -375,7 +375,7 @@ try {
   vpnHangs = false;
   await act("connect", "DE");
   assert.equal((await act("state")).globalOn, true, "and the next goes on as ever");
-  console.log("main.mjs: a connect's Cancel, whole-system mode always, Pause and Resume, the core's own connect (Relay & Bridge's), the tile, a network's pause, the location in use blocked and its Switch to…, disguise mode, the sign-in page and what covers it once the user's part is over, and Android's VPN not answering ok");
+  console.log("main.mjs: a connect's Cancel, whole-system mode always, Pause and Resume, the core's own connect (Relay's), the tile, a network's pause, the location in use blocked and its Switch to…, disguise mode, the sign-in page and what covers it once the user's part is over, and Android's VPN not answering ok");
 } finally {
   core.kill();
   rmSync(dir, { recursive: true, force: true });

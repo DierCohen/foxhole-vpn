@@ -201,11 +201,11 @@ class Nav {
   /** Sign in a TV or phone's dialog, as it goes. */
   val send = SendDraft()
 
-  /** Bridge & Relay's Manage (Ways.kt): what's typed in it, each table's word, the card it opened at. */
+  /** The bridge's or Relay's Manage (Ways.kt): whose it is, what's typed in it, each table's word. */
   val ways = WaysDraft()
 
   /**
-   * Opens Sign in a TV or phone (app.js tvSendOpen), or (`mode` "relay") Send your VPN relay; with a QR code's `link`
+   * Opens Sign in a TV or phone (app.js tvSendOpen), or (`mode` "bridge" or "relay") Send your bridge, or your relay; with a QR code's `link`
    * (scanned with the camera app), it sends at once.
    */
   fun sendOpen(link: String?, mode: String = "signin") {

@@ -54,7 +54,7 @@ import kotlinx.coroutines.delay
 @Composable
 fun Onboard(s: State, nav: Nav) {
   val a = s.auth
-  // up till it's signed in with, unless it's closed (hideSignIn: Relay & Bridge needs no account); a connect to
+  // up till it's signed in with, unless it's closed (hideSignIn: Relay needs no account); a connect to
   // Firefox VPN brings it back (controller.js signInOpen). A TV's is up all along: it has no Relay row
   val on = s.signInOpen
   SideEffect { nav.overlay(on) }
@@ -114,7 +114,7 @@ fun Onboard(s: State, nav: Nav) {
           }
         }
       }
-      // closed, Foxhole's screens are there, Relay & Bridge needs no account; a connect to Firefox VPN brings it back
+      // closed, Foxhole's screens are there, Relay needs no account; a connect to Firefox VPN brings it back
       // (app.js #onboard-close): a phone's
       if (!tv) Box(Modifier.align(Alignment.TopEnd).padding(14.dp)) {
         IconBtn(R.drawable.ic_close, LocalWords.current.t("Not now")) { Client.fire("hideSignIn") }
@@ -186,11 +186,11 @@ private fun stageHtml(a: Auth, s: State, w: Words, tv: Boolean): String {
           <p>It seems your government or internet provider blocks Mozilla's server for the VPN (<b>{}</b>), so Foxhole can't get the VPN's token for <b>{}</b>.</p>""",
         fox, esc(a.blocked), email,
       ) +
-        // a TV's from a phone or computer; a phone's in Manage (Relay & Bridge at the foot connects, once one's kept)
+        // a TV's from a phone or computer; a phone's in the bridge's or Relay's Manage
         (if (tv) "<p>" + w.t("A relay gets around it: a free script on your own Google account that asks Mozilla for Foxhole, from Google. It's made on a computer, then brought here:") + "</p>" +
           """<div class="buttons"><button class="btn primary" id="onboard-relay">${icon("relay")}${w.t("Get it from your phone or computer")}</button>"""
-        else "<p>" + w.t("Relay & Bridge gets around it: a free Worker on your own Cloudflare account, or a script on your Google account, reaches Mozilla for Foxhole. It's made on a computer, then brought here.") + "</p>" +
-          """<div class="buttons">""" + (if (waysKept(s)) "" else """<button class="btn primary" id="onboard-ways">${icon("spark")}${w.t("Set up Relay & Bridge")}</button>""")) +
+        else "<p>" + w.t("A bridge or a relay gets around it: a free Worker on your own Cloudflare account, or a script on your Google account, reaches Mozilla for Foxhole. It's made on a computer, then brought here.") + "</p>" +
+          """<div class="buttons">""" + (if (waysKept(s)) "" else """<button class="btn primary" id="onboard-bridge">${icon("spark")}${w.t("Set up a bridge")}</button><button class="btn" id="onboard-relay-way">${icon("spark")}${w.t("Set up a relay")}</button>""")) +
         """<button class="btn" data-act="retrySignIn">${icon("refresh")}${w.t("Try again")}</button></div>
           ${wait(w.t("Trying again in a moment…"))}$rest"""
       // no internet (controller.js #netOff): it signs in by itself once it's back

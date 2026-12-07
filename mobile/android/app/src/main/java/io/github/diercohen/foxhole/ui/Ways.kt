@@ -1,7 +1,5 @@
 package io.github.diercohen.foxhole.ui
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -12,10 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -44,7 +39,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -71,41 +65,29 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-// Bridge & Relay (index.html #ways-zone and #ways-modal; app.js drawWaysSum, dayLeft, renderWays and the tables): the
-// summary in Settings, and Manage, all of it: each way's card, the bridges and relays kept (a row each, with this
-// device's requests through it today), Relay's switch and its certificate. A phone or TV has no setup step by step (the
-// window's wizard, a computer's): it gets them from a computer (DialogId.RELAY_WAIT), or a bridge's link is pasted, a
-// relay's ID and key typed. Then Fox Knocks Hub offered without an account at the sign-in screen's foot (it goes through
-// the bridge then); the Relay row's way, picked on it; and the Bridge tag's note: why a location goes through the bridge.
+// The Bridge and Relay (index.html #bridge-zone, #relay-zone and #ways-modal; app.js drawWaysSum, dayLeft, renderWays
+// and the tables): a section each in Settings, in short; and each one's Manage: what it does, those kept (a row each,
+// with this device's requests through it today), and Relay's switch and certificate in Relay's. A phone or TV has no
+// setup step by step (the window's wizard, a computer's): it gets them from a computer (DialogId.RELAY_WAIT), or a
+// bridge's link is pasted, a relay's ID and key typed. Then Fox Knocks Hub offered without an account at the sign-in
+// screen's foot (it goes through the bridge then); and the Bridge tag's note: why a location goes through the bridge.
 
-/** Any bridge or relay kept, whatever Relay's switch (app.js waysKept): Relay & Bridge can connect (that turns its switch on). */
+/** Any bridge or relay kept, whatever Relay's switch (app.js waysKept). */
 fun waysKept(s: State) = s.settings.bridges.isNotEmpty() || s.settings.relays.isNotEmpty()
 
-/** Relay's way through Cloudflare is set up (app.js relayWays): a bridge kept, its Worker new enough to carry Relay. */
-fun cfSet(s: State) = s.settings.bridge != null && !s.settings.bridgeOld
+/** The bridge's own buttons, in Cloudflare's orange (style.css .bridge-zone .btn.primary, #ways-setup). */
+val BRIDGE_FILL: Brush = linear(135f, BridgeOrange.a, BridgeOrange.b)
 
-/** Relay's way through Google is set up: an Apps Script relay saved. */
-fun gsSet(s: State) = s.settings.relay != null
-
-/** The way the Relay row goes (app.js relayWay): the one picked on it, else the one that's set up, Cloudflare where both are. */
-fun relayWay(s: State): String {
-  if (s.relayVia == "cloudflare" || s.relayVia == "google") return s.relayVia
-  return if (cfSet(s) || !gsSet(s)) "cloudflare" else "google"
-}
-
-/** The ways' names, as the window has them (app.js VIA_NAME): Cloudflare's and Google's own, in every language. */
-val VIA_NAME = mapOf("cloudflare" to "Cloudflare", "google" to "Google")
-
-/** Relay & Bridge's own buttons and grounds: Relay's purple into Cloudflare's orange (style.css .signin-ways .btn.primary). */
-val WAYS_FILL: Brush = linear(135f, Color(0xFF9B4DFF), Color(0xFFF38020))
+/** Fox Knocks Hub through the bridge, without an account: Relay's purple into Cloudflare's orange (style.css .signin-ways). */
+private val WAYS_FILL: Brush = linear(135f, Color(0xFF9B4DFF), Color(0xFFF38020))
 private val WAYS_GROUND: Brush = linear(135f, Stop(Color(0x299B4DFF)), Stop(Color(0x0F9B4DFF), 0.45f), Stop(Color(0x29F38020)))
 private val WAYS_EDGE = Color(0x33E0A8FF)
 
-/** Relay & Bridge offered on its own, without Firefox VPN (app.js sosTag): for emergencies. */
+/** Relay offered on its own, without Firefox VPN (app.js sosTag): for emergencies. */
 @Composable
 fun SosTag(modifier: Modifier = Modifier) = Tier(LocalWords.current.t("Emergency use only"), TierKind.SOS, modifier)
 
-/** A number as the window writes Bridge & Relay's (toLocaleString("en-US")): 100,000. */
+/** A number as the window writes the Bridge's and Relay's (toLocaleString("en-US")): 100,000. */
 private fun n(x: Long): String = NumberFormat.getIntegerInstance(Locale.US).format(x)
 
 /** The time `ms` is, here (app.js clock): "03:30". */
@@ -121,14 +103,11 @@ fun accountIn(link: String): String? {
 /** An auth key as the script has it (app.js keyOk): 16 or more letters, digits, - or _. */
 private fun keyOk(key: String) = Regex("""^[\w-]{16,}$""").matches(key.trim())
 
-/** Manage's own, as it's typed and said (app.js WT): one more bridge or relay, each table's word on its saving, a removal's Undo. */
+/** Manage's own, as it's typed and said (app.js WT): whose it is, one more bridge or relay, each table's word on its saving, a removal's Undo. */
 @Stable
 class WaysDraft {
-  /** The way whose card's lit as Manage opened at it (goSetUp): "cloudflare" or "google"; null, none. */
-  var lit by mutableStateOf<String?>(null)
-
-  /** Counts its openings: the lit card's glow starts again at each. */
-  var opened by mutableIntStateOf(0)
+  /** Whose Manage is open, or was last (app.js waysKind): "bridge" or "relay". */
+  var kind by mutableStateOf("bridge")
 
   var link by mutableStateOf("") // one more bridge's link, as typed
   var linkWhy by mutableStateOf<String?>(null) // why it isn't kept
@@ -147,10 +126,9 @@ class WaysDraft {
   var relayUndo: String? = null
 }
 
-/** Opens Manage (app.js waysOpen), its card for `via` lit for a few seconds; each table's word of before gone. */
-fun Nav.waysOpen(via: String? = null) {
-  ways.lit = via
-  ways.opened++
+/** Opens a way's Manage (app.js waysOpen): the bridge's, or (`kind` "relay") Relay's; each table's word of before gone. */
+fun Nav.waysOpen(kind: String = "bridge") {
+  ways.kind = if (kind == "relay") "relay" else "bridge"
   ways.bridgeSaid = ""
   ways.relaySaid = ""
   ways.bridgeUndo = null
@@ -158,35 +136,31 @@ fun Nav.waysOpen(via: String? = null) {
   show(DialogId.WAYS)
 }
 
-/** Manage over Settings, at the card of the way to set up, lit (app.js goSetUp): Settings is there as it closes. */
-fun goSetUp(nav: Nav, via: String?) {
+/** A way's Manage over Settings (app.js goSetUp): Settings is there as it closes. */
+fun goSetUp(nav: Nav, kind: String) {
   if (nav.sheet != SheetId.SETTINGS) nav.open(SheetId.SETTINGS)
-  nav.waysOpen(via)
+  nav.waysOpen(kind)
 }
 
-/** A way picked on the Relay row (app.js pickVia): kept, and Relay in use goes through it; one not set up opens its place in Manage too. */
-fun pickVia(s: State, nav: Nav, via: String) {
-  val set = if (via == "cloudflare") cfSet(s) else gsSet(s)
-  if (via != relayWay(s) || !set) Client.fire("setRelayVia", via)
-  if (!set) goSetUp(nav, via)
-}
+// ── Settings: the Bridge and Relay, in short ─────────────────────────────────────────────────────────
 
-// ── Settings: the summary ─────────────────────────────────────────────────────────────────────────
+/** A phone's or TV's way to have a bridge or relay: from a computer that made it (a TV's from a phone too). */
+@Composable
+private fun getIt(): String = if (LocalTv.current) LocalWords.current.t("Get it from your phone or computer") else LocalWords.current.t("Get it from your computer")
 
 /**
- * Settings' Bridge & Relay, in short (index.html #ways-head; app.js drawWaysSum): each way, how many are kept and what
- * this device has left to send through them today; what needs doing; Manage, and Send (both to a TV or phone), or Get
- * them where either's missing here (a phone's and a TV's, as they're made on a computer).
+ * Settings' Bridge, in short (index.html #bridge-zone; app.js drawWaysSum), in Cloudflare's orange: how many are kept
+ * and what this device has left to send through them today; what needs doing; Manage, and Send (to a TV or phone), or
+ * Get it where there's none here (a phone's and a TV's, as it's made on a computer).
  */
 @Composable
-fun ColumnScope.WaysSum(s: State, nav: Nav) {
+fun ColumnScope.BridgeSum(s: State, nav: Nav) {
   val w = LocalWords.current
   val tv = LocalTv.current
   val st = s.settings
-  IconLabel(R.drawable.ic_shield, w.t("Bridge & Relay"), tint = RelayColors.ink)
-  Hint(w.t("Your own ways through where this network blocks Firefox VPN's locations, Mozilla or Foxhole's updates. The bridge is tried first, and Relay only while it's on."))
-  val on = st.relayOn
-  Column(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+  IconLabel(R.drawable.ic_shield, w.t("Bridge"), tint = BridgeOrange.ink)
+  Hint(w.t("Your own Cloudflare Worker carries Firefox VPN to the locations this network blocks, and Mozilla's sign-in and Foxhole's updates where they're blocked. It's tried first."))
+  Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
     WaySumRow(
       R.drawable.ic_cloudflare, w.t("Cloudflare Bridge"),
       when (st.bridges.size) {
@@ -196,6 +170,43 @@ fun ColumnScope.WaysSum(s: State, nav: Nav) {
       },
       lit = st.bridges.isNotEmpty(), days = st.bridges.map { it.day }, off = false, cf = true,
     )
+  }
+  // what needs doing: a Worker's code to update (in Manage: Copy its code), the day spent
+  val old = st.bridges.firstOrNull { it.old }
+  val spent = st.bridges.isNotEmpty() && st.bridges.all { it.day.spent != null }
+  val warn = when {
+    old != null -> w.t("{}'s Worker is an older one: update it in Manage.", old.host)
+    spent -> w.t("Your bridges' requests are used up for today: back at {}.", clock(st.bridges.minOf { it.day.spent ?: Long.MAX_VALUE }))
+    else -> null
+  }
+  if (warn != null) NoteLine(Note("warn", warn))
+  val send = !tv && st.bridges.isNotEmpty()
+  RowBtns {
+    Btn(w.t("Manage"), icon = R.drawable.ic_sliders, primary = true, fill = BRIDGE_FILL, glow = BridgeOrange.a) { nav.waysOpen("bridge") }
+    if (send) Btn(w.t("Send to a TV or phone"), icon = R.drawable.ic_share) { nav.sendOpen(null, "bridge") }
+    if (st.bridges.isEmpty()) Btn(getIt(), icon = R.drawable.ic_relay) { nav.show(DialogId.RELAY_WAIT) }
+  }
+  if (send) Hint(w.t("Every device you send your bridge to uses the same Worker: together they get its 100,000 free requests a day."))
+}
+
+/**
+ * Settings' Relay, in short (index.html #relay-zone; app.js drawWaysSum), in its purple: how many are kept and what
+ * this device has left to send through them today, or that they're kept and not used while its switch is off; a script
+ * to update; Manage, and Send (to a TV or phone), or Get it where there's none here.
+ */
+@Composable
+fun ColumnScope.RelaySum(s: State, nav: Nav) {
+  val w = LocalWords.current
+  val tv = LocalTv.current
+  val st = s.settings
+  val on = st.relayOn
+  IconLabel(R.drawable.ic_relay, w.t("Relay"), tint = RelayColors.ink)
+  // a TV has no Relay row: nothing of Locations
+  Hint(
+    if (tv) w.t("Your own Google script reaches Mozilla for Foxhole where neither Mozilla nor the bridge answers.")
+    else w.t("Your own Google script reaches Mozilla for Foxhole where neither Mozilla nor the bridge answers, and is a location of its own while it's on."),
+  )
+  Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
     WaySumRow(
       R.drawable.ic_google, w.t("Google Relay"),
       when {
@@ -207,24 +218,14 @@ fun ColumnScope.WaysSum(s: State, nav: Nav) {
       lit = st.relays.isNotEmpty() && on, days = st.relays.map { it.day }, off = !on, cf = false,
     )
   }
-  // what needs doing: a Worker's code to update (in Manage: Copy its code), a script's (on a computer), the day spent
-  val old = st.bridges.firstOrNull { it.old }
-  val spent = st.bridges.isNotEmpty() && st.bridges.all { it.day.spent != null }
-  val warn = when {
-    old != null -> w.t("{}'s Worker is an older one: update it in Manage.", old.host)
-    s.relayOld -> w.t("Update the script on a computer (Settings → Bridge & Relay → Update the script step by step), then send the relay here again.")
-    spent -> w.t("Your bridges' requests are used up for today: back at {}.", clock(st.bridges.minOf { it.day.spent ?: Long.MAX_VALUE }))
-    else -> null
-  }
-  if (warn != null) NoteLine(Note("warn", warn))
-  val missing = st.bridges.isEmpty() || st.relays.isEmpty()
-  val send = !tv && waysKept(s)
+  // its script to update: on a computer, as it's made there
+  if (s.relayOld) NoteLine(Note("warn", w.t("Update the script on a computer (Settings → Relay → Manage → Update the script step by step), then send the relay here again.")))
+  val send = !tv && st.relays.isNotEmpty()
   RowBtns {
-    Btn(w.t("Manage"), icon = R.drawable.ic_sliders, primary = true, fill = WAYS_FILL) { nav.waysOpen() }
+    Btn(w.t("Manage"), icon = R.drawable.ic_sliders, primary = true, relay = true) { nav.waysOpen("relay") }
     if (send) Btn(w.t("Send to a TV or phone"), icon = R.drawable.ic_share) { nav.sendOpen(null, "relay") }
-    if (missing) Btn(if (tv) w.t("Get them from your phone or computer") else w.t("Get them from your computer"), icon = R.drawable.ic_relay) { nav.show(DialogId.RELAY_WAIT) }
+    if (st.relays.isEmpty()) Btn(getIt(), icon = R.drawable.ic_relay) { nav.show(DialogId.RELAY_WAIT) }
   }
-  if (send && st.bridges.isNotEmpty()) Hint(w.t("Every device you send your bridge to uses the same Worker: together they get its 100,000 free requests a day."))
 }
 
 /** What's left today of a way's kept ones together (app.js dayLeft): to send, of all their days; and what's been sent. */
@@ -318,59 +319,72 @@ private fun Donut(left: Left, cf: Boolean, tone: Color?, off: Boolean) {
 // ── Manage ────────────────────────────────────────────────────────────────────────────────────
 
 /**
- * Manage (index.html #ways-modal; app.js renderWays): signed out, that it needs no account (and Connect, once one's
- * kept); each way's card; the bridges and relays kept, a row each, and one more of each to add; Relay's switch over the
- * relays; the certificate, on a phone where Relay can open sites here.
+ * A way's Manage (index.html #ways-modal; app.js renderWays), in the way's colors: the bridge's (Cloudflare's orange) or
+ * Relay's (its purple), by nav.ways.kind. Its head, its name and what it does; what it gives, and getting one from a
+ * computer (a phone has no setup step by step); those kept, a row each, and one more to add; Relay's switch over the
+ * relays, and the certificate, on a phone where Relay can open sites here.
  */
 @Composable
 fun ColumnScope.WaysDialog(s: State, nav: Nav) {
   val w = LocalWords.current
   val p = LocalPalette.current
   val tv = LocalTv.current
-  // its head (#ways-modal header): its badge, title and line, its close
+  val bridge = nav.ways.kind != "relay"
+  val c1 = if (bridge) BridgeOrange.a else RelayColors.a
+  val c2 = if (bridge) BridgeOrange.b else RelayColors.b
+  // its head (#ways-modal header): its badge in the way's colors, its logo on white in it; its name, what it does; its close
   Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
     val badge = RoundedCornerShape(14.dp)
     Box(
-      Modifier.size(40.dp).boxShadow(badge, 10.dp, 26.dp, (-10).dp, Color(0xFFB76BFF)).background(linear(135f, Color(0xFFF38020), Color(0xFFB76BFF)), badge)
+      Modifier.size(40.dp).boxShadow(badge, 10.dp, 26.dp, (-10).dp, c1).background(linear(135f, c1, c2), badge)
         .insetShadow(badge, 1.dp, 0.dp, 0.dp, Color.White.copy(alpha = 0.35f)),
       contentAlignment = Alignment.Center,
-    ) { Ico(R.drawable.ic_shield, size = 20.dp, tint = Color.White) }
+    ) { Logo(if (bridge) R.drawable.ic_cloudflare else R.drawable.ic_google, 28.dp, 3.dp) }
     Column(Modifier.weight(1f)) {
-      CssText(w.t("Bridge & Relay"), style = baseText().css(19f, 760, lineHeight = 1.25f), maxLines = 1)
-      CssText(w.t("Your own ways through, free, on your own accounts."), Modifier.padding(top = 2.dp), style = baseText().css(12.5f, 400, p.ink3))
+      CssText(if (bridge) w.t("Cloudflare Bridge") else w.t("Google Relay"), style = baseText().css(19f, 760, lineHeight = 1.25f), maxLines = 1)
+      CssText(
+        if (bridge) w.t("A free Worker on your own Cloudflare account carries Firefox VPN to the locations this network blocks, and Mozilla's sign-in and Foxhole's updates where they're blocked.")
+        else w.t("A free Apps Script on your own Google account reaches Mozilla for Foxhole where neither Mozilla nor the bridge answers, or Mozilla refuses your country."),
+        Modifier.padding(top = 2.dp), style = baseText().css(12.5f, 400, p.ink3),
+      )
     }
     IconBtn(R.drawable.ic_close, w.t("Close")) { nav.hide(DialogId.WAYS) }
   }
-  val get = if (tv) w.t("Get it from your phone or computer") else w.t("Get it from your computer")
-  val cards: List<@Composable (Modifier) -> Unit> = listOf(
-    { m ->
-      WayCard(
-        m, cf = true, R.drawable.ic_cloudflare, w.t("Cloudflare Bridge"),
-        w.t("A free Worker on your own Cloudflare account carries Firefox VPN to the locations this network blocks, and Mozilla's sign-in and Foxhole's updates where they're blocked."),
-        listOf(w.t("All of Firefox VPN, for every app: no certificate"), w.t("Firefox VPN's connection stays encrypted through it"), w.t("100,000 free requests a day for each account")),
-        get, nav.ways.lit == "cloudflare", nav.ways.opened,
-      ) { nav.show(DialogId.RELAY_WAIT) }
-    },
-    { m ->
-      WayCard(
-        m, cf = false, R.drawable.ic_google, w.t("Google Relay"),
-        w.t("A free Apps Script on your own Google account reaches Mozilla for Foxhole where neither Mozilla nor the bridge answers, or Mozilla refuses your country."),
-        listOf(w.t("Web pages only, through Foxhole's own certificate"), w.t("Your script reads the pages it carries"), w.t("About 20,000 free fetches a day for each account")),
-        get, nav.ways.lit == "google", nav.ways.opened,
-      ) { nav.show(DialogId.RELAY_WAIT) }
-    },
-  )
-  // side by side where there's room (style.css .way-cards), one over the other on a phone
-  BoxWithConstraints(Modifier.fillMaxWidth()) {
-    if (maxWidth >= 520.dp) Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-      for (c in cards) c(Modifier.weight(1f).fillMaxHeight())
+  // what it gives, and getting one here (.way-intro): in the way's colors, where the two ways' cards were
+  val points = if (bridge) listOf(w.t("All of Firefox VPN, for every app: no certificate"), w.t("Firefox VPN's connection stays encrypted through it"), w.t("100,000 free requests a day for each account"))
+  else listOf(w.t("Web pages only, through Foxhole's own certificate"), w.t("Your script reads the pages it carries"), w.t("About 20,000 free fetches a day for each account"))
+  val list: @Composable (Modifier) -> Unit = { m ->
+    Column(m, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+      for (pt in points) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Ico(R.drawable.ic_check, Modifier.padding(top = 1.dp), size = 15.dp, tint = c2)
+        CssText(pt, Modifier.weight(1f), style = baseText().css(12.5f, 400, p.ink2))
+      }
     }
-    else Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) { for (c in cards) c(Modifier.fillMaxWidth()) }
   }
-  BridgeTable(s, nav)
-  RelayTable(s, nav)
-  // its certificate: for the sites Relay opens here (through Cloudflare too), or to remove it; a TV's apps don't trust it
-  if (!tv && ((waysKept(s) && s.settings.relayOn) || s.caOk == true)) WaysSection { Cert(s) }
+  val get: @Composable () -> Unit = {
+    Btn(getIt(), icon = R.drawable.ic_relay, primary = true, relay = !bridge, fill = if (bridge) BRIDGE_FILL else null, glow = if (bridge) BridgeOrange.a else null) { nav.show(DialogId.RELAY_WAIT) }
+  }
+  val intro = RoundedCornerShape(18.dp)
+  BoxWithConstraints(
+    Modifier.fillMaxWidth().background(c1.copy(alpha = 0.09f), intro).insetShadow(intro, 0.dp, 0.dp, 1.dp, c2.copy(alpha = 0.26f))
+      .padding(horizontal = 16.dp, vertical = 14.dp),
+  ) {
+    // its button at the end where there's room (flex-wrap: the window's), under them on a phone
+    if (maxWidth >= 520.dp) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+      list(Modifier.weight(1f))
+      get()
+    }
+    else Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+      list(Modifier.fillMaxWidth())
+      get()
+    }
+  }
+  if (bridge) BridgeTable(s, nav)
+  else {
+    RelayTable(s, nav)
+    // its certificate: for the sites Relay opens here, or to remove it; a TV's apps don't trust it
+    if (!tv && ((s.settings.relays.isNotEmpty() && s.settings.relayOn) || s.caOk == true)) WaysSection { Cert(s) }
+  }
 }
 
 /** A part of Manage (style.css .way-table): its ground, a little darker, its lines in it. */
@@ -384,101 +398,6 @@ private fun WaysSection(content: @Composable ColumnScope.() -> Unit) {
     content = content,
   )
 }
-
-/** Words and a tag on one line where they fit, the tag under them where not (the window's inline .sos). */
-@Composable
-private fun FlowLine(content: @Composable () -> Unit) {
-  androidx.compose.foundation.layout.FlowRow(
-    horizontalArrangement = Arrangement.spacedBy(8.dp),
-    verticalArrangement = Arrangement.spacedBy(4.dp),
-    itemVerticalAlignment = Alignment.CenterVertically,
-  ) { content() }
-}
-
-/**
- * A way's card (style.css .way-card): its logo (Cloudflare's Recommended), name, what it does and its points, and its
- * button: a phone's or TV's are made on a computer, and got from it. `lit`: Manage opened at it, its edge glowing a
- * while (from `opened`).
- */
-@Composable
-private fun WayCard(
-  modifier: Modifier,
-  cf: Boolean,
-  logo: Int,
-  name: String,
-  lead: String,
-  points: List<String>,
-  go: String,
-  lit: Boolean,
-  opened: Int,
-  onGo: () -> Unit,
-) {
-  val w = LocalWords.current
-  val p = LocalPalette.current
-  val shape = RoundedCornerShape(22.dp)
-  val c1 = if (cf) Color(0xFFF38020) else Color(0xFFB76BFF)
-  val c2 = if (cf) Color(0xFFFAAE40) else Color(0xFFFF6BD6)
-  val glow = remember { Animatable(0f) }
-  LaunchedEffect(lit, opened) {
-    if (!lit) return@LaunchedEffect glow.snapTo(0f)
-    delay(if (Motion.still) 0L else 350L) // once the dialog's risen, so it's seen
-    glow.animateTo(1f, tween(400))
-    delay(2600)
-    glow.animateTo(0f, tween(600))
-  }
-  Column(
-    modifier
-      .boxShadow(shape, 22.dp, 50.dp, (-28).dp, if (cf) Color(0x8CF38020) else Color(0xB39B4DFF))
-      .background(
-        if (cf) linear(160f, Stop(Color(0xFF4A1D06)), Stop(Color(0xFF2A1004), 0.52f), Stop(Color(0xFF170802)))
-        else linear(160f, Stop(Color(0xFF2B1158)), Stop(Color(0xFF1B0B3A), 0.52f), Stop(Color(0xFF12072A))),
-        shape,
-      )
-      .background(radial(1f, 0f, Stop(if (cf) Color(0x33FAAE40) else Color(0x29FF6BD6)), Stop(Color.Transparent, 0.58f), rx = 1.2f, ry = 0.8f), shape)
-      .insetShadow(shape, 0.dp, 0.dp, 1.dp, if (cf) Color(0x47FAAE40) else Color(0x42C996FF))
-      .insetShadow(shape, 1.dp, 0.dp, 0.dp, Color.White.copy(alpha = 0.1f))
-      .then(Modifier.drawLit(shape, c2, glow.value))
-      .tap(22.dp, pressed = 0.985f, label = "$name. $go", onClick = onGo)
-      .padding(20.dp),
-    verticalArrangement = Arrangement.spacedBy(10.dp),
-  ) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.SpaceBetween) {
-      Logo(logo, 40.dp, 7.dp)
-      if (cf) {
-        val pill = RoundedCornerShape(999.dp)
-        val rtl = LocalType.current.rtl
-        CssText(
-          if (rtl) w.t("Recommended") else w.t("Recommended").uppercase(),
-          Modifier.background(Color(0x33F38020), pill).insetShadow(pill, 0.dp, 0.dp, 1.dp, Color(0x80FAAE40)).padding(horizontal = 8.dp, vertical = 4.dp),
-          style = baseText().css(10f, 800, Color(0xFFFFD9B3), spacing = if (rtl) 0f else 0.1f), maxLines = 1,
-        )
-      }
-    }
-    CssText(name, style = baseText().css(18f, 760, spacing = if (LocalType.current.rtl) 0f else -0.01f))
-    CssText(lead, style = baseText().css(13f, 400, p.ink2, lineHeight = 1.5f))
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-      for (pt in points) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Ico(R.drawable.ic_check, Modifier.padding(top = 1.dp), size = 15.dp, tint = c2)
-        CssText(pt, Modifier.weight(1f), style = baseText().css(12.5f, 400, p.ink2))
-      }
-    }
-    Spacer(Modifier.weight(1f, fill = false))
-    // its button (.way-go): in the way's colors
-    val pill = RoundedCornerShape(999.dp)
-    Row(
-      Modifier.padding(top = 2.dp).height(38.dp).boxShadow(pill, 10.dp, 26.dp, (-12).dp, c1).background(linear(135f, c1, c2), pill).padding(horizontal = 16.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-      Ico(R.drawable.ic_relay, size = 15.dp, tint = Color.White)
-      CssText(go, style = baseText().css(13f, 700, Color.White, lineHeight = 1.2f), maxLines = 1)
-    }
-  }
-}
-
-/** A card's edge lit (style.css .way-card.lit): 2 inside in its color, a glow around, `k` of the way there. */
-private fun Modifier.drawLit(shape: RoundedCornerShape, c: Color, k: Float): Modifier =
-  if (k <= 0f) this else this.insetShadow(shape, 0.dp, 0.dp, 2.dp, c.copy(alpha = k)).boxShadow(shape, 0.dp, 44.dp, (-6).dp, c.copy(alpha = 0.55f * k))
 
 /** A table's head (style.css .wt-head): its logo and name, and its word on the saving (app.js waysSay), with a removal's Undo. */
 @Composable
@@ -506,9 +425,12 @@ private fun TableHead(logo: Int, name: String, said: String, busy: String, onUnd
   }
 }
 
-/** A kept bridge's or relay's day (app.js fillRows' .wt-day): this device's requests through it today, of its day, and a bar; or spent till when. */
+/**
+ * A kept bridge's or relay's day (app.js fillRows' .wt-day): this device's requests through it today, of its day, and
+ * a bar, in the way's colors (`bridge`: Cloudflare's orange); or spent till when.
+ */
 @Composable
-private fun DayLine(day: Day) {
+private fun DayLine(day: Day, bridge: Boolean) {
   val w = LocalWords.current
   val p = LocalPalette.current
   val part = if (day.day > 0) (day.today.toFloat() / day.day).coerceIn(0f, 1f) else 0f
@@ -523,7 +445,7 @@ private fun DayLine(day: Day) {
     Box(Modifier.fillMaxWidth().height(4.dp).background(Color.White.copy(alpha = 0.08f), RoundedCornerShape(2.dp))) {
       Box(
         Modifier.fillMaxWidth(if (spent) 1f else part).height(4.dp)
-          .background(if (spent) SolidColor(p.rose) else if (low) SolidColor(p.amber) else linear(90f, RelayColors.a, RelayColors.b), RoundedCornerShape(2.dp)),
+          .background(if (spent) SolidColor(p.rose) else if (low) SolidColor(p.amber) else if (bridge) linear(90f, BridgeOrange.a, BridgeOrange.b) else linear(90f, RelayColors.a, RelayColors.b), RoundedCornerShape(2.dp)),
       )
     }
   }
@@ -531,7 +453,7 @@ private fun DayLine(day: Day) {
 
 /** A row of a table (style.css .wt-row): its number, what it is, its day, its buttons; amber running low, red spent. */
 @Composable
-private fun KeptRow(i: Int, day: Day, main: @Composable () -> Unit, acts: @Composable () -> Unit) {
+private fun KeptRow(i: Int, day: Day, bridge: Boolean, main: @Composable () -> Unit, acts: @Composable () -> Unit) {
   val p = LocalPalette.current
   val shape = RoundedCornerShape(14.dp)
   val edge = when {
@@ -548,7 +470,7 @@ private fun KeptRow(i: Int, day: Day, main: @Composable () -> Unit, acts: @Compo
     CssText("${i + 1}", Modifier.width(16.dp), style = baseText().css(12f, 700, p.ink4).copy(textAlign = TextAlign.Center))
     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
       main()
-      DayLine(day)
+      DayLine(day, bridge)
     }
     acts()
   }
@@ -606,16 +528,16 @@ private fun BridgeTable(s: State, nav: Nav) {
       d.bridgeUndo = null
       Client.scope.launch { save(undo.split("\n").filter { it.isNotBlank() }, removing = false) }
     }
-    if (kept.isEmpty()) Hint(w.t("No bridges yet: set one up with Cloudflare Bridge above, or paste a link you have below."))
+    if (kept.isEmpty()) Hint(if (LocalTv.current) w.t("No bridges yet: get one from your phone or computer, or paste a link you have below.") else w.t("No bridges yet: get one from your computer, or paste a link you have below."))
     kept.forEachIndexed { i, b ->
       KeptRow(
-        i, b.day,
+        i, b.day, bridge = true,
         main = {
           Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             CssText(b.host, Modifier.weight(1f, fill = false), style = baseText().css(13f, 650).copy(fontFamily = Mono), maxLines = 1, overflow = TextOverflow.Ellipsis)
             b.account?.let { AccountMark(it, dup = false) }
           }
-          if (b.old) CssText(w.t("Its Worker is an older one: update it on the computer it was made on (Settings → Bridge & Relay there, or <b>foxhole bridge update</b>). The link stays the same.").let(::plain), style = baseText().css(11.5f, 500, p.amber))
+          if (b.old) CssText(w.t("Its Worker is an older one: update it on the computer it was made on (Settings → Bridge there, or <b>foxhole bridge update</b>). The link stays the same.").let(::plain), style = baseText().css(11.5f, 500, p.amber))
         },
         acts = {
           if (b.old) {
@@ -652,7 +574,7 @@ private fun BridgeTable(s: State, nav: Nav) {
         d.link, { d.link = it; d.linkWhy = null }, w.t("Paste a bridge's link: https://<worker>.<account>.workers.dev/<key>"),
         Modifier.weight(1f), latin = true, keys = KeyboardType.Uri, onAction = { add() },
       )
-      Btn(w.t("Check and save"), primary = true, fill = linear(135f, Color(0xFFF38020), Color(0xFFFAAE40)), enabled = d.bridgeSaid != "busy" && d.link.isNotBlank()) { add() }
+      Btn(w.t("Check and save"), primary = true, fill = BRIDGE_FILL, glow = BridgeOrange.a, enabled = d.bridgeSaid != "busy" && d.link.isNotBlank()) { add() }
     }
     if (d.link.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
       if (acct != null) AccountMark(acct, dup = mate != null)
@@ -723,17 +645,17 @@ private fun RelayTable(s: State, nav: Nav) {
         // a TV has no Relay row: nothing of Locations
         Hint(
           if (tv) (if (on) w.t("<strong>On:</strong> Firefox VPN goes through it when neither Mozilla nor the bridge answers, or Mozilla refuses your country.") else w.t("Yours is kept, and not used while this is off."))
-          else (if (on) w.t("<strong>On:</strong> Firefox VPN goes through it when neither Mozilla nor the bridge answers, or Mozilla refuses your country, and <b>Relay</b> is in Locations.")
-          else w.t("<strong>Off:</strong> your relays are kept, and not used. <b>Relay</b> isn't in Locations.")) + " " + w.t("Relay in Locations goes through your bridge's Worker or one of these scripts: pick which on its row."),
+          else if (on) w.t("<strong>On:</strong> Firefox VPN goes through it when neither Mozilla nor the bridge answers, or Mozilla refuses your country, and <b>Relay</b> is in Locations.")
+          else w.t("<strong>Off:</strong> your relays are kept, and not used. <b>Relay</b> isn't in Locations."),
           size = 12f,
         )
       }
       Switch(on, w.t("Relay"), relay = true) { Client.fire("setRelayOn", !on) }
     }
-    if (kept.isEmpty()) Hint(if (tv) w.t("No relays yet: get them from your phone or computer, with Google Relay above.") else w.t("No relays yet: set one up with Google Relay above, or type one you have below."))
+    if (kept.isEmpty()) Hint(if (tv) w.t("No relays yet: get one from your phone or computer.") else w.t("No relays yet: get one from your computer, or type one you have below."))
     kept.forEachIndexed { i, r ->
       KeptRow(
-        i, r.day,
+        i, r.day, bridge = false,
         main = {
           CssText(r.deploymentId, style = baseText().css(12.5f, 650).copy(fontFamily = Mono), maxLines = 1, overflow = TextOverflow.Ellipsis)
         },
@@ -784,12 +706,12 @@ private fun RelayTable(s: State, nav: Nav) {
   }
 }
 
-// ── Relay & Bridge without an account ───────────────────────────────────────────────────────────────
+// ── Fox Knocks Hub without an account ───────────────────────────────────────────────────────────────
 
 /**
  * At the sign-in screen's foot (app.js signInWays; none while it's checking, nor on a TV): Fox Knocks Hub, to browse
- * without an account meanwhile, or instead (SignInHub). Relay & Bridge isn't offered here: Fox Knocks Hub, through the
- * same bridge, takes its place.
+ * without an account meanwhile, or instead (SignInHub). Relay isn't offered here: Fox Knocks Hub, through the user's
+ * bridge, takes its place.
  */
 @Composable
 fun SignInWays(s: State, nav: Nav) {
@@ -800,7 +722,7 @@ fun SignInWays(s: State, nav: Nav) {
 /**
  * Fox Knocks Hub without an account, at the sign-in screen's foot (app.js signInHub; signed out: controller.js
  * #guestHub): the hub's proxies through the user's own Cloudflare bridge. With one kept, it connects (controller.js
- * connectHub); else Manage at Cloudflare, where a bridge's link is pasted.
+ * connectHub); else the bridge's Manage, where a bridge's link is pasted.
  */
 @Composable
 private fun SignInHub(s: State, nav: Nav) {
@@ -829,7 +751,7 @@ private fun SignInHub(s: State, nav: Nav) {
     when {
       on -> Btn(w.t("Keep using it"), Modifier.fillMaxWidth()) { Client.fire("hideSignIn") }
       bridge -> Btn(w.t("Connect"), Modifier.fillMaxWidth(), icon = R.drawable.ic_power, primary = true, fill = WAYS_FILL, enabled = !s.busy) { Client.fire("connectHub") }
-      else -> Btn(w.t("Set up a bridge"), Modifier.fillMaxWidth()) { nav.waysOpen("cloudflare") }
+      else -> Btn(w.t("Set up a bridge"), Modifier.fillMaxWidth()) { nav.waysOpen("bridge") }
     }
   }
 }
@@ -839,7 +761,7 @@ private val INVITE_FLAGS = listOf("US", "DE", "GB", "JP", "NL")
 
 /**
  * Signed out (controller.js #guest; app.js guestInvite): in place of Firefox VPN's locations, held back, an invite to
- * sign in for them, as the sign-in stands (its button brings the sign-in screen up). Nothing of Relay & Bridge's: Fox
+ * sign in for them, as the sign-in stands (its button brings the sign-in screen up). Nothing of Relay's: Fox
  * Knocks Hub, over it, is the way without an account.
  */
 @Composable
@@ -883,98 +805,6 @@ fun GuestInvite(s: State, nav: Nav) {
       nav.close()
       Client.fire("showSignIn")
     }
-  }
-}
-
-// ── The Relay row's way ─────────────────────────────────────────────────────────────────────────
-
-/**
- * The Relay row's dropdown (app.js relayRow's .via-pick): the way it goes, Cloudflare (the bridge's Worker, in its
- * orange) or Google (the Apps Script, in Relay's purple); its menu has both, one not set up dimmed but there to pick,
- * which opens its place in Manage.
- */
-@Composable
-fun ViaPick(s: State, nav: Nav) {
-  val w = LocalWords.current
-  val via = relayWay(s)
-  val cf = via == "cloudflare"
-  var open by remember { mutableStateOf(false) }
-  val shape = RoundedCornerShape(999.dp)
-  val ink = if (cf) Color(0xFFFFD3A6) else Color(0xFFE6C2FF)
-  Box {
-    Row(
-      Modifier.height(26.dp).tap(999.dp, pressed = 0.96f, label = w.t("Which way Relay goes")) { open = !open }
-        .background(if (cf) (if (open) Color(0x47F38020) else Color(0x29F38020)) else (if (open) Color(0x3DB76BFF) else Color(0x1FB76BFF)), shape)
-        .insetShadow(shape, 0.dp, 0.dp, 1.dp, if (cf) (if (open) Color(0xBFFAAE40) else Color(0x6BF38020)) else (if (open) Color(0x99C996FF) else Color(0x4DB76BFF)))
-        .padding(start = 10.dp, end = 6.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-      CssText(VIA_NAME.getValue(via), style = baseText().css(11.5f, 700, ink, lineHeight = 1.2f, spacing = 0.02f), maxLines = 1, softWrap = false)
-      Ico(R.drawable.ic_chevron, Modifier.graphicsLayer { rotationZ = if (open) 270f else 90f }, size = 14.dp, tint = ink)
-    }
-    if (open) ViaMenu(s, nav, via) { open = false }
-  }
-}
-
-/** The Relay row's menu (app.js relayRow's .via-menu): each way, what it carries or that it's to set up; the one in use checked. */
-@Composable
-private fun ViaMenu(s: State, nav: Nav, via: String, close: () -> Unit) {
-  val w = LocalWords.current
-  val p = LocalPalette.current
-  val cf = via == "cloudflare"
-  val hint = mapOf(
-    "cloudflare" to when {
-      cfSet(s) -> w.t("Your bridge's Worker: apps too, no certificate")
-      s.settings.bridgeOld -> w.t("Its Worker needs updating: in Settings")
-      else -> w.t("Not set up yet: set it up in Settings")
-    },
-    "google" to (if (gsSet(s)) w.t("Your Apps Script: web pages only") else w.t("Not set up yet: set it up in Settings")),
-  )
-  val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-  val density = androidx.compose.ui.platform.LocalDensity.current
-  val place = remember(rtl, density) { MenuPlace(rtl, with(density) { 2.dp.roundToPx() }, with(density) { 8.dp.roundToPx() }) }
-  Popup(popupPositionProvider = place, onDismissRequest = close, properties = PopupProperties(focusable = true)) {
-    val shape = RoundedCornerShape(16.dp)
-    Column(
-      Modifier.width(256.dp)
-        .boxShadow(shape, 24.dp, 50.dp, (-16).dp, Color.Black.copy(alpha = 0.9f))
-        .background(if (cf) linear(160f, Color(0xF754260A), Color(0xFA2A1206)) else linear(160f, Color(0xF72B1158), Color(0xFA160A2E)), shape)
-        .insetShadow(shape, 0.dp, 0.dp, 1.dp, if (cf) Color(0x4DFAAE40) else Color(0x47C996FF))
-        .padding(6.dp),
-      verticalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-      for (v in listOf("cloudflare", "google")) {
-        val set = if (v == "cloudflare") cfSet(s) else gsSet(s)
-        Row(
-          Modifier.fillMaxWidth().graphicsLayer { alpha = if (set) 1f else 0.45f }
-            .tap(11.dp, label = "${VIA_NAME[v]}. ${hint[v]}") {
-              close()
-              pickVia(s, nav, v)
-            }
-            .padding(horizontal = 10.dp, vertical = 9.dp),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-          Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            CssText(VIA_NAME.getValue(v), style = baseText().css(13f, 680))
-            CssText(hint.getValue(v), style = baseText().css(11f, 400, p.ink3, lineHeight = 1.35f))
-          }
-          if (v == via) Ico(R.drawable.ic_check, size = 16.dp, tint = if (v == "cloudflare") Color(0xFFFAAE40) else Color(0xFFD9A0FF))
-        }
-      }
-    }
-  }
-}
-
-/** Where the Relay row's menu goes (style.css .via-menu): under its dropdown, at its end, inside the window. */
-private class MenuPlace(val rtl: Boolean, val gap: Int, val margin: Int) : PopupPositionProvider {
-  override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
-    val x = (if (rtl) anchorBounds.left else anchorBounds.right - popupContentSize.width)
-      .coerceIn(margin, maxOf(margin, windowSize.width - margin - popupContentSize.width))
-    val below = anchorBounds.bottom - gap
-    val y = if (below + popupContentSize.height > windowSize.height - margin) anchorBounds.top + gap - popupContentSize.height else below
-    return IntOffset(x, maxOf(margin, y))
   }
 }
 

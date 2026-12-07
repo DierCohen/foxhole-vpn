@@ -77,7 +77,7 @@ data class Waiting(val host: String, val name: String, val want: String?)
 
 /** Sign in a TV or phone's dialog, as it's opened (app.js sendMode, sendRelay) and as it goes. */
 class SendDraft {
-  /** "signin" (Sign in a TV or phone), or "relay" (Settings → Bridge & Relay → Send to a TV or phone). */
+  /** "signin" (Sign in a TV or phone), or "bridge" or "relay" (Settings → Bridge's or Relay's Send to a TV or phone). */
   var mode by mutableStateOf("signin")
   var link by mutableStateOf<String?>(null)
   var account by mutableStateOf<String?>(null)
@@ -204,9 +204,9 @@ private object Grouped : VisualTransformation {
 }
 
 /**
- * Sign in a TV or phone (#tvsend-modal; app.js tvSendOpen), or send this device's bridge and relay to one (`mode`
- * "relay"): this device's network and what's waiting on it, the account to sign in with, Bridge & Relay too, the code
- * or its QR code.
+ * Sign in a TV or phone (#tvsend-modal; app.js tvSendOpen), or send this device's bridge (`mode` "bridge", in
+ * Cloudflare's orange), or its relay ("relay", in Relay's purple), to one: this device's network and what's waiting on
+ * it, the account to sign in with, Bridge & Relay too, the code or its QR code.
  */
 @Composable
 fun ColumnScope.TvSend(s: State, nav: Nav) {
@@ -214,8 +214,10 @@ fun ColumnScope.TvSend(s: State, nav: Nav) {
   val p = LocalPalette.current
   val ctx = LocalContext.current
   val d = nav.send
-  val relay = d.mode == "relay"
-  val purple = relay || d.gotRelay
+  val relay = d.mode != "signin" // either way's own Send: no account, none signed in
+  val bridgeOnly = d.mode == "bridge"
+  val purple = d.mode == "relay" || d.gotRelay
+  val ink = if (bridgeOnly) BridgeOrange.ink else if (purple) RelayColors.ink else p.fox
   val dev = deviceWord()
   val open = DialogId.TVSEND in nav.dialogs
   val accts = s.accounts.filter { it.send }
@@ -226,11 +228,12 @@ fun ColumnScope.TvSend(s: State, nav: Nav) {
 
   fun send(to: Map<String, String>) = Client.scope.launch {
     d.sending = true
-    d.note = Note("", if (relay) w.t("Sending your bridge and relay…") else w.t("Signing it in…"))
+    d.note = Note("", if (bridgeOnly) w.t("Sending your bridge…") else if (relay) w.t("Sending your relay…") else w.t("Signing it in…"))
     try {
-      val got = Client.act("tvSend", to, id, mapOf("relayOnly" to relay, "withRelay" to d.relayToo)) as? JSONObject ?: JSONObject()
+      val got = Client.act("tvSend", to, id, mapOf("relayOnly" to relay, "withRelay" to d.relayToo, "only" to if (relay) d.mode else null)) as? JSONObject ?: JSONObject()
       val name = got.optString("name")
-      if (!got.optBoolean("account")) d.gotRelay = true // what a TV waiting for them alone got: Bridge & Relay's dialog
+      // what a TV waiting for them alone got, from Sign in a TV or phone: the bridge and relay's dialog, in its purple
+      if (!got.optBoolean("account") && !relay) d.gotRelay = true
       val both = got.optBoolean("bridge") && got.optBoolean("relay")
       val old = got.optBoolean("old") // an older Foxhole there left the bridge
       val said = when {
@@ -279,17 +282,27 @@ fun ColumnScope.TvSend(s: State, nav: Nav) {
   }
   LaunchedEffect(d.scanning) { if (d.scanning) d.note = Note("", w.t("Point the camera at the QR code on the other screen.")) }
 
-  LockOrb(if (purple) R.drawable.ic_relay else R.drawable.ic_tv, relay = purple)
-  Title(if (purple) w.t("Send your bridge and relay") else w.t("Sign in a TV or phone"), BlockLook.DIALOG)
+  if (bridgeOnly) LockOrb(R.drawable.ic_relay, colors = BridgeOrange.orb, glow = BridgeOrange.a)
+  else LockOrb(if (purple) R.drawable.ic_relay else R.drawable.ic_tv, relay = purple)
+  Title(
+    when {
+      bridgeOnly -> w.t("Send your bridge")
+      relay -> w.t("Send your relay")
+      d.gotRelay -> w.t("Send your bridge and relay")
+      else -> w.t("Sign in a TV or phone")
+    },
+    BlockLook.DIALOG,
+  )
   CssText(
-    if (relay) w.t("On the TV or phone, open Foxhole, then Settings → Bridge & Relay → Get them: it shows a QR code and a 6-character code. Scan the QR code, or type the code.")
+    if (bridgeOnly) w.t("On the TV or phone, open Foxhole, then Settings → Bridge → Get it: it shows a QR code and a 6-character code. Scan the QR code, or type the code.")
+    else if (relay) w.t("On the TV or phone, open Foxhole, then Settings → Relay → Get it: it shows a QR code and a 6-character code. Scan the QR code, or type the code.")
     else w.t("Open Foxhole on the TV: it shows a QR code and a 6-character code. On a phone or computer, pick Sign in from another device, where it asks to sign in. Scan the QR code, or type the code."),
     style = blockText(BlockLook.DIALOG, null).copy(textAlign = TextAlign.Center),
   )
   // .tv-nets: this device's network, and what's waiting on it
   Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
     val hidden = if (s.net?.endsWith("name hidden") == true) w.t(""" · <span class="link" data-wifi>Show the name</span>""") else ""
-    NetLine(R.drawable.ic_wifi, w.t("This {} is on <b>{}</b>{}{}", dev, esc(w.tr(s.net) ?: w.t("no network")), if (s.lanIp != null) " · ${esc(s.lanIp)}" else "", hidden), purple, warn = false) { t ->
+    NetLine(R.drawable.ic_wifi, w.t("This {} is on <b>{}</b>{}{}", dev, esc(w.tr(s.net) ?: w.t("no network")), if (s.lanIp != null) " · ${esc(s.lanIp)}" else "", hidden), ink, warn = false) { t ->
       if (t["data-wifi"] != null) nav.show(DialogId.WIFI)
     }
     val f = d.found
@@ -298,12 +311,14 @@ fun ColumnScope.TvSend(s: State, nav: Nav) {
       f == null -> w.t("{}<span>Looking for TVs and phones on this network…</span>", "")
       f.isEmpty() && d.empty < 3 -> w.t("{}<span>Nothing's waiting here yet. Is the TV or phone showing its code, on the same network as this {}?</span>", "", dev)
       // ~20 s of nothing: an office's, café's or hotel's Wi-Fi often keeps its devices from reaching each other
-      f.isEmpty() && relay -> w.t("{}<span>Still nothing. Some Wi-Fi networks (offices, cafés, hotels) keep devices from reaching each other: put both on another network for a minute, such as a phone's hotspot. Or type the relay in by hand: its Deployment ID and Auth key, from Settings → Bridge & Relay here, go in the same place there.</span>", "")
+      f.isEmpty() && d.mode == "relay" -> w.t("{}<span>Still nothing. Some Wi-Fi networks (offices, cafés, hotels) keep devices from reaching each other: put both on another network for a minute, such as a phone's hotspot. Or type the relay in by hand: its Deployment ID and Auth key, from Settings → Relay here, go in the same place there.</span>", "")
+      f.isEmpty() && relay -> w.t("{}<span>Still nothing. Some Wi-Fi networks (offices, cafés, hotels) keep devices from reaching each other: put both on another network for a minute, such as a phone's hotspot. Or paste the bridge's link by hand: from Settings → Bridge here, in the same place there.</span>", "")
       f.isEmpty() -> w.t("{}<span>Still nothing. Some Wi-Fi networks (offices, cafés, hotels) keep devices from reaching each other: put both on another network for a minute, such as a phone's hotspot.</span>", "")
-      relay -> w.t("{}<span>Waiting for your bridge and relay: {}</span>", "", names)
+      bridgeOnly -> w.t("{}<span>Waiting for your bridge: {}</span>", "", names)
+      relay -> w.t("{}<span>Waiting for your relay: {}</span>", "", names)
       else -> w.t("{}<span>Waiting to sign in: {}</span>", "", names)
     }
-    NetLine(if (relay) R.drawable.ic_relay else R.drawable.ic_tv, findEl(html) { it.tag == "span" }?.inner ?: html, purple, warn = f?.isEmpty() == true)
+    NetLine(if (relay) R.drawable.ic_relay else R.drawable.ic_tv, findEl(html) { it.tag == "span" }?.inner ?: html, ink, warn = f?.isEmpty() == true)
   }
   // the account to sign in with (a <select> in the window): a tap goes on to the next
   if (!relay && accts.size >= 2) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -330,7 +345,7 @@ fun ColumnScope.TvSend(s: State, nav: Nav) {
     Switch(d.relayToo, w.t("Bridge & Relay too"), relay = true) { d.relayToo = !d.relayToo }
   }
   // the bridge going along (#tvsend-bridge): the other device uses the same Worker, and its requests a day
-  if (s.settings.bridge != null && (relay || d.relayToo)) CssText(w.t("Every device you send your bridge to uses the same Worker: together they get its 100,000 free requests a day."), style = baseText().css(12f, 400, p.ink3))
+  if (s.settings.bridge != null && (bridgeOnly || (!relay && d.relayToo))) CssText(w.t("Every device you send your bridge to uses the same Worker: together they get its 100,000 free requests a day."), style = baseText().css(12f, 400, p.ink3))
   if (d.scanning && open) Scanner { read ->
     if (TV_LINK.matches(read)) {
       d.scanning = false
@@ -346,7 +361,7 @@ fun ColumnScope.TvSend(s: State, nav: Nav) {
       },
       "ABC 234", Modifier.weight(1f), height = 48.dp, size = 18f, latin = true, mono = true, caps = KeyboardCapitalization.Characters, visual = Grouped, center = true, onAction = { submit() },
     )
-    Btn(if (relay) w.t("Send") else w.t("Sign in"), icon = R.drawable.ic_check, primary = true, relay = purple, enabled = !d.sending) { submit() }
+    Btn(if (relay) w.t("Send") else w.t("Sign in"), icon = R.drawable.ic_check, primary = true, relay = purple, fill = if (bridgeOnly) BRIDGE_FILL else null, glow = if (bridgeOnly) BridgeOrange.a else null, enabled = !d.sending) { submit() }
   }
   if (canScan && !d.scanning) Btn(w.t("Scan the QR code"), Modifier.fillMaxWidth(), icon = R.drawable.ic_camera) {
     if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) d.scanning = true
@@ -356,9 +371,9 @@ fun ColumnScope.TvSend(s: State, nav: Nav) {
   LinkPill(w.t("Close")) { nav.hide(DialogId.TVSEND) }
 }
 
-/** A line of the network's (style.css .tv-net): its icon in the fox's color (the relay's violet), amber with nothing found. */
+/** A line of the network's (style.css .tv-net): its icon in `ink` (the fox's, the relay's violet, the bridge's amber), amber words with nothing found. */
 @Composable
-private fun NetLine(icon: Int, html: String, relay: Boolean, warn: Boolean, onTap: (Tap) -> Unit = {}) {
+private fun NetLine(icon: Int, html: String, ink: Color, warn: Boolean, onTap: (Tap) -> Unit = {}) {
   val p = LocalPalette.current
   val shape = RoundedCornerShape(12.dp)
   Row(
@@ -367,7 +382,7 @@ private fun NetLine(icon: Int, html: String, relay: Boolean, warn: Boolean, onTa
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(10.dp),
   ) {
-    Ico(icon, size = 18.dp, tint = if (relay) RelayColors.ink else p.fox)
+    Ico(icon, size = 18.dp, tint = ink)
     Rich(html, Modifier.weight(1f), style = baseText().css(12.5f, 400, if (warn) p.amber else p.ink2, lineHeight = 1.45f).copy(textAlign = TextAlign.Start), bold = if (warn) Color.Unspecified else p.ink, onTap = onTap)
   }
 }

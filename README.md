@@ -173,7 +173,7 @@ as it is, ads and all: Foxhole notices the first refusal and lets them be. When 
 ## Where Firefox VPN is blocked (e.g. Iran)
 
 Set up a **relay**: a free Google Apps Script on your own account. In the desktop app it's
-**Settings → Bridge & Relay → Manage**, then the **Google Relay** card; in the TUI, `s`, then **Google Relay** and
+**Settings → Relay → Manage**, then **Set up step by step**; in the TUI, `s`, then **Google Relay** and
 **Set up step by step** there. It shows each click with a screenshot. The relay:
 
 - reaches `vpn.mozilla.org` for foxhole when it's blocked, or refuses your
@@ -186,35 +186,34 @@ Set up a **relay**: a free Google Apps Script on your own account. In the deskto
   each next token through Firefox VPN while it's connected, and a TV or phone
   signed in from another device gets its first token with the sign-in.
   Without a relay, foxhole says which one is blocked and offers the setup; and
-- can carry your browsing itself: pick **Relay** in Locations, after **Fastest here** and **Fox Knocks Hub**.
-  In the desktop and Android apps its row has a dropdown for the way it goes (`v` in the TUI): **Cloudflare**, through your
-  [bridge](#a-bridge-for-blocked-locations-experimental)'s Worker (the default where you have both), or **Google**,
-  through this script. One you haven't set up is dimmed; picking it opens **Manage** (below) with its card lit for a
-  few seconds.
+- can carry your browsing itself: pick **Relay** in Locations, after **Fastest here** and **Fox Knocks Hub**. It
+  goes through this script, at Google. Before one's set up, its row is dimmed, and picking it says what Relay is and
+  opens its setup.
 
 A [bridge](#a-bridge-for-blocked-locations-experimental), where you have one, is tried before the relay for all of
-these but browsing. The relay has a switch of its own in **Settings → Bridge & Relay** (in the desktop and Android
+these but browsing. The relay has a switch of its own in **Settings → Relay** (in the desktop and Android
 apps, in its **Manage**, over your relays): off, the relay is kept but not used, and isn't in Locations. It's on for a relay
 set up before there was a switch, and turns on as one is set up or comes from another device.
 
-In the desktop and Android apps, **Settings → Bridge & Relay** shows both in short (how many of each, and this device's
-requests through them today), with **Manage** and **Send to a TV or phone**. **Manage** has a card for each way,
-**Cloudflare Bridge** (recommended) and **Google Relay**, each opening its setup step by step (on Android, getting one
-from your computer: below), and under them your bridges and
-relays, a table each: a row for each, with this device's requests through it today, to change or remove (with Undo),
-saved as you type, and one more pasted in its last row. You can keep several of each: when one's requests for the day
-are spent, Foxhole goes on with the next. Each bridge needs its own Cloudflare account, as an account's Workers share
-its 100,000 requests a day: two on one account are refused on their rows, as you type them. In the TUI, `s` has the
-same short lines, and Enter on one opens its **Manage**, with the same lists and setups.
+In the desktop and Android apps, Settings has a section for each: **Bridge**, in Cloudflare's orange, and **Relay**,
+in its purple. Each shows its own in short (how many, and this device's requests through them today), with its own
+**Manage** and **Send to a TV or phone**. A section's **Manage** is that way's alone: its setup step by step (on
+Android, getting one from your computer: below), then your bridges, or your relays, in a table: a row for each, with
+this device's requests through it today, to change or remove (with Undo), saved as you type, and one more pasted in
+its last row. You can keep several of each: when one's requests for the day are spent, Foxhole goes on with the next.
+Each bridge needs its own Cloudflare account, as an account's Workers share its 100,000 requests a day: two on one
+account are refused on their rows, as you type them. In the TUI, `s` has the same two boxes, orange and purple, and
+Enter on a way's line opens its **Manage**, with the same list and setup.
 
-Both setups start by saying what Relay & Bridge can't do: without Firefox VPN it opens more than 80% of sites and
+The relay's setup starts by saying what Relay can't do: without Firefox VPN it opens more than 80% of sites and
 services, but some that check for bots won't open through it. You tick that you understand (in the TUI, `space`)
-before going on, once for both setups while the app runs.
+before going on, once while the app runs.
 
 **On an Android phone or TV**, make the bridge and relay on a computer (Cloudflare's and Apps Script's setups need
-one), then bring them over on the same Wi-Fi, both at once, with the relay's switch as it is there: on the phone or TV,
-**Settings → Bridge & Relay → Get them from your computer** shows a QR code and a 6-character code; on the computer,
-or a phone that has them, **Settings → Bridge & Relay → Send to a TV or phone** scans the QR code or takes the code.
+one), then bring each over on the same Wi-Fi (the relay with its switch as it is there): on the phone or TV,
+**Settings → Bridge → Manage → Get it from your computer** (or Relay's) shows a QR code and a 6-character code; on
+the computer, or a phone that has it, **Settings → Bridge → Send to a TV or phone** (or Relay's) scans the QR code or
+takes the code. Each sends its own alone, and leaves the other there as it is.
 A TV signed in from a phone or computer (**Settings → Sign in a TV or phone**) gets the bridge and relay with the
 sign-in (**Bridge & Relay too** leaves them out), and so does a phone or computer that picks **Sign in from another
 device** where it asks to sign in; in the terminal UI, **Settings → Sign in a TV or phone** takes the code and sends
@@ -313,7 +312,7 @@ foxhole bridge new > worker.js   # the Worker's code, with a key made for it; th
 foxhole bridge https://<the worker's name>.<yours>.workers.dev/<its key>   # checked from here, then kept
 ```
 
-In the desktop app it's **Settings → Bridge & Relay → Manage**, then the **Cloudflare Bridge** card: a few minutes,
+In the desktop app it's **Settings → Bridge → Manage**, then **Set up step by step**: a few minutes,
 each step with a picture of Cloudflare's page; it copies the Worker's code with its key, and at the end takes the
 Worker's address alone, checks it and keeps it (one on the Cloudflare account of a bridge you have is refused as you
 type it). In the terminal UI it's **Cloudflare Bridge** under `s`, then **Set up step by step**, the same steps; without

@@ -555,7 +555,7 @@ fun ColumnScope.RelayTestDialog(s: State, nav: Nav, first: FocusRequester) {
   )
   val text = when {
     r.tone == null -> ""
-    r.old -> w.t("Update the script on a computer (Settings → Bridge & Relay → Update the script step by step), then send the relay here again.")
+    r.old -> w.t("Update the script on a computer (Settings → Relay → Manage → Update the script step by step), then send the relay here again.")
     else -> w.tr(r.text) ?: ""
   }
   if (text.isNotEmpty()) Para(text)

@@ -59,7 +59,7 @@ const typed = await c.checkRelay("OTHER_ID_0123456789abcdefgh", "another-key-012
 assert.deepEqual([typed.via, typed.unsaved], ["check", true]);
 assert.deepEqual(await c.checkRelay("", ""), { tone: "error", text: "Type the Deployment ID first." }, "nothing to test");
 
-// ── Relay's switch (Settings → Bridge & Relay): one saved is on, its row in Locations; off, kept but not used, its row
+// ── Relay's switch (Settings → Relay): one saved is on, its row in Locations; off, kept but not used, its row
 // gone; saved again, it's on again
 const relayRow = () => c.state().countries.some((r) => r.code === "RELAY");
 assert.equal(c.state().settings.relayOn, true, "a relay saved: its switch on");

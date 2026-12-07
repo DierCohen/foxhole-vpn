@@ -76,10 +76,10 @@ place opens. It only goes there: nothing is changed, turned on or connected. The
 | `foxhole://data` | Data | Data | Data this month (`m`) |
 | `foxhole://logs` | Logs | Logs | Logs (`l`) |
 | `foxhole://news` | News | News | News (`e`) |
-| `foxhole://bridge` | Settings → Bridge & Relay's Manage, at the bridge's card | the same | Manage, at the bridges |
-| `foxhole://bridge/setup` | the bridge's setup, step by step, over Manage | Manage, at the bridge's card (a phone or TV gets one there) | the bridge's setup, over Manage |
-| `foxhole://relay` | Manage, at the relay's card | the same | Manage, at the relays |
-| `foxhole://relay/setup` | the VPN relay's setup, step by step, over Manage | Manage, at the relay's card | the relay's setup, over Manage |
+| `foxhole://bridge` | Settings → Bridge's Manage | the same | the Bridge's Manage |
+| `foxhole://bridge/setup` | the bridge's setup, step by step, over its Manage | the Bridge's Manage (a phone or TV gets one there) | the bridge's setup, over its Manage |
+| `foxhole://relay` | Settings → Relay's Manage | the same | Relay's Manage |
+| `foxhole://relay/setup` | the VPN relay's setup, step by step, over its Manage | Relay's Manage | the relay's setup, over its Manage |
 
 Written otherwise (`foxhole://Settings`, a place not in the table), `sign-news.mjs` says so and signs nothing. Only a
 post's button goes there: `foxhole://` in a description isn't a link, and no other app can open Foxhole at a place.

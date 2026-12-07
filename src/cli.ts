@@ -134,7 +134,7 @@ async function ensureAuth(): Promise<Authenticator> {
   if (!accounts.current) {
     const way = process.stdin.isTTY ? await firstSignIn(guestOffer) : "firefox";
     if (way === "signed") return ensureAuth(); // signed in with an email
-    if (way === "guest") return NO_ACCOUNT; // the TUI without an account (Fox Knocks Hub, Relay & Bridge): Accounts signs in later
+    if (way === "guest") return NO_ACCOUNT; // the TUI without an account (Fox Knocks Hub, Relay): Accounts signs in later
     saveAccounts(withFirefox(accounts));
   }
   else if (accounts.current !== FIREFOX) {
@@ -519,7 +519,7 @@ async function cmdLogin(): Promise<boolean> {
  * A first start (no account yet): how to sign in, asked as the desktop app does, before Firefox is opened or read
  * (macOS would ask first). "signed" once signed in with an email, or from another device; "firefox": Firefox's sign-in
  * it is. `ways` (the TUI's start): Fox Knocks Hub without an account is offered too, as the window's sign-in screen
- * does (h, "guest": the TUI starts signed out, on it and Relay & Bridge).
+ * does (h, "guest": the TUI starts signed out, on it and Relay).
  */
 async function firstSignIn(ways = false): Promise<"signed" | "firefox" | "guest"> {
   const ff = peekFirefox(); // Firefox's account, where reading it asks nothing
@@ -560,7 +560,7 @@ async function firstSignIn(ways = false): Promise<"signed" | "firefox" | "guest"
       process.exit(130); // the app can't connect without a sign-in
     }
     if (key === "f") return "firefox";
-    if (key === "h") return "guest"; // Fox Knocks Hub (and Relay & Bridge) without one: Accounts signs in later, for Firefox VPN's locations
+    if (key === "h") return "guest"; // Fox Knocks Hub (and Relay) without one: Accounts signs in later, for Firefox VPN's locations
     if (await (key === "d" ? fromDevice() : windowLogin())) return "signed"; // cancelled, or no window here: asked again
   }
 }
@@ -671,7 +671,7 @@ async function pickCountry(code: string): Promise<Awaited<ReturnType<typeof find
   console.error(dim("finding the quickest location here…"));
   const pick = await here.quickest(await fetchServerList());
   if (!pick) {
-    console.error(red("none of Firefox VPN's locations answer on this network") + dim(" · a relay gets through: run foxhole, then s for Settings → Bridge & Relay"));
+    console.error(red("none of Firefox VPN's locations answer on this network") + dim(" · a relay gets through: run foxhole, then s for Settings → Relay"));
     process.exit(1);
   }
   console.error(dim(`the quickest here: ${countryName(pick.code, pick.name)}`));
@@ -833,7 +833,7 @@ async function cmdTui() {
   const s = loadSettings();
   const host = arg("host") ?? proxyHost(s);
   const port = Number(arg("port") ?? s.port);
-  // No account, and Relay & Bridge set up and on, or Fox Knocks Hub last used without one (through the bridge): the TUI
+  // No account, and Relay set up and on, or Fox Knocks Hub last used without one (through the bridge): the TUI
   // opens on what needs none, as the window does (Accounts signs in for Firefox VPN's locations); else the first sign-in
   // offers Fox Knocks Hub (h)
   const guest = !process.env[ENV_TOKEN] && !loadAccounts().current && ((relayEnabled(s) && !!(bridgeInUse() || loadRelay(s))) || (loadLastCountry() === HUB_CODE && !hubNeeds()));

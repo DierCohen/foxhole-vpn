@@ -4,7 +4,7 @@ import assert from "node:assert";
 import { gzipSync } from "node:zlib";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
-import { parseEnvelope, envelopeResponse, relayUrl, loadRelay, relayEnabled, relayVia } from "../dist/httprelay.js";
+import { parseEnvelope, envelopeResponse, relayUrl, loadRelay, relayEnabled } from "../dist/httprelay.js";
 import { parseSettings } from "../dist/settings.js";
 import { mkdtempSync } from "node:fs";
 import os from "node:os";
@@ -71,7 +71,7 @@ delete process.env.FOXHOLE_RELAY_ID;
 delete process.env.FOXHOLE_RELAY_KEY;
 assert.equal(loadRelay(null), null, "no env, no settings: no relay");
 assert.deepEqual(loadRelay({ relay: { deploymentId: "DID", authKey: "KEY" } }), { url: relayUrl("DID"), key: "KEY" }, "from settings");
-// Relay's switch (Settings → Bridge & Relay): unset, on for a relay saved before there was one, off for none
+// Relay's switch (Settings → Relay): unset, on for a relay saved before there was one, off for none
 const did = { deploymentId: "DID", authKey: "KEY" };
 assert.equal(relayEnabled({ relay: did }), true, "one saved before the switch: on, as it was");
 assert.equal(relayEnabled({}), false, "none: off");
@@ -88,17 +88,7 @@ assert.deepEqual(loadRelay({ relay: did, relayOn: false }), { url: relayUrl("ENV
 assert.deepEqual(loadRelay(null), { url: relayUrl("ENVID"), key: "ENVKEY" });
 for (const [k, v] of Object.entries(saved)) v === undefined ? delete process.env[k] : (process.env[k] = v);
 
-// the Relay row's way: the one picked while it's set up; else the one that is, Cloudflare where both are
-assert.equal(relayVia("google", true, true), "google", "picked, and set up");
-assert.equal(relayVia("cloudflare", true, true), "cloudflare");
-assert.equal(relayVia(undefined, true, true), "cloudflare", "none picked: Cloudflare where both are");
-assert.equal(relayVia("google", false, true), "cloudflare", "Google picked but not set up: the bridge, which is");
-assert.equal(relayVia("cloudflare", true, false), "google", "Cloudflare picked, no bridge: the script");
-assert.equal(relayVia(undefined, true, false), "google");
-assert.equal(relayVia("google", false, false), "google", "neither set up: the one picked, to set up");
-assert.equal(relayVia(undefined, false, false), "cloudflare");
-assert.equal(parseSettings(JSON.stringify({ relayVia: "google" })).relayVia, "google", "kept in the settings");
-assert.equal(parseSettings(JSON.stringify({ relayVia: "carrier pigeon" })).relayVia, undefined, "another: not kept");
-assert.ok(!("relayVia" in parseSettings("{}")), "none: no key at all");
+// the Relay row goes through Google's script alone: a pick of another way, kept by an older Foxhole, isn't read
+assert.ok(!("relayVia" in parseSettings(JSON.stringify({ relayVia: "cloudflare" }))), "not kept");
 
-console.log("ok - Apps Script relay parsing and config, and Relay's switch and its two ways");
+console.log("ok - Apps Script relay parsing and config, and Relay's switch");

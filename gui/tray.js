@@ -81,7 +81,7 @@ export function trayView(s, act) {
           : s.globalOn
             ? t`Whole system · ${withExit(s, t, s.global, true)}`
             : s.active ? t`Connected · ${withExit(s, t, s.active, true)}` : t`Not connected`;
-  // signed out (s.guest): Relay & Bridge goes, and a connect to Firefox VPN brings the window's sign-in up
+  // signed out (s.guest): Relay goes, and a connect to Firefox VPN brings the window's sign-in up
   const ready = (s.auth.stage === "ready" || !!s.guest) && !s.busy && !s.restoring;
   const here = s.active ?? s.offline?.code ?? s.selected; // where Connect goes, and the location ticked
   const ticked = s.selected === FASTEST ? FASTEST : here; // connected through "Fastest here": it, not its pick

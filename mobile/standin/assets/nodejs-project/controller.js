@@ -375,16 +375,12 @@ const STATES = {
   waysspent: { settings: waysSettings(BRIDGES.map((b) => ({ ...b, today: 100_000, spent: IN_AN_HOUR })), RELAYS) },
   waysoff: { settings: waysSettings(BRIDGES, RELAYS, false) },
   bridgeonly: { settings: waysSettings([BRIDGES[0]], []) },
-  relaycf: {
-    countries: [RELAY_ROW, ...COUNTRIES], active: "RELAY", selected: "RELAY", global: "RELAY", globalOn: true, proxy,
-    relayOn: true, relayStats: { relayed: 1234, fronted: 5678 }, caOk: true, settings: { ...waysSettings(BRIDGES, RELAYS), relayVia: "cloudflare" },
-  },
   // a location that answers here only through the bridge (servercheck.ts `bridge`): its row's and the card's Bridge tag
   bridged: {
     countries: heard(false).map((c) => (c.code === "DE" || c.code === "FR" ? { ...c, here: { s: "ok", ms: c.code === "DE" ? 212 : 248, bridge: true } } : c)),
     servers: { checking: false, done: 33, total: 33, looked: true, ok: 6, of: 33, at: LOOKED }, settings: waysSettings([BRIDGES[0]], []),
   },
-  // signed out with the sign-in screen closed (hideSignIn: controller.js #guest): Relay & Bridge, and the invite
+  // signed out with the sign-in screen closed (hideSignIn: controller.js #guest): Relay, and the invite
   guest: { auth: { stage: "choose", firefox: null }, email: null, usage: null, accounts: [], signInClosed: true },
   // the Update button pressed, its ways tried: nothing come yet (updater.js `waiting`)
   updatewaiting: { update: { version: "10.0.0", auto: true, kind: "apk", phase: "downloading", progress: 0, via: "bridge", waiting: true, ready: false, error: null, file: null, notes: null } },
@@ -571,16 +567,12 @@ export class Controller extends EventEmitter {
     }
     s.motion ??= this.#motionView(); // a state's own (still, …), else as the stand-in keeps it
     s.splitSummary = splitSummary(s.split);
-    // the Relay row's way (httprelay.ts relayVia): the one picked while it's set up, else Cloudflare where a bridge is
+    // Relay's row with its switch on (Settings → Relay) and a relay set up, as the core's #relayRow (a TV's none)
     const st = s.settings ?? {};
-    const google = !!st.relay;
-    const bridge = !!st.bridge;
-    s.relayVia = st.relayVia === "google" && google ? "google" : st.relayVia === "cloudflare" && bridge ? "cloudflare" : bridge ? "cloudflare" : google ? "google" : (st.relayVia ?? "cloudflare");
-    // Relay's row with its switch on (Settings → Bridge & Relay) and its way set up, as the core's #relayRow (a TV's none)
-    const row = !s.tv && !!st.relayOn && (s.relayVia === "cloudflare" ? bridge : google);
+    const row = !s.tv && !!st.relayOn && !!st.relay;
     if (!row) s.countries = s.countries.filter((c) => c.code !== "RELAY");
     else if (!s.countries.some((c) => c.code === "RELAY")) s.countries = [RELAY_ROW, ...s.countries];
-    // signed out (controller.js #guest): Relay & Bridge alone, Firefox VPN's locations held back for the sign-in
+    // signed out (controller.js #guest): Relay alone, Firefox VPN's locations held back for the sign-in
     const guest = !s.tv && s.auth.stage !== "ready" && s.auth.stage !== "checking";
     s.guest = guest ? { locations: COUNTRIES.length } : null;
     s.signInOpen = s.auth.stage !== "ready" && !this.#signInClosed;
@@ -640,18 +632,12 @@ export class Controller extends EventEmitter {
     this.emit("change");
     return true;
   }
-  /** Relay & Bridge, from the sign-in screen or the offline dialog: its switch on, and connected through it, in relay mode. */
+  /** Relay, from the sign-in screen or the offline dialog: its switch on, and connected through it, in relay mode. */
   async connectRelay() {
     this.#signInClosed = true;
     this.#set({ settings: { relayOn: true }, offline: null });
     await this.connect("RELAY");
     this.#set({ relayOn: true, global: "RELAY", globalOn: true, relayStats: { relayed: 0, fronted: 0 } });
-    return true;
-  }
-  // the Relay row's way (controller.js setRelayVia)
-  async setRelayVia(via) {
-    if (via !== "cloudflare" && via !== "google") return false;
-    this.#set({ settings: { relayVia: via } });
     return true;
   }
   /**
@@ -902,11 +888,11 @@ export class Controller extends EventEmitter {
     await new Promise((r) => setTimeout(r, 900));
     return [{ host: "192.168.1.40", name: "Living room TV", want: "signin" }];
   }
-  async tvSend({ code, link } = {}, id, { relayOnly = false, withRelay = true } = {}) {
+  async tvSend({ code, link } = {}, id, { relayOnly = false, withRelay = true, only = null } = {}) {
     await new Promise((r) => setTimeout(r, 1200));
     if (code && code !== "K7Q9XP") throw new Error("No TV or phone on this network shows that code: check it, and that both are on the same Wi-Fi.");
-    const ways = relayOnly || withRelay; // the bridge and relay, as the real one sends them
-    return { name: "Living room TV", account: !relayOnly, relay: !!this.#s.settings.relay && ways, bridge: !!this.#s.settings.bridge && ways, old: false };
+    const ways = relayOnly || withRelay; // the bridge and relay, as the real one sends them; Settings → Bridge's or Relay's Send, that one alone
+    return { name: "Living room TV", account: !relayOnly, relay: only !== "bridge" && !!this.#s.settings.relay && ways, bridge: only !== "relay" && !!this.#s.settings.bridge && ways, old: false };
   }
   // On this network, as controller.js setNetRule
   async setNetRule(net, rule) {

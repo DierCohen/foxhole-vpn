@@ -121,6 +121,14 @@ object RelayColors {
   val text = Color(0xFFE6C2FF)
 }
 
+/** The bridge's own colors (style.css .bridge-zone, .bridge-send): Cloudflare's orange, its amber. */
+object BridgeOrange {
+  val a = Color(0xFFF38020)
+  val b = Color(0xFFFAAE40)
+  val ink = Color(0xFFFAAE40)
+  val orb = listOf(Color(0xFFFFD29A), Color(0xFFF38020), Color(0xFFFAAE40)) // .bridge-send .lock-orb
+}
+
 val MintText = Color(0xFF79FFCF)
 
 /** CSS's cubic-bezier(0.16, 1, 0.3, 1), the window's --out, and its --spring. */

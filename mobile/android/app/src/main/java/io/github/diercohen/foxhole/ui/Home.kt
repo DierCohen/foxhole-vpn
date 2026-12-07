@@ -356,7 +356,7 @@ private fun DataChip(s: State, phone: Boolean, words: Boolean, nav: Nav) {
           drawArc(brush, -90f, 360f * shown, false, Offset(center.x - rad, center.y - rad), Size(2 * rad, 2 * rad), style = Stroke(sw, cap = StrokeCap.Round))
         }
       }
-      // standing alone, without its words: the percent left, rounded down as Bridge & Relay's; ∞ unlimited; — not known
+      // standing alone, without its words: the percent left, rounded down as the Bridge's and Relay's; ∞ unlimited; — not known
       if (!words) {
         val part = fraction.coerceIn(0f, 1f)
         val pct = kotlin.math.floor(part * 100).toInt()
@@ -733,7 +733,7 @@ private fun Hero(s: State, nav: Nav, orbFocus: FocusRequester, toasting: Mutable
       val (title, sub, label) = heroWords(s, ph, c, screen.tv)
       Box(Modifier.padding(top = m.orbTop, bottom = m.orbBottom)) {
         // connecting, it's a Cancel (main.mjs: power cancels it)
-        // signed out (controller.js #guest), it connects through Relay & Bridge, or brings the sign-in up for Firefox VPN's
+        // signed out (controller.js #guest), it connects through Relay, or brings the sign-in up for Firefox VPN's
         Orb(ph, s.lost != null && ph != Phase.BUSY, label, (ph != Phase.BUSY || s.cancellable) && (s.signedIn || s.guest != null), m.orb, orbFocus) { Client.fire("power") }
       }
       Status(title, sub, screen)
@@ -771,7 +771,7 @@ private fun heroWords(s: State, ph: Phase, c: Country?, tv: Boolean): Triple<Str
     ph == Phase.GLOBAL && s.relayOn -> Triple(w.t("Relay, system-wide"), w.t("The web through your relay · the rest direct"), w.t("Disconnect"))
     ph == Phase.ON && s.relayOn -> Triple(
       w.t("Relay on"),
-      if (relayWay(s) == "cloudflare") w.t("Through your Cloudflare Worker · apps set to use the proxy") else w.t("Through your Google script · apps set to use the proxy"),
+      w.t("Through your Google script · apps set to use the proxy"),
       w.t("Disconnect"),
     )
     ph == Phase.GLOBAL -> Triple(w.t("Fully protected"), w.t("{} · all of this {}'s traffic", whereOn, device), w.t("Disconnect"))
@@ -780,10 +780,10 @@ private fun heroWords(s: State, ph: Phase, c: Country?, tv: Boolean): Triple<Str
     s.entitled == false -> Triple(w.t("VPN not turned on"), w.t("Turn it on in Firefox, for this account"), w.t("Connect"))
     // the one picked is blocked here: said before it's tried (the list says so too), "Fastest here" never is
     c?.here?.blocked == true && c.code != s.active && c.code != FASTEST -> Triple(w.t("Not connected"), w.t("{} is blocked on this network", where), w.t("Connect"))
-    // signed out, none of its own picked: Relay & Bridge, or the sign-in Connect brings up for Firefox VPN's
+    // signed out, none of its own picked: Relay, or the sign-in Connect brings up for Firefox VPN's
     c == null && s.guest != null -> Triple(
       w.t("Not connected"),
-      if (s.country(RELAY) != null) w.t("Pick Fox Knocks Hub or Relay & Bridge, or sign in for Firefox VPN's locations")
+      if (s.country(RELAY) != null) w.t("Pick Fox Knocks Hub or Relay, or sign in for Firefox VPN's locations")
       else if (s.country(HUB) != null) w.t("Pick Fox Knocks Hub, or sign in for Firefox VPN's locations")
       else w.t("Sign in to a Mozilla account to connect"),
       w.t("Connect"),
@@ -1108,12 +1108,12 @@ private fun actLabel(a: Act?, s: State, w: Words): String? = when (a?.kind) {
 
 /**
  * Does what a message's button offers (app.js doAct): connects there, or to the relay, or opens the relay's setup, or
- * the bridge's (Fox Knocks Hub signed out: Manage at Cloudflare, as a phone has no setup step by step).
+ * the bridge's (Fox Knocks Hub signed out: the bridge's Manage, as a phone has no setup step by step).
  */
 private fun doAct(a: Act?, nav: Nav) {
   when (a?.kind) {
     "setupRelay" -> nav.show(DialogId.RELAY_INTRO)
-    "setupBridge" -> goSetUp(nav, "cloudflare")
+    "setupBridge" -> goSetUp(nav, "bridge")
     "relay" -> Client.fire("connect", RELAY)
     "connect" -> a.code?.let { Client.fire("connect", it) }
   }

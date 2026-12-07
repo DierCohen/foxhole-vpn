@@ -100,7 +100,7 @@ export function relayProblem(msg: string): string | null {
   if (/HTTP (302|401|403)/.test(msg)) return "Relay: the deployment isn't open to everyone. In Apps Script deploy it with Who has access: Anyone.";
   if (/function not found|doPost/i.test(msg)) return "Relay: the script isn't foxhole's. Paste the relay code into Apps Script again (Settings → set up).";
   // older Code.gs sent what sites' headers hold (Link: <…>) as HTML, which Apps Script refuses as malformed (in any language)
-  if (/Exception:.*HTML/.test(msg)) return "Relay: your Apps Script has older code that fails on many sites. Update it: Settings → Bridge & Relay → Update the script step by step.";
+  if (/Exception:.*HTML/.test(msg)) return "Relay: your Apps Script has older code that fails on many sites. Update it: Settings → Relay → Manage → Update the script step by step.";
   return null;
 }
 
@@ -730,7 +730,7 @@ server.on("clientError", (err: Error & { code?: string }, sock: net.Socket) => {
   if (/alert (unknown ca|bad certificate|certificate unknown)/i.test(err.message)) {
     const host = ctxOf.get(sock)?.host ?? "a site";
     log(`relay: an app refused Foxhole's certificate for ${host}`);
-    tell("Relay: an app refused Foxhole's certificate. Trust it once: Settings → Bridge & Relay → Certificate.");
+    tell("Relay: an app refused Foxhole's certificate. Trust it once: Settings → Relay → Manage → Relay certificate.");
   }
   sock.destroy();
 });
@@ -1026,7 +1026,7 @@ async function verdict(conn: Conn): Promise<{ tone: "ok" | "warn" | "error"; tex
         (err: Error) => (/Exception:.*HTML/.test(err.message) ? "old" : err.message.includes("<foxhole>") ? "current" : ""),
       ),
     ]);
-    if (code === "old") return { tone: "warn", text: "The deployment ID and auth key are right, but your Apps Script has older code that fails on many sites. Update it: Settings → Bridge & Relay → Set up step by step." };
+    if (code === "old") return { tone: "warn", text: "The deployment ID and auth key are right, but your Apps Script has older code that fails on many sites. Update it: Settings → Relay → Manage → Update the script step by step." };
     const current = code === "current" ? ", and the script is up to date" : "";
     return { tone: "ok", text: `Relay works: the deployment ID and auth key are right${current} (answered in ${((Date.now() - t) / 1000).toFixed(1)} s).` };
   } catch (err) {

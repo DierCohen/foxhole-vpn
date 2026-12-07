@@ -55,7 +55,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 // Settings (index.html #sheet-settings; app.js renderSettings, renderNet, renderDisguise, renderAccounts): the proxy,
-// sharing it, the disguise, Bridge & Relay (the bridge, Relay and its certificate), the accounts, and About.
+// sharing it, the disguise, the Bridge and Relay (a section each; Relay's certificate in its Manage), the accounts, and
+// About.
 
 /** On this network: hidden in the window for now (index.html #net-group, since 58fe932). */
 const val SHOW_NET = false
@@ -140,9 +141,13 @@ fun ColumnScope.Settings(s: State, nav: Nav) {
     Group(i++, key, line = !share, bottom = if (share) 0.dp else 18.dp) { Port(d) }
     if (share) Group(i++, key) { Login(d) }
     if (!tv) Group(i++, key) { Disguise(s, d) }
-    // Bridge & Relay (#ways-zone): in short, each way and what's left of its day (Ways.kt WaysSum); all of it in Manage
-    RelayZone(Modifier.groupRise(i++, key)) {
-      Group(0, key, line = false, rise = false) { WaysSum(s, nav) }
+    // the Bridge (#bridge-zone), in Cloudflare's orange, then Relay (#relay-zone), in its purple: in short, what's kept
+    // and what's left of its day (Ways.kt BridgeSum, RelaySum); all of it in its Manage
+    RelayZone(Modifier.groupRise(i++, key), bridge = true) {
+      Group(0, key, line = false, rise = false) { BridgeSum(s, nav) }
+    }
+    RelayZone(Modifier.groupRise(i++, key), bridge = false, top = 4.dp) { // 18 under the bridge's, as the window's margins fold together
+      Group(0, key, line = false, rise = false) { RelaySum(s, nav) }
     }
     NoteLine(s.settingsNote)
     Group(i++, key) { Accounts(s, nav, d) }
@@ -420,14 +425,14 @@ fun Modifier.shake(count: Int): Modifier {
 }
 
 /**
- * Settings' relay part (style.css .relay-zone): one card in a deep purple, a little wider than the groups, its own
- * groups in it, a line between them.
+ * A way's section of Settings (style.css .relay-zone): a card in Relay's deep purple, or (`bridge`, .bridge-zone) in
+ * Cloudflare's deep orange, a little wider than the groups, its own group in it.
  */
 @Composable
-private fun RelayZone(modifier: Modifier, content: @Composable ColumnScope.() -> Unit) {
+private fun RelayZone(modifier: Modifier, bridge: Boolean, top: Dp = 14.dp, content: @Composable ColumnScope.() -> Unit) {
   val shape = RoundedCornerShape(22.dp)
   Column(
-    modifier.padding(vertical = 14.dp)
+    modifier.padding(top = top, bottom = 14.dp)
       .layout { m, c ->
         // margin: 14px -8px
         val extra = 16.dp.roundToPx()
@@ -438,14 +443,30 @@ private fun RelayZone(modifier: Modifier, content: @Composable ColumnScope.() ->
         radius = 50.dp.toPx()
         spread = (-26).dp.toPx()
         offset = Offset(0f, 22.dp.toPx())
-        color = Color(0xB39B4DFF)
+        color = if (bridge) Color(0x8CF38020) else Color(0xB39B4DFF)
       }
-      .background(ZONE, shape)
-      .insetShadow(shape, 0.dp, 0.dp, 1.dp, Color(0x3DC996FF))
+      .background(if (bridge) BRIDGE_ZONE else ZONE, shape)
+      .insetShadow(shape, 0.dp, 0.dp, 1.dp, if (bridge) Color(0x47FAAE40) else Color(0x3DC996FF))
       .insetShadow(shape, 1.dp, 0.dp, 0.dp, Color.White.copy(alpha = 0.1f))
       .padding(horizontal = 18.dp),
     content = content,
   )
+}
+
+/** The bridge zone's ground (style.css .bridge-zone, the Manage card it had): amber and orange glows on a deep orange. */
+private val BRIDGE_ZONE = object : androidx.compose.ui.graphics.ShaderBrush() {
+  override fun createShader(size: androidx.compose.ui.geometry.Size): android.graphics.Shader {
+    val shaders = listOf(
+      radial(1f, 0f, Stop(Color(0x33FAAE40)), Stop(Color.Transparent, 0.58f), rx = 1.2f, ry = 0.8f),
+      radial(0f, 1f, Stop(Color(0x38F38020)), Stop(Color.Transparent, 0.62f), rx = 1f, ry = 0.7f),
+      linear(160f, Stop(Color(0xFF4A1D06)), Stop(Color(0xFF2A1004), 0.52f), Stop(Color(0xFF170802))),
+    ).map { (it as androidx.compose.ui.graphics.ShaderBrush).createShader(size) }
+    return android.graphics.ComposeShader(
+      android.graphics.ComposeShader(shaders[2], shaders[1], android.graphics.PorterDuff.Mode.SRC_OVER),
+      shaders[0],
+      android.graphics.PorterDuff.Mode.SRC_OVER,
+    )
+  }
 }
 
 /** The relay zone's ground: pink and violet glows on a deep purple. */

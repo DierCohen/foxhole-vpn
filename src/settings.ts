@@ -16,17 +16,14 @@ export interface Settings {
   password: string;
   split: Split; // split tunneling: which sites and apps use the VPN, which go direct
   // Optional Apps Script relay for reaching Guardian where vpn.mozilla.org is blocked (see httprelay.ts), set up in
-  // Settings → Bridge & Relay or given via FOXHOLE_RELAY_ID/KEY. The authKey is a shared secret.
+  // Settings → Relay or given via FOXHOLE_RELAY_ID/KEY. The authKey is a shared secret.
   relay?: { deploymentId: string; authKey: string };
   // More relays, after the first (relay), each on another Google account, as each account has its own day of fetches:
   // one whose day is used up hands its calls on to the next (httprelay.ts withSpares)
   moreRelays?: { deploymentId: string; authKey: string }[];
-  // Relay's switch (Settings → Bridge & Relay): off, the relay saved is kept and not used, nor in Locations. Unset: on
+  // Relay's switch (Settings → Relay's Manage): off, the relay saved is kept and not used, nor in Locations. Unset: on
   // for a relay saved before there was a switch, off for none (httprelay.ts relayEnabled)
   relayOn?: boolean;
-  // Which way the Relay row goes (the window's choice on it): through the bridge's Worker, or Google's Apps Script.
-  // Unset, or one not set up: the one that is, Cloudflare where both are (httprelay.ts relayVia)
-  relayVia?: "cloudflare" | "google";
   // A bridge's link (bridge.ts): a Cloudflare Worker of the user's own that carries the VPN's connection to the servers
   // this network drops. A secret, as the relay's key is: who has it can use the Worker.
   bridge?: string;
@@ -156,7 +153,6 @@ export function parseSettings(json: string): Settings {
     // kept so a hand-added relay survives the next save; no key at all when unset, to keep the file clean
     ...withoutNone(relaysPatch(parseRelays(o.relay, o.moreRelays))),
     ...(typeof o.relayOn === "boolean" ? { relayOn: o.relayOn } : {}),
-    ...(o.relayVia === "cloudflare" || o.relayVia === "google" ? { relayVia: o.relayVia } : {}),
     ...withoutNone(bridgesPatch(parseBridges(o.bridge, o.moreBridges))),
     ...(o.proxyOnly === true ? { proxyOnly: true } : {}),
     ...(o.smartDns === true ? { smartDns: true } : {}),

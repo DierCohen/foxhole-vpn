@@ -21,7 +21,7 @@ import { badgeClicked, badges, badgesSeen } from "./dist/badges.js";
 import { AlreadySignedIn, FIREFOX, LOW_DATA, authFor, loadAccounts, peekFirefox, saveAccounts, signOut, takeSent, withFirefox, withOwn, withSent, without } from "./dist/accounts.js";
 import { fetchEntitlement, fetchUsage } from "./dist/guardian.js";
 import { GuardianError, GuardianBlocked, GUARDIAN_HOST, useRelay } from "./dist/guardian.js";
-import { loadRelay, relayEnabled, relayUrl, relayVia, relayWay, RELAY_DAY } from "./dist/httprelay.js";
+import { loadRelay, relayEnabled, relayUrl, relayWay, RELAY_DAY } from "./dist/httprelay.js";
 import { onUsage, spentUntil, used } from "./dist/usage.js";
 import { STEPS, LIMITS, KEY_PLACEHOLDER, relayTemplate, highlightJs, deploymentId, keyOk } from "./dist/relaysetup.js";
 import { BRIDGE_STEPS, BRIDGE_PLACEHOLDER, bridgeFromAddress, bridgeTemplate } from "./dist/bridgesetup.js";
@@ -91,7 +91,7 @@ const runsOutView = (u) => {
 };
 
 /**
- * The Connection's account before there's one to sign in with (none yet, or the last one signed out of): Relay & Bridge
+ * The Connection's account before there's one to sign in with (none yet, or the last one signed out of): Relay
  * goes on it, as it needs none (relaymode.ts: no pass); Firefox VPN's locations don't (connect asks for the sign-in).
  */
 const NO_ACCOUNT = {
@@ -120,10 +120,10 @@ export class Controller extends EventEmitter {
   #settings = loadSettings();
   #host = proxyHost(this.#settings);
   #port = this.#settings.port;
-  #conn = new Connection(NO_ACCOUNT); // on the account in use once it's signed in with (#signIn); Relay & Bridge needs none
-  // The sign-in screen, closed (hideSignIn): the window's there, with Relay & Bridge, and Firefox VPN's locations held
+  #conn = new Connection(NO_ACCOUNT); // on the account in use once it's signed in with (#signIn); Relay needs none
+  // The sign-in screen, closed (hideSignIn): the window's there, with Relay, and Firefox VPN's locations held
   // back. It's up again when a connect needs the sign-in, when it's asked for, or as an account's added, switched to or
-  // signed out of. A start with no account and Relay & Bridge set up begins with it closed (start).
+  // signed out of. A start with no account and Relay set up begins with it closed (start).
   #signInClosed = false;
   #signInAsked = 0; // counts the connects that brought it up: the desktop's main process brings the window up for each
   #afterSignIn = null; // that connect, made once the sign-in's done, unless the screen's closed first or another connect's asked
@@ -340,13 +340,13 @@ export class Controller extends EventEmitter {
         had = has;
       });
     }, 5000).unref();
-    // No account, and Relay & Bridge set up, or Fox Knocks Hub last used without one (through the bridge): the window
+    // No account, and Relay set up, or Fox Knocks Hub last used without one (through the bridge): the window
     // opens on Foxhole itself, the sign-in screen closed (a Location row of its own invites it), as neither needs one; a
     // phone's too. Not a TV's, which has no Relay row, nor signed-out locations.
     if (!this.#android?.tv && !this.#accounts.current && (this.#relayWay() || (loadLastCountry() === HUB_CODE && !hubNeeds()))) this.#signInClosed = true;
     const signing = this.#resignIn();
-    // A connect at login waits for the sign-in, unless it's to Relay & Bridge, which needs none; with no account to
-    // sign in with, nothing comes to wait for (the connect asks for one, or goes through Relay & Bridge)
+    // A connect at login waits for the sign-in, unless it's to Relay, which needs none; with no account to
+    // sign in with, nothing comes to wait for (the connect asks for one, or goes through Relay)
     const code = loadLastCountry();
     if (!(code === RELAY_CODE && this.#relayWay())) await Promise.race([signing, this.#until(() => !this.#signing || this.#auth.stage === "choose")]);
     await list;
@@ -492,7 +492,7 @@ export class Controller extends EventEmitter {
   async #signInEnded() {
     log("sign-in: it has ended (signed out elsewhere, or expired) — nothing gets through it till it's signed in to again");
     for (let i = 0; this.#busy && i < 600; i++) await new Promise((r) => setTimeout(r, 100));
-    if (this.#active && this.#active !== RELAY_ROW) await this.disconnect(); // Relay & Bridge needs no account: it goes on
+    if (this.#active && this.#active !== RELAY_ROW) await this.disconnect(); // Relay needs no account: it goes on
     void this.#resignIn(true);
   }
 
@@ -827,7 +827,7 @@ export class Controller extends EventEmitter {
     const came = bridge && relay
       ? off ? `Your bridge and VPN relay came from ${who}, the relay switched off as it was there.` : `Your bridge and VPN relay came from ${who}: where this network blocks Firefox VPN or Mozilla, Foxhole goes through them.`
       : relay
-        ? off ? `Your VPN relay came from ${who}, switched off as it was there: turn it on in Settings → Bridge & Relay to use it.` : `Your VPN relay came from ${who}: where Mozilla is blocked or refuses your country, Foxhole reaches it through the relay.`
+        ? off ? `Your VPN relay came from ${who}, switched off as it was there: turn it on in Settings → Relay to use it.` : `Your VPN relay came from ${who}: where Mozilla is blocked or refuses your country, Foxhole reaches it through the relay.`
         : bridge ? `Your bridge came from ${who}: the locations this network blocks are tried through it.` : "";
     let took = null;
     try {
@@ -1028,10 +1028,11 @@ export class Controller extends EventEmitter {
    * Sends a TV (or a phone or computer waiting as one) a sign-in of the account `id` (a VPN-only one of its own: auth.ts refreshToken), with this device's
    * bridge and relay (and Relay's switch) unless `withRelay` ("Bridge & Relay too") is false, to the TV in its QR
    * code's `link`, or to the one found waiting with the `code` typed. A TV or phone waiting for those alone (or
-   * `relayOnly`: Settings → Bridge & Relay's Send) gets just them. Resolves with the TV's name and what it got; `old`:
-   * an older Foxhole there left the bridge.
+   * `relayOnly`: Settings → Bridge's or Relay's Send) gets just them; `only` "bridge" or "relay": that one alone
+   * (Settings → Bridge's Send, Relay's), the other kept there as it is. Resolves with the TV's name and what it got;
+   * `old`: an older Foxhole there left the bridge.
    */
-  async tvSend({ code, link } = {}, id = this.#accounts.current, { relayOnly = false, withRelay = true } = {}) {
+  async tvSend({ code, link } = {}, id = this.#accounts.current, { relayOnly = false, withRelay = true, only = null } = {}) {
     let tvs;
     if (link) {
       const tv = parseTvLink(link);
@@ -1051,9 +1052,9 @@ export class Controller extends EventEmitter {
       }
       if (!tvs.length) throw new Error("Nothing is waiting on this network. Is the other device on the same Wi-Fi, showing its code?");
     }
-    // the settings' own bridges and relays (the first of each, and the others), with Relay's switch
-    const relay = this.#settings.relay ?? null;
-    const bridge = this.#settings.bridge ?? null;
+    // the settings' own bridges and relays (the first of each, and the others), with Relay's switch; or one way's alone
+    const relay = only === "bridge" ? null : (this.#settings.relay ?? null);
+    const bridge = only === "relay" ? null : (this.#settings.bridge ?? null);
     const { moreRelays, moreBridges } = this.#settings;
     const ways = { ...(relay && { relay, moreRelays, relayOn: relayEnabled(this.#settings) }), ...(bridge && { bridge, moreBridges }) };
     // the sign-in, made only when a TV takes one: a VPN-only refresh token of its own, and its first token (auth.ts)
@@ -1075,12 +1076,27 @@ export class Controller extends EventEmitter {
     for (const tv of tvs)
       try {
         const alone = relayOnly || tv.want === "relay";
-        if (alone && !relay && !bridge)
-          throw new Error(this.#android
-            ? this.#android.tv
-              ? "This TV has no bridge or VPN relay to send. Make them on a computer (Foxhole there: Settings → Bridge & Relay), and send them from there."
-              : "This phone has no bridge or VPN relay to send. Make them on a computer (Foxhole there: Settings → Bridge & Relay), and send them from there."
-            : "This computer has no bridge or VPN relay to send: set them up first (Settings → Bridge & Relay).");
+        if (alone && !relay && !bridge) {
+          // each said whole, as fa.js and ru.js have them: this computer's, a phone's or a TV's, of the way asked for
+          const none = {
+            bridge: {
+              computer: "This computer has no bridge to send: set one up first (Settings → Bridge).",
+              phone: "This phone has no bridge to send. Make one on a computer (Foxhole there: Settings → Bridge), and send it from there.",
+              tv: "This TV has no bridge to send. Make one on a computer (Foxhole there: Settings → Bridge), and send it from there.",
+            },
+            relay: {
+              computer: "This computer has no VPN relay to send: set one up first (Settings → Relay).",
+              phone: "This phone has no VPN relay to send. Make one on a computer (Foxhole there: Settings → Relay), and send it from there.",
+              tv: "This TV has no VPN relay to send. Make one on a computer (Foxhole there: Settings → Relay), and send it from there.",
+            },
+            both: {
+              computer: "This computer has no bridge or VPN relay to send: set them up first (Settings → Bridge, Settings → Relay).",
+              phone: "This phone has no bridge or VPN relay to send. Make them on a computer (Foxhole there: Settings → Bridge, Settings → Relay), and send them from there.",
+              tv: "This TV has no bridge or VPN relay to send. Make them on a computer (Foxhole there: Settings → Bridge, Settings → Relay), and send them from there.",
+            },
+          };
+          throw new Error(none[only ?? "both"][!this.#android ? "computer" : this.#android.tv ? "tv" : "phone"]);
+        }
         // an older Foxhole there takes a relay alone
         if (alone && !relay && !tv.ways) throw new Error(`Foxhole on ${tv.name} is older: it takes a VPN relay but not a bridge, and only a bridge is here. Update Foxhole there first.`);
         const what = alone ? ways : { account: await signIn(), ...(withRelay && ways) };
@@ -1135,7 +1151,7 @@ export class Controller extends EventEmitter {
   async useAccount(id) {
     if (id === this.#accounts.current || !this.#ids().includes(id)) return;
     if (this.#busy) return this.#say("warn", "wait for it to connect (or disconnect), then switch");
-    if (this.#active !== RELAY_ROW) await this.disconnect(); // Relay & Bridge uses no account: it goes on
+    if (this.#active !== RELAY_ROW) await this.disconnect(); // Relay uses no account: it goes on
     this.#saveAccounts({ ...this.#accounts, current: id });
     this.#switchTo = id;
     void this.#resignIn(true);
@@ -1150,7 +1166,7 @@ export class Controller extends EventEmitter {
     if (!this.#ids().includes(id)) return;
     if (id === this.#accounts.current) {
       if (this.#busy) return this.#say("warn", "wait for it to connect (or disconnect), then sign out");
-      if (this.#active !== RELAY_ROW) await this.disconnect(); // Relay & Bridge uses no account: it goes on
+      if (this.#active !== RELAY_ROW) await this.disconnect(); // Relay uses no account: it goes on
       if (!this.#ids().includes(id)) return; // signed out of meanwhile
     }
     const own = this.#accounts.own.find((x) => x.uid === id);
@@ -1166,7 +1182,7 @@ export class Controller extends EventEmitter {
       "Signed out",
       "signedOut",
     );
-    // the last one gone, with Relay & Bridge set up: on without an account, as a start is (the Locations invite a sign-in)
+    // the last one gone, with Relay set up: on without an account, as a start is (the Locations invite a sign-in)
     if (id !== was) return;
     const open = !!this.#accounts.current || !!this.#android?.tv || !this.#relayWay();
     if (!open) this.#signInClosed = true;
@@ -1441,7 +1457,7 @@ export class Controller extends EventEmitter {
     if (this.#active) return; // on now: by it, theirs
     const selected = this.#selected;
     const last = loadLastCountry();
-    // the location picked, or, with Relay & Bridge picked (its ways were tried already), the quickest here
+    // the location picked, or, with Relay picked (its ways were tried already), the quickest here
     const code = selected && selected !== RELAY_CODE ? selected : FASTEST_CODE;
     log("update: Firefox VPN's off — on for the download, in proxy only");
     await this.connect(code);
@@ -1483,9 +1499,9 @@ export class Controller extends EventEmitter {
     if (this.#busy || this.#connectRun) return;
     this.#afterSignIn = null; // a connect the sign-in screen held: this one instead
     // Relay asked for (the blocked prompt's "Use Relay") with its switch off and one saved: it's switched on, its row back
-    if (code === RELAY_CODE && !this.#relayWay() && !relayEnabled(this.#settings) && (this.#settings.relay || bridgeInUse()) && (await this.setRelayOn(true)) !== true) return;
+    if (code === RELAY_CODE && !this.#relayWay() && !relayEnabled(this.#settings) && this.#settings.relay && (await this.setRelayOn(true)) !== true) return;
     // Firefox VPN's locations need the account's token: the sign-in screen comes up, and once signed in, this connect's
-    // made as it was asked. Relay & Bridge needs none, nor Fox Knocks Hub signed out (#guestHub: the hub's proxies
+    // made as it was asked. Relay needs none, nor Fox Knocks Hub signed out (#guestHub: the hub's proxies
     // through the user's bridge), once there's a bridge (#hubNeeds says what's missing). A TV's sign-in screen is up all
     // along: nothing to bring up
     const to = code ?? this.#selected;
@@ -1535,7 +1551,7 @@ export class Controller extends EventEmitter {
       if (this.#listError && !this.#rows().some((c) => c.code === code)) await unlessStopped(signal, this.reloadList()); // the start found no internet: the locations come now
       country = this.#rows().find((c) => c.code === (code ?? this.#selected));
       if (!country) return null;
-      relay = country === RELAY_ROW ? this.#relayWay() : null; // { worker } through Cloudflare, or { google }
+      relay = country === RELAY_ROW ? this.#relayWay() : null; // { google }: the user's Apps Script
       fastest = country === FASTEST_ROW;
       this.#connecting = this.#selected = country.code;
       if (fastest) {
@@ -1548,20 +1564,13 @@ export class Controller extends EventEmitter {
       }
       this.#say("info", relay ? "connecting through your relay…" : `connecting to ${label(country)}…`);
       log(`connect: ${relay ? "through your relay" : `to ${country.code}${fastest ? ", the quickest here" : ""}`}${this.#active ? ` (from ${this.#active.code})` : ""}…`);
-      // between Firefox VPN and the relay, or the relay's two ways: connections open now would go on the old way, so the proxy drops them
+      // between Firefox VPN and the relay: connections open now would go on the old way, so the proxy drops them
       const wayNow = this.#conn.relayWorker ? "cloudflare" : this.#conn.relay ? "google" : "vpn";
-      const switching = !!this.#active && wayNow !== (relay?.worker ? "cloudflare" : relay ? "google" : "vpn");
+      const switching = !!this.#active && wayNow !== (relay ? "google" : "vpn");
       // Global on: the new server's IP is pinned first, or the proxy's dial to it would loop through the tunnel. Once
       // it's looked at, a stop meanwhile leaves the one in use as it was.
       const session = this.#global;
-      if (relay?.worker) {
-        // through Cloudflare: the bridge's Worker answers, and is one that carries any site (v2), before anything moves to it
-        step = "checking your bridge's Worker";
-        const answer = await unlessStopped(signal, askBridge(relay.worker, 10_000));
-        if (!answer.ok) throw new Error(`your bridge's Worker: ${answer.why}`);
-        if (answer.version < BRIDGE_VERSION) throw new Error("your bridge's Worker is an older one, which can't carry Relay: update it (Settings → Bridge & Relay → Copy the Worker's code)");
-        await unlessStopped(signal, this.#conn.selectRelayWorker(relay.worker, async (s) => (await session?.addServer(s), stopped())));
-      } else if (relay) {
+      if (relay) {
         step = "checking your relay";
         await unlessStopped(signal, relayCheck({ relay: relay.google, server: null })); // it answers, before anything moves to it
         await unlessStopped(signal, this.#conn.selectRelay(relay.google, async (s) => (await session?.addServer(s), stopped())));
@@ -1704,12 +1713,12 @@ export class Controller extends EventEmitter {
     return relay;
   }
 
-  // ── Without an account: Relay & Bridge alone, the sign-in screen closed till it's needed ─────────────────────────
+  // ── Without an account: Relay alone, the sign-in screen closed till it's needed ─────────────────────────
 
   /**
    * Firefox VPN's locations held back for a sign-in (a computer's window and tray, a phone's screens): no account to
    * sign in with, or one that can't be signed in with now (its sign-in ended, Mozilla out of reach, Firefox's to
-   * finish). Relay & Bridge is the one location then. Not while a sign-in's under way (checking), nor on a TV, which has
+   * finish). Relay is the one location then. Not while a sign-in's under way (checking), nor on a TV, which has
    * no Relay row (its sign-in screen covers it all).
    */
   #guest() {
@@ -1721,11 +1730,11 @@ export class Controller extends EventEmitter {
     this.#signInClosed = false;
     this.#signInAsked++;
     this.#afterSignIn = typeof how?.again === "function" ? how.again : () => this.connect(code);
-    log("connect: Firefox VPN's locations need a Mozilla account — the sign-in screen's up; Relay & Bridge needs none");
+    log("connect: Firefox VPN's locations need a Mozilla account — the sign-in screen's up; Relay needs none");
     this.#changed();
   }
 
-  /** The sign-in screen's close (✕, Esc): Foxhole's window behind it, with Relay & Bridge; a connect it held isn't made. */
+  /** The sign-in screen's close (✕, Esc): Foxhole's window behind it, with Relay; a connect it held isn't made. */
   hideSignIn() {
     if (this.#auth.stage === "ready") return;
     this.#signInClosed = true;
@@ -1741,7 +1750,7 @@ export class Controller extends EventEmitter {
   }
 
   /**
-   * Relay & Bridge, now (the sign-in screen's, the offline dialog's, Manage's while signed out): it needs no Mozilla
+   * Relay, now (the sign-in screen's, the offline dialog's, Manage's while signed out): it needs no Mozilla
    * account, and may get through where the look at the network finds nothing (a network that lets only some sites
    * through: the look's knock at Cloudflare's and Microsoft's own sites isn't let through, a Worker or Google's script
    * is). The sign-in screen's closed, a wait for the internet ended, and it's connected without that look first.
@@ -1766,7 +1775,7 @@ export class Controller extends EventEmitter {
       this.#followNet();
     }
     this.#skipLook = true;
-    log("connect: through Relay & Bridge, without a look at the network first");
+    log("connect: through Relay, without a look at the network first");
     // a phone's, as its screens' connects are made (mobile/node/main.mjs): the whole system, a Resume while paused
     return this.#android ? this.#android.connectTo(RELAY_CODE) : this.pick(RELAY_CODE);
   }
@@ -2271,20 +2280,11 @@ export class Controller extends EventEmitter {
     return { line, why: row };
   }
   /**
-   * Relay's switch (Settings → Bridge & Relay): off, the relay saved is kept but not used, for Mozilla's calls or
+   * Relay's switch (Settings → Relay's Manage): off, the relay saved is kept but not used, for Mozilla's calls or
    * updates, nor shown in Locations; on, as it was (with none saved yet, its fields and setup show).
    */
   setRelayOn(on) {
     return this.#changeSetting({ relayOn: !!on });
-  }
-  /**
-   * The Relay row's way (its dropdown in the window): "cloudflare", the bridge's Worker; "google", the Apps Script
-   * relay. Kept, and Relay in use follows it. The window asks only for one that's set up: else it opens its place in
-   * Settings.
-   */
-  setRelayVia(via) {
-    if (via !== "cloudflare" && via !== "google") return;
-    return this.#changeSetting({ relayVia: via });
   }
   /**
    * Settings' bridges (bridge.ts): Cloudflare Workers of the user's own, each carrying the VPN's connection to the
@@ -2319,10 +2319,7 @@ export class Controller extends EventEmitter {
       if (!a.ok && a.why !== SPENT && !kept.includes(got[i].link)) return this.#refuse(got[i].line, many ? `Line ${got[i].line}'s bridge isn't kept: ${a.why}.` : `The bridge isn't kept: ${a.why}.`, `The bridge isn't kept: ${a.why}.`);
       if (a.ok) this.#oldBridge(got[i].link, a.version < BRIDGE_VERSION);
     }
-    // with no account, a bridge is Relay & Bridge's way through Cloudflare, the one location there is: its switch on,
-    // unless it was turned off
-    const guest = !this.#android?.tv && !this.#accounts.current && this.#settings.relayOn === undefined;
-    const ok = await this.#changeSetting({ ...bridgesPatch(got.map((g) => g.link)), ...(guest && { relayOn: true }) });
+    const ok = await this.#changeSetting(bridgesPatch(got.map((g) => g.link)));
     if (ok !== true) return ok;
     const old = got.find((g) => this.#oldBridges.has(g.link));
     if (old) this.#note("settings", "ok", many ? `Kept. Line ${old.line}'s Worker is an older one: update it (Copy its code, below), and Mozilla's sign-in and Foxhole's updates go through it too.` : "The bridge answers, and is kept. Its Worker is an older one: update it, and Mozilla's sign-in and Foxhole's updates go through it too.");
@@ -2399,7 +2396,7 @@ export class Controller extends EventEmitter {
   }
   /**
    * The setup wizard's content (relaysetup.ts): its steps, the script as highlighted tokens with the key's placeholder,
-   * and what its first step has ticked before going on (LIMITS: not every site opens through Relay & Bridge).
+   * and what its first step has ticked before going on (LIMITS: not every site opens through Relay).
    */
   relaySetup() {
     return { steps: STEPS, tokens: highlightJs(relayTemplate()), placeholder: KEY_PLACEHOLDER, limits: LIMITS };
@@ -2443,7 +2440,7 @@ export class Controller extends EventEmitter {
     }
     this.#settings = next;
     this.#settingsNote = null;
-    if ("relay" in patch || "moreRelays" in patch || "relayOn" in patch || "relayVia" in patch) {
+    if ("relay" in patch || "moreRelays" in patch || "relayOn" in patch) {
       if ("relay" in patch && !next.relay) (this.#relayTests++, (this.#relayTest = null));
       // one found older gone, or none at all: what's known of its script is no more
       if ("relay" in patch && (!next.relay || !relaysOf(next).some((r) => r.deploymentId === this.#relayOldId))) (this.#relayOld = false), (this.#relayOldId = null);
@@ -2465,7 +2462,6 @@ export class Controller extends EventEmitter {
       // what a blocked Mozilla held up may come through it now: the sign-in's token, and the server list
       if (next.bridge && this.#auth.stage === "offline") void this.#resignIn();
       if (next.bridge && this.#listError) void this.reloadList();
-      this.#followRelay(); // Relay through Cloudflare: through the new bridge, or the other way, or off
     }
     if ("share" in patch || "port" in patch) {
       this.#host = proxyHost(next);
@@ -2889,7 +2885,7 @@ export class Controller extends EventEmitter {
     return this.#countries.length ? [FASTEST_ROW] : [];
   }
 
-  /** Relay's row: once the way picked for it is set up and its switch is on (Settings → Bridge & Relay), not on a TV. */
+  /** Relay's row: once a relay is set up and its switch is on (Settings → Relay), not on a TV. */
   #relayRow() {
     return this.#relayWay() && !this.#android?.tv ? [RELAY_ROW] : [];
   }
@@ -2900,7 +2896,7 @@ export class Controller extends EventEmitter {
    * where it's on, after "Fastest here" and "Fox Knocks Hub": Firefox VPN's own ways first.
    */
   #shownRows() {
-    if (this.#guest()) return [this.#guestHub(), ...this.#relayRow()]; // signed out: Fox Knocks Hub (through the bridge) and Relay & Bridge (the window invites the sign-in)
+    if (this.#guest()) return [this.#guestHub(), ...this.#relayRow()]; // signed out: Fox Knocks Hub (through the bridge) and Relay (the window invites the sign-in)
     const lang = this.#settings.lang ?? "en";
     const name = (c) => globalThis.foxholeCountry?.(lang, c.code) ?? label(c);
     const sorted = sortLocations(this.#countries, this.#settings.sort ?? "speed", (c) => this.#servers.of(c), name, lang);
@@ -2935,7 +2931,7 @@ export class Controller extends EventEmitter {
     const way = this.#relayWay();
     if (!way) return void this.disconnect();
     const conn = this.#conn;
-    const same = way.worker ? way.worker === conn?.relayWorker : JSON.stringify(way.google) === JSON.stringify(conn?.relay); // its spares too
+    const same = !conn?.relayWorker && JSON.stringify(way.google) === JSON.stringify(conn?.relay); // its spares too
     if (!same) void this.connect(RELAY_CODE);
   }
 
@@ -2945,19 +2941,10 @@ export class Controller extends EventEmitter {
   }
 
   /**
-   * Which way the Relay row goes (httprelay.ts relayVia): the one picked on it while it's set up, Cloudflare where both
-   * are; a phone's as a computer's (its Relay row picks too).
+   * What the Relay row goes through, its switch on: { google: the relay }, the user's Apps Script; null: none set up.
+   * Only Google's: the bridge is Firefox VPN's way to the locations a network blocks, not a Relay of its own.
    */
-  #relayVia() {
-    return relayVia(this.#settings.relayVia, !!loadRelay({ ...this.#settings, relayOn: true }), !!bridgeInUse());
-  }
-
-  /** What the Relay row goes through, its switch on: { worker: the bridge's link } or { google: the relay }; null: the way picked isn't set up. */
   #relayWay() {
-    if (this.#relayVia() === "cloudflare") {
-      const link = relayEnabled(this.#settings) ? bridgeInUse() : null;
-      return link ? { worker: link } : null;
-    }
     const google = this.#relay();
     return google ? { google } : null;
   }
@@ -3154,7 +3141,7 @@ export class Controller extends EventEmitter {
    */
   #relayAct() {
     if (this.#android?.tv) return null;
-    return this.#relayWay() || this.#settings.relay || bridgeInUse() ? { kind: "relay" } : { kind: "setupRelay" };
+    return this.#relayWay() || this.#settings.relay ? { kind: "relay" } : { kind: "setupRelay" };
   }
 
   /**
@@ -3230,9 +3217,9 @@ export class Controller extends EventEmitter {
         "warn",
         bridge
           ? more ? `Your bridge ${short} has carried ${n} of its Cloudflare account's 100,000 requests today, from this device. Once they're spent, Foxhole goes on with your next bridge.`
-            : `Your bridge ${short} has carried ${n} of its Cloudflare account's 100,000 requests today, from this device. Add another, on another Cloudflare account, in Settings → Bridge & Relay.`
+            : `Your bridge ${short} has carried ${n} of its Cloudflare account's 100,000 requests today, from this device. Add another, on another Cloudflare account, in Settings → Bridge.`
           : more ? `Your relay ${short} has made ${n} of its Google account's 20,000 fetches today, from this device. Once they're used up, Foxhole goes on with your next relay.`
-            : `Your relay ${short} has made ${n} of its Google account's 20,000 fetches today, from this device. Add another, on another Google account, in Settings → Bridge & Relay.`,
+            : `Your relay ${short} has made ${n} of its Google account's 20,000 fetches today, from this device. Add another, on another Google account, in Settings → Relay.`,
       );
       return;
     }
@@ -3352,7 +3339,6 @@ export class Controller extends EventEmitter {
       shieldNote: this.#shieldNote,
       pw: this.#pw,
       relayOn: this.#relayOn(),
-      relayVia: this.#relayVia(), // the Relay row's way: "cloudflare" or "google"
       relayStats: this.#relayOn() && this.#conn.relay ? { ...relayStats } : null, // Google's script's count, against its quota
       caOk: this.#caOk ?? null,
       trustAsk: this.#trustAsk,

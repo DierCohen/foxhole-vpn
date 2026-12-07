@@ -42,7 +42,7 @@ export interface TvRelay {
 }
 
 /**
- * What a device's Bridge & Relay sends (Settings → Bridge & Relay): its relay and Relay's switch, and its bridge's link.
+ * What a device's bridge and relay send (Settings → Bridge, Settings → Relay): its relay and Relay's switch, and its bridge's link.
  * `relayOn` null: an older Foxhole's, which has no switch (the relay's then on).
  */
 export interface TvWays {
@@ -218,7 +218,7 @@ function page(name: string, want: TvWant): string {
 a{display:inline-block;margin:18px 0;padding:14px 26px;border-radius:14px;background:${relay ? "#9b4dff" : "#ff7a1a"};color:#fff;font-weight:700;text-decoration:none}p{color:#cfc8dc}</style></head>
 <body><h2>${title}</h2><p>${relay ? "Open this in <b>Foxhole</b>, with your bridge or VPN relay set up, to send them." : `Open this in <b>Foxhole</b>, signed in, to send ${it} a sign-in.`}</p>
 <a id="open" href="#">Open in Foxhole</a>
-<p>No button? Open Foxhole on this phone or a computer on the same Wi-Fi: <b>${relay ? "Settings → Bridge & Relay → Send to a TV or phone" : "Settings → Sign in a TV or phone"}</b>, and scan the code there or type the code shown on the other screen.</p>
+<p>No button? Open Foxhole on this phone or a computer on the same Wi-Fi: <b>${relay ? "Settings → Bridge or Relay → Send to a TV or phone" : "Settings → Sign in a TV or phone"}</b>, and scan the code there or type the code shown on the other screen.</p>
 <script>document.getElementById("open").href="intent://tv?l="+encodeURIComponent(location.href)+"#Intent;scheme=foxhole;package=io.github.diercohen.foxhole;end";</script>
 </body></html>`;
 }

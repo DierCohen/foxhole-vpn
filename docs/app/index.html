@@ -28,7 +28,7 @@
     <linearGradient id="g-ring" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#2ef2b0"/><stop offset="1" stop-color="#45b6ff"/>
     </linearGradient>
-    <!-- Settings' Bridge & Relay donuts (app.js dayLeft): Cloudflare's orange, Relay's purple -->
+    <!-- Settings' Bridge and Relay donuts (app.js dayLeft): Cloudflare's orange, Relay's purple -->
     <linearGradient id="g-way-cf" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#f38020"/><stop offset="1" stop-color="#faae40"/>
     </linearGradient>
@@ -152,7 +152,7 @@
 
 <main class="stage">
   <section class="hero glass spot rise" style="--d:1">
-    <div class="toast" id="toast" role="status"><i class="dot"></i><span id="toast-text"></span><div class="toast-acts" id="toast-acts" hidden><small class="sos" id="toast-sos" title="For when Firefox VPN can't be used: on its own, Relay &amp; Bridge is slower, your Worker or script sees more of what you browse, and heavy use puts your Cloudflare or Google account at risk." hidden>Emergency use only</small><button class="toast-go" type="button" id="toast-go"></button></div></div>
+    <div class="toast" id="toast" role="status"><i class="dot"></i><span id="toast-text"></span><div class="toast-acts" id="toast-acts" hidden><small class="sos" id="toast-sos" title="For when Firefox VPN can't be used: Relay is slower, your script sees more of what you browse, and heavy use puts your Google account at risk." hidden>Emergency use only</small><button class="toast-go" type="button" id="toast-go"></button></div></div>
 
     <div class="orb-wrap" id="orb-wrap">
       <div class="halo"></div>
@@ -351,20 +351,30 @@
       </div>
       <div class="share-box" id="dns-box"></div>
     </div>
-    <!-- Bridge & Relay: the user's own ways through where Firefox VPN, Mozilla or Foxhole's updates are blocked, in short:
-         the bridge (bridge.ts), tried first for every job, and Relay (httprelay.ts, relaymode.ts) behind its switch. Manage
-         opens them all (#ways-modal); Send gives both to a TV or phone (app.js tvSendOpen "relay") -->
-    <div class="relay-zone" id="ways-zone">
-      <div class="group" id="ways-head">
-        <div class="label"><svg class="i"><use href="#i-shield"/></svg>Bridge &amp; Relay</div>
-        <div class="hint" id="ways-about"></div>
-        <div class="ways-sum">
-          <div class="way-sum cf" id="ways-sum-bridge"></div>
-          <div class="way-sum gs" id="ways-sum-relay"></div>
-        </div>
-        <div class="note" id="ways-warn" data-tone="warn"></div>
+    <!-- The user's own ways through where Firefox VPN, Mozilla or Foxhole's updates are blocked, a section each, in short:
+         the bridge (bridge.ts), tried first for every job, in Cloudflare's orange; and Relay (httprelay.ts, relaymode.ts)
+         behind its switch, in its purple. Each one's Manage opens its own (#ways-modal, app.js waysOpen); its Send gives
+         it alone to a TV or phone (app.js tvSendOpen "bridge" or "relay") -->
+    <div class="relay-zone bridge-zone" id="bridge-zone">
+      <div class="group">
+        <div class="label"><svg class="i"><use href="#i-shield"/></svg>Bridge</div>
+        <div class="hint" id="bridge-about"></div>
+        <div class="way-sum cf" id="ways-sum-bridge"></div>
+        <div class="note" id="bridge-warn" data-tone="warn"></div>
         <div class="row-btns fit">
-          <button class="btn primary" type="button" id="ways-manage"><svg class="i"><use href="#i-sliders"/></svg>Manage</button>
+          <button class="btn primary" type="button" id="bridge-manage"><svg class="i"><use href="#i-sliders"/></svg>Manage</button>
+          <button class="btn" type="button" id="bridge-send" hidden><svg class="i"><use href="#i-share"/></svg>Send to a TV or phone</button>
+        </div>
+      </div>
+    </div>
+    <div class="relay-zone" id="relay-zone">
+      <div class="group">
+        <div class="label"><svg class="i"><use href="#i-relay"/></svg>Relay</div>
+        <div class="hint" id="relay-zone-about"></div>
+        <div class="way-sum gs" id="ways-sum-relay"></div>
+        <div class="note" id="relay-warn" data-tone="warn"></div>
+        <div class="row-btns fit">
+          <button class="btn primary" type="button" id="relay-manage"><svg class="i"><use href="#i-sliders"/></svg>Manage</button>
           <button class="btn" type="button" id="relay-send" hidden><svg class="i"><use href="#i-share"/></svg>Send to a TV or phone</button>
         </div>
       </div>
@@ -451,32 +461,22 @@
 </div>
 
 <!-- An update downloaded and installed: restart into it now, or later -->
-<!-- Bridge & Relay, all of it (Settings → Manage; app.js waysOpen): a card for each way, its setup step by step (#wizard);
-     then those kept, a table each, saved as they're typed (app.js waysSave); Relay's switch and its certificate. First of
-     the modals, so the ones it opens (a relay's test, the certificate's) come over it -->
-<div class="modal backdrop" id="ways-modal" role="dialog" aria-modal="true" aria-labelledby="ways-title">
+<!-- A way's Manage (Settings → Bridge's or Relay's Manage; app.js waysOpen): the bridge's in Cloudflare's orange, or
+     Relay's in its purple (data-way); its setup step by step (#wizard); those kept, a table, saved as they're typed (app.js
+     waysSave); Relay's: its switch and its certificate too. First of the modals, so the ones it opens (a relay's test,
+     the certificate's) come over it -->
+<div class="modal backdrop" id="ways-modal" role="dialog" aria-modal="true" aria-labelledby="ways-title" data-way="bridge">
   <div class="box glass">
     <header>
-      <span class="badge"><svg class="i"><use href="#i-shield"/></svg></span>
-      <div><h2 id="ways-title">Bridge &amp; Relay</h2><p>Your own ways through, free, on your own accounts.</p></div>
+      <span class="badge"><svg class="brand"><use href="#i-cloudflare"/></svg></span>
+      <div><h2 id="ways-title">Cloudflare Bridge</h2><p id="ways-lead"></p></div>
       <button class="icon-btn" type="button" id="ways-close" title="Close"><svg class="i"><use href="#i-close"/></svg></button>
     </header>
     <div class="ways-body">
-      <div class="way-cards">
-        <button class="way-card cf" type="button" id="way-cf">
-          <span class="way-top"><span class="way-logo"><svg class="brand"><use href="#i-cloudflare"/></svg></span><span class="tier rec">Recommended</span></span>
-          <span class="way-name">Cloudflare Bridge</span>
-          <span class="way-lead" id="way-cf-lead"></span>
-          <span class="way-points" id="way-cf-points"></span>
-          <span class="way-go" id="way-cf-go"></span>
-        </button>
-        <button class="way-card gs" type="button" id="way-gs">
-          <span class="way-top"><span class="way-logo"><svg class="brand"><use href="#i-google"/></svg></span></span>
-          <span class="way-name">Google Relay</span>
-          <span class="way-lead" id="way-gs-lead"></span>
-          <span class="way-points" id="way-gs-points"></span>
-          <span class="way-go" id="way-gs-go"></span>
-        </button>
+      <!-- what the way does, and its setup step by step: in place of its card, as it's the only one here -->
+      <div class="way-intro">
+        <span class="way-points" id="ways-points"></span>
+        <button class="btn primary way-go" type="button" id="ways-setup"></button>
       </div>
       <!-- the bridges kept: a link a row, each Worker's Cloudflare account beside it, two on one account in red -->
       <section class="way-table cf" id="bridge-table">

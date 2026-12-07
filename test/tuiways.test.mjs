@@ -1,6 +1,6 @@
-// The TUI's Bridge & Relay, as the window's (app.js dayLeft, drawWaysSum, guestInvite): what's left of today through
-// the bridges or relays kept, in a line a way and in their warning; the invite to sign in while signed out; and the
-// account the TUI runs on with none (cli.ts's start without one: Relay & Bridge needs none).
+// The TUI's Bridge and Relay, as the window's (app.js dayLeft, drawWaysSum, guestInvite): what's left of today through
+// the bridges or relays kept, in a line a way and in each one's warning; the invite to sign in while signed out; and the
+// account the TUI runs on with none (cli.ts's start without one: Relay needs none).
 import assert from "node:assert";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -48,7 +48,7 @@ assert.strictEqual(dayLeft([day(79_999)]).tone, "ok");
 }
 assert.strictEqual(dayLeft([day(10, 100_000, Date.now() + 1000)]).tone, "spent", "found spent: none left");
 
-// ── waysSum: Settings' Bridge & Relay in short, a line a way ────────────────────────────────────────────────────────
+// ── waysSum: Settings' Bridge and Relay in short, a line a way ────────────────────────────────────────────────────────
 assert.deepStrictEqual(waysSum([], [], true), { bridge: "Cloudflare Bridge — Not set up yet", relay: "Google Relay — Not set up yet" });
 assert.deepStrictEqual(waysSum([day(0)], [day(100, 20_000)], true), {
   bridge: "Cloudflare Bridge — 1 Worker — 100,000 of 100,000 left today (100%)",
@@ -59,20 +59,24 @@ assert.strictEqual(waysSum([], [day(0, 20_000), day(0, 20_000)], true).relay, "G
 assert.strictEqual(waysSum([], [day(0, 20_000)], false).relay, "Google Relay — Kept, and not used while Relay is off", "Relay's switch off: kept, not used");
 assert.strictEqual(waysSum([day(0)], [], false).bridge, "Cloudflare Bridge — 1 Worker — 100,000 of 100,000 left today (100%)", "the bridge goes on with Relay off");
 
-// ── waysWarn: what needs doing, under them ──────────────────────────────────────────────────────────────────────────
-assert.strictEqual(waysWarn([], false), "");
-assert.strictEqual(waysWarn([{ host: "a.alice.workers.dev", old: false, spent: null }], false), "");
-assert.match(waysWarn([{ host: "a.alice.workers.dev", old: false, spent: null }, { host: "b.bob.workers.dev", old: true, spent: null }], true), /^b\.bob\.workers\.dev's Worker is an older one: update it/, "an older Worker first");
-assert.match(waysWarn([], true), /^Your Apps Script has older code: update it/);
+// ── waysWarn: what needs doing about each, under its box ────────────────────────────────────────────────────────────
+assert.deepStrictEqual(waysWarn([], false), { bridge: "", relay: "" });
+assert.deepStrictEqual(waysWarn([{ host: "a.alice.workers.dev", old: false, spent: null }], false), { bridge: "", relay: "" });
+{
+  const w = waysWarn([{ host: "a.alice.workers.dev", old: false, spent: null }, { host: "b.bob.workers.dev", old: true, spent: null }], true);
+  assert.match(w.bridge, /^b\.bob\.workers\.dev's Worker is an older one: update it/, "an older Worker, under the bridge's box");
+  assert.match(w.relay, /^Your Apps Script has older code: update it/, "and the older script under Relay's, each its own");
+}
+assert.deepStrictEqual(waysWarn([], true).bridge, "");
 {
   const back = new Date(2026, 11, 6, 3, 30).getTime();
   const later = new Date(2026, 11, 6, 9, 5).getTime();
   assert.strictEqual(
-    waysWarn([{ host: "a.alice.workers.dev", old: false, spent: later }, { host: "b.bob.workers.dev", old: false, spent: back }], false),
+    waysWarn([{ host: "a.alice.workers.dev", old: false, spent: later }, { host: "b.bob.workers.dev", old: false, spent: back }], false).bridge,
     "Your bridges' requests are used up for today: back at 03:30.",
     "every bridge spent: back with the first that's back",
   );
-  assert.strictEqual(waysWarn([{ host: "a.alice.workers.dev", old: false, spent: back }, { host: "b.bob.workers.dev", old: false, spent: null }], false), "", "one left: no warning");
+  assert.strictEqual(waysWarn([{ host: "a.alice.workers.dev", old: false, spent: back }, { host: "b.bob.workers.dev", old: false, spent: null }], false).bridge, "", "one left: no warning");
 }
 
 // ── guestInvite: the Locations' invite while signed out ─────────────────────────────────────────────────────────────

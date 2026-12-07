@@ -127,8 +127,8 @@ enum class DialogId(val high: Boolean) {
   POST(false),
 
   /**
-   * Bridge & Relay's Manage (index.html #ways-modal; Ways.kt): over Settings, or over the sign-in screen, which waits
-   * under it (style.css body[data-signin] #ways-modal), as its Relay & Bridge's Set up opens it there.
+   * The bridge's or Relay's Manage (index.html #ways-modal; Ways.kt): over Settings, or over the sign-in screen, which
+   * waits under it (style.css body[data-signin] #ways-modal), as its "Set up a bridge" or "Set up a relay" opens it there.
    */
   WAYS(true),
   ;
@@ -352,12 +352,12 @@ fun tvPanel(s: State, w: Words, tv: Boolean): String {
 }
 
 /**
- * A TV or phone waiting for a bridge and relay from a computer or phone (app.js relayPanel), with Relay's switch as it
+ * A TV or phone waiting for a bridge or relay from a computer or phone (app.js relayPanel), with Relay's switch as it
  * is there: as HTML, its QR code <x-qr>.
  */
 fun relayPanel(s: State, w: Words, tv: Boolean): String {
   val t = s.tvWait?.takeIf { it.want == "relay" }
-  val intro = w.t("""<p>Make the bridge and relay on a computer, in Foxhole there: <b>Settings</b> → <b>Bridge &amp; Relay</b>. Then send them here from that computer, or from a phone that has them.</p>""")
+  val intro = w.t("""<p>Make the bridge or relay on a computer, in Foxhole there: <b>Settings</b> → <b>Bridge</b>, or <b>Settings</b> → <b>Relay</b>. Then send it here from that computer, or from a phone that has it.</p>""")
   if (t?.error != null) return """$intro<div class="err-box">${esc(t.error)}</div>"""
   if (t == null) return intro + w.t("""<div class="waiting"><span class="spin"></span>Getting a code…</div>""")
   val net = if (t.host != null) {
@@ -367,7 +367,7 @@ fun relayPanel(s: State, w: Words, tv: Boolean): String {
   return intro + w.t(
     """<div class="tvpair">{}<div class="tv-how">
     <ol class="steps">
-      <li><span>On that computer or phone, open <b>Foxhole</b>, then <b>Settings</b> → <b>Bridge &amp; Relay</b> → <b>Send to a TV or phone</b>.</span></li>
+      <li><span>On that computer or phone, open <b>Foxhole</b>, then <b>Settings</b> → <b>Bridge</b> or <b>Relay</b> → <b>Send to a TV or phone</b>.</span></li>
       <li><span>Scan this QR code, or type this code:</span></li>
     </ol>
     <div class="tv-code">{} {}</div>
@@ -485,7 +485,8 @@ fun signInTap(t: Tap, nav: Nav, tv: Boolean) {
     t["data-from"] != null -> nav.show(DialogId.TV_WAIT) // Sign in from another device
     t["data-wifi"] != null -> nav.show(DialogId.WIFI)
     t["id"] == "onboard-relay" -> nav.show(DialogId.RELAY_WAIT) // a TV's: the relay from a phone or computer
-    t["id"] == "onboard-ways" -> nav.waysOpen() // a phone's: Manage over the sign-in screen, which waits under it
+    t["id"] == "onboard-bridge" -> nav.waysOpen("bridge") // a phone's: the bridge's Manage over the sign-in screen, which waits under it
+    t["id"] == "onboard-relay-way" -> nav.waysOpen("relay") // or Relay's
     t.act != null -> {
       if (t.act == "addAccount" && tv) nav.hide(DialogId.TV_WAIT)
       val act = t.act!!
@@ -508,13 +509,13 @@ private fun ColumnScope.TvWait(s: State, nav: Nav) {
   LinkPill(w.t("Cancel")) { nav.hide(DialogId.TV_WAIT) }
 }
 
-/** Get the bridge and relay from a computer or phone (app.js relayWait), in the relay's purple. */
+/** Get a bridge or relay from a computer or phone (app.js relayWait), in the relay's purple: whichever it sends. */
 @Composable
 private fun ColumnScope.RelayWait(s: State, nav: Nav) {
   val w = LocalWords.current
   val tv = LocalTv.current
   LockOrb(R.drawable.ic_relay, relay = true)
-  Title(w.t("Get your bridge and relay"), BlockLook.DIALOG)
+  Title(w.t("Get your bridge or relay"), BlockLook.DIALOG)
   // its body (#relaywait-body): its how-to, then the code, 14px apart
   Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
     Panel(relayPanel(s, w, tv), s, relay = true, look = BlockLook.DIALOG, rise = null) { signInTap(it, nav, tv) }
@@ -624,9 +625,9 @@ private fun ColumnScope.Blocked(s: State, nav: Nav) {
     style = text,
   )
   CssText(w.t("A relay gets around it: a free script on your own Google account that asks Mozilla for Foxhole, from Google. It's made on a computer, then brought here:"), style = text)
-  val steps = w.t("<li><span>On a computer with Foxhole (Windows, Mac or Linux): <b>Settings</b> → <b>Bridge &amp; Relay</b> → <b>Set up step by step</b>. It takes a few minutes, and Foxhole shows each click.</span></li>") +
-    if (tv) w.t("<li><span>Pick <b>Get it from your phone or computer</b>: this TV shows a QR code and a 6-character code. On the computer, or a phone that has the relay, open <b>Settings</b> → <b>Bridge &amp; Relay</b> → <b>Send to a TV or phone</b>, then scan the QR code or type the code.</span></li>")
-    else w.t("<li><span>Tap <b>Get it from your computer</b>: this phone shows a 6-character code. On the computer, open <b>Settings</b> → <b>Bridge &amp; Relay</b> → <b>Send to a TV or phone</b>, and type it.</span></li>")
+  val steps = w.t("<li><span>On a computer with Foxhole (Windows, Mac or Linux): <b>Settings</b> → <b>Relay</b> → <b>Manage</b> → <b>Set up step by step</b>. It takes a few minutes, and Foxhole shows each click.</span></li>") +
+    if (tv) w.t("<li><span>Pick <b>Get it from your phone or computer</b>: this TV shows a QR code and a 6-character code. On the computer, or a phone that has the relay, open <b>Settings</b> → <b>Relay</b> → <b>Send to a TV or phone</b>, then scan the QR code or type the code.</span></li>")
+    else w.t("<li><span>Tap <b>Get it from your computer</b>: this phone shows a 6-character code. On the computer, open <b>Settings</b> → <b>Relay</b> → <b>Send to a TV or phone</b>, and type it.</span></li>")
   Steps(parseHtml(steps).filterIsInstance<El>().map { li -> li.elements.firstOrNull { it.tag == "span" }?.inner ?: li.inner }, relay = true)
   WrapActions(
     { Btn(w.t("Not now"), it) { nav.hide(DialogId.BLOCKED) } },

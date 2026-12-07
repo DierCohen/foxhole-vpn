@@ -221,6 +221,12 @@ function push() {
   // in the language Settings has (no Intl here for country names: fa.js and ru.js have them); the relay's row is "Relay"
   const place = (code) =>
     code === FASTEST ? t`Fastest here` : foxholeCountry(s.settings?.lang, code) || (s.countries.find((c) => c.code === code)?.name ?? "");
+  // what's on, and Fox Knocks Hub's with where it comes out while it's connected (controller.js #hubExitView): the
+  // tray's words (tray.js withExit), for the notification, the tile and the widget
+  const placeOn = (code) => {
+    const exit = s.countries?.find((c) => c.code === code)?.exit;
+    return exit?.now ? t`${place(code)}: ${place(exit.code) || exit.name}, for now!` : place(code);
+  };
   // the location in use got blocked here (controller.js #serverTrouble): said, and the notification's button switches
   // to the one its message offers
   const a = s.message?.act;
@@ -230,7 +236,7 @@ function push() {
   const note = s.active
     ? JSON.stringify({
         // what's on: Android's VPN, or on its way (Android's question up, maybe), or, for a moment on the way off, the proxy
-        title: `${s.globalOn ? t`Whole system` : s.busy ? t`Connecting…` : t`Proxy`} · ${place(s.global ?? s.active)}`,
+        title: `${s.globalOn ? t`Whole system` : s.busy ? t`Connecting…` : t`Proxy`} · ${s.busy ? place(s.global ?? s.active) : placeOn(s.global ?? s.active)}`,
         text: s.lost === "cut" ? t`International internet cut off · reconnects by itself once it's back` : s.lost ? t`Offline · reconnects by itself once you're back online`
           : moved ? t`Blocked on this network · ${place(moved)} works here` : s.proxy ? `${s.proxy.addr} · SOCKS5 + HTTP` : "",
         ...(moved && { switchTo: moved, switchLabel: t`Switch to ${place(moved)}` }),
@@ -254,7 +260,7 @@ function push() {
       on: !!s.active,
       busy: !!s.connecting || !!s.offline, // waiting for the internet to connect: a tap cancels it
       paused: !!paused,
-      where: place(s.active ? (s.global ?? s.active) : (s.connecting ?? s.offline?.code ?? paused?.code)),
+      where: s.active ? placeOn(s.global ?? s.active) : place(s.connecting ?? s.offline?.code ?? paused?.code),
       left: !u ? "" : u.unlimited ? t`Unlimited` : t`${u.left} left`,
       fraction: !u ? -1 : u.unlimited ? 1 : u.fraction,
       signedIn: s.auth?.stage === "ready",

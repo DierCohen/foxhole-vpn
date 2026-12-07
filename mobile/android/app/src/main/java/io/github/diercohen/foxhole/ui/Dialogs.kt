@@ -607,7 +607,8 @@ private fun getRelay(): String = if (LocalTv.current) LocalWords.current.t("Get 
 
 /**
  * Mozilla's VPN service blocked here (#blocked-modal), or not offered in the country: why, and how a relay gets
- * around it, made on a computer and brought here; in the relay's purple.
+ * around it, made on a computer and brought here; in the relay's purple. On a phone, a bridge too (its Manage), as the
+ * sign-in screen offers both (Onboard.kt): Mozilla's sign-in goes through either.
  */
 @Composable
 private fun ColumnScope.Blocked(s: State, nav: Nav) {
@@ -629,6 +630,13 @@ private fun ColumnScope.Blocked(s: State, nav: Nav) {
     if (tv) w.t("<li><span>Pick <b>Get it from your phone or computer</b>: this TV shows a QR code and a 6-character code. On the computer, or a phone that has the relay, open <b>Settings</b> → <b>Relay</b> → <b>Send to a TV or phone</b>, then scan the QR code or type the code.</span></li>")
     else w.t("<li><span>Tap <b>Get it from your computer</b>: this phone shows a 6-character code. On the computer, open <b>Settings</b> → <b>Relay</b> → <b>Send to a TV or phone</b>, and type it.</span></li>")
   Steps(parseHtml(steps).filterIsInstance<El>().map { li -> li.elements.firstOrNull { it.tag == "span" }?.inner ?: li.inner }, relay = true)
+  if (!tv) {
+    CssText(w.t("Or a bridge: a free Worker on your own Cloudflare account, set up in Settings → Bridge → Manage."), style = text)
+    Btn(w.t("Set up a bridge"), Modifier.fillMaxWidth(), icon = R.drawable.ic_cloudflare) {
+      nav.hide(DialogId.BLOCKED)
+      goSetUp(nav, "bridge")
+    }
+  }
   WrapActions(
     { Btn(w.t("Not now"), it) { nav.hide(DialogId.BLOCKED) } },
     {

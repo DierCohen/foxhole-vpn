@@ -2,7 +2,7 @@
 import net from "node:net";
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { bridgeInUse, codeNow, fetchServerList, hubAlone, hubNeeds, HUB_CODE, type Country } from "./serverlist.js";
+import { codeNow, fetchServerList, hubAlone, hubNeeds, HUB_CODE, type Country } from "./serverlist.js";
 import { findAccount, openBrowser, FULL_DISK_ACCESS, type AccountState, type ProfileAccessError } from "./profile.js";
 import { FirefoxAuth, FxaError, StaticAuth, type Authenticator } from "./auth.js";
 import { FIREFOX, authFor, loadAccounts, peekFirefox, saveAccounts, withFirefox, withOwn, without } from "./accounts.js";
@@ -836,7 +836,7 @@ async function cmdTui() {
   // No account, and Relay set up and on, or Fox Knocks Hub last used without one (through the bridge): the TUI
   // opens on what needs none, as the window does (Accounts signs in for Firefox VPN's locations); else the first sign-in
   // offers Fox Knocks Hub (h)
-  const guest = !process.env[ENV_TOKEN] && !loadAccounts().current && ((relayEnabled(s) && !!(bridgeInUse() || loadRelay(s))) || (loadLastCountry() === HUB_CODE && !hubNeeds()));
+  const guest = !process.env[ENV_TOKEN] && !loadAccounts().current && ((relayEnabled(s) && !!loadRelay(s)) || (loadLastCountry() === HUB_CODE && !hubNeeds()));
   guestOffer = true;
   const auth = guest ? NO_ACCOUNT : await ensureAuth();
   // "logout": the last account signed out in the TUI's Accounts popup (the next start uses Firefox's sign-in again)

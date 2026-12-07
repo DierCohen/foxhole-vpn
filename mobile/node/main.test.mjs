@@ -94,7 +94,9 @@ export class Controller extends EventEmitter {
   }
   state() {
     return { globalError: this.#globalError, auth: this.#auth, signed: this.#signed, active: this.#active, global: this.#global ? this.#active : null, globalOn: !!this.#global, busy: this.#busy, connecting: this.#connecting,
-      relayOn: false, proxy: this.#active ? { addr: "127.0.0.1:1080" } : null, countries: [{ code: "DE", name: "Germany" }, { code: "US", name: "United States" }], message: this.#message };
+      relayOn: false, proxy: this.#active ? { addr: "127.0.0.1:1080" } : null, countries: [{ code: "DE", name: "Germany" }, { code: "US", name: "United States" },
+        // Fox Knocks Hub, where it came out (controller.js #hubExitView): this time, while it's connected
+        { code: "HUB", name: "Fox Knocks Hub", exit: this.#active === "HUB" ? { code: "NL", name: "Netherlands", now: true } : null }], message: this.#message };
   }
 }`);
 
@@ -245,6 +247,14 @@ try {
   await settle();
   assert.equal(notes.at(-1), "off");
 
+  // Fox Knocks Hub says where it comes out while it's connected, as the tray does (tray.js withExit)
+  await act("connect", "HUB");
+  await settle();
+  assert.equal(notes.at(-1), "Whole system · Fox Knocks Hub: Netherlands, for now!");
+  await act("disconnect");
+  await settle();
+  assert.equal(notes.at(-1), "off");
+
   // the location in use got blocked here, another works (controller.js #serverTrouble): the notification says so, and
   // its Switch to… connects there
   await act("connect", "DE");
@@ -375,7 +385,7 @@ try {
   vpnHangs = false;
   await act("connect", "DE");
   assert.equal((await act("state")).globalOn, true, "and the next goes on as ever");
-  console.log("main.mjs: a connect's Cancel, whole-system mode always, Pause and Resume, the core's own connect (Relay's), the tile, a network's pause, the location in use blocked and its Switch to…, disguise mode, the sign-in page and what covers it once the user's part is over, and Android's VPN not answering ok");
+  console.log("main.mjs: a connect's Cancel, whole-system mode always, Pause and Resume, the core's own connect (Relay's), the tile, a network's pause, Fox Knocks Hub's exit, the location in use blocked and its Switch to…, disguise mode, the sign-in page and what covers it once the user's part is over, and Android's VPN not answering ok");
 } finally {
   core.kill();
   rmSync(dir, { recursive: true, force: true });

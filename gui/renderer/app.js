@@ -3034,10 +3034,13 @@ document.addEventListener("click", async (e) => {
     case "trust-later": return act("dismissTrust");
     case "trust-ok": return act("trustCa");
     case "cert-btn": return act(S.caOk ? "untrustCa" : "trustCa");
-    // the relay's setup, step by step
+    // the relay's setup, step by step; or the bridge's (the sign-in screen offers both: Mozilla's sign-in goes through either)
     case "blocked-setup":
       $("#blocked-modal").classList.remove("on");
       return openWizard();
+    case "blocked-bridge":
+      $("#blocked-modal").classList.remove("on");
+      return openWizard("bridge");
     case "relay-intro": return $("#relay-modal").classList.add("on"); // Relay's row, none set up: what it is, and its setup
     case "relay-later": return $("#relay-modal").classList.remove("on");
     case "relay-setup":
@@ -3602,7 +3605,7 @@ window.addEventListener("focus", () => document.body.classList.remove("idle"));
 }
 
 let blockedSeen = 0; // the controller's count of times vpn.mozilla.org was found blocked, as far as the window said so
-/** Says vpn.mozilla.org is blocked here, offering the relay's setup, each time the controller finds it anew. */
+/** Says vpn.mozilla.org is blocked here, offering a bridge's setup and the relay's, each time the controller finds it anew. */
 function sayBlocked() {
   if (S.blocked > blockedSeen && !S.settings.relay) {
     const region = S.blockedRegion; // it answered 451 (guardian.ts GuardianBlocked)

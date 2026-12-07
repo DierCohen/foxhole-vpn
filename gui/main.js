@@ -151,6 +151,8 @@ function offerNote(s, a) {
       ? { title: t`${name(a.from)} got blocked on this network`, body: t`Click to switch to ${to}, which works here` }
       : { title: t`${name(a.from)} is blocked on this network`, body: t`Click to connect to ${to}, which works here` };
   }
+  // Fox Knocks Hub picked signed out, with no bridge (controller.js #hubNeeds): the bridge's setup, in the window
+  if (a.kind === "setupBridge") return { title: t`Fox Knocks Hub needs your bridge`, body: t`Without a Mozilla account it goes through your own Cloudflare bridge: click to set one up` };
   if (a.kind !== "relay" && a.kind !== "setupRelay") return null;
   return { title: t`Firefox VPN is blocked on this network`, body: a.kind === "relay" ? t`Click to use Relay, which goes through Google` : t`Click to set up Relay, which goes through Google` };
 }
@@ -211,6 +213,8 @@ app.whenReady().then(() => {
 
   // Firefox VPN blocked here, no relay yet: what Relay is, and its setup (the Locations' "What's Relay?")
   const setupRelay = () => (show(), void win?.webContents.executeJavaScript('document.getElementById("relay-modal").classList.add("on")'));
+  // Fox Knocks Hub picked from the tray signed out, with no bridge: the bridge's setup step by step (the toast's button, app.js)
+  const setupBridge = () => (show(), void win?.webContents.executeJavaScript('closeSheet(); openWizard("bridge")'));
   const tray = createTray(
     controller,
     {
@@ -226,6 +230,7 @@ app.whenReady().then(() => {
       // Settings' Foxhole on your phone: its dialog, over the main screen
       phone: () => (show(), void win?.webContents.executeJavaScript('document.getElementById("phone-open").click()')),
       setupRelay,
+      setupBridge,
       releases: () => shell.openExternal(LINKS.releases),
       quit: () => app.quit(),
     },
@@ -287,7 +292,7 @@ app.whenReady().then(() => {
         const note = offerNote(state, m.act);
         if (note) {
           const n = (offeredNote = new Notification({ ...note, icon: here("build/icon.png") }));
-          n.on("click", () => (m.act.kind === "setupRelay" ? setupRelay() : controller.pick(m.act.kind === "relay" ? "RELAY" : m.act.code)));
+          n.on("click", () => (m.act.kind === "setupRelay" ? setupRelay() : m.act.kind === "setupBridge" ? setupBridge() : controller.pick(m.act.kind === "relay" ? "RELAY" : m.act.code)));
           n.show();
         }
       }

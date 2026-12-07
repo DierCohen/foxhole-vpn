@@ -1024,7 +1024,6 @@ code { padding: 1px 6px; border-radius: 6px; background: rgba(255, 255, 255, 0.0
 .wizard .code .c { color: #8a8299; font-style: italic; } .wizard .code .s { color: #b5f5a6; } .wizard .code .kw { color: #d68cff; }
 .wizard .code .fn { color: #7fd7ff; } .wizard .code .n, .wizard .code .re { color: #ffb86b; }
 .wizard .code mark { color: #1d1200; background: var(--amber); border-radius: 4px; padding: 0 2px; }
-/* the bridge's (app.js openWizard "bridge"): in Bridge & Relay's purple, as its card */
 /* each way's setup in its card's colors (index.html #ways-modal): the relay's in Relay's purple, the bridge's in Cloudflare's orange */
 #wizard.relay .wz-stepper .on { background: rgba(183, 107, 255, 0.1); box-shadow: inset 0 0 0 1px rgba(183, 107, 255, 0.4); }
 #wizard.relay .wz-stepper .on span, #wizard.relay header .badge { background: linear-gradient(135deg, #b76bff, #ff6bd6); box-shadow: 0 10px 26px -10px #b76bff; }
@@ -1042,7 +1041,7 @@ code { padding: 1px 6px; border-radius: 6px; background: rgba(255, 255, 255, 0.0
 .wz-acct[data-tone="error"], .wz-acct[data-tone="error"] .i { color: var(--rose); }
 .wz-acct mark { padding: 1px 6px; border-radius: 6px; font: 12px var(--mono); color: #ffe2c4; background: rgba(243, 128, 32, 0.22); }
 .wizard input.bad, .wizard input.bad:focus { background: rgba(255, 90, 118, 0.08); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--rose) 70%, transparent), 0 0 0 4px rgba(255, 90, 118, 0.12); }
-/* The relay's first step's note (app.js limitsBox): not every site opens through Relay & Bridge, in the emergency
+/* The relay's first step's note (app.js limitsBox): not every site opens through Relay, in the emergency
    tag's amber (.sos); its box is ticked before Next goes on, which looks held back till then (a click says why, and shakes it) */
 .wz-limits { display: flex; flex-direction: column; gap: 6px; padding: 13px 15px 14px; border-radius: 14px;
   background: rgba(255, 194, 71, 0.07); box-shadow: inset 0 0 0 1px rgba(255, 194, 71, 0.3); }
@@ -1379,7 +1378,7 @@ kbd { font-family: var(--mono); font-size: 12px; padding: 1px 6px; border-radius
 .waiting .spin { border-color: rgba(255, 255, 255, 0.14); border-top-color: var(--fox); }
 .buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 6px; }
 
-/* ── Without an account (controller.js #guest): Relay & Bridge alone, the sign-in screen closed till it's needed ──── */
+/* ── Without an account (controller.js #guest): Fox Knocks Hub and Relay, the sign-in screen closed till it's needed ── */
 
 /* the sign-in screen's close: Foxhole's window behind it (app.js renderOnboard) */
 .onboard-close { position: absolute; top: 16px; inset-inline-end: 16px; z-index: 1; }
@@ -1404,7 +1403,7 @@ kbd { font-family: var(--mono); font-size: 12px; padding: 1px 6px; border-radius
 .loc-invite p { max-width: 300px; font-size: 12.5px; line-height: 1.5; color: var(--ink-3); }
 .loc-invite p b { font-size: inherit; font-weight: 650; color: var(--ink-2); }
 .loc-invite .btn { margin-top: 8px; }
-/* Relay & Bridge offered alone, without Firefox VPN (app.js sosTag): for emergencies, in amber, after its name; the blocked
+/* Relay offered alone, without Firefox VPN (app.js sosTag): for emergencies, in amber, after its name; the blocked
    note's over its button, the toast's before its button */
 .sos { display: inline-block; vertical-align: middle; margin-inline-start: 8px; padding: 3px 7px; border-radius: 999px; font-size: 9.5px; font-weight: 800;
   line-height: 1.3; letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; cursor: help;
@@ -1420,7 +1419,7 @@ kbd { font-family: var(--mono); font-size: 12px; padding: 1px 6px; border-radius
 .flag-stack > * { width: 34px; height: 34px; flex: none; border-radius: 50%; object-fit: cover; box-shadow: 0 0 0 2.5px #1a1424, 0 6px 14px -6px rgba(0, 0, 0, 0.9); }
 .flag-stack > * + * { margin-inline-start: -10px; }
 .flag-stack span { display: grid; place-items: center; font-size: 11px; font-weight: 800; color: var(--ink-2); background: linear-gradient(135deg, #2e2545, #171222); }
-/* Over the sign-in screen (.overlay, at 70; app.js render sets body[data-signin]): Bridge & Relay's Manage, opened from
+/* Over the sign-in screen (.overlay, at 70; app.js render sets body[data-signin]): the Bridge's or Relay's Manage, opened from
    it, and the dialogs Manage opens (the wizard's at 80 already). The password, whatever asks for it, over all of them */
 body[data-signin] #ways-modal { z-index: 75; }
 body[data-signin] :is(#relaytest-modal, #trust-modal) { z-index: 80; }

@@ -627,6 +627,8 @@ private fun About(s: State, nav: Nav) {
       """Version {} is downloaded{}. <span class="link" id="get-update">{}</span>""", v,
       if (up.error != null) w.t(", but couldn't be installed: {}", esc(up.error)) else "", if (up.error != null) w.t("Try again") else w.t("Install it"),
     )
+    // nothing come yet, its way being tried (the button's "Starting download…")
+    up.phase == "downloading" && up.waiting && (up.progress ?: 0) == 0 && via.isNotEmpty() -> w.t("Starting the download of version {} {}…", v, via)
     up.phase == "downloading" && via.isNotEmpty() -> w.t("Downloading version {} {} · {}%…", v, via, up.progress ?: 0)
     up.phase == "downloading" -> w.t("Downloading version {} · {}%…", v, up.progress ?: 0)
     up.phase == "installing" -> w.t("Installing version {}…", v)

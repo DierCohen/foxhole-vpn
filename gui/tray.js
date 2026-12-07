@@ -40,7 +40,7 @@ function withExit(s, t, code, now = false) {
 
 /**
  * What the last message offers (controller.js #message's act), as an item under Connect: where it works, the relay,
- * or the relay's setup (in the window); none once it's done, or while connecting.
+ * the relay's setup, or a bridge's for Fox Knocks Hub signed out (in the window); none once it's done, or while connecting.
  */
 function offer(s, t, act) {
   const a = s.message?.act;
@@ -49,6 +49,7 @@ function offer(s, t, act) {
     return [{ label: s.active ? t`Switch to ${named(s, a.code)} · works here` : t`Connect to ${named(s, a.code)} · works here`, click: () => act.connect(a.code), ...flagIcon(a.code) }];
   if (a.kind === "relay" && s.active !== "RELAY") return [{ label: t`Use Relay`, click: () => act.connect("RELAY") }];
   if (a.kind === "setupRelay") return [{ label: t`Set up Relay…`, click: () => act.setupRelay() }];
+  if (a.kind === "setupBridge") return [{ label: t`Set up a bridge…`, click: () => act.setupBridge() }];
   return [];
 }
 

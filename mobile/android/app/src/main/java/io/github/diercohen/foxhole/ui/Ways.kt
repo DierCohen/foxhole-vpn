@@ -83,10 +83,6 @@ private val WAYS_FILL: Brush = linear(135f, Color(0xFF9B4DFF), Color(0xFFF38020)
 private val WAYS_GROUND: Brush = linear(135f, Stop(Color(0x299B4DFF)), Stop(Color(0x0F9B4DFF), 0.45f), Stop(Color(0x29F38020)))
 private val WAYS_EDGE = Color(0x33E0A8FF)
 
-/** Relay offered on its own, without Firefox VPN (app.js sosTag): for emergencies. */
-@Composable
-fun SosTag(modifier: Modifier = Modifier) = Tier(LocalWords.current.t("Emergency use only"), TierKind.SOS, modifier)
-
 /** A number as the window writes the Bridge's and Relay's (toLocaleString("en-US")): 100,000. */
 private fun n(x: Long): String = NumberFormat.getIntegerInstance(Locale.US).format(x)
 
@@ -150,8 +146,8 @@ private fun getIt(): String = if (LocalTv.current) LocalWords.current.t("Get it 
 
 /**
  * Settings' Bridge, in short (index.html #bridge-zone; app.js drawWaysSum), in Cloudflare's orange: how many are kept
- * and what this device has left to send through them today; what needs doing; Manage, and Send (to a TV or phone), or
- * Get it where there's none here (a phone's and a TV's, as it's made on a computer).
+ * and what this device has left to send through them today; what needs doing; Manage, Send (to a TV or phone), and Get
+ * it (a phone's and a TV's, as it's made on a computer): where Send to a TV or phone says it is, one kept here or not.
  */
 @Composable
 fun ColumnScope.BridgeSum(s: State, nav: Nav) {
@@ -184,7 +180,7 @@ fun ColumnScope.BridgeSum(s: State, nav: Nav) {
   RowBtns {
     Btn(w.t("Manage"), icon = R.drawable.ic_sliders, primary = true, fill = BRIDGE_FILL, glow = BridgeOrange.a) { nav.waysOpen("bridge") }
     if (send) Btn(w.t("Send to a TV or phone"), icon = R.drawable.ic_share) { nav.sendOpen(null, "bridge") }
-    if (st.bridges.isEmpty()) Btn(getIt(), icon = R.drawable.ic_relay) { nav.show(DialogId.RELAY_WAIT) }
+    Btn(getIt(), icon = R.drawable.ic_relay) { nav.show(DialogId.RELAY_WAIT) }
   }
   if (send) Hint(w.t("Every device you send your bridge to uses the same Worker: together they get its 100,000 free requests a day."))
 }
@@ -192,7 +188,7 @@ fun ColumnScope.BridgeSum(s: State, nav: Nav) {
 /**
  * Settings' Relay, in short (index.html #relay-zone; app.js drawWaysSum), in its purple: how many are kept and what
  * this device has left to send through them today, or that they're kept and not used while its switch is off; a script
- * to update; Manage, and Send (to a TV or phone), or Get it where there's none here.
+ * to update; Manage, Send (to a TV or phone), and Get it (where Send to a TV or phone says it is).
  */
 @Composable
 fun ColumnScope.RelaySum(s: State, nav: Nav) {
@@ -224,7 +220,7 @@ fun ColumnScope.RelaySum(s: State, nav: Nav) {
   RowBtns {
     Btn(w.t("Manage"), icon = R.drawable.ic_sliders, primary = true, relay = true) { nav.waysOpen("relay") }
     if (send) Btn(w.t("Send to a TV or phone"), icon = R.drawable.ic_share) { nav.sendOpen(null, "relay") }
-    if (st.relays.isEmpty()) Btn(getIt(), icon = R.drawable.ic_relay) { nav.show(DialogId.RELAY_WAIT) }
+    Btn(getIt(), icon = R.drawable.ic_relay) { nav.show(DialogId.RELAY_WAIT) }
   }
 }
 

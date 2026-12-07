@@ -3,7 +3,7 @@ import { PassThrough } from "node:stream";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { hostname } from "node:os";
-import { userHome, findAccount } from "./profile.js";
+import { userHome, findAccount, firefoxSession, openBrowser } from "./profile.js";
 import { bridgeInUse, codeNow, fetchServerList, hubAlone, hubNeeds, useBridge, withBridge, withHub, HUB_CODE, type Country } from "./serverlist.js";
 import { askBridge, bridgeAccount, bridgeHost, bridgeKey, bridgeWay, bridgeWorker, newBridgeKey, parseBridge, BRIDGE_DAY, BRIDGE_VERSION, SPENT } from "./bridge.js";
 import { Connection, RELAY_CODE, CONNECT_LIMIT_MS, timeUp, unlessStopped } from "./connection.js";
@@ -139,9 +139,9 @@ const RELAY_NAME = "Relay";
 type RelayWay = { google: RelayConfig };
 
 /**
- * The Connection's account with none signed in with (cli.ts's start without one, or the last one signed out of): Relay &
- * Bridge goes on it, as it needs none (relaymode.ts: no pass); Firefox VPN's locations ask for the sign-in (Accounts).
- * As the window's (controller.js NO_ACCOUNT).
+ * The Connection's account with none signed in with (cli.ts's start without one, or the last one signed out of): Relay
+ * and Fox Knocks Hub (through the bridge) go on it, as they need none (no pass); Firefox VPN's locations ask for the
+ * sign-in (Accounts). As the window's (controller.js NO_ACCOUNT).
  */
 export const NO_ACCOUNT: Authenticator = {
   getAccessToken: async () => {
@@ -409,7 +409,7 @@ export class Tui {
   #dataAsk = false; // c pressed: its question, turn off the usage monitor till Foxhole restarts or always
   #countPaused = false; // Usage monitor, off till Foxhole restarts (settings' countSites: for good)
   #wizard: RelayWizard | BridgeWizard | null = null; // the relay's setup, or the bridge's, over Settings
-  #blocked = false; // the popup saying vpn.mozilla.org is blocked here, with the relay's setup a key away
+  #blocked = false; // the popup saying vpn.mozilla.org is blocked here, with a bridge's setup and the relay's a key away
   #blockedHost = GUARDIAN_HOST; // ...or another of Mozilla's (guardian.ts mozillaFetch): its account server, the server list
   #blockedRegion = false; // ...or that Mozilla refuses this country (451)
   #blockedTold = false; // said once already: a background check doesn't say it again, a connect does
@@ -559,6 +559,8 @@ export class Tui {
    * "expired": the sign-in of the one in use has ended. Null: signed in. Accounts signs in, and they're back.
    */
   #guest: "choose" | "expired" | null = null;
+  #firefoxDead: string | null = null; // Firefox's session when its sign-in ended (#signInEnded): a new one is signed in with again
+  #firefoxWait: ReturnType<typeof setInterval> | null = null; // waiting for it (#waitFirefox)
   #afterSignIn: string | null = null; // the location a connect while signed out was for (its code): made once signed in, unless Accounts is closed first
   #usageAt = 0; // when a bridge's or relay's count last redrew Settings (onUsage)
   #usageTimer: NodeJS.Timeout | null = null; // and the redraw due, a few seconds after the last
@@ -1026,8 +1028,14 @@ export class Tui {
     this.#afterSignIn = country.code;
     log("connect: Firefox VPN's locations need a Mozilla account — Accounts is open to sign in; Relay needs none");
     this.#openAccounts();
-    this.#acctNote = wrap(this.#guest === "expired" ? `The sign-in to ${this.#email ?? "your account"} has ended: sign in to it again for Firefox VPN's locations (Sign in to a Mozilla account). Relay needs none.` : "Firefox VPN's locations need a Mozilla account: sign in to one here. Relay needs none.", 58).map(yellow).join("\n");
-    this.#acctSel = this.#ids().length; // on the first way to add one
+    const firefox = this.#guest === "expired" && this.#accounts.current === FIREFOX;
+    this.#acctNote = wrap(
+      firefox ? `Firefox's sign-in${this.#email ? ` to ${this.#email}` : ""} has ended: sign in to Firefox again (its Sync settings), and foxhole goes on by itself. Relay needs none.`
+      : this.#guest === "expired" ? `The sign-in to ${this.#email ?? "your account"} has ended: sign in to it again for Firefox VPN's locations (Sign in to a Mozilla account). Relay needs none.`
+      : "Firefox VPN's locations need a Mozilla account: sign in to one here. Relay needs none.",
+      58,
+    ).map(yellow).join("\n");
+    this.#acctSel = firefox ? Math.max(0, this.#ids().indexOf(FIREFOX)) : this.#ids().length; // on Firefox's, or the first way to add one
     this.#render();
   }
 
@@ -1276,6 +1284,10 @@ export class Tui {
           this.#acctSel = 0;
         } else if (this.#guest === "expired" && ids[this.#acctSel] === this.#accounts.current && ids[this.#acctSel] !== FIREFOX) {
           return void this.#windowSignIn(); // its sign-in ended: signed in to again (the window's "Sign in again"), in its place
+        } else if (this.#guest === "expired" && ids[this.#acctSel] === FIREFOX && this.#accounts.current === FIREFOX && this.#firefoxNow() === this.#firefoxDead) {
+          // Firefox's ended, and Firefox hasn't a new one yet: its Sync settings again, and the wait goes on
+          this.#waitFirefox();
+          return void ((this.#acctNote = yellow("Sign in to Firefox again (its Sync settings are open): foxhole goes on by itself.")), this.#render());
         } else if (ids[this.#acctSel] !== this.#accounts.current || this.#guest) void this.#use(ids[this.#acctSel]); // signed out: the one in use, again (Firefox's read anew)
         break;
       }
@@ -1469,6 +1481,8 @@ export class Tui {
     // signed out: what a sign-in brings, and that Relay goes on without one
     const lead = this.#guest === "choose"
       ? [yellow("Not signed in."), dim("Sign in for Firefox VPN's locations. Relay needs none.")]
+      : this.#guest === "expired" && this.#accounts.current === FIREFOX
+        ? [yellow(`Firefox's sign-in${this.#email ? ` to ${this.#email}` : ""} has ended.`), dim("Sign in to Firefox again: foxhole goes on by itself. Relay needs none.")]
       : this.#guest === "expired"
         ? [yellow(`The sign-in to ${this.#email ?? "the account in use"} has ended.`), dim("Enter on it signs in again, or add another. Relay needs none.")]
         : [dim("The VPN uses the one in use (●), from now on too.")];
@@ -1564,8 +1578,11 @@ export class Tui {
         if (this.#relayTest?.open) return this.#relayTestKey(key);
         if (this.#blocked || this.#relayIntro) {
           if (key.name === "l" && this.#blocked) return this.#seeLogs(); // over it, closing back to it
-          if (key.name === "return") this.#wizard = new RelayWizard(() => this.#render(), this.#understood);
-          if (key.name === "return" || key.name === "escape") (this.#blocked = this.#relayIntro = false), this.#render();
+          // blocked: a bridge (Enter) or a relay (r), as the window's sign-in screen offers; What's Relay?: the relay
+          const relay = this.#relayIntro ? key.name === "return" : key.name === "r";
+          if (key.name === "return" && this.#blocked) this.#openBridgeWizard();
+          else if (relay) this.#wizard = new RelayWizard(() => this.#render(), this.#understood);
+          if (key.name === "return" || key.name === "escape" || relay) (this.#blocked = this.#relayIntro = false), this.#render();
           return;
         }
         if (this.#trustAsk) {
@@ -1628,9 +1645,10 @@ export class Tui {
             return;
           case "c":
             // which locations answer on this network, looked at again now: from the start (servercheck.ts again), the
-            // look under way stopped and what was heard put away. None while signed out: they're held back
+            // look under way stopped and what was heard put away. None while signed out: they're held back, and the
+            // window and the phone have no refresh then (nor the head its [Check C]), Fox Knocks Hub's looked at as it starts
             {
-              const at = this.#looked();
+              const at = this.#guest ? null : this.#looked();
               if (at) void this.#servers.again(at);
             }
             break;
@@ -1909,7 +1927,7 @@ export class Tui {
           const named = here && (works || on) && country !== FASTEST_ROW && (country.locked || country.available);
           const none = here && !works && this.#noneAnswer();
           // what n does goes on a line of its own (#offerLine), the status line being too short for both
-          const hint = ended ? dim(" · a: Accounts, to sign in again") : works || none ? "" : this.#relayHint();
+          const hint = ended ? dim(this.#accounts.current === FIREFOX ? " · sign in to Firefox again: foxhole goes on by itself" : " · a: Accounts, to sign in again") : works || none ? "" : this.#relayHint();
           this.#say(
             red(named ? `connect failed: ${countryName(country.code, country.name)} is blocked on this network` : none ? "connect failed: Firefox VPN is blocked on this network" : `connect failed: ${(err as Error).message}${cause ? ` (${cause.code ?? cause.message})` : ""}`) + hint,
             works ? { kind: "connect", code: works.code } : none ? this.#relayAct() : null,
@@ -2190,8 +2208,40 @@ export class Tui {
     log("sign-in: it has ended (signed out elsewhere, or expired) — Firefox VPN's locations wait till it's signed in to again; Relay needs none");
     const said = !this.#active && busy; // the connect's failure said so
     await this.#signedOut("expired");
-    if (!said) this.#message = red(err.message) + dim(" · a: Accounts, to sign in again");
+    // Firefox's: it's signed in to again in Firefox, and used again by itself once it is (the window's #firefoxAuth "ended")
+    const firefox = this.#accounts.current === FIREFOX;
+    if (firefox) this.#waitFirefox(true);
+    if (!said) this.#message = red(err.message) + dim(firefox ? " · sign in to Firefox again: foxhole goes on by itself" : " · a: Accounts, to sign in again");
     this.#render();
+  }
+
+  /** Firefox's session now (firefoxSession), or null: none signed in, or its profile not read. */
+  #firefoxNow(): string | null {
+    try {
+      const a = findAccount();
+      return a?.signedIn ? firefoxSession(a) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Firefox's sign-in has ended, the account in use being Firefox's: its Sync settings open, to sign in to it again, and
+   * once Firefox has a new session, it's used again by itself (connecting where a connect was asked meanwhile), as the
+   * window does (controller.js #firefoxAuth's "ended"). `ended`: just now, its session the one that's ended.
+   */
+  #waitFirefox(ended = false): void {
+    if (ended) this.#firefoxDead = this.#firefoxNow();
+    openBrowser("about:preferences#sync");
+    if (this.#firefoxWait) return;
+    this.#firefoxWait = setInterval(() => {
+      const session = this.#guest === "expired" && this.#accounts.current === FIREFOX ? this.#firefoxNow() : undefined;
+      if (session === null || session === this.#firefoxDead) return; // not yet
+      clearInterval(this.#firefoxWait!);
+      this.#firefoxWait = null;
+      if (session !== undefined) void this.#use(FIREFOX); // else signed in otherwise meanwhile
+    }, 3000);
+    this.#firefoxWait.unref?.();
   }
 
   /** tun2socks, downloaded once: through the VPN while connected (GitHub can be slow or blocked), its progress in the status line. */
@@ -2900,7 +2950,8 @@ export class Tui {
       r.via === "device" ? `Your VPN relay came from ${r.from || "another device"}.`
       : r.via === "import" ? "Your VPN relay came with the settings you imported."
       : "Your VPN relay is set up.";
-    const keys = !r.tone ? dim("checking… · l see logs · esc close") : [r.tone !== "ok" && "r check again", r.old && "u update the script", "l see logs", "enter done"].filter(Boolean).join(" · ");
+    // See logs once it didn't work, or not well (what the test found, logged), as the window's and the phone's; l works anyway
+    const keys = !r.tone ? dim("checking… · esc close") : [r.tone !== "ok" && "r check again", r.old && "u update the script", r.tone !== "ok" && "l see logs", "enter done"].filter(Boolean).join(" · ");
     const color = r.tone === "ok" ? purple : r.tone === "warn" ? yellow : r.tone === "error" ? red : purple;
     return box(
       ["", bold(color(r.tone ? r.title : "Checking your relay…")), "", ...wrap(`${came} First, foxhole checks that it works, and how steadily.`, 54).map(dim), "", ...steps, ...(r.tone ? ["", ...wrap(r.text, 54)] : []), "", r.tone ? dim(keys) : keys, ""],
@@ -3915,8 +3966,8 @@ export class Tui {
       const c = this.#countries[i];
       const here = i === this.#sel;
       if (c === RELAY_SETUP) {
-        // none set up (Enter: its setup); signed out with one kept, its switch is off (Enter: on)
-        const name = emoji("🟣 ") + `${RELAY_NAME} · ${!relayEnabled(this.#settings) && this.#relayKept() ? "off" : "not set up yet"}`; // within the column's 30
+        // its switch on, none set up (Enter: its setup)
+        const name = emoji("🟣 ") + `${RELAY_NAME} · not set up yet`; // within the column's 30
         return [`${here ? cyan("❯") : " "} ${dim("○")}`, "", dim("relay"), here ? purple(name) : dim(name)];
       }
       if (c === RELAY_ROW) {
@@ -3991,7 +4042,7 @@ export class Tui {
       ? bold(yellow("[esc Cancel]")) // a connect under way: it stops (#cancelConnect)
       : this.#active && (sel?.code === this.#active.code || (sel === FASTEST_ROW && this.#viaFastest))
       ? ["[", under("D"), "isconnect]"].map(on).join("")
-      : sel === RELAY_SETUP ? bold(purple(!relayEnabled(this.#settings) && this.#relayKept() ? "[⏎ Turn it on]" : "[⏎ Set up]"))
+      : sel === RELAY_SETUP ? bold(purple("[⏎ Set up]"))
       : bold((sel === RELAY_ROW ? purple : cyan)("[⏎ Connect]"));
     // Lit while any site is split off, like a switch that's on
     const splitBtn = (unnel: string) => (splitOn(sp) ? ["[Split ", under("T"), unnel + "]"].map(lit).join("") : dim(`[Split ${under("T")}${unnel}]`));
@@ -4304,11 +4355,12 @@ export class Tui {
   /**
    * The rows before the countries: "Fastest here" once there are countries; with Relay's switch on (Settings → Relay),
    * "Fox Knocks Hub" and then Relay (its setup's, till one's set up): Firefox VPN's own ways first. Signed out (#guest),
-   * Fox Knocks Hub (its proxies through the bridge) and Relay, its switch off too where one's kept (Enter turns it on).
+   * Fox Knocks Hub (its proxies through the bridge) and Relay where its switch is on, as the window's (controller.js
+   * #shownRows, app.js): with it off, Relay's turned on in Settings.
    */
   #heads(): Country[] {
-    const relay = this.#relayWay() ? RELAY_ROW : relayEnabled(this.#settings) || this.#guest ? RELAY_SETUP : null;
-    if (this.#guest) return [hubAlone(), relay!]; // Fox Knocks Hub (through the bridge: a connect says what it needs), Relay
+    const relay = this.#relayWay() ? RELAY_ROW : relayEnabled(this.#settings) ? RELAY_SETUP : null;
+    if (this.#guest) return [hubAlone(), ...(relay ? [relay] : [])]; // Fox Knocks Hub (through the bridge: a connect says what it needs), Relay
     const fastest = this.#list.length ? [FASTEST_ROW] : [];
     return relay ? [...fastest, ...this.#list.filter((c) => c.code === HUB_CODE), relay] : fastest;
   }
@@ -4350,18 +4402,8 @@ export class Tui {
     this.#openManage(way);
   }
 
-  /**
-   * Enter on Relay's row while none is set up (RELAY_SETUP): signed out with one kept and its switch off, the switch on
-   * (the window's "Turn it on"); else its setup (Settings → Relay).
-   */
+  /** Enter on Relay's row while none is set up (RELAY_SETUP, its switch on): its setup (Settings → Relay). */
   #relaySetupGo(): void {
-    if (!relayEnabled(this.#settings) && this.#relayKept()) {
-      void this.#changeSetting({ relayOn: true }).then(() => {
-        this.#message = purple("Relay is on") + dim(this.#relayWay() ? " · enter connects" : "");
-        this.#render();
-      });
-      return;
-    }
     this.#goSetUp("relay");
   }
 
@@ -4702,12 +4744,11 @@ export class Tui {
             ? ["It seems your government or internet provider blocks", "Firefox's VPN service (vpn.mozilla.org) in your country."]
             : wrap(`It seems your government or internet provider blocks Mozilla's server for the VPN (${host}) in your country.`, 55)),
         "",
-        "A relay gets around it: a free script on your own",
-        "Google account that asks Mozilla for foxhole, from",
-        "Google. Setting it up takes a few minutes, and foxhole",
-        "shows you each click.",
+        // as the window's sign-in screen (app.js "offline", blocked): a bridge first, or a relay
+        ...wrap("A bridge or a relay gets around it: a free Worker on your own Cloudflare account, or a script on your Google account, reaches Mozilla for foxhole. Setting one up takes a few minutes, and foxhole shows you each click.", 55),
         "",
-        `${bold(cyan("[⏎ Set up a relay]"))}  ${dim("[L See logs]")}  ${dim("[esc Not now]")}`,
+        `${bold(cyan("[⏎ Set up a bridge]"))}  ${cyan(`[${under("R")} Set up a relay]`)}`,
+        `${dim("[L See logs]")}  ${dim("[esc Not now]")}`,
         "",
       ],
       { title: bold(yellow(region ? "vpn.mozilla.org refuses this country" : `${host} blocked`)) },

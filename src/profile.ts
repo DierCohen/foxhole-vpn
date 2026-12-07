@@ -234,3 +234,15 @@ export function startApart(cmd: string, args: string[], name: string) {
     .on("exit", (code) => code !== 0 && Date.now() - began < 2000 && fall())
     .unref();
 }
+
+/**
+ * The session Firefox's profile has (as auth.ts FirefoxAuth reads it), to tell a new sign-in from one that's ended; null
+ * if none's read. As the window's (gui/controller.js firefoxSession).
+ */
+export function firefoxSession(account: { profileDir: string }): string | null {
+  try {
+    return (JSON.parse(readFileSync(join(account.profileDir, "signedInUser.json"), "utf8")) as { accountData?: { sessionToken?: string } } | null)?.accountData?.sessionToken ?? null;
+  } catch {
+    return null;
+  }
+}

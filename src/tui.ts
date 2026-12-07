@@ -8,7 +8,7 @@ import { bridgeInUse, codeNow, fetchServerList, hubAlone, hubNeeds, useBridge, w
 import { askBridge, bridgeAccount, bridgeHost, bridgeKey, bridgeWay, bridgeWorker, newBridgeKey, parseBridge, BRIDGE_DAY, BRIDGE_VERSION, SPENT } from "./bridge.js";
 import { Connection, RELAY_CODE, CONNECT_LIMIT_MS, timeUp, unlessStopped } from "./connection.js";
 import { GuardianError, GuardianBlocked, GUARDIAN_HOST, useRelay } from "./guardian.js";
-import { network, publicIp, lanIp, firewallHint, WIFI_HIDDEN } from "./netinfo.js";
+import { network, publicExit, publicIp, lanIp, firewallHint, WIFI_HIDDEN } from "./netinfo.js";
 import { bridgesOf, bridgesPatch, relaysOf, relaysPatch, loadSettings, saveSettings, proxyHost, validPort, loginFor, telegramLink, onJoin, withHidden, type Relay, type Settings } from "./settings.js";
 import { motionView, systemWas } from "./motion.js";
 import { qrLines } from "./qr.js";
@@ -520,6 +520,10 @@ export class Tui {
   #net: string | null | undefined; // undefined: not read yet
   #ip: string | null | undefined; // undefined: checking
   #ipNote = "";
+  // where "Fox Knocks Hub", which has no country of its own, came out: as Cloudflare's trace said it (else the hub
+  // proxy's own, hub.json's), asked with the IP (#refreshNet); `now`, through it now, else the last time. Kept till the
+  // network changes (another one's nearest place may be another) or Foxhole quits
+  #hubExit: { code: string; now: boolean } | null = null;
   #netSeq = 0; // drops answers from an older check
   // where the last render put the clickable parts; rows are frame lines, x columns in the frame
   #hit = { top: 0, left: 0, rowsTop: 0, rowsLeft: 0, start: 0, rows: 0, sep: -1, width: 0, buttonsY: -1, buttons: "", setTop: -1, setX: 0, setW: 0 };
@@ -638,7 +642,9 @@ export class Tui {
       void network().then((n) => {
         const was = lan;
         lan = lanIp();
-        if (this.#net !== undefined && (n !== this.#net || lan !== was)) this.#refreshNet();
+        // another network: Fox Knocks Hub comes out at its nearest place, maybe another, so where it did is put away (and
+        // asked again with the IP, if it's in use)
+        if (this.#net !== undefined && (n !== this.#net || lan !== was)) (this.#hubExit = null), this.#refreshNet();
         // another network blocks other servers, or none: what was heard of them was the last one's
         const where = `${n} ${lan}`;
         if (serversWhere !== undefined && where !== serversWhere) this.#servers.forget(), this.#look();
@@ -879,15 +885,37 @@ export class Tui {
       this.#render();
       if (joined) this.#joined(n);
     });
+    // Fox Knocks Hub: where it comes out too, from Cloudflare's trace (over HTTP, as relay mode's). Through it no more,
+    // where it came out is the last time's
+    const hub = country?.code === HUB_CODE;
+    if (!hub && this.#hubExit?.now) this.#hubExit = { ...this.#hubExit, now: false };
     // relay mode: HTTP, as HTTPS in global mode would meet foxhole's own certificate, which Node doesn't trust
-    void publicIp(proxy, 3, country === RELAY_ROW).then((ip) => {
+    const asked = hub ? publicExit(proxy) : publicIp(proxy, 3, country === RELAY_ROW).then((ip) => (ip ? { ip, country: null } : null));
+    void asked.then((exit) => {
       if (seq !== this.#netSeq) return;
-      this.#ip = ip;
+      this.#ip = exit?.ip ?? null;
+      const code = hub && (exit?.country ?? this.#conn.server?.hub?.country);
+      if (code) {
+        if (this.#hubExit?.code !== code || !this.#hubExit.now) log(`Fox Knocks Hub comes out in ${code}${exit?.country ? "" : " (the hub proxy's own country: Cloudflare's trace didn't say)"}`);
+        this.#hubExit = { code, now: true };
+      }
       this.#ipNote = country === RELAY_ROW
         ? (this.#conn.relayWorker ? "Cloudflare's · through your Worker" : "Google's · sites can still see yours")
         : country ? `VPN · ${flagged(country.code, countryName(country.code, country.name))}` : "not via Foxhole";
       this.#render();
     });
+  }
+
+  /**
+   * Where "Fox Knocks Hub" came out (#hubExit), after its name, as the window has it: ": 🇳🇱 Netherlands, for now!"
+   * while it's connected, else " · last time 🇳🇱 Netherlands" (`now`: only the first, as while connected); "" where
+   * it isn't known.
+   */
+  #hubExitText(now = false): string {
+    const exit = this.#hubExit;
+    if (!exit || (now && !exit.now)) return "";
+    const place = flagged(exit.code, countryName(exit.code, this.#list.find((c) => c.code === exit.code)?.name ?? exit.code));
+    return exit.now ? `: ${place}, for now!` : ` · last time ${place}`;
   }
 
   /** Re-reads the data used, quietly: a failed check keeps what's shown. None while signed out: there's no account's. */
@@ -3812,7 +3840,8 @@ export class Tui {
         : `${bold(gb(u.remaining).replace(" GB", ""))} of ${gb(u.max)} left` + // as Firefox shows it; then when it runs out at this rate, if before it resets
           (runsOut(u.max, u.remaining, u.reset) ? yellow(` · runs out ~${shortDate(runsOut(u.max, u.remaining, u.reset)!)}`) : u.reset ? dim(` · resets ${shortDate(u.reset)}`) : "");
     const gc = this.#globalCountry;
-    const place = (c: Country) => (c === RELAY_ROW ? RELAY_NAME : flagged(c.code, countryName(c.code, c.name)));
+    // Fox Knocks Hub: where it comes out, once that's known
+    const place = (c: Country) => (c === RELAY_ROW ? RELAY_NAME : flagged(c.code, countryName(c.code, c.name)) + (c.code === HUB_CODE ? this.#hubExitText(true) : ""));
     const state = this.#lost // connected, with no internet: it carries on once it's back
       ? yellow(`◌ waiting for the internet · ${place(this.#global ? gc! : this.#active!)}`)
       : this.#global
@@ -3904,12 +3933,15 @@ export class Tui {
         : heard?.s === "ok" ? green(heard.ms ? `${heard.ms} ms` : "ok")
         : blocked ? red("blocked") : heard?.s === "checking" ? dim("…") : dim("—");
       const code = c.code; // "Fox Knocks Hub"'s HUB too, in the column's width ("Code")
+      // Fox Knocks Hub: where it comes out now, or came out last time
+      const exit = c.code === HUB_CODE ? this.#hubExitText() : "";
       return [
         `${here ? cyan("❯") : " "} ${mark}`,
         here ? bold(code) : dim(code),
         by === "speed" ? speed : blocked ? red("blocked") : c.locked ? `${dim(strike("paid"))} ${green("free")}` : green("free"),
         // only through the user's bridge (bridge.ts), or only a hub proxy (hub.ts)
-        (here ? bold(cyan(label(c))) : blocked ? dim(label(c)) : label(c)) + (heard?.s === "ok" && heard.bridge ? dim(" · bridge") : heard?.s === "ok" && heard.hub ? dim(" · hub proxy") : ""),
+        (here ? bold(cyan(label(c))) : blocked ? dim(label(c)) : label(c)) + (exit && (this.#hubExit?.now ? exit : dim(exit))) +
+          (heard?.s === "ok" && heard.bridge ? dim(" · bridge") : heard?.s === "ok" && heard.hub ? dim(" · hub proxy") : ""),
       ];
     });
     if (!this.#list.length && !this.#guest) body.push(["   ", "", "", dim("loading…")]);

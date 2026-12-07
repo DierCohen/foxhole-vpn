@@ -81,6 +81,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 // The Locations (index.html #sheet-locations; app.js renderList, rowHtml, reveal): a sheet the Location card opens,
 // its search, the relay's row, the countries; and the relay's two dialogs, what it is (#relay-modal) and Mozilla
@@ -90,7 +91,7 @@ import kotlinx.coroutines.launch
  * A row of the list: a location, or the relay not set up yet (`intro`: dimmed, and a tap says what it is); `here`:
  * whether its servers answer on this network (Model.kt Here).
  */
-private data class Spot(val code: String, val name: String, val en: String, val locked: Boolean, val available: Boolean, val intro: Boolean = false, val here: Here? = null, val to: String? = null)
+private data class Spot(val code: String, val name: String, val en: String, val locked: Boolean, val available: Boolean, val intro: Boolean = false, val here: Here? = null, val to: String? = null, val exit: Exit? = null)
 
 /** The Locations sheet's content (style.css .locations: a phone's from the bottom, a TV's from the side, 420 wide). */
 @Composable
@@ -109,7 +110,7 @@ fun ColumnScope.Locations(s: State, nav: Nav) {
   val guest = s.guest != null
   val count = if (guest) 0 else s.countries.count { it.code != RELAY && it.code != FASTEST }
   // "Fastest here" first, then the relay after "Fox Knocks Hub" (app.js renderList: Firefox VPN's own ways first), then the countries
-  val spots = s.countries.filter { it.code != RELAY }.map { Spot(it.code, it.name, it.en, it.locked, it.available, here = it.here, to = it.to) }
+  val spots = s.countries.filter { it.code != RELAY }.map { Spot(it.code, it.name, it.en, it.locked, it.available, here = it.here, to = it.to, exit = it.exit) }
   val heads = spots.filter { it.code == FASTEST } + (if (relay != null) spots.filter { it.code == HUB } + relay else emptyList())
   val all = heads + spots.filter { it !in heads }
   val focus = LocalFocusManager.current
@@ -305,15 +306,16 @@ private fun LocRow(c: Spot, s: State, nav: Nav, onClick: () -> Unit) {
       Column(Modifier.weight(1f).graphicsLayer { alpha = dim }) {
         CssText(c.name, style = baseText().css(14f, 640), maxLines = 1, overflow = TextOverflow.Ellipsis)
         Row(Modifier.padding(top = 1.dp), verticalAlignment = Alignment.CenterVertically) {
-          CssText(
-            when {
-              c.intro -> AnnotatedString(w.t("Not set up yet"))
-              relay -> AnnotatedString(if (via == "cloudflare") w.t("Your bridge's Worker") else w.t("Your Apps Script"))
-              else -> codeLine(if (c.code == HUB) w.t("No fixed country") else c.code, here, blocked, w, p.ink3, p.ink4)
-            },
-            Modifier.weight(1f, fill = false),
-            style = baseText().css(11f, color = p.ink3, spacing = if (LocalType.current.rtl || relay) (if (relay && !LocalType.current.rtl) 0.02f else 0f) else 0.08f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-          )
+          // "Fox Knocks Hub", once where it comes out is known: that, its flag in it (hubLine), words and not a code
+          val words = relay || (c.code == HUB && c.exit != null)
+          val line = when {
+            c.intro -> AnnotatedString(w.t("Not set up yet"))
+            relay -> AnnotatedString(if (via == "cloudflare") w.t("Your bridge's Worker") else w.t("Your Apps Script"))
+            else -> codeLine(if (c.code == HUB) hubLine(c.exit, w) else c.code, here, blocked, w, p.ink3, p.ink4)
+          }
+          val lineStyle = baseText().css(11f, color = p.ink3, spacing = if (LocalType.current.rtl || words) (if (words && !LocalType.current.rtl) 0.02f else 0f) else 0.08f)
+          if (c.code == HUB && c.exit != null) FlagText(line, lineStyle, Modifier.weight(1f, fill = false))
+          else CssText(line, Modifier.weight(1f, fill = false), style = lineStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
           // only through the user's bridge (servercheck.ts `bridge`): its tag, a tap on it says why
           if (here?.ok == true && here.bridge) BridgeTag(hub = here.hub, guest = s.guest != null)
         }
@@ -352,6 +354,26 @@ private fun codeLine(code: String, here: Here?, blocked: Boolean, w: Words, ink3
   withStyle(SpanStyle(color = ink4, letterSpacing = 0.em)) { append(" · ") }
   withStyle(SpanStyle(color = color, letterSpacing = 0.02.em)) { append(said) }
   append("\u2069") // only through the user's bridge: its tag after it (Ways.kt BridgeTag)
+}
+
+/**
+ * Where "Fox Knocks Hub" came out (Model.kt Exit), as `where` has a location: its flag, where there's one, then its
+ * name in this language (Java's, where Foxhole and the core have none: Android's Node has no ICU to name it).
+ */
+internal fun exitPlace(e: Exit, w: Words): String {
+  val named = w.country(e.code, e.en)
+  val name = if (named != e.code) named else Locale("", e.code).getDisplayCountry(Locale(w.lang)).ifBlank { e.code }
+  return (if (FLAGS.containsKey(e.code)) "$FLAG_MARK${e.code}$FLAG_MARK" else "") + name
+}
+
+/**
+ * "Fox Knocks Hub"'s line (app.js hubLine; its row and the Location card): it has no country of its own, so where it
+ * comes out, "for now!", while it's connected; else that it has none, and where it came out last time, where that's known.
+ */
+internal fun hubLine(e: Exit?, w: Words): String = when {
+  e == null -> w.t("No fixed country")
+  e.now -> w.t("{} · for now!", exitPlace(e, w))
+  else -> w.t("{} · last time {}", w.t("No fixed country"), exitPlace(e, w))
 }
 
 /** The minute now, drawn again as it changes: what says how long ago a look was. */

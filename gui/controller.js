@@ -25,7 +25,7 @@ import { loadRelay, relayEnabled, relayUrl, relayVia, relayWay, RELAY_DAY } from
 import { onUsage, spentUntil, used } from "./dist/usage.js";
 import { STEPS, LIMITS, KEY_PLACEHOLDER, relayTemplate, highlightJs, deploymentId, keyOk } from "./dist/relaysetup.js";
 import { BRIDGE_STEPS, BRIDGE_PLACEHOLDER, bridgeFromAddress, bridgeTemplate } from "./dist/bridgesetup.js";
-import { network, publicIp, lanIp, firewallHint } from "./dist/netinfo.js";
+import { network, publicExit, publicIp, lanIp, firewallHint } from "./dist/netinfo.js";
 import { helperFor, helperInstalled, helperReady } from "./dist/helper.js";
 import { strandedDns, quietPriv, putDnsBack } from "./dist/dnsback.js";
 import { loadSettings, saveSettings, proxyHost, validPort, loginFor, telegramLink, onJoin, ruleable, withNetRule, withHidden, bridgesOf, bridgesPatch, relaysOf, relaysPatch } from "./dist/settings.js";
@@ -174,6 +174,10 @@ export class Controller extends EventEmitter {
   #net; // undefined: not read yet
   #netPaused = null; // the location a network's rule paused (Settings → On this network), connected again on leaving it
   #ip; // undefined: checking
+  // where "Fox Knocks Hub", which has no country of its own, came out ({ code, now }): as Cloudflare's trace said it
+  // (else the hub proxy's own, hub.json's), asked with the IP (#refreshNet); `now`, through it now, else the last time.
+  // Kept till the network changes (another one's nearest place may be another) or Foxhole quits
+  #hubExit = null;
   #netSeq = 0; // drops answers from an older check
   #pw = null; // the administrator password popup: { error, checking, for: global | router | trust | untrust | dns }
   #trustAsk = false; // the window asks to trust foxhole's certificate: "relay" (relay mode) or "youtube" (Shield's YouTube switch)
@@ -324,7 +328,9 @@ export class Controller extends EventEmitter {
       void this.#network().then((n) => {
         const was = lan;
         lan = lanIp();
-        if (this.#net !== undefined && (n !== this.#net || lan !== was)) this.#refreshNet();
+        // another network: Fox Knocks Hub comes out at its nearest place, maybe another, so where it did is put away (and
+        // asked again with the IP, if it's in use)
+        if (this.#net !== undefined && (n !== this.#net || lan !== was)) (this.#hubExit = null), this.#refreshNet();
         // another network blocks other servers, or none: what was heard of them was the last one's
         const where = `${n} ${lan}`;
         if (this.#serversWhere !== undefined && where !== this.#serversWhere) this.#servers.forget(), this.checkServers();
@@ -1336,12 +1342,30 @@ export class Controller extends EventEmitter {
       this.#changed();
       if (joined) this.#joined(n);
     });
+    // Fox Knocks Hub: where it comes out too, from Cloudflare's trace (over HTTP, as relay mode's). Through it no more,
+    // where it came out is the last time's
+    const hub = country?.code === HUB_CODE;
+    if (!hub && this.#hubExit?.now) this.#hubExit = { ...this.#hubExit, now: false };
     // relay mode: HTTP, as HTTPS in global mode would meet foxhole's own certificate, which Node doesn't trust
-    void publicIp(proxy, 3, country === RELAY_ROW).then((ip) => {
+    const asked = hub ? publicExit(proxy) : publicIp(proxy, 3, country === RELAY_ROW).then((ip) => (ip ? { ip, country: null } : null));
+    void asked.then((exit) => {
       if (seq !== this.#netSeq) return;
-      this.#ip = ip;
+      this.#ip = exit?.ip ?? null;
+      const code = hub && (exit?.country ?? this.#conn?.server?.hub?.country);
+      if (code) {
+        if (this.#hubExit?.code !== code || !this.#hubExit.now) log(`Fox Knocks Hub comes out in ${code}${exit?.country ? "" : " (the hub proxy's own country: Cloudflare's trace didn't say)"}`);
+        this.#hubExit = { code, now: true };
+      }
       this.#changed();
     });
+  }
+
+  /** Where Fox Knocks Hub came out (#hubExit), as its row has it: { code, name (English: the list's, else ICU's), now }; null: not known. */
+  #hubExitView() {
+    const exit = this.#hubExit;
+    if (!exit) return null;
+    const name = this.#countries.find((c) => c.code === exit.code)?.name ?? countryName(exit.code, exit.code);
+    return { code: exit.code, name, now: exit.now };
   }
 
   /** The proxy into the VPN, once connected: for downloads (GitHub can be slow or blocked where the user is). */
@@ -2889,10 +2913,14 @@ export class Controller extends EventEmitter {
     return this.#viaFastest && this.#active ? this.#active : this.#servers.best(this.#countries);
   }
 
-  /** A row as the window gets it (state's countries): `here`, whether it answers on this network; "Fastest here"'s, its pick's, and `to`, the pick. */
+  /**
+   * A row as the window gets it (state's countries): `here`, whether it answers on this network; "Fastest here"'s, its
+   * pick's, and `to`, the pick; "Fox Knocks Hub"'s `exit`, where it came out (#hubExitView).
+   */
   #rowView(c) {
     const row = { code: c.code, name: label(c), locked: c.locked, available: c.available, here: null };
     if (c === RELAY_ROW) return row;
+    if (c.code === HUB_CODE) return { ...row, here: this.#servers.of(c), exit: this.#hubExitView() };
     if (c !== FASTEST_ROW) return { ...row, here: this.#servers.of(c) };
     const to = this.#fastestTo();
     const sv = this.#servers.summary(this.#countries);

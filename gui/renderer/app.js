@@ -506,6 +506,11 @@ for (const el of [$("#scrim"), $("#toast"), ...document.querySelectorAll(".modal
 function renderHero(ph) {
   const c = country(S.connecting ?? S.global ?? S.active ?? S.selected);
   const where = c ? `${flagInline(c.code)}${esc(c.name)}` : ""; // HTML: the subtitle shows the flag
+  // "Fox Knocks Hub" has no country: where it comes out, once that's known (its row's `exit`), "for now!" while it's
+  // what's connected, else where it came out last time
+  const exit = c?.code === HUB ? c.exit : null;
+  const whereOn = exit?.now ? t`${where}: ${exitPlace(exit)}, for now!` : where;
+  const whereOff = exit && !exit.now ? t`${where} · last time ${exitPlace(exit)}` : where;
   // a narrow window's Location card (style.css): its flag drawn again only when it changes. Connected or connecting
   // through "Fastest here" (its pick is the one shown), it says so, as the Locations do
   const quick = country(FASTEST);
@@ -516,12 +521,14 @@ function renderHero(ph) {
   });
   // the one picked is blocked here (controller.js ServerCheck), said before it's tried: not once it's connected.
   // "Fastest here": where it goes now, or that it's looking, or that none answers
+  // "Fox Knocks Hub", once where it comes out is known: that, as its row has it
   const fast = l?.code === FASTEST;
   const blocked = l?.here?.s === "blocked" && l.code !== S.active;
-  const line = fast ? fastestLine(l) : blocked ? t`Blocked on this network` : t`Click to change`;
+  const hubAt = l?.code === HUB && !!l.exit;
+  const line = fast ? fastestLine(l) : blocked ? t`Blocked on this network` : hubAt ? hubLine(l) : t`Click to change`;
   const viaBridge = bridged(fast ? country(l.to) : l); // "· bridge" after it, as its row has ("Fastest here": where it goes now)
   section("loc-here", [line, blocked, viaBridge], () => {
-    $("#c-loc .s").innerHTML = (fast ? line : esc(line)) + (viaBridge ? bridgeTag() : "");
+    $("#c-loc .s").innerHTML = (fast || hubAt ? line : esc(line)) + (viaBridge ? bridgeTag() : "");
     $("#c-loc .s").classList.toggle("no", blocked);
     retip();
   });
@@ -541,14 +548,14 @@ function renderHero(ph) {
   // relay mode carries the web only: the rest goes direct, so it isn't "fully protected"
   else if (ph === "global" && S.relayOn) [title, sub, label] = [t`Relay, system-wide`, t`The web through your relay · the rest direct`, t`Disconnect`];
   else if (ph === "on" && S.relayOn) [title, sub, label] = [t`Relay on`, relayWay() === "cloudflare" ? t`Through your Cloudflare Worker · apps set to use the proxy` : t`Through your Google script · apps set to use the proxy`, t`Disconnect`];
-  else if (ph === "global") [title, sub, label] = [t`Fully protected`, t`${where} · all of this ${DEVICE}'s traffic`, t`Disconnect`];
-  else if (ph === "on") [title, sub, label] = [t`Connected`, t`${where} · apps set to use the proxy`, t`Disconnect`];
+  else if (ph === "global") [title, sub, label] = [t`Fully protected`, t`${whereOn} · all of this ${DEVICE}'s traffic`, t`Disconnect`];
+  else if (ph === "on") [title, sub, label] = [t`Connected`, t`${whereOn} · apps set to use the proxy`, t`Disconnect`];
   else if (S.entitled === false) [title, sub, label] = [t`VPN not turned on`, t`Turn it on in Firefox, for this account`, t`Connect`];
   // the one picked is blocked here: said before it's tried (the list says so too), "Fastest here" never is
   else if (blocked && !fast) [title, sub, label] = [t`Not connected`, t`${where} is blocked on this network`, t`Connect`];
   // signed out, none of its own picked: Relay & Bridge, or the sign-in Connect brings up for Firefox VPN's
   else if (!c && S.guest) [title, sub, label] = [t`Not connected`, country(RELAY) ? t`Pick Fox Knocks Hub or Relay & Bridge, or sign in for Firefox VPN's locations` : country(HUB) ? t`Pick Fox Knocks Hub, or sign in for Firefox VPN's locations` : t`Sign in to a Mozilla account to connect`, t`Connect`];
-  else [title, sub, label] = [t`Not connected`, c ? t`${t`Tap`} to connect · ${where}` : t`Pick a location to connect`, t`Connect`];
+  else [title, sub, label] = [t`Not connected`, c ? t`${t`Tap`} to connect · ${whereOff}` : t`Pick a location to connect`, t`Connect`];
   const st = $("#status-title");
   if (st.textContent !== title) {
     st.textContent = title;
@@ -750,6 +757,18 @@ function fastestLine(c) {
   return `<span class="to">${flagInline(to.code)}${esc(to.name)}${ms}${age ? ` · ${esc(age)}` : ""}</span>`;
 }
 
+/** Where "Fox Knocks Hub" came out (its row's `exit`: controller.js #hubExitView) (HTML): its flag, where there's one, and its name in the window's language. */
+const exitPlace = (exit) => `<span class="to">${flagInline(exit.code)}${esc(countryName({ code: exit.code, name: exit.name }))}</span>`;
+
+/**
+ * "Fox Knocks Hub"'s line (HTML; its row and the Location card): it has no country of its own, so where it comes out,
+ * "for now!", while it's connected; else that it has none, and where it came out last time, where that's known.
+ */
+function hubLine(c) {
+  if (!c.exit) return esc(t`No fixed country`);
+  return c.exit.now ? t`${exitPlace(c.exit)} · for now!` : t`${esc(t`No fixed country`)} · last time ${exitPlace(c.exit)}`;
+}
+
 /**
  * The Locations' count, and once their servers are looked at (servercheck.ts), how many answer here; the look's button
  * beside it turns, the Update button's wave running through it, while it runs; a click on it then starts it again from
@@ -787,7 +806,7 @@ function rowHtml(c, i, rise) {
     : blocked ? `<span class="here no">${t`blocked here`}</span>`
     : h?.s === "checking" ? `<span class="here wait">${t`checking…`}</span>` : "";
   return `<button class="row ${cls}" data-code="${esc(c.code)}" style="--i:${i}" title="${title}">
-    ${flag(c.code)}<span><div class="nm">${esc(c.name)}</div><div class="cd">${(c.code === HUB ? t`No fixed country` : esc(c.code)) + here}</div></span>
+    ${flag(c.code)}<span><div class="nm">${esc(c.name)}</div><div class="cd${c.code === HUB && c.exit ? " exit" : ""}">${(c.code === HUB ? hubLine(c) : esc(c.code)) + here}</div></span>
     <span class="tiers">${tiers}</span><span class="state-dot"><i></i></span></button>`;
 }
 

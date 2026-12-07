@@ -39,11 +39,12 @@ export interface Server {
   hub?: HubLogin;
 }
 
-/** A hub proxy's login, and where it is ("France, Paris"), for the log. */
+/** A hub proxy's login, and where it is ("France, Paris"), for the log, and its country (hub.ts HubProxy). */
 export interface HubLogin {
   username: string;
   password: string;
   place?: string;
+  country?: string;
 }
 
 /** What `server`'s connection is made to, a name or an address: its bridge, a door's own address, else its name. Pure. */
@@ -246,7 +247,7 @@ export function withBridge(list: Country[], link: string | null = bridgeInUse())
 // answers (servercheck.ts), and picked only then (pickServer).
 
 /** `p` as a server of the location's. Pure. */
-const hubServer = (p: HubProxy): Server => ({ hostname: p.host, port: p.port, quarantined: false, hub: { username: p.username, password: p.password, ...(p.place && { place: p.place }) } });
+const hubServer = (p: HubProxy): Server => ({ hostname: p.host, port: p.port, quarantined: false, hub: { username: p.username, password: p.password, ...(p.place && { place: p.place }), ...(p.country && { country: p.country }) } });
 
 /**
  * `list` with the hub's proxies (hub.ts hubProxies, the newest hub.json kept) as the "Fox Knocks Hub" location's last

@@ -40,7 +40,7 @@ const sealed = (data, opts) => sealHub(signed(data, opts), aes);
 // ── only what the key signed, as the hub's; each entry as its provider lists it
 const ENTRY = { username: "test-user-0123", password: "test-pass-4567", region: "fr-prs", regionName: "Paris", regionDescription: "France, Paris", type: 0, protocol: "https", port: 40478, rpz_port: 0, addresses: ["alpha-fr.proxy.example"], config: "" };
 const data = { issued: "2026-12-05T10:00:00.000Z", proxies: [ENTRY, { ...ENTRY, port: 52476, rpz_port: 0, addresses: ["beta-fr.proxy.example"] }] };
-const login = { username: ENTRY.username, password: ENTRY.password, place: "France, Paris" };
+const login = { username: ENTRY.username, password: ENTRY.password, place: "France, Paris", country: "FR" };
 const both = { issued: data.issued, proxies: [{ host: "alpha-fr.proxy.example", port: 40478, ...login }, { host: "beta-fr.proxy.example", port: 52476, ...login }] };
 assert.deepEqual(parseHub(sealed(data), publicKey), both);
 assert.equal(parseHub(sealed(data, { as: "" }), publicKey), null, "signed as hot.json is: not taken for the hub's");
@@ -70,12 +70,17 @@ assert.deepEqual(one({ ...ENTRY, username: "a:b" }), [], "a colon in the user: B
 assert.deepEqual(one({ ...ENTRY, password: "with space" }), [], "a login with a space or a line break: not one to send");
 assert.deepEqual(one({ ...ENTRY, password: "a\r\nX-Evil: 1" }), []);
 assert.deepEqual(one({ ...ENTRY, username: 5 }), []);
-assert.deepEqual(one({ ...ENTRY, username: undefined, password: undefined }), [{ host: "alpha-fr.proxy.example", port: 40478, username: "", password: "", place: "France, Paris" }], "no login: none sent");
+assert.deepEqual(one({ ...ENTRY, username: undefined, password: undefined }), [{ host: "alpha-fr.proxy.example", port: 40478, username: "", password: "", place: "France, Paris", country: "FR" }], "no login: none sent");
 assert.equal(one({ ...ENTRY, password: "p:w~!" })[0].password, "p:w~!", "a colon in the password: it's after the first");
 assert.equal(one({ ...ENTRY, regionDescription: undefined })[0].place, "Paris", "where it is: its region's name, else its code");
 assert.equal(one({ ...ENTRY, regionDescription: "", regionName: undefined })[0].place, "fr-prs");
 assert.equal("place" in one({ ...ENTRY, regionDescription: undefined, regionName: undefined, region: undefined })[0], false);
 assert.equal(one({ ...ENTRY, regionDescription: "x\u0007" })[0].place, "Paris", "a place with a control character: not taken");
+// its country, where Cloudflare's trace doesn't say where it comes out: its region's start, as ISO 3166 writes it
+assert.equal(one({ ...ENTRY, region: "nl" })[0].country, "NL");
+assert.equal(one({ ...ENTRY, region: "uk-lon" })[0].country, "GB", "the UK's is GB");
+assert.equal(one({ ...ENTRY, region: "us_nyc" })[0].country, "US");
+for (const region of [undefined, "", "paris", "f", 5, "fr1"]) assert.equal("country" in one({ ...ENTRY, region })[0], false, `region ${region}: no country`);
 const twice = parseHub(sealed({ issued: data.issued, proxies: [ENTRY, { ...ENTRY, username: "other" }] }), publicKey).proxies;
 assert.deepEqual(twice.map((p) => p.username), [ENTRY.username], "the same address and port twice: the first");
 assert.equal(parseHub(sealed({ issued: data.issued, proxies: Array.from({ length: 450 }, (_, i) => ({ ...ENTRY, port: 1000 + i })) }), publicKey).proxies.length, 400, "no more than 400");

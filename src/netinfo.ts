@@ -169,30 +169,57 @@ export const ipIn = (text: string, trace: boolean): string | null => {
   return isIp(ip) ? ip : null;
 };
 
+/** Where an address is, as Cloudflare's trace places it (its loc= line): ISO 3166's two letters; null where it doesn't know ("XX"), it's Tor's ("T1") or that's no trace. Pure. */
+export const locIn = (text: string): string | null => {
+  const loc = text.match(/^loc=([A-Z]{2})\s*$/m)?.[1];
+  return loc && loc !== "XX" && loc !== "T1" ? loc : null;
+};
+
+/** The public IP the internet sees, and the country Cloudflare places it in (null: not said). */
+export interface Exit {
+  ip: string;
+  country: string | null;
+}
+
 /**
  * The public IP the internet sees. With `proxy`, asks through foxhole's own HTTP
  * proxy, so it's the VPN exit's; without, it's whatever the system routes (global
  * mode tunnels that too). Tries `tries` times, 1.5s apart: the first check often
  * races a tunnel that's still coming up. Null if unreachable. `plain`: relay mode (over plain HTTP, from TRACE_HOST).
  */
-export async function publicIp(proxy?: { host: string; port: number }, tries = 3, plain = false): Promise<string | null> {
+export const publicIp = (proxy?: { host: string; port: number }, tries = 3, plain = false): Promise<string | null> =>
+  asked(proxy, tries, plain, (text) => ipIn(text, plain));
+
+/**
+ * The public IP and where it is, as publicIp asks for it, from Cloudflare's trace (over plain HTTP: its loc= line): for
+ * "Fox Knocks Hub", which has no country of its own (serverlist.ts HUB_CODE), where its connection comes out.
+ */
+export const publicExit = (proxy?: { host: string; port: number }, tries = 3): Promise<Exit | null> =>
+  asked(proxy, tries, true, (text) => {
+    const ip = ipIn(text, true);
+    return ip ? { ip, country: locIn(text) } : null;
+  });
+
+/** What `read` makes of the answer of ipify (Cloudflare's trace, `plain`), asked `tries` times, 1.5s apart, till it makes something; null if it never does. */
+async function asked<T>(proxy: { host: string; port: number } | undefined, tries: number, plain: boolean, read: (text: string) => T | null): Promise<T | null> {
   for (let i = 1; ; i++) {
-    const ip = await publicIpOnce(proxy, plain);
-    if (ip || i >= tries) return ip;
+    const text = await askOnce(proxy, plain);
+    const got = text === null ? null : read(text);
+    if (got || i >= tries) return got;
     await new Promise((r) => setTimeout(r, 1500));
   }
 }
 
-async function publicIpOnce(proxy?: { host: string; port: number }, plain = false): Promise<string | null> {
+/** ipify's answer (Cloudflare's trace, `plain`), through `proxy` where given; null if it doesn't come. */
+async function askOnce(proxy?: { host: string; port: number }, plain = false): Promise<string | null> {
   try {
     const [host, path] = plain ? [TRACE_HOST, "/cdn-cgi/trace"] : [IP_HOST, "/"];
     if (!proxy) {
       // plain: relay mode in global mode, where HTTPS would end at relay mode's certificate, which Node doesn't trust
-      const text = await (await fetch(`${plain ? "http" : "https"}://${host}${path}`, { signal: AbortSignal.timeout(8000) })).text();
-      return ipIn(text, plain);
+      return await (await fetch(`${plain ? "http" : "https"}://${host}${path}`, { signal: AbortSignal.timeout(8000) })).text();
     }
     // Plain-HTTP GET in absolute form: the proxy forwards it through the tunnel.
-    const text = await new Promise<string>((resolve, reject) => {
+    return await new Promise<string>((resolve, reject) => {
       const req = http.get(
         { host: proxy.host, port: proxy.port, path: `http://${host}${path}`, headers: { Host: host }, timeout: 8000 },
         (res) => {
@@ -205,7 +232,6 @@ async function publicIpOnce(proxy?: { host: string; port: number }, plain = fals
       );
       req.on("timeout", () => req.destroy(new Error("timed out"))).on("error", reject);
     });
-    return ipIn(text, plain);
   } catch {
     return null;
   }

@@ -14,7 +14,7 @@ import { fetchEntitlement, useRelay, GuardianBlocked } from "./guardian.js";
 import { loadRelay, relayEnabled } from "./httprelay.js";
 import { startProxy } from "./proxy.js";
 import { setCounting } from "./traffic.js";
-import { firewallHint, lanIp } from "./netinfo.js";
+import { firewallHint, lanIp, publicExit } from "./netinfo.js";
 import { countryOf, useSplit, splitSummary, type Split } from "./split.js";
 import { useBlocker, blockerOf, refreshBlocker } from "./blocker.js";
 import { useYoutube } from "./youtube.js";
@@ -36,7 +36,7 @@ import { hubProxies, refreshHub } from "./hub.js";
 import { TERMINAL, postUp, refreshNews } from "./news.js";
 import { whereHere } from "./where.js";
 import { startTokenReceiver, loadSavedToken, saveToken, forgetToken, tokenFile, tokenTtl, tokenProblem } from "./tokenserver.js";
-import { bold, dim, green, red, yellow, cyan, under, code, flag, countryName, gb, shortDate, box, vw, centerIn, copyText, openUrl } from "./ui.js";
+import { bold, dim, green, red, yellow, cyan, under, code, flag, countryName, gb, shortDate, box, vw, centerIn, copyText, openUrl, hubOut } from "./ui.js";
 
 // Node gives each server address only 250 ms before moving on; far VPN servers
 // take 600-900 ms to answer, so every attempt failed with a blank AggregateError.
@@ -809,6 +809,13 @@ async function cmdProxy() {
   try {
     if (!server.hub) await conn.currentPass();
     console.log(green("Connected. Press Ctrl+C to stop."));
+    // Fox Knocks Hub (none given is it too: selectHere), which has no country of its own: where it comes out, asked
+    // through it (Cloudflare's trace, as the apps ask), else its hub proxy's own country (hub.json's)
+    if (!country || country.code === HUB_CODE)
+      void publicExit({ host: dialHost(host), port: handle.port }).then((exit) => {
+        const out = exit?.country ?? server.hub?.country;
+        if (out) console.log(green(hubOut(out)));
+      });
   } catch (err) {
     await handle.close();
     handleAuthError(err);
@@ -862,6 +869,7 @@ async function cmdGlobal() {
       port: Number(arg("port") ?? settings.port),
       force: process.argv.includes("--force"),
       login: (address) => loginFor(settings, address),
+      hub: !country || country.code === HUB_CODE, // none given is it too (selectHere)
     });
   } catch (err) {
     handleAuthError(err);

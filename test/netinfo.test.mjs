@@ -1,6 +1,7 @@
 // Wi-Fi name parsing for each OS's tool output, and the network row. No network.
 import assert from "node:assert";
-import { parseIwDev, parseSsid, parseNmcliWifi, unescapeIw, describeNetwork, firewallCommands, ipIn, windowsHidesWifi } from "../dist/netinfo.js";
+import http from "node:http";
+import { parseIwDev, parseSsid, parseNmcliWifi, unescapeIw, describeNetwork, firewallCommands, ipIn, locIn, publicExit, publicIp, windowsHidesWifi } from "../dist/netinfo.js";
 
 // Sharing the proxy: the command that opens its port in whichever firewall is on.
 assert.deepEqual(firewallCommands(true, null, 1080), ["sudo firewall-cmd --permanent --add-port=1080/tcp", "sudo firewall-cmd --reload"], "firewalld (Fedora)");
@@ -47,5 +48,28 @@ assert.equal(describeNetwork(null, undefined), null, "offline");
 assert.equal(ipIn("1.2.3.4\n", false), "1.2.3.4");
 assert.equal(ipIn("fl=1\nh=www.cloudflare.com\nip=34.116.28.199\nts=1\nloc=US\n", true), "34.116.28.199");
 assert.equal(ipIn("<html>blocked</html>", true), null, "not a trace");
+// where it is, from the trace's loc= (Fox Knocks Hub's exit): none where Cloudflare doesn't know (XX) or it's Tor (T1)
+assert.equal(locIn("fl=1\nip=34.116.28.199\nts=1\nloc=NL\ntls=off\n"), "NL");
+assert.equal(locIn("ip=1.2.3.4\r\nloc=BE\r\n"), "BE", "CRLF");
+for (const bad of ["ip=1.2.3.4\nloc=XX\n", "loc=T1\n", "loc=nl\n", "loc=NLD\n", "colo=AMS\n", "<html>loc=NL</html>", ""]) assert.equal(locIn(bad), null, JSON.stringify(bad));
+
+// publicExit asks Cloudflare's trace through foxhole's proxy (a stand-in here), as an absolute-form GET over HTTP
+{
+  const asked = [];
+  let answer = "fl=1\nh=www.cloudflare.com\nip=203.0.113.7\nts=1\nloc=NL\n";
+  const proxy = http.createServer((req, res) => (asked.push(req.url), res.end(answer)));
+  await new Promise((r) => proxy.listen(0, "127.0.0.1", r));
+  const at = { host: "127.0.0.1", port: proxy.address().port };
+  assert.deepEqual(await publicExit(at, 1), { ip: "203.0.113.7", country: "NL" });
+  assert.deepEqual(asked, ["http://www.cloudflare.com/cdn-cgi/trace"]);
+  answer = "ip=203.0.113.7\nloc=XX\n";
+  assert.deepEqual(await publicExit(at, 1), { ip: "203.0.113.7", country: null }, "where Cloudflare doesn't know: the IP alone");
+  answer = "<html>blocked</html>";
+  assert.equal(await publicExit(at, 1), null, "no trace: none");
+  answer = "198.51.100.1";
+  assert.equal(await publicIp(at, 1), "198.51.100.1", "publicIp still asks ipify");
+  assert.equal(asked.at(-1), "http://api.ipify.org/");
+  proxy.close();
+}
 
 console.log("ok - Wi-Fi name parsers, network row");

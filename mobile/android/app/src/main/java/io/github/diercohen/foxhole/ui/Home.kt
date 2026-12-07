@@ -117,15 +117,27 @@ fun where(c: Country?): String = if (c == null) "" else (if (FLAGS.containsKey(c
 
 /** A line with a location's flag in it (`where`), the flag 1.2 of the text's height, a little room after it. */
 @Composable
-fun FlagText(text: String, style: TextStyle, modifier: Modifier = Modifier, maxLines: Int = 1, align: TextAlign = TextAlign.Start) {
-  val parts = text.split(FLAG_MARK)
+fun FlagText(text: String, style: TextStyle, modifier: Modifier = Modifier, maxLines: Int = 1, align: TextAlign = TextAlign.Start) =
+  FlagText(AnnotatedString(text), style, modifier, maxLines, align)
+
+/** The same, of a line with styles of its own (a location row's code line: Locations.kt codeLine). */
+@Composable
+fun FlagText(text: AnnotatedString, style: TextStyle, modifier: Modifier = Modifier, maxLines: Int = 1, align: TextAlign = TextAlign.Start) {
+  val codes = mutableListOf<String>() // the flags', between each two marks
   val size = style.fontSize
   val annotated: AnnotatedString = buildAnnotatedString {
-    parts.forEachIndexed { i, part -> if (i % 2 == 1) appendInlineContent("flag:$part", " ") else append(part) }
+    var from = 0
+    var flag = false
+    for (i in 0..text.length) {
+      if (i < text.length && text.text[i] != FLAG_MARK) continue
+      if (flag) text.text.substring(from, i).let { codes += it; appendInlineContent("flag:$it", " ") } else append(text.subSequence(from, i))
+      flag = !flag
+      from = i + 1
+    }
   }
   // the flag before its name, the room after it toward the name: on the right in Persian
   val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-  val inline = parts.filterIndexed { i, _ -> i % 2 == 1 }.associate { code ->
+  val inline = codes.associate { code ->
     "flag:$code" to InlineTextContent(Placeholder(1.65.em, 1.2.em, PlaceholderVerticalAlign.TextCenter)) {
       Box(Modifier.fillMaxSize(), contentAlignment = if (rtl) androidx.compose.ui.AbsoluteAlignment.CenterRight else androidx.compose.ui.AbsoluteAlignment.CenterLeft) {
         FlagInline(code, with(LocalDensity.current) { (size * 1.2f).toDp() })
@@ -737,6 +749,11 @@ private fun Hero(s: State, nav: Nav, orbFocus: FocusRequester, toasting: Mutable
 private fun heroWords(s: State, ph: Phase, c: Country?, tv: Boolean): Triple<String, String, String> {
   val w = LocalWords.current
   val where = where(c)
+  // "Fox Knocks Hub" has no country: where it comes out, once that's known (its row's exit), "for now!" while it's
+  // what's connected, else where it came out last time (app.js renderHero)
+  val exit = if (c?.code == HUB) c.exit else null
+  val whereOn = if (exit?.now == true) w.t("{}: {}, for now!", where, exitPlace(exit, w)) else where
+  val whereOff = if (exit != null && !exit.now) w.t("{} · last time {}", where, exitPlace(exit, w)) else where
   val device = if (tv) w.t("TV") else w.t("phone")
   val tap = if (tv) w.t("Press OK") else w.t("Tap")
   return when {
@@ -757,9 +774,9 @@ private fun heroWords(s: State, ph: Phase, c: Country?, tv: Boolean): Triple<Str
       if (relayWay(s) == "cloudflare") w.t("Through your Cloudflare Worker · apps set to use the proxy") else w.t("Through your Google script · apps set to use the proxy"),
       w.t("Disconnect"),
     )
-    ph == Phase.GLOBAL -> Triple(w.t("Fully protected"), w.t("{} · all of this {}'s traffic", where, device), w.t("Disconnect"))
-    ph == Phase.ON -> Triple(w.t("Connected"), w.t("{} · apps set to use the proxy", where), w.t("Disconnect"))
-    s.paused != null -> Triple(w.t("Paused"), w.t("{} to resume · {}", tap, where), w.t("Resume"))
+    ph == Phase.GLOBAL -> Triple(w.t("Fully protected"), w.t("{} · all of this {}'s traffic", whereOn, device), w.t("Disconnect"))
+    ph == Phase.ON -> Triple(w.t("Connected"), w.t("{} · apps set to use the proxy", whereOn), w.t("Disconnect"))
+    s.paused != null -> Triple(w.t("Paused"), w.t("{} to resume · {}", tap, whereOff), w.t("Resume"))
     s.entitled == false -> Triple(w.t("VPN not turned on"), w.t("Turn it on in Firefox, for this account"), w.t("Connect"))
     // the one picked is blocked here: said before it's tried (the list says so too), "Fastest here" never is
     c?.here?.blocked == true && c.code != s.active && c.code != FASTEST -> Triple(w.t("Not connected"), w.t("{} is blocked on this network", where), w.t("Connect"))
@@ -771,7 +788,7 @@ private fun heroWords(s: State, ph: Phase, c: Country?, tv: Boolean): Triple<Str
       else w.t("Sign in to a Mozilla account to connect"),
       w.t("Connect"),
     )
-    else -> Triple(w.t("Not connected"), if (c != null) w.t("{} to connect · {}", tap, where) else w.t("Pick a location to connect"), w.t("Connect"))
+    else -> Triple(w.t("Not connected"), if (c != null) w.t("{} to connect · {}", tap, whereOff) else w.t("Pick a location to connect"), w.t("Connect"))
   }
 }
 
@@ -863,6 +880,7 @@ private fun Cards(s: State, c: Country?, nav: Nav, m: HomeSize) {
               when {
                 l?.code == FASTEST -> FlagText(fastestLine(l, s, w), small)
                 l?.here?.blocked == true && l.code != s.active -> Line(w.t("Blocked on this network"), small.copy(color = BlockedText))
+                l?.code == HUB && l.exit != null -> FlagText(hubLine(l.exit, w), small) // where it comes out, as its row has it
                 else -> Line(w.t("Tap to change"), small)
               }
             }

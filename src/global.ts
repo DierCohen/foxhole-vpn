@@ -19,8 +19,8 @@ import type { Connection } from "./connection.js";
 import { startProxy, checkVpn, setDirectFrom, holdDirect, directReady, setPinDirect, setLendDirect, type ProxyLogin } from "./proxy.js";
 import { startDnsForwarder, DOH_HOST, type DnsForwarder } from "./dns.js";
 import { GUARDIAN_HOST, pinGuardian } from "./guardian.js";
-import { publicIp, ipv4Of } from "./netinfo.js";
-import { dim, green, red, yellow, bold, verbose } from "./ui.js";
+import { publicExit, publicIp, ipv4Of } from "./netinfo.js";
+import { dim, green, red, yellow, bold, verbose, hubOut } from "./ui.js";
 import { DarwinRouting, macOtherVpn } from "./global-darwin.js";
 import { WindowsRouting, isWindowsAdmin, uacPriv } from "./global-win32.js";
 import { logStream } from "./log.js";
@@ -964,6 +964,7 @@ export interface GlobalOptions {
   port: number;
   force: boolean;
   login?: (address: string | undefined) => ProxyLogin | null; // what a proxy client must sign in with
+  hub?: boolean; // through "Fox Knocks Hub": where it comes out is said once it's up (it has no country of its own)
 }
 
 /** --verbose: what a helper's children write shown here too, as root's are (through sudo it only goes to the log). */
@@ -1060,6 +1061,9 @@ export async function runGlobal(conn: Connection, opts: GlobalOptions): Promise<
         throw new Error(`couldn't reach the internet through the tunnel, so the network's back as it was: ${why?.message ?? tun}`);
       }
       console.log(green(`  exit IP is now ${bold(ip)}`));
+      // Fox Knocks Hub: where it comes out, from Cloudflare's trace (else its hub proxy's own country, hub.json's)
+      const out = opts.hub && ((await publicExit(undefined, 1))?.country ?? conn.server?.hub?.country);
+      if (out) console.log(green(`  ${hubOut(out)}`));
     }
     console.log(dim(`  DNS ${dns} · IPv6 ${IS_WIN ? "blocked" : "blackholed"} · Ctrl+C restores.\n`));
     await new Promise(() => {}); // run until signalled

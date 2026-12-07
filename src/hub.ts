@@ -32,6 +32,8 @@ export interface HubProxy {
   password: string;
   /** Where it is, as its entry says ("France, Paris"; else its region, "fr-prs"), for the log. */
   place?: string;
+  /** Its country (ISO 3166's two letters), as its entry's region starts ("fr-prs", "nl"): where it comes out, where Cloudflare's trace doesn't say. */
+  country?: string;
 }
 
 /** hub.json's data, as Foxhole takes it. */
@@ -53,6 +55,13 @@ const HOST = /^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A
 const USER = /^[\x21-\x39\x3b-\x7e]{0,256}$/; // printable, no space and no colon: Basic's user:password has the first colon between
 const PASSWORD = /^[\x21-\x7e]{0,256}$/;
 const PLACE = /^[^\x00-\x1f\x7f]{1,80}$/;
+const REGION = /^([a-z]{2})(?:[-_ ]|$)/i; // a region's country, at its start: "nl", "fr-prs"
+
+/** The country a provider's region is in ("fr-prs": FR), as ISO 3166 writes it (the UK's is GB); else undefined. Pure. */
+export function countryOfRegion(region: unknown): string | undefined {
+  const code = typeof region === "string" ? REGION.exec(region.trim())?.[1].toUpperCase() : undefined;
+  return code === "UK" ? "GB" : code;
+}
 
 /**
  * An entry's proxies, one for each of its addresses. The entry is as its provider lists it ({ username, password,
@@ -67,6 +76,7 @@ export function proxiesOf(entry: unknown): HubProxy[] {
   const username = e.username ?? "", password = e.password ?? "";
   if (typeof username !== "string" || typeof password !== "string" || !USER.test(username) || !PASSWORD.test(password)) return [];
   const where = [e.regionDescription, e.regionName, e.region].find((p): p is string => typeof p === "string" && PLACE.test(p.trim()));
+  const country = countryOfRegion(e.region);
   const addresses = Array.isArray(e.addresses) ? e.addresses : [];
   return [...new Set(addresses.filter((a): a is string => typeof a === "string" && (HOST.test(a) || isIP(a) !== 0)))].map((host) => ({
     host,
@@ -74,6 +84,7 @@ export function proxiesOf(entry: unknown): HubProxy[] {
     username,
     password,
     ...(where && { place: where.trim() }),
+    ...(country && { country }),
   }));
 }
 

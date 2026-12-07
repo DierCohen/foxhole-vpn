@@ -9,11 +9,34 @@ import "./renderer/fa.js"; // foxholeWords, foxholeCountry: for Settings → Lan
 import "./renderer/ru.js";
 
 const FASTEST = "FASTEST"; // "Fastest here" (servercheck.ts FASTEST_CODE): whichever answers here quickest, picked as it connects
+const HUB = "HUB"; // "Fox Knocks Hub" (serverlist.ts HUB_CODE): no country of its own
 
 /** A country as the menu names it, in the menu's language: its flag is the item's picture (flagIcon). "Fastest here", as a place. */
 const named = (s, code) =>
   code === FASTEST ? foxholeWords(s.settings?.lang)`the quickest location here`
   : foxholeCountry(s.settings?.lang, code) || (s.countries.find((c) => c.code === code)?.name ?? code);
+
+/** A country's name in a language, for one Foxhole has no name of its own for (where "Fox Knocks Hub" came out): ICU's, else none. */
+function regionName(lang, code) {
+  try {
+    const name = new Intl.DisplayNames([lang ?? "en"], { type: "region" }).of(code);
+    return name !== code ? name : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * "Fox Knocks Hub" as named, and where it came out (its row's `exit`: controller.js #hubExitView): "for now!" while
+ * it's connected, else last time's (`now`: only the first, as while connected); another location as named.
+ */
+function withExit(s, t, code, now = false) {
+  const exit = code === HUB ? s.countries.find((c) => c.code === HUB)?.exit : null;
+  if (!exit || (now && !exit.now)) return named(s, code);
+  const lang = s.settings?.lang;
+  const place = foxholeCountry(lang, exit.code) || regionName(lang, exit.code) || exit.name;
+  return exit.now ? t`${named(s, code)}: ${place}, for now!` : t`${named(s, code)} · last time ${place}`;
+}
 
 /**
  * What the last message offers (controller.js #message's act), as an item under Connect: where it works, the relay,
@@ -56,8 +79,8 @@ export function trayView(s, act) {
         : s.lost
           ? waitingFor(s.global ?? s.active)
           : s.globalOn
-            ? t`Whole system · ${named(s, s.global)}`
-            : s.active ? t`Connected · ${named(s, s.active)}` : t`Not connected`;
+            ? t`Whole system · ${withExit(s, t, s.global, true)}`
+            : s.active ? t`Connected · ${withExit(s, t, s.active, true)}` : t`Not connected`;
   // signed out (s.guest): Relay & Bridge goes, and a connect to Firefox VPN brings the window's sign-in up
   const ready = (s.auth.stage === "ready" || !!s.guest) && !s.busy && !s.restoring;
   const here = s.active ?? s.offline?.code ?? s.selected; // where Connect goes, and the location ticked
@@ -93,9 +116,9 @@ export function trayView(s, act) {
           .filter((c) => c.available || c.locked)
           .flatMap((c) => [
             // blocked here (servercheck.ts): said, as the window's list does; still there to pick, as a network can change its mind.
-            // "Fastest here": where it goes now
+            // "Fastest here": where it goes now; "Fox Knocks Hub": where it came out
             {
-              label: c.code === FASTEST ? (c.to ? t`Fastest here · ${named(s, c.to)}` : t`Fastest here`) : c.here?.s === "blocked" ? t`${named(s, c.code)} · blocked here` : named(s, c.code),
+              label: c.code === FASTEST ? (c.to ? t`Fastest here · ${named(s, c.to)}` : t`Fastest here`) : c.here?.s === "blocked" ? t`${named(s, c.code)} · blocked here` : withExit(s, t, c.code),
               type: "radio",
               checked: c.code === ticked,
               click: () => act.connect(c.code),

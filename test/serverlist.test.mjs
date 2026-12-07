@@ -89,10 +89,10 @@ for (const as of ["HUB", "US", "FASTEST", "RELAY", ""]) assert.equal(codeNow(as)
 {
   const proxy = (host, more = {}) => ({ host, port: 49120, username: "u", password: "p", ...more });
   const base = withDoors(LIST, { HUB: ["23.235.42.42-43"] }, server("p.m1.fastly-masque.net"), asIs);
-  const hubbed = withHub(base, [proxy("a.example", { place: "Netherlands, Haarlem" }), proxy("b.example", { port: 443, username: "", password: "" })]);
+  const hubbed = withHub(base, [proxy("a.example", { place: "Netherlands, Haarlem", country: "NL" }), proxy("b.example", { port: 443, username: "", password: "" })]);
   const hub = hubbed.find((c) => c.code === "HUB");
   assert.deepEqual(hub.servers.slice(-2), [
-    { hostname: "a.example", port: 49120, quarantined: false, hub: { username: "u", password: "p", place: "Netherlands, Haarlem" } },
+    { hostname: "a.example", port: 49120, quarantined: false, hub: { username: "u", password: "p", place: "Netherlands, Haarlem", country: "NL" } },
     { hostname: "b.example", port: 443, quarantined: false, hub: { username: "", password: "" } },
   ], "after its own and its doors, each with its login");
   assert.equal(hub.servers.length, 5);

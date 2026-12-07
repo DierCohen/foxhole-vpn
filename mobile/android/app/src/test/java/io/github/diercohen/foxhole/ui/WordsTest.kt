@@ -49,6 +49,19 @@ class WordsTest {
     assertEquals("UPDATE FAILED: DEUTSCHLAND", l.listError)
   }
 
+  /** Where "Fox Knocks Hub" came out (Model.kt Exit, from its row's exit), and its line (Locations.kt hubLine): now, and the last time's. */
+  @Test fun hubExit() {
+    val s = State.parse(JSONObject("""{"countries":[{"code":"HUB","name":"Fox Knocks Hub","exit":{"code":"NL","name":"Netherlands","now":true}},{"code":"DE","name":"Germany"}],"settings":{}}"""))
+    assertEquals(Exit("NL", "Netherlands", true), s.countries[0].exit)
+    assertEquals(null, s.countries[1].exit)
+    val nl = "${FLAG_MARK}NL${FLAG_MARK}Netherlands" // its flag, drawn in by FlagText
+    assertEquals("$nl · for now!", hubLine(s.countries[0].exit, Words.EN))
+    assertEquals("No fixed country · last time $nl", hubLine(Exit("NL", "Netherlands", false), Words.EN))
+    assertEquals("No fixed country", hubLine(null, Words.EN))
+    // a country with no flag here, which the core couldn't name (Android's Node has no ICU): Java's name, no flag
+    assertEquals("Iceland · for now!", hubLine(Exit("IS", "IS", true), Words.EN))
+  }
+
   /** Persian's own words, as prepare.mjs writes them: the core's messages found, by their pattern too. */
   @Test fun persian() {
     val file = File("src/main/assets/words/fa.json")
@@ -57,5 +70,9 @@ class WordsTest {
     for (english in listOf("Couldn't update: the server didn't answer", "Unlimited", "Whole system"))
       assertNotEquals(english, fa.tr(english))
     assertEquals(fa.t("{} left", "4 GB"), fa.tr("4 GB left"))
+    // Fox Knocks Hub's line, "for now!" with its exclamation mark in Persian too
+    val nl = "${FLAG_MARK}NL${FLAG_MARK}${fa.country("NL", "Netherlands")}"
+    assertEquals("$nl · فعلا!", hubLine(Exit("NL", "Netherlands", true), fa))
+    assertEquals("کشور ثابتی ندارد · آخرین بار $nl", hubLine(Exit("NL", "Netherlands", false), fa))
   }
 }

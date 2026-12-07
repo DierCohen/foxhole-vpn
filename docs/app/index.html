@@ -116,7 +116,7 @@
     <span class="ver" id="ver"></span>
   </div>
   <div class="grow"></div>
-  <button class="pill update" id="update" hidden><svg class="i"><use href="#i-up"/></svg><span></span></button>
+  <button class="pill update" id="update" hidden><i class="wave" aria-hidden="true"></i><svg class="i"><use href="#i-up"/></svg><span></span></button>
   <button class="chip data" id="data-chip" aria-label="Data: what's left, and the sites that spend it">
     <!-- the ring, and what's left in it, shown where the ring stands alone (style.css .tighter): a percent, or ∞ -->
     <span class="data-dial"><svg class="gauge" viewBox="0 0 36 36" aria-hidden="true">
@@ -152,7 +152,7 @@
 
 <main class="stage">
   <section class="hero glass spot rise" style="--d:1">
-    <div class="toast" id="toast" role="status"><i class="dot"></i><span id="toast-text"></span><button class="toast-go" type="button" id="toast-go" hidden></button></div>
+    <div class="toast" id="toast" role="status"><i class="dot"></i><span id="toast-text"></span><div class="toast-acts" id="toast-acts" hidden><small class="sos" id="toast-sos" title="For when Firefox VPN can't be used: on its own, Relay &amp; Bridge is slower, your Worker or script sees more of what you browse, and heavy use puts your Cloudflare or Google account at risk." hidden>Emergency use only</small><button class="toast-go" type="button" id="toast-go"></button></div></div>
 
     <div class="orb-wrap" id="orb-wrap">
       <div class="halo"></div>
@@ -193,7 +193,7 @@
   </section>
 
   <aside class="locations glass spot rise" id="sheet-locations" style="--d:2">
-    <div class="loc-head"><h2>Locations<span class="tier new" data-badge="locations" hidden></span></h2><span class="loc-here"><span id="loc-count"></span><button class="icon-btn" type="button" id="loc-check" title="Check which locations work on this network" aria-label="Check which locations work on this network" hidden><svg class="i"><use href="#i-refresh"/></svg></button></span><button class="icon-btn close" data-close title="Close"><svg class="i"><use href="#i-close"/></svg></button></div>
+    <div class="loc-head"><h2>Locations<span class="tier new" data-badge="locations" hidden></span></h2><span class="loc-here"><span id="loc-count"></span><button class="icon-btn" type="button" id="loc-check" title="Check which locations work on this network" aria-label="Check which locations work on this network" hidden><i class="wave" aria-hidden="true"></i><svg class="i"><use href="#i-refresh"/></svg></button></span><button class="icon-btn close" data-close title="Close"><svg class="i"><use href="#i-close"/></svg></button></div>
     <label class="search"><svg class="i"><use href="#i-search"/></svg><input id="search" dir="auto" placeholder="Search countries" spellcheck="false" autocomplete="off"></label>
     <!-- how they're listed (controller.js setSort): Firefox's way, by name, or the quickest here first -->
     <div class="seg small three" id="loc-sort" role="radiogroup" aria-label="Sort locations" data-v="2"><span class="thumb"></span><button type="button" role="radio" data-sort="free" title="Free locations first, then paid, each by name">Free first</button><button type="button" role="radio" data-sort="name" title="All locations by name">A–Z</button><button type="button" role="radio" data-sort="speed" title="Those that work on this network first, the quickest first">Fastest</button></div>
@@ -537,6 +537,7 @@
       <button class="btn" type="button" id="blocked-later">Not now</button>
       <button class="btn primary" type="button" id="blocked-setup"><svg class="i"><use href="#i-spark"/></svg><span>Set up a relay</span></button>
     </div>
+    <button class="link fine" type="button" data-logs>See logs</button>
   </div>
 </div>
 
@@ -654,10 +655,13 @@
       <button class="btn primary" type="button" id="relaytest-ok">Done</button>
       <button class="btn" type="button" id="relaytest-update"><svg class="i"><use href="#i-spark"/></svg>Update the script</button>
     </div>
+    <button class="link fine" type="button" id="relaytest-logs" data-logs hidden>See logs</button>
   </div>
 </div>
 
-<!-- Connect with no internet (controller.js #wait): said so, and it connects by itself once the internet's back (app.js renderOffline) -->
+<!-- Connect with no internet (controller.js #wait): said so, and it connects by itself once the internet's back (app.js renderOffline).
+     Its See logs (and the other dialogs'): the Logs over it, what the look at the network found (proxy.ts reach), the wait
+     going on (app.js showSheet) -->
 <div class="modal backdrop" id="offline-modal" role="alertdialog" aria-modal="true" aria-labelledby="offline-title" aria-describedby="offline-why">
   <div class="box glass">
     <div class="lock-orb"><svg class="i"><use href="#i-wifi-off"/></svg></div>
@@ -668,7 +672,7 @@
       <button class="btn" type="button" id="offline-cancel">Cancel</button>
       <button class="btn primary" type="button" id="offline-retry"><svg class="i"><use href="#i-refresh"/></svg><span>Try again</span></button>
     </div>
-    <span class="link fine" id="offline-anyway">Connect anyway</span>
+    <div class="links"><span class="link fine" id="offline-anyway">Connect anyway</span><button class="link fine" type="button" data-logs>See logs</button></div>
   </div>
 </div>
 
@@ -813,7 +817,7 @@
       <button class="btn" type="button" id="manual-show">Show in folder</button>
       <button class="btn primary" type="button" id="manual-install">Quit & install</button>
     </div>
-    <span class="link fine" id="manual-later">Later</span>
+    <div class="links"><span class="link fine" id="manual-later">Later</span><button class="link fine" type="button" data-logs>See logs</button></div>
   </div>
 </div>
 

@@ -56,8 +56,15 @@ data class Usage(
 /**
  * A location; `here`: whether its servers answer on this network (src/servercheck.ts Here), null for the relay and
  * while not known. "Fastest here" (FASTEST): `to`, where it goes now (its pick, or the one it's connected to), `here` its.
+ * "Fox Knocks Hub" (HUB): `exit`, where it came out.
  */
-@Immutable data class Country(val code: String, val name: String, val en: String, val locked: Boolean, val available: Boolean, val here: Here? = null, val to: String? = null)
+@Immutable data class Country(val code: String, val name: String, val en: String, val locked: Boolean, val available: Boolean, val here: Here? = null, val to: String? = null, val exit: Exit? = null)
+
+/**
+ * Where "Fox Knocks Hub", which has no country of its own, came out (controller.js #hubExitView): its country's `code`,
+ * its English name (`en`), and whether that's through it now (else the last time).
+ */
+@Immutable data class Exit(val code: String, val en: String, val now: Boolean)
 
 /** Whether a location's servers answer here: "ok" (`ms`: its quickest's, 0 when a connect heard it, not a look), "blocked", "checking". */
 @Immutable data class Here(val s: String, val ms: Int = 0, val bridge: Boolean = false, val hub: Boolean = false) { // bridge: it answers only through the user's bridge (src/bridge.ts); hub: only a hub proxy (src/hub.ts)
@@ -414,6 +421,7 @@ data class State(
           Country(
             c.optString("code"), c.optString("name"), c.optString("name"), c.optBoolean("locked"), c.optBoolean("available"),
             c.obj("here")?.let { h -> Here(h.optString("s"), h.optInt("ms"), h.optBoolean("bridge"), h.optBoolean("hub")) }, c.str("to"),
+            c.obj("exit")?.let { e -> Exit(e.optString("code"), e.optString("name"), e.optBoolean("now")) },
           )
         },
         servers = o.obj("servers")?.let {

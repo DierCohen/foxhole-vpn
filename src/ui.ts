@@ -61,6 +61,12 @@ export function countryName(code: string, fallback: string): string {
   }
 }
 
+/**
+ * Where "Fox Knocks Hub", which has no country of its own, comes out (`code`: Cloudflare's trace's, netinfo.ts
+ * publicExit), as the command line says it once it's up: "Fox Knocks Hub comes out in 🇳🇱 Netherlands, for now!".
+ */
+export const hubOut = (code: string): string => `Fox Knocks Hub comes out in ${flag(code)} ${countryName(code, code)}, for now!`;
+
 /** Formats a byte count as GB the way Firefox shows the VPN quota: 1 GB = 1024³ bytes, "50 GB", "47.4 GB". */
 export function gb(bytes: bigint): string {
   const n = Number(bytes) / 1024 ** 3;

@@ -257,7 +257,29 @@ body.mac .titlebar { padding-left: 96px; }
 .pill.update.busy { cursor: default; animation: none;
   background: linear-gradient(var(--end), rgba(255, 255, 255, 0.3) var(--p), transparent var(--p)), linear-gradient(135deg, var(--fox), var(--fox-2)); }
 .pill.update.busy::before, .pill.update.busy::after { animation: none; }
-.pill.update span { font-variant-numeric: tabular-nums; }
+.pill.update span { position: relative; font-variant-numeric: tabular-nums; } /* over the wave */
+/* Pressed: the arrow turns over, and stays so till it's done; it drops on and on as the download goes (after its turn) */
+.pill.update > .i, .popover-go .ico .i { position: relative; transition: rotate 0.45s var(--out); }
+:is(.pill.update, .popover-go).turned .i { rotate: 180deg; }
+:is(.pill.update, .popover-go).down .i { animation: drop 1.4s cubic-bezier(0.45, 0, 0.55, 1) 0.4s infinite; }
+@keyframes drop { /* held a moment, out at the bottom, in from the top, held */
+  0%, 18% { translate: 0 0; opacity: 1; }
+  52% { translate: 0 8px; opacity: 0; }
+  53% { translate: 0 -8px; opacity: 0; }
+  86%, 100% { translate: 0 0; opacity: 1; }
+}
+/* Till the download's begun (its ways tried, Firefox VPN turning on for it), and while it installs: a wave runs
+   through the button, two crests at their own pace; where the download stopped for the next way, over the fill. The
+   Locations' refresh button (#loc-check) has it too while its look runs. */
+:is(.pill.update, #loc-check) .wave { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; pointer-events: none; opacity: 0; transition: opacity 0.5s ease; }
+:is(.pill.update.wait, #loc-check.checking) .wave { opacity: 1; }
+:is(.pill.update, #loc-check) .wave::before, :is(.pill.update, #loc-check) .wave::after { content: ""; position: absolute; top: 34%; bottom: -30%; left: 0; width: calc(100% + 48px);
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 12'%3E%3Cpath d='M0 6Q12-2 24 6T48 6V12H0Z' fill='%23fff'/%3E%3C/svg%3E") repeat-x 0 0 / 48px 12px,
+    linear-gradient(#fff, #fff) no-repeat 0 11.5px / 100% 100%;
+  opacity: 0.13; animation: wave 2.4s linear infinite, swell 2.8s ease-in-out infinite alternate; }
+:is(.pill.update, #loc-check) .wave::after { top: 52%; opacity: 0.2; animation-duration: 1.5s, 2.2s; animation-direction: reverse, alternate-reverse; }
+@keyframes wave { from { transform: translateX(0); } to { transform: translateX(-48px); } }
+@keyframes swell { from { translate: 0 -2px; } to { translate: 0 3px; } }
 @keyframes glowPulse { 50% { box-shadow: 0 8px 34px -4px var(--fox-2), inset 0 1px 0 rgba(255, 255, 255, 0.3); } }
 
 /* ── Layout ───────────────────────────────────────────────────────────────────────────────── */
@@ -466,7 +488,7 @@ body:not([data-phase="busy"]) .ring { display: none; }
 
 /* ── Toast ────────────────────────────────────────────────────────────────────────────────── */
 
-/* its button (.toast-go) beside the text when all of it fits on a line next to it, else under it at the end (Home.kt Toast) */
+/* its button (.toast-go, with its tag when it offers Relay: .toast-acts) beside the text when all of it fits on a line next to it, else under it at the end (Home.kt Toast) */
 .toast { --tone: var(--sky); position: absolute; top: 18px; left: 50%; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; row-gap: 8px;
   width: max-content; max-width: calc(100% - 48px); padding: 9px 16px 9px 13px; border-radius: 16px; font-size: 13px; font-weight: 550;
   background: rgba(16, 12, 26, 0.75); -webkit-backdrop-filter: blur(20px) saturate(140%); backdrop-filter: blur(20px) saturate(140%);
@@ -530,9 +552,9 @@ body:not([data-phase="busy"]) .ring { display: none; }
 #loc-count.none { color: #ff8a99; } /* no location answers on this network */
 /* the count, and the look's button beside it (servercheck.ts): which locations answer here, its icon turning while it looks */
 .loc-here { display: inline-flex; align-items: center; gap: 6px; }
-/* styled as the close button beside it (.icon-btn): only its spin while looking is its own */
-#loc-check .i { transform-origin: 50% 50%; }
-#loc-check:disabled { cursor: default; transform: none; background: rgba(255, 255, 255, 0.045); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink-2); }
+/* styled as the close button beside it (.icon-btn): only its spin and the Update button's wave while looking are its own */
+#loc-check { position: relative; }
+#loc-check .i { position: relative; transform-origin: 50% 50%; } /* over the wave */
 #loc-check.checking .i { animation: spin 1s linear infinite; }
 #loc-check[hidden] { display: none; }
 #c-loc, .loc-head .close { display: none; } /* a narrow window's: the Locations as a sheet (@media max-width 760px) */
@@ -593,6 +615,8 @@ input:focus { background: rgba(0, 0, 0, 0.34); box-shadow: inset 0 0 0 1px color
    purple (its square, cut round here, nearly touches its edge); as it is: not zoomed in as a flag is, nor on hover, nor
    its colors pushed */
 .flag.hub { padding: 12%; background: #321a69; }
+/* in a wide box (the sign-in screen's card), where 12% of its width would leave the logo no room: a row's own 4px */
+.signin-ways .flag.hub { padding: 4px; }
 .flag.hub img, .row:hover .flag.hub img { border-radius: 50%; transform: none; filter: none; }
 /* and no glass bead's shine over it, nor the shine sweeping across it while it's connected (.flag:has(img)'s ::after, ::before) */
 .flag.hub::after, .flag.hub::before { content: none; }
@@ -621,6 +645,8 @@ input:focus { background: rgba(0, 0, 0, 0.34); box-shadow: inset 0 0 0 1px color
 /* "Fastest here"'s pick, after its flag; then how quickly it answers, and when that was heard */
 .row .to { letter-spacing: 0.02em; }
 .row .to .flag-i { width: 1.1em; height: 1.1em; margin-inline-end: 0.35em; vertical-align: -0.2em; }
+/* "Fox Knocks Hub"'s line, once where it comes out is known (app.js hubLine): words, not a code, on one line */
+.row .cd.exit { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: 0.02em; }
 /* none of Firefox VPN's locations answers here: the relay, which goes through Google (app.js renderList) */
 .loc-note { display: flex; align-items: center; gap: 12px; margin: 2px 4px 8px; padding: 11px 12px 11px 14px; border-radius: 16px; font-size: 12px; color: var(--ink-3);
   background: linear-gradient(135deg, rgba(255, 90, 120, 0.1), rgba(155, 77, 255, 0.1)); box-shadow: inset 0 0 0 1px rgba(255, 138, 153, 0.22); }
@@ -735,6 +761,10 @@ input:focus { background: rgba(0, 0, 0, 0.34); box-shadow: inset 0 0 0 1px color
 .scrim { position: fixed; inset: 0; z-index: 40; opacity: 0; pointer-events: none; transition: opacity 0.5s var(--out);
   background: radial-gradient(circle at 70% 50%, rgba(7, 6, 12, 0.35), rgba(7, 6, 12, 0.6)); -webkit-backdrop-filter: blur(7px) saturate(115%); backdrop-filter: blur(7px) saturate(115%); }
 .scrim.on { opacity: 1; pointer-events: auto; }
+/* the Logs opened from a dialog (its See logs: app.js showSheet): over it, and over the sign-in screens, with its scrim
+   (a click beside them closes them, back to the dialog); under the password's (90). Till they've slid out */
+body[data-logs-over] .scrim { z-index: 85; }
+body[data-logs-over] #sheet-logs { z-index: 86; }
 .sheet { position: fixed; z-index: 50; top: 14px; right: 14px; bottom: 14px; width: min(520px, calc(100% - 28px));
   display: flex; flex-direction: column; overflow: hidden;
   background: linear-gradient(160deg, rgba(34, 27, 50, 0.86), rgba(16, 13, 26, 0.9)); -webkit-backdrop-filter: blur(40px) saturate(160%); backdrop-filter: blur(40px) saturate(160%);
@@ -774,6 +804,9 @@ input:focus { background: rgba(0, 0, 0, 0.34); box-shadow: inset 0 0 0 1px color
 :is(span, button:not(.card)).link:active { background: rgba(255, 255, 255, 0.16); }
 /* a dialog's way out under its buttons (Cancel, Close, Connect anyway): the same pill, bigger */
 :is(span, button).link.fine { align-self: center; padding: 6px 14px; }
+/* two of them side by side (Connect anyway and See logs), on two lines where they don't fit */
+.links { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 16px; }
+.links .link.fine { margin-top: 0; }
 /* the sign-in screens' other languages (app.js langLink): each one set apart, so they go in the page's order, right to
    left in Persian, as the phone's (Markup.kt FSI), not as one left-to-right run */
 .lang-link .link { unicode-bidi: isolate; }
@@ -1049,6 +1082,24 @@ code { padding: 1px 6px; border-radius: 6px; background: rgba(255, 255, 255, 0.0
 .wz-acct[data-tone="error"], .wz-acct[data-tone="error"] .i { color: var(--rose); }
 .wz-acct mark { padding: 1px 6px; border-radius: 6px; font: 12px var(--mono); color: #ffe2c4; background: rgba(243, 128, 32, 0.22); }
 .wizard input.bad, .wizard input.bad:focus { background: rgba(255, 90, 118, 0.08); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--rose) 70%, transparent), 0 0 0 4px rgba(255, 90, 118, 0.12); }
+/* The first step's note, both setups' (app.js limitsBox): not every site opens through Relay & Bridge, in the emergency
+   tag's amber (.sos); its box is ticked before Next goes on, which looks held back till then (a click says why, and shakes it) */
+.wz-limits { display: flex; flex-direction: column; gap: 6px; padding: 13px 15px 14px; border-radius: 14px;
+  background: rgba(255, 194, 71, 0.07); box-shadow: inset 0 0 0 1px rgba(255, 194, 71, 0.3); }
+.wz-limits > b { display: flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 740; color: #ffd27a; }
+.wz-limits > b .i { width: 17px; height: 17px; }
+.wz-limits p { font-size: 12.5px; line-height: 1.55; color: var(--ink-2); }
+.wz-ack { position: relative; display: flex; align-items: center; gap: 10px; width: fit-content; margin-top: 4px; font-size: 13px; font-weight: 650; color: var(--ink); cursor: pointer; }
+.wizard .wz-ack input { position: absolute; inset-inline-start: 0; width: 20px; height: 20px; margin: 0; opacity: 0; cursor: pointer; } /* the real one, under its look */
+.ack-box { flex: none; width: 20px; height: 20px; border-radius: 6px; display: grid; place-items: center;
+  background: rgba(255, 255, 255, 0.05); box-shadow: inset 0 0 0 1.5px rgba(255, 194, 71, 0.6); transition: background 0.2s, box-shadow 0.25s; }
+.ack-box .i { width: 14px; height: 14px; stroke-width: 3; color: #1d1200; opacity: 0; transform: scale(0.5); transition: opacity 0.15s, transform 0.35s var(--spring); }
+.wz-ack:hover .ack-box { background: rgba(255, 194, 71, 0.12); }
+.wz-ack input:checked + .ack-box { background: var(--amber); box-shadow: 0 0 18px -4px var(--amber); }
+.wz-ack input:checked + .ack-box .i { opacity: 1; transform: none; }
+.wz-ack input:focus-visible + .ack-box { outline: 2px solid var(--amber); outline-offset: 2px; }
+.wizard .btn[aria-disabled="true"] { opacity: 0.55; cursor: default; }
+.wizard .btn.primary[aria-disabled="true"]::after { display: none; } /* no glint */
 .wizard .note { padding: 0 22px; min-height: 0; }
 .wizard .actions { justify-content: space-between; padding: 14px 22px 20px; margin: 0; }
 .wizard .actions .btn { flex: none; min-width: 120px; }
@@ -1305,7 +1356,7 @@ body[data-relay] #g-ring stop:last-child { stop-color: #ff6bd6; }
 #offline-modal .lock-orb { background: linear-gradient(135deg, #ffe08a, var(--amber) 48%, #ff9f1a); box-shadow: 0 18px 44px -12px var(--amber), inset 0 1px 0 rgba(255, 255, 255, 0.5); }
 #offline-modal .waiting { align-self: center; justify-content: center; margin: 0; text-align: start; }
 #offline-modal .waiting .spin { flex: none; border-top-color: var(--amber); }
-#offline-anyway { margin-top: 0; }
+#offline-modal .links { margin-top: 0; }
 /* A relay's test (app.js renderRelayTest): its steps, each ✓, ! or ✕ once done, a spinner while under way */
 .relay-steps { list-style: none; display: flex; flex-direction: column; gap: 8px; padding: 0; margin: 2px 0; text-align: start; }
 .relay-steps li { display: flex; align-items: flex-start; gap: 10px; font-size: 13.5px; line-height: 1.4; color: var(--ink-2); }
@@ -1379,6 +1430,53 @@ kbd { font-family: var(--mono); font-size: 12px; padding: 1px 6px; border-radius
 .waiting { display: inline-flex; align-items: center; gap: 12px; margin-top: 4px; font-size: 13px; color: var(--ink-3); }
 .waiting .spin { border-color: rgba(255, 255, 255, 0.14); border-top-color: var(--fox); }
 .buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 6px; }
+
+/* ── Without an account (controller.js #guest): Relay & Bridge alone, the sign-in screen closed till it's needed ──── */
+
+/* the sign-in screen's close: Foxhole's window behind it (app.js renderOnboard) */
+.onboard-close { position: absolute; top: 16px; inset-inline-end: 16px; z-index: 1; }
+/* the sign-in screen's foot (Fox Knocks Hub without an account, through the bridge), in Relay's purple into Cloudflare's
+   orange as the bridge's Locations row */
+.signin-ways {
+  background: linear-gradient(135deg, rgba(155, 77, 255, 0.16), rgba(155, 77, 255, 0.06) 45%, rgba(243, 128, 32, 0.16));
+  box-shadow: inset 0 0 0 1px rgba(224, 168, 255, 0.2); }
+.signin-ways .btn.primary { background: linear-gradient(135deg, #9b4dff, #f38020); }
+.signin-ways .btn.primary:hover { box-shadow: 0 14px 38px -10px #b76bff, inset 0 1px 0 rgba(255, 255, 255, 0.35); }
+.signin-ways { width: 100%; display: flex; align-items: center; gap: 14px; margin-top: 8px; padding: 14px 16px; border-radius: 18px; text-align: start; }
+.signin-ways .words { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.signin-ways b { font-size: 14.5px; font-weight: 700; }
+.signin-ways .words span { font-size: 12.5px; color: var(--ink-3); line-height: 1.45; }
+@media (max-width: 520px) { .signin-ways { flex-wrap: wrap; } .signin-ways .btn { width: 100%; } }
+/* the Locations, signed out: Fox Knocks Hub, then an invite to sign in for Firefox VPN's, a few of their flags on it;
+   nothing to search or sort, and the paid locations' tip isn't for now */
+.locations.guest :is(.search, #loc-sort, .tip) { display: none; }
+.loc-invite { display: flex; flex-direction: column; align-items: center; gap: 6px; margin: 8px 4px 10px; padding: 20px 18px 18px; border-radius: 18px; text-align: center;
+  background: rgba(255, 255, 255, 0.03); box-shadow: inset 0 0 0 1px var(--line); animation: rise 0.8s var(--out) both; }
+.loc-invite b { font-size: 15px; font-weight: 720; }
+.loc-invite p { max-width: 300px; font-size: 12.5px; line-height: 1.5; color: var(--ink-3); }
+.loc-invite p b { font-size: inherit; font-weight: 650; color: var(--ink-2); }
+.loc-invite .btn { margin-top: 8px; }
+/* Relay & Bridge offered alone, without Firefox VPN (app.js sosTag): for emergencies, in amber, after its name; the blocked
+   note's over its button, the toast's before its button */
+.sos { display: inline-block; vertical-align: middle; margin-inline-start: 8px; padding: 3px 7px; border-radius: 999px; font-size: 9.5px; font-weight: 800;
+  line-height: 1.3; letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; cursor: help;
+  color: #ffd27a; background: rgba(255, 194, 71, 0.12); box-shadow: inset 0 0 0 1px rgba(255, 194, 71, 0.34); }
+[dir="rtl"] .sos { font-size: 11px; }
+.sos[hidden] { display: none; }
+.loc-note .sos-go { flex: none; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.loc-note .sos { margin-inline-start: 0; }
+.toast-acts { flex: none; display: flex; align-items: center; gap: 8px; margin-inline-start: auto; }
+.toast-acts[hidden] { display: none; }
+.toast-acts .sos { margin-inline-start: 0; }
+.flag-stack { display: flex; align-items: center; margin-bottom: 8px; }
+.flag-stack > * { width: 34px; height: 34px; flex: none; border-radius: 50%; object-fit: cover; box-shadow: 0 0 0 2.5px #1a1424, 0 6px 14px -6px rgba(0, 0, 0, 0.9); }
+.flag-stack > * + * { margin-inline-start: -10px; }
+.flag-stack span { display: grid; place-items: center; font-size: 11px; font-weight: 800; color: var(--ink-2); background: linear-gradient(135deg, #2e2545, #171222); }
+/* Over the sign-in screen (.overlay, at 70; app.js render sets body[data-signin]): Bridge & Relay's Manage, opened from
+   it, and the dialogs Manage opens (the wizard's at 80 already). The password, whatever asks for it, over all of them */
+body[data-signin] #ways-modal { z-index: 75; }
+body[data-signin] :is(#relaytest-modal, #trust-modal) { z-index: 80; }
+#pw-modal { z-index: 90; }
 
 /* A short window (a 1366×768 laptop, the taskbar taken off): a smaller orb, so the cards still fit; a narrow one (below)
    has a row of cards more */
@@ -1545,6 +1643,12 @@ kbd { font-family: var(--mono); font-size: 12px; padding: 1px 6px; border-radius
 :root[data-motion="still"] .overlay.on.wait { transition-delay: 1.2s !important; } /* still only once it's taken a while */
 @keyframes still-in { from { opacity: 0; } }
 :root[data-motion="still"] :is(.rise, .swap, .check, .rule.fresh, .logs .ln, .wz-body, .smart .lead > *, .pill.update:not(.busy)) { animation: still-in 0.2s ease-out both !important; }
+/* the Update button's arrow turns over and stays; its wave (and the Locations' refresh button's) doesn't run, but
+   glows, still saying it's under way */
+:root[data-motion="still"] :is(.pill.update, .popover-go).down .i { animation: none; }
+:root[data-motion="still"] :is(.pill.update, #loc-check) .wave::before, :root[data-motion="still"] :is(.pill.update, #loc-check) .wave::after { animation: none; }
+:root[data-motion="still"] :is(.pill.update.wait, #loc-check.checking) .wave { animation: wave-still 1.4s ease-in-out infinite alternate; }
+@keyframes wave-still { from { opacity: 0.45; } to { opacity: 1; } }
 /* turning, as ever (but not where it can't be seen: the offline dialog's and Restoring's, there all along) */
 :root[data-motion="still"] .ring { animation: spin 0.95s linear infinite !important; }
 :root[data-motion="still"] .spin, :root[data-motion="still"] :is(.row.connecting .state-dot, .relay-steps li[data-tone="busy"] .mark) { animation: spin 0.8s linear infinite !important; }
@@ -1570,8 +1674,8 @@ kbd { font-family: var(--mono); font-size: 12px; padding: 1px 6px; border-radius
 :root[data-motion="still"] :is(.modal, .overlay, .sheet):not(.on) :is(.spin, .orbit, .relay-steps li[data-tone="busy"] .mark) { animation: none !important; }
 @media (min-width: 761px) and (max-width: 999px) and (max-height: 999px), (max-width: 760px), (max-height: 600px) and (pointer: coarse) {
   /* the Locations, a sheet there */
-  .locations:not(.on) :is(.state-dot, .state-dot i, .tip .i, .skel, #loc-check .i), .locations:not(.on) :is(.flag, .state-dot)::before, .locations:not(.on) .state-dot::after { animation: none !important; }
-  :root[data-motion="still"] .locations:not(.on) :is(.row.connecting .state-dot, #loc-check.checking .i) { animation: none !important; }
+  .locations:not(.on) :is(.state-dot, .state-dot i, .tip .i, .skel, #loc-check .i), .locations:not(.on) :is(.flag, .state-dot, #loc-check .wave)::before, .locations:not(.on) :is(.state-dot, #loc-check .wave)::after { animation: none !important; }
+  :root[data-motion="still"] .locations:not(.on) :is(.row.connecting .state-dot, #loc-check.checking .i, #loc-check.checking .wave) { animation: none !important; }
 }
 @media (prefers-reduced-motion: reduce) {
   :root:not([data-motion]) *, :root:not([data-motion]) ::before, :root:not([data-motion]) ::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }

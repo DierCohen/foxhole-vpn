@@ -1082,7 +1082,7 @@ code { padding: 1px 6px; border-radius: 6px; background: rgba(255, 255, 255, 0.0
 .wz-acct[data-tone="error"], .wz-acct[data-tone="error"] .i { color: var(--rose); }
 .wz-acct mark { padding: 1px 6px; border-radius: 6px; font: 12px var(--mono); color: #ffe2c4; background: rgba(243, 128, 32, 0.22); }
 .wizard input.bad, .wizard input.bad:focus { background: rgba(255, 90, 118, 0.08); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--rose) 70%, transparent), 0 0 0 4px rgba(255, 90, 118, 0.12); }
-/* The first step's note, both setups' (app.js limitsBox): not every site opens through Relay & Bridge, in the emergency
+/* The relay's first step's note (app.js limitsBox): not every site opens through Relay & Bridge, in the emergency
    tag's amber (.sos); its box is ticked before Next goes on, which looks held back till then (a click says why, and shakes it) */
 .wz-limits { display: flex; flex-direction: column; gap: 6px; padding: 13px 15px 14px; border-radius: 14px;
   background: rgba(255, 194, 71, 0.07); box-shadow: inset 0 0 0 1px rgba(255, 194, 71, 0.3); }

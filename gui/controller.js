@@ -2407,10 +2407,10 @@ export class Controller extends EventEmitter {
   /**
    * The bridge's setup wizard's content (bridgesetup.ts): its steps, and the Worker's code as highlighted tokens with
    * its key's place marked, for the window to put the wizard's own key in (shown, and copied with it), as the relay's;
-   * its first step's LIMITS, the relay's.
+   * no LIMITS on its first step: that's the relay's alone.
    */
   bridgeSetup() {
-    return { steps: BRIDGE_STEPS, tokens: highlightJs(bridgeTemplate()), placeholder: BRIDGE_PLACEHOLDER, limits: LIMITS };
+    return { steps: BRIDGE_STEPS, tokens: highlightJs(bridgeTemplate()), placeholder: BRIDGE_PLACEHOLDER, limits: null };
   }
   /**
    * The bridge wizard's last step: the Worker's address pasted, `key` put after it (the wizard's, in the code it

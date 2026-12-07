@@ -2639,7 +2639,7 @@ function renderPosts() {
 
 // kind: "relay" or "bridge"; setup: the steps and the code's tokens (controller.js relaySetup, bridgeSetup), each kept
 // once asked; shot: a step of several clicks' line shown; id: the last step's input (the Deployment ID, the Worker's address);
-// understood: the first step's box ticked (limitsBox), for both setups while the window's open
+// understood: the relay's first step's box ticked (limitsBox), kept while the window's open
 const wz = { kind: "relay", step: 0, shot: 0, key: "", id: "", setup: null, setups: {}, bridgeKey: null, understood: false }; // bridgeKey: the bridge wizard's, kept till a bridge is kept with it
 
 /** A strong random key: 32 URL-safe characters, as relaysetup.ts newAuthKey(). */
@@ -2683,16 +2683,20 @@ function codeHtml() {
 }
 const showKey = () => document.querySelectorAll("#wz-code mark").forEach((m) => (m.textContent = wz.key));
 /**
- * The first step's note, both setups' (relaysetup.ts LIMITS): on its own, without Firefox VPN, Relay & Bridge doesn't
- * open every site. Its box is ticked before Next goes on (wizardNext); Next looks held back till then (heldBack).
+ * The relay's first step's note (relaysetup.ts LIMITS; the bridge's setup has none): on its own, without Firefox VPN,
+ * Relay & Bridge doesn't open every site. Its box is ticked before Next goes on (wizardNext); Next looks held back till
+ * then (heldBack).
  */
 function limitsBox() {
+  if (!wz.setup.limits) return "";
   const { title, text, check } = wz.setup.limits;
   return `<div class="wz-limits" id="wz-limits"><b>${icon("globe")}${esc(tr(title))}</b><p>${esc(tr(text))}</p>
       <label class="wz-ack"><input type="checkbox" id="wz-ack"${wz.understood ? " checked" : ""}><span class="ack-box">${icon("check")}</span><span>${esc(tr(check))}</span></label></div>`;
 }
+/** The first step, its note's box not ticked (the relay's: the bridge's has none). */
+const unticked = () => wz.step === 0 && !!wz.setup.limits && !wz.understood;
 /** Next, on the first step with its box not ticked: dimmed, but a click on it still says why (wizardNext). */
-const heldBack = () => $("#wz-next").setAttribute("aria-disabled", String(wz.step === 0 && !wz.understood));
+const heldBack = () => $("#wz-next").setAttribute("aria-disabled", String(unticked()));
 /** The step with the key: the key (typed, or ↻ for a new one), and the code with it in, to copy. The relay's and the bridge's. */
 const keyAndCode = () => t`<div class="label">Your secret key</div>
      <div class="input-row"><input id="wz-key" class="mono" value="${esc(wz.key)}" spellcheck="false" autocomplete="off" aria-label="Your secret key"><button class="mini big" type="button" id="wz-newkey" title="Make a new key">${icon("refresh")}</button></div>
@@ -2772,7 +2776,7 @@ const keyOk = (key) => /^[\w-]{16,}$/.test(key.trim());
 async function wizardNext() {
   const note = (text) => (($("#wz-note").textContent = text), replay($("#wz-note"), "shake"));
   const keyStep = wz.kind === "bridge" ? 2 : 1; // the step with the key and the code
-  if (wz.step === 0 && !wz.understood) return void (note(t`Tick the box above to go on.`), replay($("#wz-limits"), "shake"), $("#wz-ack").focus());
+  if (unticked()) return void (note(t`Tick the box above to go on.`), replay($("#wz-limits"), "shake"), $("#wz-ack").focus());
   if (wz.step === keyStep && !keyOk(wz.key)) return note(t`The key needs at least 16 letters, digits, - or _. Press ↻ for a new one.`);
   if (wz.shot < wz.setup.steps[wz.step].shots.length - 1) return void (wz.shot++, drawWizard());
   if (wz.step < wz.setup.steps.length - 1) return void (wz.step++, (wz.shot = 0), drawWizard());

@@ -417,7 +417,7 @@ export class Tui {
   #oldBridges = new Set<string>(); // the bridges whose Workers are older than this Foxhole's code (#askBridgeOld): to update
   #bridgeKey: string | null = null; // the key in the Worker's code last copied: the Worker's address alone is then its link
   #wizardKey: string | null = null; // the bridge wizard's key, kept till a bridge is kept with it
-  #understood = false; // the setups' first step's box (relaywizard.ts limitsLines) ticked: for both, while the TUI runs
+  #understood = false; // the relay setup's first step's box (relaywizard.ts limitsLines) ticked, while the TUI runs
   #newBridgeKey: string | null = null; // the key made for a new Worker, the same this session
   #wizardUpdate = false; // the relay's setup is to update the script found older (its relay's place), not one more
   #setSel = 0;
@@ -2625,7 +2625,7 @@ export class Tui {
 
   /** The bridge's setup, step by step (bridgewizard.ts), over Settings: it makes one more, after those kept. */
   #openBridgeWizard(): void {
-    this.#wizard = new BridgeWizard(() => this.#render(), (code) => this.#wizardBridgeCode(code), (this.#wizardKey ??= newBridgeKey()), this.#understood);
+    this.#wizard = new BridgeWizard(() => this.#render(), (code) => this.#wizardBridgeCode(code), (this.#wizardKey ??= newBridgeKey()));
     this.#render();
   }
 
@@ -2925,7 +2925,6 @@ export class Tui {
     const w = this.#wizard!;
     if (w instanceof BridgeWizard) {
       const done = w.key(s, key);
-      this.#understood = w.understood;
       this.#wizardKey = w.secret; // closed and opened again: the same key, so a Worker deployed with its code still fits
       if (done === "close") this.#wizard = null;
       else if (done) {

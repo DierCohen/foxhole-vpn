@@ -32,10 +32,9 @@ export function deploymentId(text: string): string | null {
 }
 
 /**
- * What both setups say on their first step, the relay's and the bridge's (bridgesetup.ts), in the window and the TUI:
- * on its own, without Firefox VPN, Relay & Bridge doesn't open everything. Its box (`check`) is ticked before Next
- * goes on, once for both setups while Foxhole runs. With Firefox VPN through the bridge, sites see Firefox VPN: this
- * isn't about that.
+ * What the relay's setup says on its first step, in the window and the TUI: on its own, without Firefox VPN, Relay &
+ * Bridge doesn't open everything. Its box (`check`) is ticked before Next goes on, once while Foxhole runs. The bridge's
+ * setup (bridgesetup.ts) doesn't show it: with Firefox VPN through the bridge, sites see Firefox VPN.
  */
 export const LIMITS = {
   title: "Most sites, not all",

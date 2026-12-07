@@ -70,16 +70,14 @@ for (const st of STEPS) {
 // columns of six: red's top two rows set is 63 + 0b000011 = "B", magenta's bottom two 63 + 0b001100 = "K"
 assert.equal(sixel(img, 8, 4), '\x1bP0;1;0q"1;1;4;4#180;2;100;0;0#30;2;0;100;0#185;2;100;0;100#35;2;0;100;100#180BB??$#30??BB$#185KK??$#35??KK-\x1b\\');
 
-// Both setups' first step: not every site opens through Relay & Bridge (LIMITS), its box ticked (space) before Next
-// goes on; ticked already when the TUI opens one again; the box and its line never the rows a short terminal cuts
+// The relay setup's first step: not every site opens through Relay & Bridge (LIMITS), its box ticked (space) before
+// Next goes on; ticked already when the TUI opens it again; the box and its line never the rows a short terminal cuts.
+// The bridge's has no such note: Enter goes on at once
 const plain = (lines) => lines.map((l) => l.replace(/\x1b\[[0-9;]*m/g, "")).join("\n");
 const flat = (text) => text.replace(/[\s│]+/g, " ");
 const press = (wz, name) => wz.key(name === "space" ? " " : "", { name });
 const stepOf = (wz) => +/step (\d+) of/.exec(plain(wz.render(120, 46)))[1]; // the popup's border says it
-for (const [what, make] of [
-  ["relay", (ticked) => new RelayWizard(() => {}, ticked)],
-  ["bridge", (ticked) => new BridgeWizard(() => {}, async () => ({ ok: true, text: "" }), newAuthKey(), ticked)],
-]) {
+for (const [what, make] of [["relay", (ticked) => new RelayWizard(() => {}, ticked)]]) {
   const wz = make(false);
   let shown = plain(wz.render(120, 46));
   assert.ok(shown.includes(LIMITS.title) && flat(shown).includes(LIMITS.text) && shown.includes(`[ ] ${LIMITS.check}`), `${what}: the note, its box not ticked`);
@@ -110,6 +108,14 @@ for (const [what, make] of [
     assert.ok(small.includes(`[ ] ${LIMITS.check}`) && small.includes(LIMITS.title), `${what}: at ${cols}×${rows}, the box still shows`);
     assert.ok(small.split("\n").length <= rows, `${what}: at ${cols}×${rows}, the popup fits`);
   }
+}
+{
+  const wz = new BridgeWizard(() => {}, async () => ({ ok: true, text: "" }), newAuthKey());
+  const shown = plain(wz.render(120, 46));
+  assert.ok(!shown.includes(LIMITS.title) && !shown.includes(LIMITS.check) && !shown.includes("tick the box"), "bridge: no note, no box");
+  assert.equal(press(wz, "return"), undefined);
+  assert.equal(stepOf(wz), 2, "bridge: Enter goes on to step 2");
+  for (const [cols, rows] of [[80, 24], [60, 20]]) assert.ok(plain(new BridgeWizard(() => {}, async () => ({ ok: true, text: "" }), newAuthKey()).render(cols, rows)).split("\n").length <= rows, `bridge: at ${cols}×${rows}, the popup fits`);
 }
 
 console.log("relaysetup: ok");

@@ -7,7 +7,7 @@ import { existsSync } from "node:fs";
 import { bridgeWorker, newBridgeKey } from "./bridge.js";
 import { BRIDGE_STEPS, BRIDGE_PLACEHOLDER, bridgeAsset, bridgeTemplate } from "./bridgesetup.js";
 import { highlightJs, keyOk, KEY_CHARS } from "./relaysetup.js";
-import { canDraw, colorLines, halfBlocks, limitsAt, limitsLines, wrap, IMG_H, IMG_W, LIMITS_FIRST, PIC_H, PIC_W, type Picture } from "./relaywizard.js";
+import { canDraw, colorLines, halfBlocks, wrap, IMG_H, IMG_W, PIC_H, PIC_W, type Picture } from "./relaywizard.js";
 import { bold, box, cyan, dim, fit, green, magenta, openUrl, pad, red, yellow } from "./ui.js";
 
 /** What the wizard says under its step: its words, and their color. */
@@ -31,7 +31,6 @@ export class BridgeWizard {
   #busy = false; // the bridge being asked: keys wait
   #key: string; // the Worker's key: in its code, and its link's last part
   #editKey = false; // the key is being typed
-  #understood: boolean; // the first step's box (relaywizard.ts limitsLines) ticked
   picture: Picture | null = null; // the last render's: the TUI draws it there (pictureAt) after the text
   readonly #redraw: () => void;
   readonly #copy: (code: string) => Promise<{ ok: boolean; text: string }>;
@@ -39,23 +38,17 @@ export class BridgeWizard {
   /**
    * `copy`: the Worker's code on the clipboard (not ok: where to copy it from, or why not), said. `key`: the one to
    * start with (the TUI keeps the last wizard's, so one closed and opened again still fits a Worker deployed with it).
-   * `understood`: the first step's box, ticked already (kept for both setups, the relay's too, while the TUI runs).
+   * No box to tick on its first step: that note (relaywizard.ts limitsLines) is the relay's alone.
    */
-  constructor(redraw: () => void, copy: (code: string) => Promise<{ ok: boolean; text: string }>, key: string, understood = false) {
+  constructor(redraw: () => void, copy: (code: string) => Promise<{ ok: boolean; text: string }>, key: string) {
     this.#redraw = redraw;
     this.#copy = copy;
     this.#key = key;
-    this.#understood = understood;
   }
 
   /** The key now: its code's, as it's shown. */
   get secret(): string {
     return this.#key;
-  }
-
-  /** The first step's box: ticked. */
-  get understood(): boolean {
-    return this.#understood;
   }
 
   /** The address is being asked: "Checking the bridge…", keys waiting. */
@@ -92,7 +85,6 @@ export class BridgeWizard {
     if (n === "right" || n === "return") {
       if (this.#shot < BRIDGE_STEPS[this.#step].shots.length - 1) return void (this.#shot += 1);
       if (!last) {
-        if (this.#step === 0 && !this.#understood) return void (this.#note = { text: LIMITS_FIRST, paint: red });
         if (this.#step === CODE_STEP && !keyOk(this.#key)) return void (this.#note = { text: "Make a key first: press r.", paint: red });
         return void ((this.#step += 1), (this.#shot = 0), (this.#scroll = 0));
       }
@@ -108,7 +100,6 @@ export class BridgeWizard {
     }
     if (n === "o") return void openUrl(this.#image());
     if (this.#step === 0 && n === "b") return void openUrl("https://dash.cloudflare.com/");
-    if (this.#step === 0 && n === "space") return void (this.#understood = !this.#understood);
     if (this.#step !== CODE_STEP) return;
     const lines = bridgeTemplate().split("\n").length;
     const page = Math.max(1, this.#codeRows - 1);
@@ -136,7 +127,7 @@ export class BridgeWizard {
     const keys = [
       this.#step > 0 && !this.#busy ? "← back" : "",
       last ? (this.#busy ? "" : "⏎ check and keep") : "⏎ next",
-      ...(this.#step === 0 ? ["b open dash.cloudflare.com", this.#understood ? "space untick" : "space tick the box"] : []),
+      ...(this.#step === 0 ? ["b open dash.cloudflare.com"] : []),
       ...(this.#step === CODE_STEP ? (this.#editKey ? ["type the key · ⏎ done"] : ["c copy code", "↑↓ scroll", "r new key", "e edit key"]) : []),
       "esc close",
     ].filter(Boolean);
@@ -155,9 +146,7 @@ export class BridgeWizard {
     const secret = last
       ? ["", ...wrap("Anyone who has your key, or this bridge's link, can browse any site through your Worker, on your Cloudflare account: keep both to yourself, and send the bridge only to devices you trust.", inner).map(yellow)]
       : [];
-    // and below those, the first step's note, its box to tick
-    const limits = this.#step === 0 ? limitsLines(inner, this.#understood) : [];
-    const extra = this.#step === CODE_STEP ? 2 + 1 + 5 : last ? 2 + secret.length : terms.length + limits.length; // the key, the code's heading and 5 of its lines; the input
+    const extra = this.#step === CODE_STEP ? 2 + 1 + 5 : last ? 2 + secret.length : terms.length; // the key, the code's heading and 5 of its lines; the input
     const real = canDraw(this.#image());
     const [iw, ih] = real ? [PIC_W, PIC_H] : [IMG_W, IMG_H];
     const img = inner >= 64 ? (real ? Array<string>(ih).fill("") : halfBlocks(this.#image(), iw, ih)) : null; // a real one's room is left blank
@@ -187,7 +176,7 @@ export class BridgeWizard {
       const a = this.#address.length > inner - 24 ? "…" + this.#address.slice(-(inner - 25)) : this.#address;
       body.push("", `${dim("Worker's address")}  ${a}${this.#busy ? "" : cyan("▏")}${this.#address ? "" : dim(inner >= 20 + EXAMPLE.length ? " " + EXAMPLE : " paste it here")}`, ...secret);
     }
-    return box([...head, ...limitsAt(body, limits, room), ...foot], { title: bold(magenta("Set up your bridge")), right: dim(`step ${this.#step + 1} of ${BRIDGE_STEPS.length}`), width: inner });
+    return box([...head, ...body.slice(0, Math.max(0, room)), ...foot], { title: bold(magenta("Set up your bridge")), right: dim(`step ${this.#step + 1} of ${BRIDGE_STEPS.length}`), width: inner });
   }
 
   /** `rows` of the Worker's code from the scroll position under a heading: highlighted, numbered, cut to the width, a scrollbar on the right. */

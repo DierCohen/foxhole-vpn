@@ -20,7 +20,7 @@ export interface Picture { file: string; row: number; col: number; cols: number;
 export type WizardResult = "close" | { deploymentId: string; authKey: string } | undefined;
 
 /**
- * The first step's note, both setups' (relaysetup.ts LIMITS), in a yellow box `width` wide, a blank line above it: its
+ * The first step's note (relaysetup.ts LIMITS; the relay's setup only), in a yellow box `width` wide, a blank line above it: its
  * box [✓] ticked or [ ] not (space ticks it, and Next goes on only then). Its rows are kept clear of the popup's own
  * cut (limitsAt), so a short terminal still shows what space ticks.
  */
@@ -52,7 +52,7 @@ export class RelayWizard {
   picture: Picture | null = null; // the last render's: the TUI draws it there (pictureAt) after the text
   readonly #redraw: () => void;
 
-  /** `understood`: the first step's box, ticked already (the TUI keeps it for both setups while it runs). */
+  /** `understood`: the first step's box, ticked already (the TUI keeps it while it runs). */
   constructor(redraw: () => void, understood = false) {
     this.#redraw = redraw;
     this.#understood = understood;

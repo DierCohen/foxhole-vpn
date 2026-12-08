@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -23,6 +25,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -31,10 +34,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
@@ -54,8 +60,11 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import io.github.diercohen.foxhole.R
 
 // The other dialogs (phase 8): the update and its notes, no internet, Firefox's VPN not turned on, data running low, a
@@ -125,9 +134,15 @@ fun AlertsFromState(s: State, nav: Nav) {
   LaunchedEffect(s.offline != null) {
     if (s.offline != null) nav.show(DialogId.OFFLINE) else nav.hide(DialogId.OFFLINE)
   }
-  // Firefox's VPN not turned on: again each time the core asks (a connect tried)
+  // Firefox's VPN not turned on: again each time the core asks (a connect tried), under its how-to if that's open;
+  // turned on, both go
   LaunchedEffect(s.entitled == false, s.unentitledAsk) {
-    if (s.entitled == false) nav.show(DialogId.UNENTITLED) else nav.hide(DialogId.UNENTITLED)
+    if (s.entitled == false) {
+      if (DialogId.FIREFOX_HOWTO !in nav.dialogs) nav.show(DialogId.UNENTITLED)
+    } else {
+      nav.hide(DialogId.FIREFOX_HOWTO)
+      nav.hide(DialogId.UNENTITLED)
+    }
   }
   // data running low: once for each account and amount
   LaunchedEffect(s.low) {
@@ -424,7 +439,10 @@ fun offlineShakes(s: State): Int {
 
 // ── Firefox's VPN not turned on ─────────────────────────────────────────────────────────────
 
-/** The account in use hasn't turned on Firefox's VPN (#unentitled-modal): how to, in Firefox, and Check again. */
+/**
+ * The account in use hasn't turned on Firefox's VPN (#unentitled-modal): how to, in Firefox, step by step too
+ * (FirefoxHowTo), and Check again.
+ */
 @Composable
 fun ColumnScope.UnentitledDialog(s: State, nav: Nav) {
   val w = LocalWords.current
@@ -445,6 +463,9 @@ fun ColumnScope.UnentitledDialog(s: State, nav: Nav) {
       contentScale = ContentScale.FillWidth,
     )
   }
+  // the how-to, step by step (#unentitled-howto): as wide as the two buttons under it
+  if (firefoxSteps(LocalContext.current).isNotEmpty())
+    Btn(w.t("How to turn it on, step by step"), Modifier.fillMaxWidth(), icon = R.drawable.ic_info) { nav.show(DialogId.FIREFOX_HOWTO) }
   Actions { m ->
     Btn(w.t("Close"), m) { nav.hide(DialogId.UNENTITLED) }
     Btn(w.t("Check again"), m, icon = R.drawable.ic_check, primary = true, enabled = !checking) {
@@ -452,6 +473,153 @@ fun ColumnScope.UnentitledDialog(s: State, nav: Nav) {
       Client.scope.launchCatching {
         try {
           Client.act("checkEntitled")
+        } finally {
+          checking = false
+        }
+      }
+    }
+  }
+}
+
+// ── Turning on Firefox's VPN, step by step ─────────────────────────────────────────────────
+
+/** A step of the how-to (firefoxsetup.ts FIREFOX_STEPS): its title, its name in the stepper, its lines (**…** bold), its pictures. */
+@Immutable
+class HowToStep(val title: String, val short: String, val lines: List<String>, val shots: List<String>)
+
+private var howTo: List<HowToStep>? = null
+
+/**
+ * The how-to's steps, as the window's wizard has them: prepare.mjs puts firefoxsetup.ts's in the app's files
+ * (firefox/steps.json), with their pictures beside them (assets/firefox). None there: no how-to.
+ */
+fun firefoxSteps(ctx: android.content.Context): List<HowToStep> = howTo ?: runCatching {
+  val list = JSONArray(ctx.assets.open("firefox/steps.json").bufferedReader().use { it.readText() })
+  val strings = { a: JSONArray -> List(a.length()) { a.getString(it) } }
+  List(list.length()) { i ->
+    val o = list.getJSONObject(i)
+    HowToStep(o.getString("title"), o.getString("short"), strings(o.getJSONArray("lines")), strings(o.getJSONArray("shots")))
+  }
+}.getOrDefault(emptyList()).also { howTo = it }
+
+/**
+ * How to turn on Firefox's VPN for the account in use, a step at a time (the window's #wizard, app.js
+ * openWizard("firefox")): its head, the steps in a row, the step's lines and picture (beside them where there's room,
+ * under them on a phone), and Previous and Next; the last step's Next is the dialog's Check again. Turned on, it goes
+ * with the dialog (Alerts' LaunchedEffect); not yet, it says so.
+ */
+@Composable
+fun ColumnScope.FirefoxHowTo(s: State, nav: Nav, first: FocusRequester) {
+  val w = LocalWords.current
+  val p = LocalPalette.current
+  val phone = LocalScreen.current.phone
+  val ctx = LocalContext.current
+  val steps = remember { firefoxSteps(ctx) }
+  if (steps.isEmpty()) return
+  var step by remember { mutableIntStateOf(0) }
+  var checking by remember { mutableStateOf(false) }
+  var note by remember { mutableStateOf<String?>(null) }
+  // the pictures, read once it opens (a step without one shows none)
+  val pictures by produceState(emptyMap<String, ImageBitmap>()) {
+    value = withContext(Dispatchers.IO) {
+      steps.flatMap { it.shots }.distinct().mapNotNull { f ->
+        runCatching { ctx.assets.open("firefox/$f").use { android.graphics.BitmapFactory.decodeStream(it) } }.getOrNull()?.let { f to it.asImageBitmap() }
+      }.toMap()
+    }
+  }
+  val st = steps[step]
+  val last = step == steps.size - 1
+  // its head (.wizard header): a badge in the dialog's red, what it is, for whom; its close
+  Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    val badge = RoundedCornerShape(14.dp)
+    Box(
+      Modifier.size(40.dp).boxShadow(badge, 10.dp, 26.dp, (-10).dp, p.fox).background(linear(135f, p.fox, p.fox2), badge)
+        .insetShadow(badge, 1.dp, 0.dp, 0.dp, Color.White.copy(alpha = 0.35f)),
+      contentAlignment = Alignment.Center,
+    ) { Ico(R.drawable.ic_power, size = 21.dp, tint = Color.White) }
+    Column(Modifier.weight(1f)) {
+      CssText(w.t("Turn on Firefox's VPN"), style = baseText().css(19f, 760, lineHeight = 1.25f), maxLines = 1)
+      CssText(w.t("Once for {}, in Firefox. It's free.", s.email ?: w.t("this account")), Modifier.padding(top = 2.dp), style = baseText().css(12.5f, 400, p.ink3))
+    }
+    IconBtn(R.drawable.ic_close, w.t("Close")) { nav.hide(DialogId.FIREFOX_HOWTO) }
+  }
+  // the steps (.wz-stepper): the one shown lit, those before it ticked; on a phone, their numbers alone
+  Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(if (phone) 6.dp else 8.dp)) {
+    steps.forEachIndexed { i, x ->
+      val on = i == step
+      val done = i < step
+      val shape = RoundedCornerShape(12.dp)
+      Row(
+        Modifier.weight(1f).background(if (on) Color(0x1AE0384F) else Color.White.copy(alpha = 0.03f), shape)
+          .insetShadow(shape, 0.dp, 0.dp, 1.dp, if (on) Color(0x73E0384F) else p.line)
+          .padding(horizontal = if (phone) 6.dp else 10.dp, vertical = if (phone) 6.dp else 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp, if (phone) Alignment.CenterHorizontally else Alignment.Start),
+      ) {
+        val dot = RoundedCornerShape(8.dp)
+        Box(
+          Modifier.size(22.dp).background(
+            when {
+              on -> linear(135f, p.fox, p.fox2)
+              done -> androidx.compose.ui.graphics.SolidColor(p.mint)
+              else -> androidx.compose.ui.graphics.SolidColor(Color.White.copy(alpha = 0.07f))
+            },
+            dot,
+          ),
+          contentAlignment = Alignment.Center,
+        ) {
+          if (done) Ico(R.drawable.ic_check, size = 13.dp, tint = Color.White)
+          else CssText("${i + 1}", style = baseText().css(11.5f, 800, if (on) Color.White else p.ink3, lineHeight = 1f))
+        }
+        if (!phone) CssText(w.t(x.short), Modifier.weight(1f), style = baseText().css(12.5f, 650, if (on) p.ink else if (done) p.mint else p.ink3), maxLines = 1)
+      }
+    }
+  }
+  // the step: its title and lines, and its picture
+  BoxWithConstraints(Modifier.fillMaxWidth()) {
+    val room = maxWidth
+    val wide = room >= 600.dp
+    val lines: @Composable (Modifier) -> Unit = { m ->
+      Column(m) {
+        CssText("${step + 1}. ${w.t(st.title)}", Modifier.padding(bottom = 10.dp), style = baseText().css(16f, 740))
+        Steps(st.lines.map { esc(w.t(it)).replace(Regex("""\*\*(.+?)\*\*"""), "<b>$1</b>") }, margin = 0.dp)
+      }
+    }
+    val picture: @Composable (androidx.compose.ui.unit.Dp) -> Unit = { room ->
+      st.shots.firstNotNullOfOrNull { pictures[it] }?.let { bmp ->
+        val shape = RoundedCornerShape(14.dp)
+        val ratio = bmp.width.toFloat() / bmp.height
+        Image(
+          bmp, w.t("Step {}", step + 1),
+          Modifier.width(minOf(room, 340.dp * ratio)).aspectRatio(ratio).boxShadow(shape, 16.dp, 34.dp, (-18).dp, Color.Black.copy(alpha = 0.9f)).clip(shape)
+            .insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line2),
+          contentScale = ContentScale.FillWidth,
+        )
+      }
+    }
+    if (wide) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+      lines(Modifier.weight(1f))
+      picture(300.dp)
+    }
+    else Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+      lines(Modifier.fillMaxWidth())
+      picture(room)
+    }
+  }
+  note?.let { CssText(it, Modifier.fillMaxWidth(), style = baseText().css(12.5f, 600, p.rose).copy(textAlign = TextAlign.Center)) }
+  Actions { m ->
+    Btn(w.t("Previous"), m, enabled = step > 0) { step--; note = null }
+    if (!last) Btn(w.t("Next"), m.focusRequester(first), primary = true) { step++ }
+    else Btn(w.t("Check again"), m.focusRequester(first), icon = R.drawable.ic_check, primary = true, enabled = !checking) {
+      checking = true
+      note = null
+      Client.scope.launchCatching {
+        try {
+          when (Client.act("checkEntitled")) {
+            true -> nav.hide(DialogId.FIREFOX_HOWTO) // the dialog under it goes too, as the state says
+            false -> note = w.t("It isn't turned on for this account yet: go through the steps again, then Check again.")
+            else -> note = w.t("couldn't check: try again in a moment").replaceFirstChar { it.uppercase() }
+          }
         } finally {
           checking = false
         }

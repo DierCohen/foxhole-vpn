@@ -59,6 +59,13 @@ cpSync(join(mobile, "node/main.mjs"), join(project, "main.mjs"));
 cpSync(join(root, "gui/signinpage.js"), join(assets, "signinpage.js")); // Foxhole's part in Mozilla's sign-in page (ui/SignIn.kt Fxa.part): the desktop window's own
 cpSync(join(root, "dist"), join(project, "dist"), { recursive: true, filter: (src) => !src.endsWith(".png") }); // the screenshots are the desktop window's
 
+// How to turn on Firefox's VPN, step by step (ui/Alerts.kt FirefoxHowTo): its steps as the window's wizard has them
+// (firefoxsetup.ts), and their pictures (assets/firefox)
+const howTo = join(assets, "firefox");
+cpSync(join(root, "assets/firefox"), howTo, { recursive: true });
+const { FIREFOX_STEPS } = await import(pathToFileURL(join(root, "dist/firefoxsetup.js")).href);
+writeFileSync(join(howTo, "steps.json"), JSON.stringify(FIREFOX_STEPS));
+
 // The screens' words (ui/Words.kt): fa.js's and ru.js's, by their English, and their locations' names
 for (const f of ["fa.js", "ru.js"]) await import(pathToFileURL(join(root, "gui/renderer", f)).href);
 const words = join(assets, "words");

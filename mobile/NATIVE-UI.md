@@ -114,7 +114,7 @@ through `FoxholeModule.kt` today, straight to the Kotlin client after this.
 | Settings | `#sheet-settings` (`renderSettings`, `renderNet`, `renderDisguise`, `renderTrust`, `renderAccounts`), `#wifi-modal` (`askWifi`), `#trust-modal`, `#relaywait-modal` (`relayPanel`, `relayWait`), `#tvsend-modal` (`tvSendOpen`), `#add-modal`, `#logout-modal` |
 | Data, Logs | `#sheet-data`, `#sheet-logs` |
 | News | `#news-group` (`renderPosts`: Settings' card, and the post that comes up by itself), `#sheet-news` (`loadPosts`, `drawPosts`), `#post-modal` (`showPost`, `postBlock`, `fillPics`, `closePost`) |
-| Other dialogs | `#notes-modal` (`showNotes`, `noteBlock`), `#update-modal` (`startUpdate`), `#offline-modal` (`renderOffline`), `#unentitled-modal` (`renderEntitled`), `#low-modal`, `#notice-modal` (`renderNotice`), `#relaytest-modal` (`renderRelayTest`), `renderNews`, `renderSwitched` |
+| Other dialogs | `#notes-modal` (`showNotes`, `noteBlock`), `#update-modal` (`startUpdate`), `#offline-modal` (`renderOffline`), `#unentitled-modal` (`renderEntitled`) and its how-to (`#wizard`, `openWizard("firefox")`), `#low-modal`, `#notice-modal` (`renderNotice`), `#relaytest-modal` (`renderRelayTest`), `renderNews`, `renderSwitched` |
 
 Where phones and TVs differ:
 - In `app.js`, the `PHONE` and `TV` branches. They hold the update dialog's `PHONE_UPDATE`, the blocked dialog's steps,

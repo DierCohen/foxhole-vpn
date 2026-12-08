@@ -25,6 +25,7 @@ import { loadRelay, relayEnabled, relayUrl, relayWay, RELAY_DAY } from "./dist/h
 import { onUsage, spentUntil, used } from "./dist/usage.js";
 import { STEPS, LIMITS, KEY_PLACEHOLDER, relayTemplate, highlightJs, deploymentId, keyOk } from "./dist/relaysetup.js";
 import { BRIDGE_STEPS, BRIDGE_PLACEHOLDER, bridgeFromAddress, bridgeTemplate } from "./dist/bridgesetup.js";
+import { FIREFOX_STEPS } from "./dist/firefoxsetup.js";
 import { network, publicExit, publicIp, lanIp, firewallHint } from "./dist/netinfo.js";
 import { helperFor, helperInstalled, helperReady } from "./dist/helper.js";
 import { strandedDns, quietPriv, putDnsBack } from "./dist/dnsback.js";
@@ -759,10 +760,14 @@ export class Controller extends EventEmitter {
     this.#changed();
   }
 
-  /** The how-to's Check again: once it's turned on in Firefox, the window goes back to its colors. */
+  /**
+   * The how-to's Check again (its dialog's, and its wizard's last step): once it's turned on in Firefox, the window
+   * goes back to its colors. Whether it is (null: couldn't tell), for the wizard to say.
+   */
   async checkEntitled() {
     await this.#checkEntitled(false);
     this.#say(this.#entitled === false ? "error" : "ok", this.#entitled === false ? "the VPN isn't turned on for this account yet" : this.#entitled ? "the VPN is turned on for this account" : "couldn't check: try again in a moment");
+    return this.#entitled;
   }
 
   /**
@@ -2408,6 +2413,13 @@ export class Controller extends EventEmitter {
    */
   bridgeSetup() {
     return { steps: BRIDGE_STEPS, tokens: highlightJs(bridgeTemplate()), placeholder: BRIDGE_PLACEHOLDER, limits: null };
+  }
+  /**
+   * The how-to of the window's "Turn on Firefox's VPN" (firefoxsetup.ts), in the same wizard: its steps alone, no code
+   * and nothing to tick; its Finish is checkEntitled.
+   */
+  firefoxSetup() {
+    return { steps: FIREFOX_STEPS, tokens: null, placeholder: null, limits: null };
   }
   /**
    * The bridge wizard's last step: the Worker's address pasted, `key` put after it (the wizard's, in the code it

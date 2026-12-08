@@ -714,6 +714,7 @@ export class Controller extends EventEmitter {
     this.#log("stand-in: checkEntitled");
     await new Promise((r) => setTimeout(r, 800));
     this.#set({ entitled: true });
+    return true;
   }
   async setLang(lang) {
     this.#set({ settings: { lang } });

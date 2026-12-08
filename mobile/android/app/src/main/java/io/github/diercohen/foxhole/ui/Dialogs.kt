@@ -114,6 +114,9 @@ enum class DialogId(val high: Boolean) {
   /** Firefox's VPN not turned on for the account (index.html #unentitled-modal). */
   UNENTITLED(false),
 
+  /** How to turn it on, a step at a time (index.html #wizard, app.js openWizard("firefox")): over UNENTITLED. */
+  FIREFOX_HOWTO(false),
+
   /** Data running low (index.html #low-modal). */
   LOW(false),
 
@@ -171,6 +174,10 @@ fun Dialogs(s: State, nav: Nav, high: Boolean) {
       DialogId.UPDATE -> Frame(d, nav) { UpdateDialog(s, nav) }
       DialogId.OFFLINE -> remember { FocusRequester() }.let { f -> Frame(d, nav, first = f, shake = offlineShakes(s)) { OfflineDialog(s, nav, f) } }
       DialogId.UNENTITLED -> Frame(d, nav) { UnentitledDialog(s, nav) }
+      // style.css .wizard .box: wide, as the window's; nearly the whole width on a phone
+      DialogId.FIREFOX_HOWTO -> remember { FocusRequester() }.let { f ->
+        Frame(d, nav, width = 880.dp, side = 16.dp, pad = PaddingValues(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 20.dp), first = f) { FirefoxHowTo(s, nav, f) }
+      }
       DialogId.LOW -> Frame(d, nav) { LowDialog(s, nav) }
       DialogId.RELAY_TEST -> remember { FocusRequester() }.let { f -> Frame(d, nav, first = f) { RelayTestDialog(s, nav, f) } }
       DialogId.COUNT -> Frame(d, nav) { CountDialog(nav) }

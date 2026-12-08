@@ -1050,6 +1050,7 @@ function renderEntitled() {
   section("unentitled", [off, S.unentitledAsk], () => {
     $("#unentitled-email").textContent = S.email || t`This account`;
     $("#unentitled-modal").classList.toggle("on", off);
+    if (!off && $("#wizard").classList.contains("firefox")) closeWizard(); // its how-to: done
   });
 }
 
@@ -2582,8 +2583,8 @@ function renderPosts() {
 
 // ── The relay's setup, step by step, or the bridge's ─────────────────────────────────────────
 
-// kind: "relay" or "bridge"; setup: the steps and the code's tokens (controller.js relaySetup, bridgeSetup), each kept
-// once asked; shot: a step of several clicks' line shown; id: the last step's input (the Deployment ID, the Worker's address);
+// kind: "relay", "bridge" or "firefox" (turning on Firefox's VPN: steps alone); setup: the steps and the code's tokens
+// (controller.js relaySetup, bridgeSetup, firefoxSetup), each kept once asked; shot: a step of several clicks' line shown; id: the last step's input (the Deployment ID, the Worker's address);
 // understood: the relay's first step's box ticked (limitsBox), kept while the window's open
 const wz = { kind: "relay", step: 0, shot: 0, key: "", id: "", setup: null, setups: {}, bridgeKey: null, understood: false }; // bridgeKey: the bridge wizard's, kept till a bridge is kept with it
 
@@ -2593,20 +2594,24 @@ const newKey = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint
 /**
  * The setup step by step: the relay's (Google Apps Script), or with `kind` "bridge" the bridge's (a Cloudflare Worker).
  * Each has a key made here, shown in its code and copied with it. The bridge's stays till a bridge is kept with it, so
- * closed and opened again, the wizard still fits a Worker already deployed with its code.
+ * closed and opened again, the wizard still fits a Worker already deployed with its code. With "firefox", how to turn
+ * on Firefox's VPN for the account in use (its dialog's "How to turn it on"): its steps alone, Finish its Check again.
  */
 async function openWizard(kind = "relay") {
-  wz.kind = kind === "bridge" ? "bridge" : "relay";
-  wz.setup = wz.setups[wz.kind] ??= await act(wz.kind === "bridge" ? "bridgeSetup" : "relaySetup");
+  wz.kind = kind === "bridge" || kind === "firefox" ? kind : "relay";
+  wz.setup = wz.setups[wz.kind] ??= await act(`${wz.kind}Setup`);
   const key = wz.kind === "bridge" ? (wz.bridgeKey ??= newKey()) : newKey();
   Object.assign(wz, { step: 0, shot: 0, key, id: "", update: wz.kind === "relay" && !!S.relayOld }); // update: in place of the relay whose script's older
   const bridge = wz.kind === "bridge";
-  $("#wizard").classList.toggle("bridge", bridge); // in its card's colors (Manage): Cloudflare's orange, or Relay's purple
-  $("#wizard").classList.toggle("relay", !bridge);
-  $("#wizard").setAttribute("aria-label", bridge ? t`Set up your bridge` : t`Set up the VPN relay`);
-  $("#wz-badge").innerHTML = `<svg class="brand"><use href="#i-${bridge ? "cloudflare" : "google"}"/></svg>`;
-  $("#wz-title").textContent = bridge ? t`Set up your bridge` : t`Set up the VPN relay`;
-  $("#wz-sub").textContent = bridge ? t`A few minutes, free, on your own Cloudflare account.` : t`A few minutes, free, on your own Google account.`;
+  // in its card's colors (Manage): Cloudflare's orange, or Relay's purple; Firefox's, in its dialog's dark red
+  for (const k of ["relay", "bridge", "firefox"]) $("#wizard").classList.toggle(k, wz.kind === k);
+  const [title, sub] = wz.kind === "firefox" ? [t`Turn on Firefox's VPN`, t`Once for ${S.email || t`this account`}, in Firefox. It's free.`]
+    : bridge ? [t`Set up your bridge`, t`A few minutes, free, on your own Cloudflare account.`]
+    : [t`Set up the VPN relay`, t`A few minutes, free, on your own Google account.`];
+  $("#wizard").setAttribute("aria-label", title);
+  $("#wz-badge").innerHTML = wz.kind === "firefox" ? icon("power") : `<svg class="brand"><use href="#i-${bridge ? "cloudflare" : "google"}"/></svg>`;
+  $("#wz-title").textContent = title;
+  $("#wz-sub").textContent = sub;
   drawWizard();
   $("#wizard").classList.add("on");
 }
@@ -2654,7 +2659,7 @@ function drawWizard() {
   const many = st.shots.length > 1; // a screenshot a line: Next goes through them
   $("#wz-stepper").innerHTML = steps.map((s, i) =>
     `<li class="${i < wz.step ? "done" : i === wz.step ? "on" : ""}"><span>${i < wz.step ? icon("check") : i + 1}</span>${esc(tr(s.short))}</li>`).join("");
-  const widget = wz.kind === "bridge" ? [
+  const widget = wz.kind === "firefox" ? "" : wz.kind === "bridge" ? [
     t`<div class="buttons"><button class="btn primary" data-open="cloudflare">${icon("external")}Open dash.cloudflare.com</button></div>` +
       `<div class="hint">${t`Each connection is one of the Worker's 100,000 free requests a day. Cloudflare's terms don't allow a VPN or proxy on its services: the account is yours, and so is the call.`}</div>`,
     "",
@@ -2676,7 +2681,7 @@ function drawWizard() {
     </div>${widget}${wz.step === 0 ? limitsBox() : ""}`;
   $("#wz-body img").addEventListener("error", (e) => e.target.parentElement.remove()); // no screenshot for this step
   $("#wz-prev").disabled = wz.step === 0 && wz.shot === 0;
-  $("#wz-next").innerHTML = last ? t`${icon("check")}Finish` : t`Next${icon("chevron")}`;
+  $("#wz-next").innerHTML = last ? (wz.kind === "firefox" ? t`${icon("check")}Check again` : t`${icon("check")}Finish`) : t`Next${icon("chevron")}`;
   $("#wz-note").textContent = "";
   $("#wz-key")?.addEventListener("input", (e) => {
     e.target.value = e.target.value.replace(/[^\w-]/g, "").slice(0, 128); // a plain JS string in the code: nothing to escape; a bridge's link takes 128
@@ -2726,6 +2731,7 @@ async function wizardNext() {
   if (wz.shot < wz.setup.steps[wz.step].shots.length - 1) return void (wz.shot++, drawWizard());
   if (wz.step < wz.setup.steps.length - 1) return void (wz.step++, (wz.shot = 0), drawWizard());
   if (wz.kind === "bridge") return bridgeFinish(note);
+  if (wz.kind === "firefox") return firefoxFinish(note);
   const id = deploymentId(wz.id);
   if (!id) return note(wz.id.trim() ? t`That isn't a Deployment ID or web app URL: copy it again from Google.` : t`Paste the Deployment ID first.`);
   if (await act("setRelay", id, wz.key, wz.update ? "update" : "wizard")) closeWizard(); // the controller tests it at once: its dialog says how it went
@@ -2745,6 +2751,23 @@ async function bridgeFinish(note) {
   $("#wz-note").dataset.tone = "error";
   if (r === true) return void ((wz.bridgeKey = null), closeWizard()); // Settings says it's kept; another bridge, another key
   note(tr(r.why));
+}
+
+/**
+ * Turning on Firefox's VPN, its last step: Check again, as its dialog's (controller.js checkEntitled). Turned on, the
+ * wizard closes, and the dialog with it (renderEntitled); not yet, it says so and stays.
+ */
+async function firefoxFinish(note) {
+  const next = $("#wz-next");
+  if (next.disabled) return;
+  next.disabled = true;
+  $("#wz-note").dataset.tone = "";
+  $("#wz-note").textContent = t`Checking…`;
+  const ok = await act("checkEntitled").catch(() => null);
+  next.disabled = false;
+  $("#wz-note").dataset.tone = "error";
+  if (ok === true) return closeWizard();
+  note(ok === false ? t`It isn't turned on for this account yet: go through the steps again, then Check again.` : tr("couldn't check: try again in a moment"));
 }
 
 /** Previous: the line before in a step of several clicks, else the step before (on its last line). */
@@ -2997,6 +3020,7 @@ document.addEventListener("click", async (e) => {
     case "notice-settings": return noticeClose(), showSheet("settings");
     case "reduce-motion": return act("setReduceMotion", !still());
     case "unentitled-close": return $("#unentitled-modal").classList.remove("on");
+    case "unentitled-howto": return openWizard("firefox");
     case "unentitled-check":
       btn.disabled = true;
       await act("checkEntitled");

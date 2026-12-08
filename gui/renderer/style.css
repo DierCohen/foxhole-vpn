@@ -1033,6 +1033,9 @@ code { padding: 1px 6px; border-radius: 6px; background: rgba(255, 255, 255, 0.0
 #wizard.bridge .wz-stepper .on span, #wizard.bridge header .badge { background: linear-gradient(135deg, #f38020, #faae40); box-shadow: 0 10px 26px -10px #f38020; }
 #wizard.bridge .wz-body .steps.clicks li.on { background: rgba(243, 128, 32, 0.1); box-shadow: inset 0 0 0 1px rgba(243, 128, 32, 0.4); }
 #wizard.bridge .code mark { color: #1d0d00; background: #faae40; }
+/* turning on Firefox's VPN (app.js openWizard("firefox")): in its dialog's dark red (body[data-unentitled]) */
+#wizard.firefox .wz-stepper .on { background: rgba(224, 56, 79, 0.1); box-shadow: inset 0 0 0 1px rgba(224, 56, 79, 0.45); }
+#wizard.firefox .wz-stepper .done span { color: #fff; }
 #wizard header .badge .brand { width: 24px; height: 24px; padding: 3px; border-radius: 8px; background: #fff; box-sizing: content-box; }
 /* the bridge's last step: the address's Cloudflare account, or why one there won't do (app.js wzAccount) */
 .wz-acct { display: flex; align-items: flex-start; gap: 8px; font-size: 12.5px; font-weight: 600; line-height: 1.45; color: var(--ink-2); }

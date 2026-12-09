@@ -35,6 +35,7 @@ assert.equal(macConflictingVpn("0/1  10.8.0.1  UGSc  utun4\n128.0/1  10.8.0.1  U
 assert.equal(macConflictingVpn("0/1  10.8.0.1  UGSc  3  0  utun4\n", en0), "utun4", "past Refs and Use (older macOS)");
 assert.equal(macConflictingVpn("0/1  link#12  UCS  utun2\n", en0), "utun2", "on-link");
 assert.equal(macConflictingVpn("", { gw: null, dev: "utun3" }), "utun3");
+assert.equal(macConflictingVpn("", { gw: null, dev: "ipsec0" }), "ipsec0", "IKEv2 (Windscribe's): the kill switch would block its packets");
 
 // After a Wi-Fi change: the primary default from netstat, past our utun's 0/1 routes.
 const netstat = [

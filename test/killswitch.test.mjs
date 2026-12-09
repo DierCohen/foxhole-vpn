@@ -43,6 +43,13 @@ assert.ok(first[block].includes(`localip=${WIN_NOT_TUN}`), "what goes into the t
 assert.ok(!winKillSwitchPlan(["8.8.8.8"], "a", { dns53: false }).some((a) => a.includes("remoteport=53")), "direct DNS isn't blocked");
 // later: the new name in, then the old one out, never a moment without one
 assert.deepEqual(winKillSwitchPlan(["1.2.3.4"], "b", null).map((a) => a.slice(3, 6).join(" ")), ["add rule name=foxhole-ks-b", "delete rule name=foxhole-ks-a"]);
+// many direct sites: netsh cuts a command at ~8,190 characters (refused, or the ranges past the cut let out: seen live),
+// so the block's split into rules of one name, each well under that, and together still every range
+const many = Array.from({ length: 768 }, (_, i) => `${45 + (i % 50)}.${(i * 7) % 256}.${(i * 13) % 256}.${(i % 250) + 1}`);
+const split = winKillSwitchPlan(many, "a", null);
+assert.ok(split.length > 2 && split.at(-1).join(" ") === "netsh advfirewall firewall delete rule name=foxhole-ks-b", "several rules, then the old name out");
+for (const argv of split) assert.ok(argv.join(" ").length < 7000, `under netsh's limit: ${argv.join(" ").length}`);
+assert.deepEqual(split.slice(0, -1).flatMap((a) => a.at(-1).slice("remoteip=".length).split(",")), ipv4Outside(["127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "169.254.0.0/16", "224.0.0.0/4", "255.255.255.255/32", ...many]));
 
 // The root shell's rules, as printed: the pins first, then DNS refused, then the local network, the rest refused last
 const sh = (fns, call) => spawnSync("sh", ["-c", `${fns}\n${call}`], { encoding: "utf8" }).stdout.trim().split("\n");
@@ -54,9 +61,11 @@ assert.ok(at(linux, "-A FOXHOLE-KS -p tcp --dport 53 -j REJECT --reject-with tcp
 assert.deepEqual(linux.slice(-2), ["-A FOXHOLE-KS -j REJECT", "COMMIT"]);
 assert.ok(at(linux, "-F FOXHOLE-KS") < at(linux, "-A FOXHOLE-KS -o lo -j RETURN"), "swapped whole");
 const mac = sh(macKillSwitchSh(), "ks_rules 151.101.1.1");
-assert.ok(at(mac, "pass out quick on utun123 all") < at(mac, "pass out quick inet from any to 151.101.1.1"));
-assert.ok(at(mac, "pass out quick inet from any to 151.101.1.1") < at(mac, "block return out quick proto { tcp udp } from any to any port 53"));
-assert.ok(at(mac, "block return out quick proto { tcp udp } from any to any port 53") < at(mac, "pass out quick inet from any to 192.168.0.0/16"));
+assert.ok(at(mac, "pass out quick on utun123 all flags any no state") < at(mac, "pass out quick inet from any to 151.101.1.1 flags any no state"));
+assert.ok(at(mac, "pass out quick inet from any to 151.101.1.1 flags any no state") < at(mac, "block return out quick proto { tcp udp } from any to any port 53"));
+assert.ok(at(mac, "block return out quick proto { tcp udp } from any to any port 53") < at(mac, "pass out quick inet from any to 192.168.0.0/16 flags any no state"));
+// pf's default for a pass (flags S/SA keep state) refused the loopback's SYN-ACK going out: tun2socks never reached the proxy (seen live)
+assert.ok(mac.filter((l) => l.startsWith("pass")).every((l) => l.endsWith(" flags any no state")), "every pass judges each packet");
 assert.equal(mac.at(-1), "block return out quick all");
 assert.ok(!macKillSwitchSh().includes("-F all"), "off never flushes pf's states, every app's connections");
 for (const platform of ["linux", "darwin"]) {

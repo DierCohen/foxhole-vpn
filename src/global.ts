@@ -47,7 +47,7 @@ export const guardianAddress = (): Promise<string> =>
 const exec = promisify(execFile);
 
 const TUN = "foxhole0";
-// the kill switch's direct sites' addresses at most: each makes Windows' rule (killswitch.ts) ~32 characters longer
+// the kill switch's direct sites' addresses at most: Windows' block takes another rule (another command) per 200 (killswitch.ts)
 const DIRECT_MAX = 768;
 const TUN_ADDR = "198.18.0.1"; // RFC 2544 benchmark range, unlikely to clash
 const RESOLV = "/etc/resolv.conf";
@@ -106,7 +106,7 @@ export const dialHost = (host: string): string => (["0.0.0.0", "::", ""].include
 
 /** True for virtual/VPN interfaces we must not treat as the real uplink. Pure. */
 export function isVpnDev(dev: string): boolean {
-  return /^(tun|tap|wg|ppp|utun|gpd|nordlynx|proton)/i.test(dev);
+  return /^(tun|tap|wg|ppp|utun|gpd|nordlynx|proton|ipsec)/i.test(dev); // ipsec: macOS's IKEv2 (Windscribe's, say)
 }
 
 /**
@@ -725,8 +725,8 @@ export class GlobalSession {
 
   /**
    * A direct site's address let out, before the proxy dials it. ponytail: an address a rule no longer sends direct
-   * stays let out till the session ends; past DIRECT_MAX the least recently dialed goes (Windows' rule is one command
-   * line, ~32 KB), and a connection still open to it may be cut.
+   * stays let out till the session ends; past DIRECT_MAX the least recently dialed goes (each new one rewrites Windows'
+   * block, a command per 200), and a connection still open to it may be cut.
    */
   #allowDirect(ip: string): Promise<void> {
     const had = this.#directIps.delete(ip);

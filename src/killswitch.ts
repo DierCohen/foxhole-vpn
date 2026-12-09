@@ -65,13 +65,16 @@ const MAC_KS_TOKEN = "/Library/PrivilegedHelperTools/foxhole/pf.token";
  */
 export const macKillSwitchSh = (): string => `
 # The kill switch (killswitch.ts): out on the loopback, the tunnel, to the addresses given and to the local network (not
-# its DNS: lookups go through the tunnel); the rest refused.
+# its DNS: lookups go through the tunnel); the rest refused. Each packet on its own (flags any no state), as iptables
+# does: pf's default (flags S/SA keep state) refuses a reply going out (the loopback's SYN-ACK: no proxy for tun2socks)
+# and every connection open before pf came on (the proxy's to the VPN server).
 ks_rules() {
-  echo 'pass out quick on lo0 all'; echo 'pass out quick on utun123 all'
-  for ip; do echo "pass out quick inet from any to $ip"; done
+  p='flags any no state'
+  echo "pass out quick on lo0 all $p"; echo "pass out quick on utun123 all $p"
+  for ip; do echo "pass out quick inet from any to $ip $p"; done
   echo 'block return out quick proto { tcp udp } from any to any port 53'
-  for net in ${lan4().join(" ")}; do echo "pass out quick inet from any to $net"; done
-  for net in ${LAN6.join(" ")}; do echo "pass out quick inet6 from any to $net"; done
+  for net in ${lan4().join(" ")}; do echo "pass out quick inet from any to $net $p"; done
+  for net in ${LAN6.join(" ")}; do echo "pass out quick inet6 from any to $net $p"; done
   echo 'block return out quick all'
 }
 ks_read() { pfctl -s rules 2>/dev/null | grep -q '^anchor "com.apple/\\*"'; }
@@ -124,23 +127,31 @@ export const WIN_KS_RULES = [WIN_KS, "foxhole-ks-a", "foxhole-ks-b"];
 /** Every local address but the tunnel's own (198.18.0.1): what goes into the tunnel is let through. */
 export const WIN_NOT_TUN = "0.0.0.0-198.18.0.0,198.18.0.2-255.255.255.255";
 
+// netsh cuts a command at about 8,190 characters: refused where the cut falls inside an address, else the ranges past it
+// silently dropped, so let out. A range is 32 characters at most: 200 of them a rule stay well under.
+const WIN_RANGES = 200;
+
 /**
  * Windows Firewall's commands putting the kill switch on: the IPv4 block of everything outside the local network and
- * `ips`, as rule `gen`, then the other name goes. The first time (`first`): what an earlier one left goes first, and in
- * go the IPv6 block and, where lookups go through the tunnel (`dns53`), DNS's. A delete may find nothing. Pure.
+ * `ips`, as rules named `gen` (WIN_RANGES ranges each), then the other name goes. The first time (`first`): what an
+ * earlier one left goes first, and in go the IPv6 block and, where lookups go through the tunnel (`dns53`), DNS's. A
+ * delete may find nothing. Pure.
  */
 export function winKillSwitchPlan(ips: string[], gen: "a" | "b", first: { dns53: boolean } | null): string[][] {
   const add = (name: string, ...rest: string[]) => ["netsh", "advfirewall", "firewall", "add", "rule", `name=${name}`, "dir=out", "action=block", ...rest];
   const del = (name: string) => ["netsh", "advfirewall", "firewall", "delete", "rule", `name=${name}`];
-  const rule = add(`foxhole-ks-${gen}`, "protocol=any", `localip=${WIN_NOT_TUN}`, `remoteip=${ipv4Outside(["127.0.0.0/8", ...lan4(), ...ips]).join(",")}`);
-  if (!first) return [rule, del(`foxhole-ks-${gen === "a" ? "b" : "a"}`)];
+  const ranges = ipv4Outside(["127.0.0.0/8", ...lan4(), ...ips]);
+  const rules = Array.from({ length: Math.ceil(ranges.length / WIN_RANGES) }, (_, i) =>
+    add(`foxhole-ks-${gen}`, "protocol=any", `localip=${WIN_NOT_TUN}`, `remoteip=${ranges.slice(i * WIN_RANGES, (i + 1) * WIN_RANGES).join(",")}`),
+  );
+  if (!first) return [...rules, del(`foxhole-ks-${gen === "a" ? "b" : "a"}`)];
   return [
     del(WIN_KS),
     add(WIN_KS, "protocol=any", "remoteip=2000::/3"),
     ...(first.dns53 ? ["UDP", "TCP"].map((p) => add(WIN_KS, `protocol=${p}`, "remoteport=53", `localip=${WIN_NOT_TUN}`)) : []),
     del("foxhole-ks-a"),
     del("foxhole-ks-b"),
-    rule,
+    ...rules,
   ];
 }
 

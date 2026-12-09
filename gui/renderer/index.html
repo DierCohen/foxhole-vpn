@@ -16,11 +16,14 @@
 <!-- Icons and the fox, drawn once and used by reference. Not display:none: gradients in a hidden SVG don't paint. -->
 <svg class="sprite" aria-hidden="true">
   <defs>
-    <linearGradient id="g-fox" x1="0" y1="0" x2="0.3" y2="1">
-      <stop offset="0" stop-color="#ffc061"/><stop offset=".45" stop-color="#ff7a1a"/><stop offset="1" stop-color="#ff3d5a"/>
+    <linearGradient id="g-fox" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fe4525"/><stop offset=".04" stop-color="#ff5526"/><stop offset=".12" stop-color="#ff6106"/><stop offset=".22" stop-color="#ff6701"/><stop offset=".35" stop-color="#ff7b0b"/><stop offset=".49" stop-color="#ff8806"/><stop offset=".65" stop-color="#ff9700"/><stop offset=".85" stop-color="#ff9a00"/><stop offset="1" stop-color="#ff9200"/>
     </linearGradient>
     <linearGradient id="g-cheek" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#fff8ef"/><stop offset="1" stop-color="#ffd9c2"/>
+      <stop offset="0" stop-color="#ffcc2c"/><stop offset=".24" stop-color="#ffc328"/><stop offset=".62" stop-color="#ffb823"/><stop offset="1" stop-color="#ffa71b"/>
+    </linearGradient>
+    <linearGradient id="g-eye" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8a2aa6"/><stop offset=".25" stop-color="#632088"/><stop offset=".57" stop-color="#27105a"/><stop offset=".77" stop-color="#02063d"/>
     </linearGradient>
     <linearGradient id="g-ring" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#2ef2b0"/><stop offset="1" stop-color="#45b6ff"/>
@@ -37,12 +40,12 @@
     </linearGradient>
   </defs>
   <symbol id="fox" viewBox="0 0 64 64">
-    <path fill="url(#g-fox)" d="M32 57 12.5 39 8 21 10.5 5 24.5 16.5 32 15 39.5 16.5 53.5 5 56 21 51.5 39Z"/>
-    <path fill="#2a1430" opacity=".85" d="M12.6 10.6 21.2 17.6 14.4 21.4ZM51.4 10.6 42.8 17.6 49.6 21.4Z"/>
-    <path fill="#fff" opacity=".22" d="M32 15 24.5 16.5 32 31Z"/>
-    <path fill="#fff" opacity=".1" d="M32 15 39.5 16.5 32 31Z"/>
-    <path fill="url(#g-cheek)" d="M8 21 26 35 32 50 32 57 12.5 39ZM56 21 38 35 32 50 32 57 51.5 39Z"/>
-    <path fill="#2a1430" d="M20.4 28.4 27.2 31.2 21.6 32.6ZM43.6 28.4 36.8 31.2 42.4 32.6ZM28.4 51 35.6 51 32 56.6Z"/>
+    <path fill="url(#g-cheek)" d="M32 38.51L59.78 38.51C60.87 38.77 63 39.15 63 40.51C63 41.47 61.78 41.6 60.62 41.93C59.84 42.12 59.71 42.44 59.91 42.76C60.23 43.21 61.45 43.54 61.45 44.57C61.45 45.6 60.1 45.99 58.42 46.63C53.4 48.56 47.98 51.4 43.86 52.95C40.25 54.23 36.38 54.62 32 54.62C27.62 54.62 23.75 54.23 20.14 52.95C16.02 51.4 10.6 48.56 5.58 46.63C3.9 45.99 2.55 45.6 2.55 44.57C2.55 43.54 3.77 43.21 4.09 42.76C4.29 42.44 4.16 42.12 3.38 41.93C2.22 41.6 1 41.47 1 40.51C1 39.15 3.13 38.77 4.22 38.51Z"/>
+    <path fill="url(#g-fox)" d="M32 22.4L33.68 22.4C34.17 22.4 34.32 22.06 34.58 21.49C36.9 16.47 39.99 9.38 43.21 9.38C46.18 9.38 48.11 15.31 49.85 21.75C50.95 25.81 51.85 30.78 53.78 33.1C55.2 34.77 58.68 35.03 60.1 35.93C61.07 36.54 61 37.35 60.49 37.86C60.23 38.12 59.97 38.32 59.78 38.51C53.53 38.64 46.69 44.89 42.31 44.89L21.69 44.89C17.31 44.89 10.47 38.64 4.22 38.51C4.03 38.32 3.77 38.12 3.51 37.86C3 37.35 2.93 36.54 3.9 35.93C5.32 35.03 8.8 34.77 10.22 33.1C12.15 30.78 13.05 25.81 14.15 21.75C15.89 15.31 17.82 9.38 20.79 9.38C24.01 9.38 27.1 16.47 29.42 21.49C29.68 22.06 29.83 22.4 30.32 22.4Z"/>
+    <path fill="#ffc635" d="M32 38.7C35.35 38.7 37.54 41.6 39.48 43.41C41.02 44.7 41.73 45.34 41.73 46.89C41.73 50.63 37.41 53.59 32 53.59C26.59 53.59 22.27 50.63 22.27 46.89C22.27 45.34 22.98 44.7 24.52 43.41C26.46 41.6 28.65 38.7 32 38.7Z"/>
+    <path fill="url(#g-eye)" d="M23.88 32C25.3 32 26.59 33.35 26.59 36.19C26.59 37.74 26.26 38.44 25.43 38.44C24.65 38.44 24.4 38.33 23.88 38.33C23.36 38.33 23.11 38.44 22.33 38.44C21.49 38.44 21.17 37.74 21.17 36.19C21.17 33.35 22.46 32 23.88 32ZM40.12 32C41.54 32 42.83 33.35 42.83 36.19C42.83 37.74 42.51 38.44 41.67 38.44C40.89 38.44 40.64 38.33 40.12 38.33C39.6 38.33 39.35 38.44 38.57 38.44C37.74 38.44 37.41 37.74 37.41 36.19C37.41 33.35 38.7 32 40.12 32Z"/>
+    <circle fill="#fff" cx="24.72" cy="34.6" r=".9"/><circle fill="#fff" cx="40.96" cy="34.6" r=".9"/>
+    <ellipse fill="#22003c" cx="32" cy="42.51" rx="2.4" ry="1.75"/>
   </symbol>
   <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 3v8.5"/><path class="arc" d="M6.3 6.8a8 8 0 1 0 11.4 0"/></symbol>
   <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M2.5 9a14 14 0 0 1 19 0"/><path d="M5.6 12.4a9.5 9.5 0 0 1 12.8 0"/><path d="M8.7 15.8a5 5 0 0 1 6.6 0"/><path d="M12 19.5h.01"/></symbol>

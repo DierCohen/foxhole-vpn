@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- behind the launcher icon's fox: the app icon's dark purple (gui/app-icons.mjs) -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <gradient android:angle="315" android:startColor="#FF4A2780" android:centerColor="#FF1A0F2B" android:endColor="#FF0C0814" />
+</shape>

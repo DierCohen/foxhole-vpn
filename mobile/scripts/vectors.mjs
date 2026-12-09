@@ -1,7 +1,8 @@
 // The native screens' pictures as Android vector drawables (res/drawable): the window's icons and fox (index.html's
 // sprite, <symbol>s) as ic_<name>.xml and fox.xml, its flags (gui/renderer/flags/*.svg) as flag_<code>.xml, and the
 // foxes of its pictures (gui/renderer/img: Firefox's curious fox and Kit's head and tail) as fox_curious.xml,
-// kit_head.xml and kit_tail.xml. Run it again after changing them: node scripts/vectors.mjs
+// kit_head.xml and kit_tail.xml; and the fox in one color, for the status bar (ic_notify.xml) and the launcher's themed
+// icons (ic_launcher_monochrome.xml). Run it again after changing them: node scripts/vectors.mjs
 //
 // The SVG here is simple, and so is this: shapes (path, rect, circle, ellipse, line, polygon, polyline) become paths;
 // groups and nested <svg>s become <group>s (a nested one clipped to its view box); fills and strokes are inherited as
@@ -270,6 +271,27 @@ for (const s of all(sprite, "symbol")) {
   const logo = all(s, "path").length > 0 && all(s, "path").every((p) => p.attrs.fill && p.attrs.fill !== "none");
   writeFileSync(join(out, `${name}.xml`), vector(s, id === "fox" || logo ? {} : ICON, gradients, id === "fox" ? 64 : 24, "gui/renderer/index.html"));
   icons++;
+}
+
+// the fox in one color: its head, with holes for its eyes and nose, a little bigger than they are (seen small)
+{
+  const [cheeks, fur, , eyes, , , nose] = all(sprite, "symbol").find((s) => s.attrs.id === "fox").kids;
+  /** A path of absolute points, bigger about its own middle. */
+  const bigger = (d, k) => {
+    const [x, y, w, h] = box(d);
+    let i = 0;
+    return d.replace(/[\d.]+/g, (n) => fmt((i++ % 2 ? y + h / 2 : x + w / 2) * (1 - k) + n * k));
+  };
+  const holes = eyes.attrs.d.split(/(?<=Z)/).map((d) => bigger(d, 1.3)).join("");
+  const { cx, cy, rx, ry } = nose.attrs;
+  const hole = pathOf({ tag: "ellipse", attrs: { cx, cy, rx: rx * 1.3, ry: ry * 1.3 } });
+  const shape = [fur.attrs.d + holes + hole, cheeks.attrs.d + hole]
+    .map((d) => `<path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"\n      android:pathData="${d}" />\n`);
+  const one = (size, body) => `${HEAD("gui/renderer/index.html")}<vector xmlns:android="http://schemas.android.com/apk/res/android"\n    android:width="${size}dp" android:height="${size}dp"\n    android:viewportWidth="${size === 24 ? 64 : size}" android:viewportHeight="${size === 24 ? 64 : size}">\n${body}</vector>\n`;
+  writeFileSync(join(out, "ic_notify.xml"), one(24, shape.map((p) => "  " + p).join("")));
+  // the launcher's 108 dp, the fox across 58 of them (as gui/app-icons.mjs has it)
+  const k = 58 / 62;
+  writeFileSync(join(out, "ic_launcher_monochrome.xml"), one(108, `  <group android:scaleX="${fmt(k)}" android:scaleY="${fmt(k)}" android:translateX="${fmt(54 - 32 * k)}" android:translateY="${fmt(54 - 32 * k)}">\n${shape.map((p) => "    " + p).join("")}  </group>\n`));
 }
 
 // the window's pictures of foxes (gui/renderer/img): Firefox's curious fox (Settings' Mozilla accounts), and Kit's head

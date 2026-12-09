@@ -5,48 +5,49 @@ import { useColor } from "./ui.js";
 /** off: disconnected · waiting: connecting, or anything else in progress · proxy: connected · global: TUN on */
 export type Mood = "off" | "waiting" | "proxy" | "global";
 
-// 31×26 pixels: o fur, l forehead, m n r the snout from top to bottom, w cheeks, W their rim (it keeps
-// them apart from a light background), k ears and nose. The eyes are drawn over it, as they change.
+// 31×24 pixels: t the ears' tips, o fur, w cheeks, v their lower edge, m muzzle, k nose. The eyes are drawn over it,
+// as they change, and the dot below its chin.
 const ART = [
-  "..o.........................o..",
-  ".ooo.......................ooo.",
-  ".ooooo...................ooooo.",
-  ".ookoooo...............ooookoo.",
-  ".ookkkoooo...........ooookkkoo.",
-  ".oookkkoooolllllllllooookkkooo.",
-  "ooookkkkoooolllllllooookkkkoooo",
-  "oooooooooooollllllloooooooooooo",
-  "WoooooooooooolllllooooooooooooW",
-  ".WwoooooooooollllloooooooooowW.",
-  ".WwwwooooooooolllooooooooowwwW.",
-  ".WwwwwwooooooooloooooooowwwwwW.",
-  "..WwwwwwwmmmmmmlmmmmmmwwwwwwW..",
-  "..WwwwwwwmmmmmmmmmmmmmwwwwwwW..",
-  "..WwwwwwwwmmmmmmmmmmmwwwwwwwW..",
-  "...WwwwwwwwnnnnnnnnnwwwwwwwW...",
-  "...WwwwwwwwnnnnnnnnnwwwwwwwW...",
-  "....WwwwwwwwnnnnnnnwwwwwwwW....",
-  ".....WWwwwwwwrrrrrwwwwwwWW.....",
-  ".......WwwwwwrrrrrwwwwwW.......",
-  "........WwwwwwrrrwwwwwW........",
-  ".........WWwwwwrwwwwWW.........",
-  "...........WwwwrwwwW...........",
-  "............WwkkkwW............",
-  ".............WkkkW.............",
-  "...............k...............",
+  ".........tt.........tt.........",
+  "........tttt.......tttt........",
+  "........ttttt.....ttttt........",
+  ".......tttttt.....tttttt.......",
+  ".......ooooooo...ooooooo.......",
+  ".......ooooooo...ooooooo.......",
+  "......ooooooooooooooooooo......",
+  "......ooooooooooooooooooo......",
+  "......ooooooooooooooooooo......",
+  "......ooooooooooooooooooo......",
+  ".....ooooooooooooooooooooo.....",
+  "....ooooooooooooooooooooooo....",
+  "..ooooooooooooooooooooooooooo..",
+  ".ooooooooooooooooooooooooooooo.",
+  "wwwwoooooooooommmoooooooooowwww",
+  "wwwwwwooooooomkkkmooooooowwwwww",
+  ".wwwwwwwoooommkkkmmoooowwwwwww.",
+  ".wwwwwwwwwwmmmmmmmmmwwwwwwwwww.",
+  "...wwwwwwwwmmmmmmmmmwwwwwwww...",
+  "......vwwwwmmmmmmmmmwwwwv......",
+  "........vvvwmmmmmmmwvvv........",
+  "..........vvvvmmmvvvv..........",
+  "...............................",
+  "...............................",
 ];
 const M = 6; // columns beside the art on each side, for the z's, sparkles and the dot
 export const FOX_W = ART[0].length + 2 * M;
 export const FOX_H = ART.length / 2;
 
-// 256-color palettes: the icon's orange, and grey for asleep (as the tray's fox when off)
-const FUR: Record<string, number> = { o: 208, l: 215, m: 208, n: 202, r: 202, w: 230, W: 223, k: 236 };
-const ASH: Record<string, number> = { o: 245, l: 248, m: 245, n: 244, r: 244, w: 252, W: 249, k: 238 };
-const LIGHTER: Record<number, number> = { 208: 214, 215: 222, 202: 208, 230: 231, 223: 230 }; // the shimmer
+// 256-color palettes: the icon's orange and gold, and grey for asleep (as the tray's fox when off)
+const FUR: Record<string, number> = { t: 202, o: 208, w: 220, v: 214, m: 221, k: 234 };
+const ASH: Record<string, number> = { t: 243, o: 245, w: 250, v: 248, m: 252, k: 237 };
+const LIGHTER: Record<number, number> = { 202: 208, 208: 214, 214: 221, 220: 228, 221: 229 }; // the shimmer
 
-// The left eye, open (a slit slanting down to the nose) and shut; the right one mirrors it.
-const OPEN = [[8, 11], [9, 11], [9, 12], [10, 12], [11, 12]];
-const SHUT = [[8, 12], [9, 12], [10, 12], [11, 12]];
+// The left eye, open and shut; the right one's as far from the middle
+const OPEN = [[10, 11], [11, 11], [12, 11], [10, 12], [11, 12], [12, 12], [10, 13], [11, 13], [12, 13]];
+const SHUT = [[9, 12], [10, 13], [11, 13], [12, 13], [13, 12]];
+const RIGHT = 8; // how far right of it the right eye is
+const GLINT = [12, 11]; // in each eye, at its top right, as on the icon
+const [PUPIL, LID, SHINE] = [17, 54, 231]; // the open eye's navy, the purple along its top, the glint
 // A round dot by the chin, as on the tray's icon: its color is the state's
 const DOT = [[1, 0], [2, 0], [0, 1], [1, 1], [2, 1], [3, 1], [0, 2], [1, 2], [2, 2], [3, 2], [1, 3], [2, 3]];
 // Asleep, z's rise by the ear: [column, row] in cells
@@ -73,15 +74,16 @@ export function fox(mood: Mood, t: number, plain = false, relay = false): string
   const blink = t % 4000 < 150;
   const glance = mood === "waiting" ? [0, -1, 0, 1][Math.floor(t / 600) % 4] : 0; // looking around
   const eye = mood === "off" || blink ? SHUT : OPEN;
-  const eyeColor = mood === "global" && !plain ? (relay ? [183, 189] : [213, 219])[Math.floor(t / 500) % 2] : pal.k; // glowing in global mode
-  for (const [x, y] of eye) {
-    px[y][M + x + glance] = eyeColor;
-    px[y][M + ART[0].length - 1 - x + glance] = eyeColor;
-  }
+  const eyeColor = mood === "global" && !plain ? (relay ? [183, 189] : [213, 219])[Math.floor(t / 500) % 2] : null; // glowing in global mode
+  for (const [x, y] of eye)
+    for (const at of [x, x + RIGHT]) {
+      const open = eye === OPEN && !plain;
+      px[y][M + at + glance] = open && x === GLINT[0] && y === GLINT[1] ? SHINE : eyeColor ?? (open ? (y === OPEN[0][1] ? LID : PUPIL) : pal.k);
+    }
 
   const dot = { off: null, waiting: t % 800 < 400 ? 220 : null, proxy: relay ? [141, 135, 99, 135] : [49, 43, 37, 43], global: relay ? [177, 171, 135, 171] : [204, 198, 162, 198] }[mood];
   const dotColor = Array.isArray(dot) ? dot[Math.floor(t / 400) % 4] : dot;
-  if (dotColor !== null) for (const [x, y] of DOT) px[20 + y][M + 24 + x] = dotColor;
+  if (dotColor !== null) for (const [x, y] of DOT) px[20 + y][M + 25 + x] = dotColor;
   if (mood === "global")
     for (const [i, [x, y]] of SPARKS.entries())
       for (const [dx, dy] of TWINKLE[(Math.floor(t / 180) + i * 3) % TWINKLE.length]) px[y + dy][x + dx] = i % 2 ? 222 : relay ? 183 : 213;

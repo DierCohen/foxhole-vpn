@@ -65,8 +65,9 @@ through `FoxholeModule.kt` today, straight to the Kotlin client after this.
    - Compose's foundation, with a few components of our own: pill button, switch, segmented control, card, sheet,
      dialog, and an inline pill.
    - Colors and sizes come from `style.css`'s Android look, which already has no blur.
-   - The orb's 3D fox is `fox3d.js` ported to OpenGL ES 2 (`ui/Fox.kt`, on a TextureView of its own): the same model,
-     shaders and moods, so a change to one goes in the other too. It looks toward a finger as the window's does the pointer.
+   - The orb's 3D fox is `fox3d.js` ported to OpenGL ES 2 (`ui/Fox.kt`, on a TextureView of its own): the same model
+     (`gui/fox-model.mjs` makes both's from the logo: here, `res/raw/fox.bin`), shaders and moods, so a change to one
+     goes in the other too. It looks toward a finger as the window's does the pointer.
    - Reduce Motion (`src/motion.ts`, Settings) is the window's `<html data-motion="still">` (style.css, fox3d.js):
      `ui/Motion.kt` gives the screens' recomposer a duration scale of 0, so Compose's animations end at once; the
      clock the endless ones are drawn from stands at 0; no fox (the power sign), embers, grain, ripples or shocks.

@@ -1,5 +1,7 @@
 package io.github.diercohen.foxhole.ui
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -44,7 +46,8 @@ import kotlin.math.sin
 // The power button (style.css .orb-wrap): a glass orb in the phase's colors, its halo breathing, ripples going out
 // while connected, a dial of 72 ticks that sweeps like a radar while busy (and slowly while the internet's gone), the
 // comet circling it while busy, and a shock ring at each tap. Android's look: no blurred glows, no inner swirl.
-// On it, the fox in 3D (Fox.kt), the orb gone to dark glass behind it; where OpenGL can't start, the power sign.
+// On it, the fox in 3D (Fox.kt), the orb gone to dark glass behind it with the phase's light glowing up to its chin;
+// where OpenGL can't start, the power sign.
 
 private val POWER = listOf(PathParser().parsePathString("M12 3v8.5").toPath(), PathParser().parsePathString("M6.3 6.8a8 8 0 1 0 11.4 0").toPath())
 
@@ -150,11 +153,13 @@ fun Orb(
     }
     // the orb itself
     val unentitled = p.unentitled
+    // how brightly it glows behind the fox, up to its chin (style.css --lit)
+    val lit by animateFloatAsState(if (off) 0.45f else 0.95f, tween(1400, easing = Out), label = "lit")
     Box(
       Modifier.fillMaxSize()
         .then(
           if (off) Modifier.boxShadow(CircleShape, 30.dp, 70.dp, (-26).dp, if (unentitled) Color(0x8CC0182F) else Color(0x8C8B5CFF))
-          else Modifier.boxShadow(CircleShape, 34.dp, 80.dp, (-20).dp, mix(p.a1, 0.8f)).boxShadow(CircleShape, 0.dp, 110.dp, (-14).dp, mix(p.a2, 0.6f)),
+          else Modifier.boxShadow(CircleShape, 34.dp, 80.dp, if (fox) (-16).dp else (-20).dp, if (fox) p.a1 else mix(p.a1, 0.8f)).boxShadow(CircleShape, 0.dp, 110.dp, (-14).dp, mix(p.a2, 0.6f)),
         )
         .focusRequester(focus)
         // pressed only when it can be (not while busy), but focusable all along: a TV's remote stays on it
@@ -163,28 +168,35 @@ fun Orb(
             if (!still) shocks += clock.value
             onClick()
           }
-        }
-        .drawBehind {
-          val d = this.size.width
-          if (fox && !(off && unentitled)) {
-            drawCircle(linear(160f, Color(0xFF261C3B), Color(0xFF0C0915)))
-            drawCircle(radialFar(0.5f, 1.18f, d, Stop(mix(p.a1, 0.6f)), Stop(Color.Transparent, 0.64f)))
-            drawCircle(radialFar(0.32f, 0.22f, d, Stop(Color.White.copy(alpha = 0.2f)), Stop(Color.White.copy(alpha = 0.03f), 0.28f), Stop(Color.Transparent, 0.52f)))
-          } else if (off) {
-            drawCircle(linear(150f, if (unentitled) Color(0xFF3A1219) else Color(0xFF2A2140), if (unentitled) Color(0xFF12060A) else Color(0xFF0F0C19)))
-            drawCircle(radialFar(0.5f, 1.25f, d, Stop(if (unentitled) Color(0x73C0182F) else Color(0x738B5CFF)), Stop(Color.Transparent, 0.62f)))
-            drawCircle(radialFar(0.32f, 0.24f, d, Stop(Color.White.copy(alpha = if (unentitled) 0.2f else 0.24f)), Stop(Color.White.copy(alpha = 0.04f), 0.28f), Stop(Color.Transparent, 0.52f)))
-          } else {
-            drawCircle(linear(150f, lerp(Color(0xFF140D22), p.a1, 0.88f), lerp(Color(0xFF07060C), p.a2, 0.72f)))
-            drawCircle(radialFar(0.5f, 1.25f, d, Stop(mix(p.a2, 0.8f)), Stop(Color.Transparent, 0.62f)))
-            drawCircle(radialFar(0.32f, 0.24f, d, Stop(Color.White.copy(alpha = 0.42f)), Stop(Color.White.copy(alpha = 0.08f), 0.26f), Stop(Color.Transparent, 0.5f)))
-          }
-        }
-        .insetShadow(CircleShape, 0.dp, 0.dp, 1.dp, Color.White.copy(alpha = if (off) 0.12f else 0.16f))
-        .insetShadow(CircleShape, (-26).dp, 46.dp, (-14).dp, Color.Black.copy(alpha = if (off) 0.6f else 0.55f))
-        .insetShadow(CircleShape, 16.dp, 30.dp, (-12).dp, Color.White.copy(alpha = if (off) 0.12f else 0.22f)),
+        },
       contentAlignment = Alignment.Center,
     ) {
+      // its glass, under what's on it (an inner shadow's drawn over what's in its own box)
+      Box(
+        Modifier.fillMaxSize()
+          .drawBehind {
+            val d = this.size.width
+            if (fox && !(off && unentitled)) {
+              drawCircle(linear(160f, Color(0xFF261C3B), Color(0xFF0C0915)))
+              drawCircle(radial(0.5f, 0.71f, Stop(mix(p.a1, lit)), Stop(mix(p.a1, lit), 0.26f), Stop(Color.Transparent), rx = 0.82f, ry = 0.47f))
+              drawCircle(radialFar(0.32f, 0.22f, d, Stop(Color.White.copy(alpha = 0.2f)), Stop(Color.White.copy(alpha = 0.03f), 0.28f), Stop(Color.Transparent, 0.52f)))
+            } else if (off) {
+              drawCircle(linear(150f, if (unentitled) Color(0xFF3A1219) else Color(0xFF2A2140), if (unentitled) Color(0xFF12060A) else Color(0xFF0F0C19)))
+              drawCircle(radialFar(0.5f, 1.25f, d, Stop(if (unentitled) Color(0x73C0182F) else Color(0x738B5CFF)), Stop(Color.Transparent, 0.62f)))
+              drawCircle(radialFar(0.32f, 0.24f, d, Stop(Color.White.copy(alpha = if (unentitled) 0.2f else 0.24f)), Stop(Color.White.copy(alpha = 0.04f), 0.28f), Stop(Color.Transparent, 0.52f)))
+            } else {
+              drawCircle(linear(150f, lerp(Color(0xFF140D22), p.a1, 0.88f), lerp(Color(0xFF07060C), p.a2, 0.72f)))
+              drawCircle(radialFar(0.5f, 1.25f, d, Stop(mix(p.a2, 0.8f)), Stop(Color.Transparent, 0.62f)))
+              drawCircle(radialFar(0.32f, 0.24f, d, Stop(Color.White.copy(alpha = 0.42f)), Stop(Color.White.copy(alpha = 0.08f), 0.26f), Stop(Color.Transparent, 0.5f)))
+            }
+          }
+          .insetShadow(CircleShape, 0.dp, 0.dp, 1.dp, Color.White.copy(alpha = if (off) 0.12f else 0.16f))
+          .then(
+            if (fox && !off) Modifier.insetShadow(CircleShape, (-16).dp, 28.dp, (-14).dp, Color.Black.copy(alpha = 0.4f))
+            else Modifier.insetShadow(CircleShape, (-26).dp, 46.dp, (-14).dp, Color.Black.copy(alpha = if (off) 0.6f else 0.55f)),
+          )
+          .insetShadow(CircleShape, 16.dp, 30.dp, (-12).dp, Color.White.copy(alpha = if (off) 0.12f else 0.22f)),
+      )
       // the power sign: throbbing while busy
       if (!fox) Canvas(
         Modifier.size(size.power).graphicsLayer {
@@ -205,13 +217,14 @@ fun Orb(
       CssText(
         if (rtl) label else label.uppercase(),
         Modifier.align(Alignment.BottomCenter).padding(bottom = if (fox) size.labelFox else size.labelBottom),
-        style = baseText().css(size.label, 700, Color.White.copy(alpha = 0.75f), spacing = if (rtl) 0f else 0.26f),
+        style = baseText().css(size.label, 700, Color.White.copy(alpha = if (fox) 0.88f else 0.75f), spacing = if (rtl) 0f else 0.26f)
+          .let { if (fox) it.copy(shadow = with(LocalDensity.current) { Shadow(Color.Black.copy(alpha = 0.5f), Offset(0f, 1.dp.toPx()), 5.dp.toPx()) }) else it },
         maxLines = 1,
       )
       // over it all, its ears out over the rim; a press on it is the orb's
       if (fox) Fox(foxMood(phase, lost, unentitled), Modifier.offset(y = -size.d * 0.04f).requiredSize(size.d * 1.5f)) { foxless = true }
     }
-    if (fox && off && !unentitled) Zzz(Modifier.align(AbsoluteAlignment.TopRight).absoluteOffset(x = size.d * 0.04f, y = size.d * 0.08f).size(44.dp, 64.dp))
+    if (fox && off && !unentitled) Zzz(Modifier.align(AbsoluteAlignment.BottomLeft).absoluteOffset(x = size.d * 0.91f, y = -size.d * 0.71f).size(44.dp, 64.dp))
   }
 }
 

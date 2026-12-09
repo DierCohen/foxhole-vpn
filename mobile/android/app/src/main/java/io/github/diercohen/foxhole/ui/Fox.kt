@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
+import io.github.diercohen.foxhole.R
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
@@ -36,172 +37,60 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.sin
-import kotlin.math.sqrt
 import kotlin.math.tan
 import kotlin.random.Random
 
-// The hero's fox (gui/renderer/fox3d.js), drawn natively: the app icon's low-poly fox head in 3D, with OpenGL ES 2 on
-// a TextureView of its own over the orb, lit by the phase's colors and in a mood for each phase: asleep when off,
-// searching while busy, awake when connected and watching where a finger is (the window's: the pointer), its eyes
-// glowing in a ring of stars in whole-system mode; looking slowly about while connected with no internet; sad, in
-// tears, when the account hasn't turned on Firefox's VPN. The model, the shaders and the moods are fox3d.js's, to the
-// number. Where OpenGL can't start, the orb keeps its power sign.
+// The hero's fox (gui/renderer/fox3d.js), drawn natively: the logo's, its head in 3D, with OpenGL ES 2 on a TextureView
+// of its own over the orb, lit by the phase's colors and in a mood for each phase: asleep when off, searching while
+// busy, awake when connected and watching where a finger is (the window's: the pointer), its eyes sparkling in a ring of
+// stars in whole-system mode; looking slowly about while connected with no internet; sad, in tears, when the account
+// hasn't turned on Firefox's VPN. The model (gui/fox-model.mjs), the shaders and the moods are fox3d.js's, to the number.
+// Where OpenGL can't start, the orb keeps its power sign.
 
-// ── The model: [x, y, z], x right, y up, z toward the viewer; the left half, mirrored for the right ─────────────
-// After the icon (its #fox symbol, 64 units across: x = (sx - 32) / 24, y = (32 - sy) / 24), given depth.
+// ── The model: x right, y up, z toward the viewer. A right half, the left its mirror image ──────────────────────
 
 private typealias V = DoubleArray
 
 private fun v(x: Double, y: Double, z: Double) = doubleArrayOf(x, y, z)
 private fun lerp3(a: V, b: V, t: Double) = V(3) { a[it] + (b[it] - a[it]) * t }
-private fun sub3(a: V, b: V) = V(3) { a[it] - b[it] }
-private fun add3(a: V, b: V) = V(3) { a[it] + b[it] }
-private fun times3(a: V, k: Double) = V(3) { a[it] * k }
-private fun cross3(a: V, b: V) = v(a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
-private fun dot3(a: V, b: V) = a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-private fun unit3(a: V) = times3(a, 1 / sqrt(dot3(a, a)))
 private fun flip3(a: V) = v(-a[0], a[1], a[2])
 private val WHITE = v(1.0, 1.0, 1.0)
 
-private val P = mapOf(
-  "T" to v(-0.92, 1.22, -0.3), "Eo" to v(-1.0, 0.46, -0.4), "Ei" to v(-0.3, 0.66, -0.05), "Eb" to v(-0.66, 0.7, -0.68), // the ear: tip, base, back
-  "F" to v(0.0, 0.74, 0.12), "B" to v(0.0, 0.12, 0.52), "Bo" to v(-0.56, 0.32, 0.16), "Yo" to v(-0.52, 0.15, 0.27), "Yi" to v(-0.2, 0.0, 0.47),
-  "Cw" to v(-1.04, 0.16, -0.3), "Ce" to v(-0.6, 0.0, 0.2), "Vl" to v(-0.25, -0.14, 0.56), "Sc" to v(0.0, -0.2, 0.68),
-  "Nt" to v(0.0, -0.58, 0.9), "Nl" to v(-0.13, -0.66, 0.86), "N" to v(0.0, -0.76, 0.97), "Mo" to v(0.0, -0.9, 0.74), "Ms" to v(-0.21, -0.62, 0.7),
-  "Cm" to v(-0.24, -0.86, 0.54), "Ch" to v(0.0, -1.06, 0.4), "Jw" to v(-0.5, -0.74, 0.16), "Ck" to v(-0.86, -0.32, -0.08),
-  "Hb" to v(0.0, 0.52, -0.7), "Hs" to v(-0.8, 0.08, -0.62), "Hl" to v(-0.44, -0.62, -0.42), "Hc" to v(0.0, -0.04, -0.98), "Th" to v(0.0, -0.86, -0.22),
-)
-
-// Faces as "a b c kind": f fur, l the forehead's lighter fur, c cheeks, d dark (the nose)
-private const val HEAD = """F Ei B l, Ei Bo B f, Ei Eo Bo f, F Hb Ei f, Ei Hb Eo f, Bo Yo Yi f, Bo Yi B f, B Yi Sc f, Yi Vl Sc f,
-  Bo Eo Cw f, Bo Cw Yo f, Yo Cw Ce f, Yo Ce Yi f, Yi Ce Vl f, Vl Nt Sc f, Cw Ck Ce c, Ce Ck Jw c, Ce Jw Vl c, Vl Jw Ms c,
-  Vl Ms Nt c, Nt Nl N d, Nl Mo N d, Nt Ms Nl c, Ms Cm Nl c, Nl Cm Mo c, Ms Jw Cm c, Jw Ch Cm c, Cm Ch Mo c, Jw Th Ch c,
-  Ck Th Jw c, Eo Hs Cw f, Eo Hb Hs f, Cw Hs Ck f, Ck Hs Hl f, Hb Hc Hs f, Hs Hc Hl f, Hl Hc Th f, Ck Hl Th f"""
-
-// The left eye, a slanted slit as on the icon, and the glint in it; shut, the lower lid meets the upper
-private val EYE = listOf(v(-0.49, 0.15, 0.33), v(-0.21, 0.03, 0.51), v(-0.43, -0.03, 0.37))
-private val LID = v(-0.36, 0.085, 0.43)
-private val GLINT = v(-0.322, 0.04, 0.455)
-// sad: the slit tipped the other way, its inner corner raised and its outer one drooping
-private val EYE_SAD = listOf(v(-0.5, 0.0, 0.32), v(-0.2, 0.25, 0.52), v(-0.41, 0.03, 0.38))
-
-private fun hex(h: String) = V(3) { Integer.parseInt(h.substring(1 + it * 2, 3 + it * 2), 16) / 255.0 }
-
-/** The color at height y on a gradient of (y, color) stops, top first. */
-private fun ramp(stops: List<Pair<Double, V>>, y: Double): V {
-  for (i in 1 until stops.size)
-    if (y >= stops[i].first) return lerp3(stops[i - 1].second, stops[i].second, (stops[i - 1].first - y) / (stops[i - 1].first - stops[i].first))
-  return stops.last().second
-}
-
-// The icon's colors: its orange gradient (#g-fox), the cheeks' (#g-cheek), its dark plum
-private val FUR = listOf(1.2 to hex("#ffc061"), 0.3 to hex("#ff7a1a"), -1.05 to hex("#ff3d5a"))
-private val CREAM = listOf(0.3 to hex("#fff8ef"), -1.05 to hex("#ffd9c2"))
-private val DARK = hex("#2a1430")
-
-private fun tint(kind: String, y: Double): V = when (kind) {
-  "d" -> DARK
-  "c" -> ramp(CREAM, y)
-  "l" -> lerp3(ramp(FUR, y), WHITE, 0.3)
-  else -> ramp(FUR, y)
-}
-
 /**
- * A triangle: where it is, shut (the eyes) and sad, its color, its kind (0 lit, 1 eye, 2 glint), and the way it faces
- * (`out`; by default away from its part's middle).
+ * A part of the model as the GPU takes it: its vertices, and its triangles (their corners' numbers, 16 bits each). A
+ * vertex: where it is and how much an ear's (16-bit numbers; in all its `places`: an eye's also shut, and sad), then
+ * bytes: which way it faces and its kind (0 fur, 1 eye, 2 glint, 3 nose), its color and how much of the sky it sees.
  */
-private class Tri(val p: List<V>, val color: V, val shut: List<V> = p, val sad: List<V> = p, val kind: Double = 0.0, val out: V? = null)
+internal class FoxPart(val verts: ByteBuffer, val faces: ByteBuffer, val places: Int) {
+  /** Bytes a vertex. */
+  val stride = places * 8 + 8
+}
 
-/** Floats per vertex: position, shut position, sad one, flat normal, color, kind. */
-private const val STRIDE = 16
+/** The model, from its file (res/raw/fox.bin, which gui/fox-model.mjs writes, little-endian). */
+internal class FoxModel(file: ByteArray) {
+  private val all = ByteBuffer.wrap(file).order(ByteOrder.LITTLE_ENDIAN)
 
-/** A part's triangles as one interleaved buffer's floats, each turned to face away from `center` (or toward its `out`). */
-internal class FoxPart(val data: FloatArray, val count: Int)
+  /** What its 16-bit numbers are to be divided by. */
+  val scale = all.float
 
-private fun part(list: List<Tri>, center: V): FoxPart {
-  val data = FloatArray(list.size * 3 * STRIDE)
-  var at = 0
-  for (f in list) {
-    val a = f.p[0]
-    var b = f.p[1]
-    var c = f.p[2]
-    val sa = f.shut[0]
-    var sb = f.shut[1]
-    var sc = f.shut[2]
-    val da = f.sad[0]
-    var db = f.sad[1]
-    var dc = f.sad[2]
-    var n = unit3(cross3(sub3(b, a), sub3(c, a)))
-    val mid = V(3) { (a[it] + b[it] + c[it]) / 3 }
-    if (dot3(n, f.out ?: sub3(mid, center)) < 0) { // counter-clockwise from outside
-      b = c.also { c = b }
-      sb = sc.also { sc = sb }
-      db = dc.also { dc = db }
-      n = times3(n, -1.0)
-    }
-    for ((pos, shut, sad) in listOf(Triple(a, sa, da), Triple(b, sb, db), Triple(c, sc, dc))) {
-      for (x in pos) data[at++] = x.toFloat()
-      for (x in shut) data[at++] = x.toFloat()
-      for (x in sad) data[at++] = x.toFloat()
-      for (x in n) data[at++] = x.toFloat()
-      for (x in f.color) data[at++] = x.toFloat()
-      data[at++] = f.kind.toFloat()
-    }
+  /** Of the right half: what its ear turns about, its eye's middle, and where a tear wells up. */
+  val ear = point()
+  val eye = point()
+  val tear = point()
+  val head = part(1)
+  val eyes = part(3)
+  val glints = part(3)
+
+  private fun point() = V(3) { all.float.toDouble() }
+
+  private fun part(places: Int) = FoxPart(bytes(), bytes(), places)
+
+  private fun bytes(): ByteBuffer {
+    val b = ByteArray(all.int).also { all.get(it) }
+    return ByteBuffer.allocateDirect(b.size).order(ByteOrder.nativeOrder()).put(b).apply { position(0) }
   }
-  return FoxPart(data, list.size * 3)
-}
-
-private fun faces(spec: String, pts: (String) -> V) = spec.split(",").map { f ->
-  val (a, b, c, k) = f.trim().split(Regex("\\s+"))
-  val p = listOf(pts(a), pts(b), pts(c))
-  Tri(p, tint(k, (p[0][1] + p[1][1] + p[2][1]) / 3))
-}
-
-private fun both(spec: String) = faces(spec) { P.getValue(it) } + faces(spec) { flip3(P.getValue(it)) }
-
-/** An ear, its front with the dark inside set in, and its back, turning on its base (`pivot`, about `axis`). side 1: the left, -1: the right. */
-internal class FoxEar(val part: FoxPart, internal val pivot: DoubleArray, internal val axis: DoubleArray, val side: Int)
-
-private fun ear(side: Int): FoxEar {
-  val at: (V) -> V = if (side > 0) { x -> x } else { x -> flip3(x) }
-  val (t, i, o, b) = listOf("T", "Ei", "Eo", "Eb").map { at(P.getValue(it)) }
-  val mid = V(3) { (t[it] + i[it] + o[it]) / 3 }
-  val front = times3(unit3(cross3(sub3(o, t), sub3(i, t))), side.toDouble()) // toward the viewer
-  fun inset(x: V) = add3(lerp3(x, mid, 0.34), times3(front, -0.05)) // set back into the ear
-  val ti = inset(t)
-  val ii = inset(i)
-  val oi = inset(o)
-  fun fur(p: List<V>, out: V?) = Tri(p, tint("f", (p[0][1] + p[1][1] + p[2][1]) / 3), out = out)
-  // the front's rim, its thin pieces turned to face the viewer (from the ear's middle they're seen edge on), then the back
-  val list = listOf(listOf(t, i, ii), listOf(t, ii, ti), listOf(i, o, oi), listOf(i, oi, ii), listOf(o, t, ti), listOf(o, ti, oi)).map { fur(it, front) } +
-    listOf(listOf(t, o, b), listOf(t, b, i), listOf(i, b, o)).map { fur(it, null) } +
-    Tri(listOf(ti, ii, oi), DARK, out = front)
-  val inside = V(3) { (t[it] + i[it] + o[it] + b[it]) / 4 }
-  return FoxEar(part(list, inside), i, unit3(sub3(o, i)), side)
-}
-
-private fun eyes(): FoxPart {
-  val list = ArrayList<Tri>()
-  for (at in listOf<(V) -> V>({ it }, { flip3(it) })) {
-    val (a, b, c) = EYE.map(at)
-    val lid = at(LID)
-    val g = at(GLINT)
-    list += Tri(listOf(a, b, c), DARK, shut = listOf(a, b, lid), sad = EYE_SAD.map(at), kind = 1.0)
-    val glint = listOf(v(-0.032, 0.012, 0.0), v(0.02, 0.018, 0.0), v(-0.004, -0.026, 0.0)).map { add3(g, at(it)) }
-    list += Tri(glint, WHITE, shut = listOf(g, g, g), sad = glint.map { add3(it, v(0.0, 0.025, 0.004)) }, kind = 2.0)
-  }
-  return part(list, v(0.0, 0.0, -0.3))
-}
-
-/** The fox's parts, built once: the head, the ears, the eyes. */
-internal object FoxModel {
-  val head = part(both(HEAD), v(0.0, -0.05, -0.15))
-  val earL = ear(1)
-  val earR = ear(-1)
-  val eyes = eyes()
-  // the eyes' middles, for their glow
-  internal val eyeMid = listOf(EYE, EYE.map { flip3(it) }).map { e -> V(3) { k -> (e[0][k] + e[1][k] + e[2][k]) / 3 + (if (k == 2) 0.06 else 0.0) } }
 }
 
 // ── Matrices, column-major ──────────────────────────────────────────────────────────────────────────────────────
@@ -217,7 +106,6 @@ private fun mul(a: DoubleArray, b: DoubleArray): DoubleArray {
 }
 
 private fun move(x: Double, y: Double, z: Double) = doubleArrayOf(1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, x, y, z, 1.0)
-private fun move(p: V) = move(p[0], p[1], p[2])
 private fun grow(s: Double) = doubleArrayOf(s, 0.0, 0.0, 0.0, 0.0, s, 0.0, 0.0, 0.0, 0.0, s, 0.0, 0.0, 0.0, 0.0, 1.0)
 private fun turn(axis: V, a: Double): DoubleArray {
   val (x, y, z) = axis
@@ -232,10 +120,13 @@ private fun turn(axis: V, a: Double): DoubleArray {
 private fun place(m: DoubleArray, p: V) = V(3) { r -> m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r] }
 private const val FOV = 0.46 // ≈ 26°, from CAM units away
 private const val CAM = 7.0
+
+/** A point `d` nearer the viewer, seen where it was. */
+private fun toward(p: V, d: Double) = V(3) { p[it] + ((if (it == 2) CAM else 0.0) - p[it]) * (d / (CAM - p[2])) }
 private fun perspective(aspect: Double): DoubleArray {
   val f = 1 / tan(FOV / 2)
-  val near = 0.1
-  val far = 30.0
+  val near = 2.0
+  val far = 12.0
   return doubleArrayOf(f / aspect, 0.0, 0.0, 0.0, 0.0, f, 0.0, 0.0, 0.0, 0.0, (far + near) / (near - far), -1.0, 0.0, 0.0, (2 * far * near) / (near - far), 0.0)
 }
 private val X = v(1.0, 0.0, 0.0)
@@ -247,31 +138,33 @@ private val Z = v(0.0, 0.0, 1.0)
 private const val PITCH = 0
 private const val ROLL = 1
 private const val EAR = 2
-private const val OPEN = 3
-private const val SAT = 4
-private const val LIGHT = 5
-private const val RIM = 6
-private const val GLOW = 7
-private const val SCAN = 8
-private const val SEARCH = 9
-private const val WATCH = 10
-private const val GATHER = 11
-private const val DRIFT = 12
-private const val STARS = 13
-private const val BREATHE = 14
-private const val LIFT = 15
-private const val TEARS = 16
+private const val DROOP = 3
+private const val OPEN = 4
+private const val SAT = 5
+private const val LIGHT = 6
+private const val RIM = 7
+private const val GLOW = 8
+private const val UNDER = 9
+private const val SCAN = 10
+private const val SEARCH = 11
+private const val WATCH = 12
+private const val GATHER = 13
+private const val DRIFT = 14
+private const val STARS = 15
+private const val BREATHE = 16
+private const val LIFT = 17
+private const val TEARS = 18
 
-/** The moods, as fox3d.js's MOODS: pitch, roll, ear, open, sat, light, rim, glow, scan, search, watch, gather, drift, stars, breathe, lift, tears. */
+/** The moods, as fox3d.js's MOODS: pitch, roll, ear, droop, open, sat, light, rim, glow, under, scan, search, watch, gather, drift, stars, breathe, lift, tears. */
 enum class FoxMood(vararg val goal: Double) {
-  OFF(-0.34, 0.13, -0.55, 0.0, 0.14, 0.72, 0.55, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.06, 0.0),
-  BUSY(0.03, 0.0, 0.35, 1.0, 1.0, 1.0, 0.9, 0.15, 1.0, 1.0, 0.2, 1.0, 0.0, 0.0, 0.3, 0.02, 0.0),
-  ON(0.0, 0.0, 0.12, 1.0, 1.0, 1.0, 0.8, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.5, 0.0, 0.0),
-  GLOBAL(0.07, 0.0, 0.2, 1.0, 1.08, 1.06, 1.15, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.5, 0.03, 0.0),
-  /** bowed, its ears flat back, its eyes half shut, sighing, in tears */
-  SAD(-0.6, -0.12, -1.6, 1.0, 0.85, 0.8, 0.85, 0.0, 0.0, 0.0, 0.12, 0.0, 0.0, 0.0, 1.8, -0.05, 1.0),
+  OFF(-0.34, 0.13, -0.3, 0.3, 0.0, 0.14, 0.72, 0.55, 0.0, 0.6, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.06, 0.0),
+  BUSY(0.03, 0.0, 0.22, 0.0, 1.0, 1.0, 1.0, 0.9, 0.0, 0.85, 1.0, 1.0, 0.2, 1.0, 0.0, 0.0, 0.3, 0.02, 0.0),
+  ON(0.0, 0.0, 0.08, 0.0, 1.0, 1.0, 1.0, 0.8, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.5, 0.0, 0.0),
+  GLOBAL(0.07, 0.0, 0.12, 0.0, 1.0, 1.04, 1.0, 1.0, 1.0, 1.4, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.5, 0.03, 0.0),
+  /** bowed, its ears hanging, its eyes half shut, sighing, in tears */
+  SAD(-0.6, -0.12, -0.4, 0.95, 1.0, 0.85, 0.8, 0.85, 0.0, 0.6, 0.0, 0.0, 0.12, 0.0, 0.0, 0.0, 1.8, 0.06, 1.0),
   /** connected, with no internet: its ears up, looking slowly about for it */
-  LOST(0.02, 0.0, 0.5, 1.0, 0.9, 0.94, 0.85, 0.0, 0.45, 0.55, 0.25, 0.0, 0.0, 0.0, 0.7, 0.02, 0.0),
+  LOST(0.02, 0.0, 0.3, 0.0, 1.0, 0.9, 0.94, 0.85, 0.0, 0.85, 0.45, 0.55, 0.25, 0.0, 0.0, 0.0, 0.7, 0.02, 0.0),
 }
 
 /**
@@ -280,24 +173,32 @@ enum class FoxMood(vararg val goal: Double) {
  */
 class FoxInput(val mood: FoxMood, val a1: Int, val a2: Int, val still: Boolean, val lookX: Double = 0.0, val lookY: Double = 0.0, val perk: Double = 0.0)
 
-/** The most points of light drawn at once: 30 gathering, 14 drifting, 32 stars, 2 eyes' glows, 6 tears, 26 of a burst. */
+/** The most points of light drawn at once: 30 gathering, 14 drifting, 32 stars, 2 glints' rays, 6 tears, 26 of a burst. */
 private const val MAX_POINTS = 110
 
 /** One frame, as the GPU draws it. */
 class FoxFrame {
   val view = FloatArray(16)
   val head = FloatArray(16)
-  val earL = FloatArray(16)
-  val earR = FloatArray(16)
+
+  /** The eyes', a little ahead of the head's to what it watches. */
+  val gaze = FloatArray(16)
+
+  /** How far forward each ear's bent, the left and the right; and how far out, both. */
+  val ears = FloatArray(2)
+  var droop = 0f
   var open = 1f
   val rim = FloatArray(3)
   val fill = FloatArray(3)
-  val glow = FloatArray(3)
+
+  /** Each eye's three stars, the left's and the right's: where in it each is (x, y), how big and how bright. */
+  val stars = FloatArray(24)
   var sat = 1f
   var light = 1f
   var rimAmt = 0f
   var glowAmt = 0f
   var red = 0f
+  var under = 0f
   var scan = 0f
   var scanY = 0f
   var px = 1f
@@ -312,15 +213,14 @@ private fun DoubleArray.into(o: FloatArray) {
 
 private fun rgb(argb: Int) = v(((argb shr 16) and 0xFF) / 255.0, ((argb shr 8) and 0xFF) / 255.0, (argb and 0xFF) / 255.0)
 
-// the stars' two rings, tilted each its way; the right eye's lower corner; a tear's color
+// the stars' two rings, tilted each its way; a tear's color
 private val RINGS = listOf(turn(v(1.0, 0.0, -0.3), -0.42), turn(v(1.0, 0.0, 0.3), 0.5))
-private val EYE_LOW_R = flip3(EYE[2])
 private val TEAR = v(0.7, 0.85, 1.0)
 
 private fun hash(i: Int) = ((sin(i * 127.1 + 311.7) * 43758.5453) % 1 + 1) % 1
 
 /** The fox's mind: its mood easing toward the phase's, its look, blinks, twitches and the pop on connecting, a frame at a time. */
-class FoxMind(private val random: Random = Random.Default) {
+internal class FoxMind(private val model: FoxModel, private val random: Random = Random.Default) {
   private var mood: FoxMood? = null
   private val cur = DoubleArray(FoxMood.OFF.goal.size)
   private var t = 0.0
@@ -385,28 +285,44 @@ class FoxMind(private val random: Random = Random.Default) {
     val pitch = cur[PITCH] - cur[WATCH] * lookY * 0.3 + sin(t * 0.8) * 0.025 + pop * -0.12
     val roll = cur[ROLL] - yaw * 0.18 + cur[SEARCH] * sin(t * 2.1 + 0.7) * 0.07
     val size = (1 + sin(t * 1.25) * 0.016 * cur[BREATHE]) * (1 + pop * 0.07)
-    val head = mul(mul(mul(mul(move(0.0, 0.14 + cur[LIFT] + sin(t * 1.1) * 0.03, 0.0), turn(Y, yaw)), turn(X, -pitch)), turn(Z, roll)), grow(size * 0.92))
-    // an ear turns on its base: up and forward for more, back for less
-    fun earM(e: FoxEar, extra: Double) =
-      mul(head, mul(mul(move(e.pivot), turn(e.axis, (cur[EAR] + perk * 0.3 * cur[OPEN] + extra) * -e.side)), move(times3(e.pivot, -1.0))))
+    val head = mul(mul(mul(mul(move(0.0, 0.03 + cur[LIFT] + sin(t * 1.1) * 0.03, 0.0), turn(Y, yaw)), turn(X, -pitch)), turn(Z, roll)), grow(size))
+    // its eyes go a little ahead of its head, to what it watches
+    val gaze = mul(head, mul(turn(Y, cur[WATCH] * lookX * 0.07), turn(X, cur[WATCH] * lookY * 0.06)))
 
     val f = frame
+    // in whole-system mode its eyes sparkle: three stars to each, one after another, 3.2 s each, the right eye's a little
+    // after the left's. The glint is the first, a star as it swells; two small ones rise below it, as embers do
+    val alight = cur[GLOW] * open
+    fun along(side: Int, after: Double) = ((t - after - side * 0.14) / 3.2).mod(1.0)
+    fun bright(p: Double) = sin(p * PI).pow(2)
+    for (side in 0..1) {
+      val b = along(side, 1.1)
+      val c = along(side, 2.2)
+      val l = bright(along(side, 0.0))
+      val m = bright(b)
+      val n = bright(c)
+      doubleArrayOf(0.255, 0.19, 0.32 + 0.6 * l, l * alight, -0.3, -0.36 + 0.16 * b, 0.2 + 0.34 * m, m * alight, 0.2, -0.58 + 0.16 * c, 0.18 + 0.3 * n, n * alight)
+        .forEachIndexed { i, x -> f.stars[side * 12 + i] = x.toFloat() }
+    }
+
     val view = mul(perspective(w.toDouble() / h), move(0.0, 0.0, -CAM))
     view.into(f.view)
     head.into(f.head)
-    earM(FoxModel.earL, if (twitchEar == 0) twitched else 0.0).into(f.earL)
-    earM(FoxModel.earR, if (twitchEar == 1) twitched else 0.0).into(f.earR)
+    gaze.into(f.gaze)
+    // an ear bends at its base: forward for more, back for less (and by the droop, out)
+    for (i in f.ears.indices) f.ears[i] = (cur[EAR] + perk * 0.2 * cur[OPEN] + if (twitchEar == i) twitched else 0.0).toFloat()
+    f.droop = cur[DROOP].toFloat()
     f.open = open.toFloat()
     val a1 = rgb(input.a1)
     val a2 = rgb(input.a2)
     a1.into(f.rim)
     lerp3(a2, WHITE, 0.55).into(f.fill)
-    lerp3(a2, v(1.0, 0.85, 0.9), 0.45).into(f.glow)
     f.sat = cur[SAT].toFloat()
     f.light = cur[LIGHT].toFloat()
     f.rimAmt = (cur[RIM] * (1 + 0.15 * cur[GLOW] * sin(t * 2.4))).toFloat() // in whole-system mode its light breathes
     f.glowAmt = cur[GLOW].toFloat()
     f.red = cur[TEARS].toFloat()
+    f.under = cur[UNDER].toFloat()
     f.scan = cur[SCAN].toFloat()
     f.scanY = (((t * 0.9) % 1.6) * 2.4 - 1.4).toFloat()
     f.px = (h / (2 * tan(FOV / 2))).toFloat()
@@ -454,15 +370,18 @@ class FoxMind(private val random: Random = Random.Default) {
       val tw = 0.5 + 0.5 * sin(t * 3.1 + i * 1.7)
       put(m[0] * x + m[8] * z, m[1] * x + m[9] * z + 0.12, m[2] * x + m[10] * z, if (i % 3 == 0) WHITE else if (i % 3 == 1) a1 else a2, (0.35 + 0.65 * tw) * cur[STARS], 0.09 + 0.07 * tw, tw * tw)
     }
-    if (cur[GLOW] * open > 0.004) {
-      val c = lerp3(a2, WHITE, 0.4)
-      for (e in FoxModel.eyeMid) place(head, e).let { put(it[0], it[1], it[2], c, cur[GLOW] * open * 0.85, 0.55) }
+    // the rays of each eye's glint, out past the eye's edge at its brightest
+    if (alight > 0.004) for (side in 0..1) {
+      val l = bright(along(side, 0.0))
+      val (x, y, z) = model.eye
+      val at = toward(place(gaze, v((if (side == 1) x else -x) + 0.034, y + 0.025, z + 0.08)), 0.5)
+      put(at[0], at[1], at[2], WHITE, alight * l.pow(3) * 0.45, 0.17 + 0.17 * l, 1.0)
     }
     // tears: from each eye's lower corner, welling up, then running down and falling
     if (cur[TEARS] > 0.01) for (i in 0 until 6) {
       val side = i % 2
       val p = (t * 0.32 + hash(i + 70)) % 1
-      val from = place(head, if (side == 1) EYE_LOW_R else EYE[2])
+      val from = place(head, if (side == 1) model.tear else flip3(model.tear))
       val fall = maxOf(0.0, p - 0.25) / 0.75
       put(
         from[0] + (if (side == 1) 1 else -1) * fall * 0.08, from[1] - 0.02 - fall * fall * 1.6, from[2] + 0.06, TEAR,
@@ -484,36 +403,72 @@ class FoxMind(private val random: Random = Random.Default) {
 
 // ── OpenGL ES 2 ─────────────────────────────────────────────────────────────────────────────────────────────────
 
+// Where its vertices go: an ear bends at its base (uEar: forward; uDroop: out), an eye's lids close (uOpen) and droop
+// (uRed). The eyes are as if a little nearer (uLift), so the face never comes through them.
 private const val MESH_VS = """
-  attribute vec3 aPos, aShut, aSad, aNormal, aColor; attribute float aKind;
-  uniform mat4 uModel, uView; uniform mediump float uOpen, uRed; // mediump: the fragment shader's precision, as it uses it too
-  varying vec3 vNormal, vColor, vWorld; varying float vKind;
+  attribute vec4 aPos, aShut, aSad, aNormal, aColor;
+  uniform mat4 uModel, uView; uniform vec3 uEarAt, uEyeAt; uniform float uScale, uSide, uEar, uDroop, uEye, uLift;
+  uniform mediump float uOpen, uRed; // mediump: the fragment shader's precision, as it uses it too
+  varying vec3 vNormal, vColor, vWorld; varying vec2 vEye; varying float vKind, vSky;
+  vec2 spin(vec2 p, float a) { float c = cos(a), s = sin(a); return vec2(c * p.x - s * p.y, s * p.x + c * p.y); }
   void main() {
-    vec4 w = uModel * vec4(mix(aShut, mix(aPos, aSad, uRed), uOpen), 1.0);
-    vWorld = w.xyz; vNormal = (uModel * vec4(aNormal, 0.0)).xyz; vColor = aColor; vKind = aKind;
+    vec4 at = mix(aPos, mix(aShut, mix(aPos, aSad, uRed), uOpen), uEye) / uScale;
+    vec3 p = at.xyz, n = aNormal.xyz;
+    vEye = (p.xy - uEyeAt.xy) * vec2(uSide, 1.0) / vec2(0.113, 0.133); // from an eye's middle: -1 to 1 across, and up
+    float ear = at.w * uEar, droop = at.w * -uDroop;
+    p -= uEarAt;
+    p.yz = spin(p.yz, ear); n.yz = spin(n.yz, ear);
+    p.xy = spin(p.xy, droop); n.xy = spin(n.xy, droop);
+    p += uEarAt;
+    p.x *= uSide; n.x *= uSide;
+    vec4 w = uModel * vec4(p, 1.0), near = uView * (w + vec4(0.0, 0.0, uLift, 0.0));
+    vWorld = w.xyz; vNormal = (uModel * vec4(n, 0.0)).xyz; vColor = aColor.rgb; vSky = aColor.a;
+    vKind = floor(aNormal.w * 127.5);
     gl_Position = uView * w;
+    gl_Position.z = near.z / near.w * gl_Position.w;
   }"""
 
-// Flat facets: a warm key light from the top left, the phase's second color filling from the right, a rim of its
-// first color, a glint of specular; asleep, the colors drain away (uSat).
+// Soft, as a toy's: a warm light from the top left, its shadows as warm, deeper where little of the sky's seen (vSky);
+// the phase's second color filling from the right, a rim of its first, a sheen; the eyes and nose glossy. Asleep, the
+// colors drain away to a moonlit grey (uSat). In whole-system mode the eyes are alight (uGlowAmt) and sparkle (uStars:
+// where in an eye each star is, how big and how bright).
 private const val MESH_FS = """
   precision mediump float;
-  varying vec3 vNormal, vColor, vWorld; varying float vKind;
-  uniform vec3 uRim, uFill, uGlow;
-  uniform float uSat, uLight, uRimAmt, uGlowAmt, uScan, uScanY, uOpen, uRed;
+  varying vec3 vNormal, vColor, vWorld; varying vec2 vEye; varying float vKind, vSky;
+  uniform vec3 uRim, uFill; uniform vec4 uStars[3];
+  uniform float uSat, uLight, uRimAmt, uGlowAmt, uScan, uScanY, uOpen, uRed, uUnder;
+  float star(vec2 p) { // four-pointed, in a little light of its own
+    p = abs(p);
+    return smoothstep(-0.02, 0.3, 1.0 - sqrt(p.x + 0.002) - sqrt(p.y + 0.002)) + 0.2 * exp(-6.0 * dot(p, p));
+  }
   void main() {
     vec3 n = normalize(vNormal), v = normalize(vec3(0.0, 0.0, 7.0) - vWorld);
-    vec3 key = normalize(vec3(-0.55, 0.8, 0.9)), fill = normalize(vec3(0.9, -0.15, 0.5));
-    float d1 = max(dot(n, key), 0.0), d2 = max(dot(n, fill), 0.0);
-    float spec = pow(max(dot(n, normalize(key + v)), 0.0), 36.0);
-    float rim = pow(1.0 - max(dot(n, v), 0.0), 2.2);
-    vec3 base = mix(vec3(dot(vColor, vec3(0.3, 0.59, 0.11))), vColor, uSat);
-    base = mix(base, dot(base, vec3(0.5, 0.35, 0.15)) * vec3(0.78, 0.1, 0.14), uRed); // sad: its fur gone dark red
-    vec3 c = base * (0.3 + 0.8 * d1 * vec3(1.0, 0.95, 0.88) + 0.45 * d2 * uFill) * uLight;
-    c += spec * 0.22 * uLight + rim * uRim * uRimAmt;
+    vec3 key = normalize(vec3(-0.42, 0.65, 0.7)), fill = normalize(vec3(0.9, -0.1, 0.35));
+    float lit = smoothstep(0.0, 0.92, dot(n, key) * 0.5 + 0.5) * mix(0.5, 1.0, vSky);
+    float shine = max(dot(n, normalize(key + v)), 0.0), graze = clamp(1.0 - dot(n, v), 0.0, 1.0);
+    vec3 base = mix(dot(vColor, vec3(0.3, 0.59, 0.11)) * vec3(0.9, 0.93, 1.16), vColor, uSat);
+    base = mix(base, pow(dot(base, vec3(0.5, 0.35, 0.15)), 2.0) * vec3(1.05, 0.13, 0.18), uRed); // sad: its fur gone dark red
+    vec3 c = base * mix(mix(vec3(0.4, 0.4, 0.56), vec3(0.7, 0.36, 0.34), uSat), vec3(1.04), lit) * uLight;
+    c += base * uFill * max(dot(n, fill), 0.0) * 0.1 * uLight;
+    c += (pow(shine, 24.0) * 0.16 + pow(shine, 5.0) * 0.02) * uLight;
+    c += uRim * uRimAmt * pow(graze, 4.0) * 0.5 * mix(0.35, 1.0, vSky);
+    if (vKind > 0.5) c += pow(shine, 60.0) * uLight * (vKind < 1.5 ? 0.45 * uOpen : 0.75);
+    // the orb's light on it from below: what faces down, and brightest along the edge of its jaw
+    float low = (1.0 - smoothstep(-0.6, 0.3, vWorld.y)) * uUnder;
+    vec3 lamp = uRim * mix(vec3(1.0), uRim, 0.75);
+    c = mix(c, lamp * (0.5 + 0.65 * max(c.r, c.g)), min(low * 0.95 * pow(clamp(0.35 - 0.65 * n.y, 0.0, 1.0), 2.4), 0.92));
+    c = mix(c, mix(lamp, uRim, 0.4) * 1.25, min(low * 0.6 * pow(graze, 2.0) * smoothstep(-0.1, 0.5, -n.y), 1.0));
     c += uRim * uScan * smoothstep(0.22, 0.0, abs(vWorld.y - uScanY)) * 0.55;
-    if (vKind > 1.5) c = vec3(uOpen);
-    else if (vKind > 0.5) c = mix(c, uGlow, uGlowAmt);
+    if (vKind > 1.5 && vKind < 2.5) c = vec3(1.0); // a glint
+    else if (vKind > 0.5 && vKind < 1.5) { // an eye: alight, a crescent of the orb's light low in it, gold (Relay's: lilac), then stars
+      float moon = (1.0 - smoothstep(0.72, 1.04, length((vEye + vec2(0.0, 0.07)) / vec2(0.76, 0.78)))) *
+        smoothstep(0.7, 1.22, length((vEye - vec2(0.0, 0.26)) / vec2(0.74, 0.7))) * (0.23 + 0.67 * uRimAmt);
+      float relay = smoothstep(0.4, 0.9, uRim.b);
+      vec3 deep = mix(vec3(0.76, 0.29, 0.03), vec3(0.45, 0.16, 0.76), relay), gold = mix(vec3(1.0, 0.76, 0.27), vec3(0.87, 0.66, 1.0), relay);
+      vec3 glow = mix(mix(deep, gold, smoothstep(0.12, 0.6, moon)), vec3(1.0, 0.97, 0.88), 0.65 * smoothstep(0.6, 1.0, moon));
+      c = mix(c, glow, smoothstep(0.0, 0.4, moon) * uGlowAmt * uOpen);
+      for (int i = 0; i < 3; i++) c = mix(c, vec3(1.0), min(star((vEye * vec2(0.85, 1.0) - uStars[i].xy) / uStars[i].z) * uStars[i].w, 1.0));
+    }
     gl_FragColor = vec4(c, 1.0);
   }"""
 
@@ -536,6 +491,9 @@ private const val DOT_FS = """
     gl_FragColor = vec4(vColor.rgb * a, a * 0.75);
   }"""
 
+/** An attribute's part of a vertex: `size` numbers of a `type`, from its byte `at`. A byte's counts as 0 to 1, or -1 to 1. */
+private class Attr(val name: String, val size: Int, val type: Int, val at: Int)
+
 private class Program(vs: String, fs: String) {
   val id = GLES20.glCreateProgram()
   private val locs = HashMap<String, Int>()
@@ -550,6 +508,7 @@ private class Program(vs: String, fs: String) {
       if (ok[0] == 0) error(GLES20.glGetShaderInfoLog(s))
       GLES20.glAttachShader(id, s)
     }
+    GLES20.glBindAttribLocation(id, 0, "aPos") // always an array's, as the first should be
     GLES20.glLinkProgram(id)
     val ok = IntArray(1)
     GLES20.glGetProgramiv(id, GLES20.GL_LINK_STATUS, ok, 0)
@@ -558,42 +517,65 @@ private class Program(vs: String, fs: String) {
 
   fun at(name: String) = locs.getOrPut(name) { if (name[0] == 'a') GLES20.glGetAttribLocation(id, name) else GLES20.glGetUniformLocation(id, name) }
 
-  /** Each attribute (name, floats, offset in floats) from the bound buffer, `stride` floats a vertex. */
-  fun attributes(stride: Int, vararg list: Triple<String, Int, Int>) {
-    for ((name, size, off) in list) {
-      val l = at(name)
+  /** Each attribute, from the bound buffer, `stride` bytes a vertex. */
+  fun attributes(stride: Int, list: List<Attr>) {
+    for (a in list) {
+      val l = at(a.name)
       if (l < 0) continue
       GLES20.glEnableVertexAttribArray(l)
-      GLES20.glVertexAttribPointer(l, size, GLES20.GL_FLOAT, false, stride * 4, off * 4)
+      GLES20.glVertexAttribPointer(l, a.size, a.type, a.type == GLES20.GL_BYTE || a.type == GLES20.GL_UNSIGNED_BYTE, stride, a.at)
     }
   }
 
-  fun done(vararg list: Triple<String, Int, Int>) {
-    for ((name) in list) at(name).let { if (it >= 0) GLES20.glDisableVertexAttribArray(it) }
+  fun done(list: List<Attr>) {
+    for (a in list) at(a.name).let { if (it >= 0) GLES20.glDisableVertexAttribArray(it) }
   }
 }
 
-private val MESH_ATTRS = arrayOf(Triple("aPos", 3, 0), Triple("aShut", 3, 3), Triple("aSad", 3, 6), Triple("aNormal", 3, 9), Triple("aColor", 3, 12), Triple("aKind", 1, 15))
-private val DOT_ATTRS = arrayOf(Triple("aPos", 3, 0), Triple("aColor", 4, 3), Triple("aSize", 1, 7), Triple("aSpark", 1, 8))
+/** A part's, as FoxPart has them. */
+private fun meshAttrs(p: FoxPart) = List(p.places) { Attr(listOf("aPos", "aShut", "aSad")[it], 4, GLES20.GL_SHORT, it * 8) } +
+  Attr("aNormal", 4, GLES20.GL_BYTE, p.places * 8) + Attr("aColor", 4, GLES20.GL_UNSIGNED_BYTE, p.places * 8 + 4)
+
+private val DOT_ATTRS = listOf(Attr("aPos", 3, GLES20.GL_FLOAT, 0), Attr("aColor", 4, GLES20.GL_FLOAT, 12), Attr("aSize", 1, GLES20.GL_FLOAT, 28), Attr("aSpark", 1, GLES20.GL_FLOAT, 32))
 
 private fun direct(n: Int): FloatBuffer = ByteBuffer.allocateDirect(n * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
 
 /** The fox's GPU side, on the GL thread with its context current: the parts' buffers, the two programs, a frame drawn. */
-private class FoxGl {
+private class FoxGl(model: FoxModel) {
   private val mesh = Program(MESH_VS, MESH_FS)
   private val dots = Program(DOT_VS, DOT_FS)
-  private val parts = listOf(FoxModel.head, FoxModel.earL.part, FoxModel.earR.part, FoxModel.eyes)
-  private val buffers = IntArray(parts.size + 1)
+
+  /** A part as it's drawn: on both `sides` or the right alone, with the head or the eyes, as if `lift` nearer. */
+  private inner class Drawn(val part: FoxPart, val sides: List<Int>, val eye: Boolean, val lift: Float) {
+    val attrs = meshAttrs(part)
+    val verts = buffer(GLES20.GL_ARRAY_BUFFER, part.verts)
+    val faces = buffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, part.faces)
+    val count = part.faces.capacity() / 2
+  }
+
+  private val parts = listOf(
+    Drawn(model.head, listOf(1, 0), false, 0f),
+    Drawn(model.eyes, listOf(1, 0), true, 0.03f),
+    Drawn(model.glints, listOf(1), true, 0.04f),
+  )
+  private val dotBuffer = buffer(GLES20.GL_ARRAY_BUFFER, null)
   private val dotData = direct(MAX_POINTS * 9)
 
   init {
-    GLES20.glGenBuffers(buffers.size, buffers, 0)
-    for ((i, p) in parts.withIndex()) {
-      GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, buffers[i])
-      GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, p.data.size * 4, direct(p.data.size).put(p.data).position(0), GLES20.GL_STATIC_DRAW)
-    }
     GLES20.glEnable(GLES20.GL_DEPTH_TEST)
     GLES20.glEnable(GLES20.GL_CULL_FACE)
+    GLES20.glUseProgram(mesh.id)
+    GLES20.glUniform1f(mesh.at("uScale"), model.scale)
+    for ((name, p) in listOf("uEarAt" to model.ear, "uEyeAt" to model.eye))
+      GLES20.glUniform3f(mesh.at(name), p[0].toFloat(), p[1].toFloat(), p[2].toFloat())
+  }
+
+  private fun buffer(kind: Int, data: ByteBuffer?): Int {
+    val id = IntArray(1)
+    GLES20.glGenBuffers(1, id, 0)
+    GLES20.glBindBuffer(kind, id[0])
+    if (data != null) GLES20.glBufferData(kind, data.capacity(), data, GLES20.GL_STATIC_DRAW)
+    return id[0]
   }
 
   fun draw(f: FoxFrame, w: Int, h: Int) {
@@ -610,23 +592,32 @@ private class FoxGl {
     GLES20.glUniformMatrix4fv(m.at("uView"), 1, false, f.view, 0)
     GLES20.glUniform3fv(m.at("uRim"), 1, f.rim, 0)
     GLES20.glUniform3fv(m.at("uFill"), 1, f.fill, 0)
-    GLES20.glUniform3fv(m.at("uGlow"), 1, f.glow, 0)
     GLES20.glUniform1f(m.at("uSat"), f.sat)
     GLES20.glUniform1f(m.at("uLight"), f.light)
     GLES20.glUniform1f(m.at("uRimAmt"), f.rimAmt)
     GLES20.glUniform1f(m.at("uGlowAmt"), f.glowAmt)
     GLES20.glUniform1f(m.at("uRed"), f.red)
+    GLES20.glUniform1f(m.at("uUnder"), f.under)
     GLES20.glUniform1f(m.at("uScan"), f.scan)
     GLES20.glUniform1f(m.at("uScanY"), f.scanY)
-    val models = arrayOf(f.head, f.earL, f.earR, f.head)
-    for ((i, p) in parts.withIndex()) {
-      GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, buffers[i])
-      m.attributes(STRIDE, *MESH_ATTRS)
-      GLES20.glUniformMatrix4fv(m.at("uModel"), 1, false, models[i], 0)
-      GLES20.glUniform1f(m.at("uOpen"), if (i == 3) f.open else 1f)
-      GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, p.count)
+    GLES20.glUniform1f(m.at("uOpen"), f.open)
+    GLES20.glUniform1f(m.at("uDroop"), f.droop)
+    for (p in parts) {
+      GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, p.verts)
+      GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, p.faces)
+      m.attributes(p.part.stride, p.attrs)
+      GLES20.glUniformMatrix4fv(m.at("uModel"), 1, false, if (p.eye) f.gaze else f.head, 0)
+      GLES20.glUniform1f(m.at("uEye"), if (p.eye) 1f else 0f)
+      GLES20.glUniform1f(m.at("uLift"), p.lift)
+      for (side in p.sides) {
+        GLES20.glUniform1f(m.at("uSide"), if (side == 1) 1f else -1f)
+        GLES20.glUniform1f(m.at("uEar"), f.ears[side])
+        if (p.eye) GLES20.glUniform4fv(m.at("uStars"), 3, f.stars, side * 12)
+        GLES20.glFrontFace(if (side == 1) GLES20.GL_CCW else GLES20.GL_CW) // mirrored, what went around one way goes around the other
+        GLES20.glDrawElements(GLES20.GL_TRIANGLES, p.count, GLES20.GL_UNSIGNED_SHORT, 0)
+      }
     }
-    m.done(*MESH_ATTRS)
+    for (p in parts) m.done(p.attrs)
 
     if (f.pointCount == 0) return
     val d = dots
@@ -634,15 +625,15 @@ private class FoxGl {
     GLES20.glEnable(GLES20.GL_BLEND)
     GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)
     GLES20.glDepthMask(false)
-    GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, buffers[parts.size])
+    GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, dotBuffer)
     dotData.clear()
     dotData.put(f.points, 0, f.pointCount * 9).position(0)
     GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, f.pointCount * 9 * 4, dotData, GLES20.GL_DYNAMIC_DRAW)
-    d.attributes(9, *DOT_ATTRS)
+    d.attributes(9 * 4, DOT_ATTRS)
     GLES20.glUniformMatrix4fv(d.at("uView"), 1, false, f.view, 0)
     GLES20.glUniform1f(d.at("uPx"), f.px)
     GLES20.glDrawArrays(GLES20.GL_POINTS, 0, f.pointCount)
-    d.done(*DOT_ATTRS)
+    d.done(DOT_ATTRS)
   }
 }
 
@@ -710,7 +701,8 @@ class FoxView(context: Context, private val failed: () -> Unit) : TextureView(co
   private var w = 0
   private var h = 0
   private var last = 0L
-  private val mind = FoxMind()
+  private val model by lazy { FoxModel(resources.openRawResource(R.raw.fox).use { it.readBytes() }) }
+  private val mind by lazy { FoxMind(model) }
   private var drawn: Any? = null // with animations off: what the last frame showed, so it's drawn again only when that changes
 
   init {
@@ -733,7 +725,7 @@ class FoxView(context: Context, private val failed: () -> Unit) : TextureView(co
     val st = texture ?: return
     try {
       egl = Egl(st)
-      gpu = FoxGl()
+      gpu = FoxGl(model)
       drawn = null
       render()
     } catch (e: Exception) {

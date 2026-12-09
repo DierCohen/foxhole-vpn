@@ -148,7 +148,7 @@ same emulator.
 | 2 | Sign-in screens and Mozilla's sign-in page; the TV's QR code and code | phone; Android 9 (WebView 69); TV |
 | 3 | Locations (search, list, relay row); the Relay and Blocked dialogs | phone, TV |
 | 4 | Split tunneling, the app picker, the site check | phone, TV |
-| 5 | Shield: YouTube ads, block lists, custom rules | phone, TV |
+| 5 | Shield: YouTube ads, block lists, Recently blocked, custom rules | phone, TV |
 | 6 | Settings: language (live, right to left for Persian), the network rule and the Wi-Fi's name, sharing, port, login, disguise, relay (get, check, send, remove), certificate, accounts and the sign-out dialog, *Sign in a TV or phone* with the QR scanner, About | all three |
 | 7 | Data and Logs | phone, Android 9 |
 | 8 | The other dialogs (update and its notes, offline, Firefox VPN not turned on, low data, notices, relay test); the remote on every screen | all three; the update end to end |
@@ -258,6 +258,9 @@ What phase 9 found:
   tunneling's starts on Add, not on its field (which would scroll the sheet). Once a rule is removed, the remote goes
   on to the next one's Remove. Shield's starts on its first list's switch (its Block is folded away until Manage
   custom rules is opened, which a TV's remote can do natively; the window's can't reach its <summary>).
+- **Rows that change while they're used:** Shield's Recently blocked gets a new site whenever one's stopped, which is
+  all the time on a page with ads. Its rows hold still while a finger's on them (and 1.5 s after) or a TV's remote is
+  in them, as the window's do under the pointer or the keyboard, so a tap lands on the site it was meant for.
 - **The keyboard on a phone:** the sheet stops above it, as the window's page does, so the field typed in stays in
   view (Shield's is near the bottom).
 - **Typed sites read left to right**, at the field's left in Persian too, as the window's inputs (`[dir="rtl"]

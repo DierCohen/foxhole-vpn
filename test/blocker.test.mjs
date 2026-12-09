@@ -5,7 +5,9 @@ import assert from "node:assert";
 import os from "node:os";
 import path from "node:path";
 import { mkdtempSync, writeFileSync } from "node:fs";
-import { nameIn, hashList, useBlocker, blocked, blockerOn, blockerOf, parseBlocker, listState, reloadBlockLists, DEFAULT_BLOCKER } from "../dist/blocker.js";
+import { PassThrough } from "node:stream";
+import { nameIn, hashList, useBlocker, blocked, blockerOn, blockerOf, parseBlocker, listState, reloadBlockLists, DEFAULT_BLOCKER, shieldBlocks, recentBlocks, blockedSites, onStopped, BLOCKED_MARK } from "../dist/blocker.js";
+import { logStream, logLines } from "../dist/log.js";
 import { nxdomain, question } from "../dist/dns.js";
 import { parseSettings } from "../dist/settings.js";
 import { startProxy } from "../dist/proxy.js";
@@ -69,6 +71,8 @@ assert.equal(blocked("site.example", "10.1.2.3"), "rule", "a name no rule has: i
 assert.equal(blocked(undefined, "10.9.9.9"), null);
 assert.equal(blocked(undefined, "11.1.2.3"), null);
 assert.equal(blocked("doubleclick.net"), "ads", "the rest still by the lists");
+assert.deepEqual(recentBlocks(), [], "asking what blocks a site isn't a site stopped");
+assert.equal(blockedSites(), 0);
 
 assert.equal(blockerOn({ lists: [] }), false);
 assert.equal(blockerOn({ lists: [], rules: [{ match: "x.com", via: "allow" }] }), false, "only allowing: nothing to block");
@@ -148,5 +152,44 @@ assert.equal(dialed, 0, "the VPN was never asked");
 await proxy.close();
 upstream.close();
 
-console.log("ok - Shield: lists read, names matched with their subdomains, Foxhole's own hosts kept, rules both ways, files read back, settings cleaned, NXDOMAIN, the proxy refusing");
+// Recently blocked: what the proxy stopped, the newest first, by what blocks it now; how many sites since the start
+const sites = () => recentBlocks().map((x) => x.site);
+assert.deepEqual(sites(), ["doubleclick.net", "ads.doubleclick.net"], "each site once, the newest first");
+assert.ok(recentBlocks().every((x) => x.by === "ads" && Date.now() - x.at < 5000));
+assert.equal(blockedSites(), 2);
+const told = [];
+onStopped((site) => told.push(site));
+assert.equal(shieldBlocks("Ads.DoubleClick.NET."), "ads");
+assert.deepEqual(sites(), ["ads.doubleclick.net", "doubleclick.net"], "stopped again: first again, its name as blocked() reads it");
+assert.equal(blockedSites(), 2, "not a new site");
+assert.equal(shieldBlocks("example.com"), null);
+assert.deepEqual(told, ["ads.doubleclick.net"], "only what's stopped is told (macOS's DNS relay sends it on)");
+b = { lists: ["ads"], rules: [{ match: "ads.doubleclick.net", via: "allow" }] };
+assert.deepEqual(sites(), ["doubleclick.net"], "let through since: not there");
+b = { lists: [] };
+assert.deepEqual(sites(), [], "its list turned off: not there");
+b = { lists: ["ads"] };
+assert.deepEqual(sites(), ["ads.doubleclick.net", "doubleclick.net"], "on again: back, as it's still blocked");
+// a rule on an address, the connection's name known: kept by name, and checked again with its address
+b = { lists: [], rules: [{ match: "10.0.0.0/8", via: "block" }] };
+assert.equal(shieldBlocks("site.example", "10.1.2.3"), "rule");
+assert.equal(shieldBlocks(undefined, "10.4.4.4"), "rule");
+assert.deepEqual(recentBlocks().map((x) => [x.site, x.by]), [["10.4.4.4", "rule"], ["site.example", "rule"]]);
+// the newest 50 kept
+b = { lists: [], rules: [{ match: "example.org", via: "block" }] };
+for (let i = 0; i < 60; i++) shieldBlocks(`s${i}.example.org`);
+assert.equal(recentBlocks().length, 50);
+assert.equal(recentBlocks()[0].site, "s59.example.org");
+assert.equal(blockedSites(), 64, "every site since the start counted");
+// macOS's DNS relay's line on its stderr: noted, not logged; the rest of what it prints logged as ever
+const err = new PassThrough();
+logStream("dns relay", err);
+err.write(`${BLOCKED_MARK}Tracker.Example.ORG\nsomething else\n${BLOCKED_MARK}not a site!\n`);
+await new Promise((res) => setImmediate(res));
+assert.equal(recentBlocks()[0].site, "tracker.example.org");
+assert.notEqual(recentBlocks()[1].site, "not a site!", "nothing that isn't a name");
+assert.ok(logLines.some((l) => l.endsWith("dns relay: something else")));
+assert.ok(!logLines.some((l) => l.includes(BLOCKED_MARK.trim())), "the relay's lines aren't in the log");
+
+console.log("ok - Shield: lists read, names matched with their subdomains, Foxhole's own hosts kept, rules both ways, files read back, settings cleaned, NXDOMAIN, the proxy refusing, Recently blocked and macOS's relay's lines");
 process.exit(0);

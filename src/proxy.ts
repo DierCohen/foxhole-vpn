@@ -8,7 +8,7 @@ import type { Connection } from "./connection.js";
 import { red, verbose } from "./ui.js";
 import { log, logCounted } from "./log.js";
 import { route, splitOn, appsOn, probeOn, pushOn, countryOf, currentSplit, type Via } from "./split.js";
-import { blocked, blockerOn } from "./blocker.js";
+import { shieldBlocks, blockerOn } from "./blocker.js";
 import { asIs, serveYoutube, takesOver, youtubeHere, TAKEN_OVER } from "./youtube.js";
 import { track, save as saveTraffic } from "./traffic.js";
 import { filterAddress, learnBlocked, listsVia, refreshLists, type Country, type Try } from "./smart.js";
@@ -794,7 +794,7 @@ async function open(conn: Connection, target: Target, name?: string, app?: strin
   if (fake) target = { host: fake, port: target.port };
   const ip = net.isIP(target.host) ? target.host : undefined;
   const site = name ?? (ip ? nameOf(ip) : target.host);
-  if (blocked(site, ip)) return null; // Shield: no warning, nothing counted
+  if (shieldBlocks(site, ip)) return null; // Shield: no warning, nothing counted
   const via = site && OWN_HOSTS.has(site.toLowerCase()) ? "vpn" : route(site, ip, app);
   if (via === "probe") return probe(conn, target, site, hello);
   if (via === "vpn" && hello?.length && PUSH_PORTS.has(target.port) && pushOn()) return pushAround(conn, target, site, hello);
@@ -904,7 +904,7 @@ export async function serveByName(socket: net.Socket, conn: Connection, port: nu
   const hello = await firstBytes(socket);
   const chat = whatsappChat(hello); // names no site, and its servers take it on 443 as on 5222
   const name = chat ? "g.whatsapp.net" : sniffHost(hello);
-  if (name && blocked(name)) return void socket.destroy(); // Shield
+  if (name && shieldBlocks(name)) return void socket.destroy(); // Shield
   // the relay can't: it reads the web with foxhole's own certificate, which a TV doesn't trust
   const up = name && !socket.destroyed && !relayed(conn) ? sent(await dial(conn, { host: name, port: chat ? 443 : port }), name, "vpn", hello) : null;
   if (!up) return void socket.destroy();
@@ -1236,7 +1236,7 @@ async function relayOpen(conn: Connection, socket: net.Socket, target: Target, e
   if (socket.destroyed) return;
   const ip = net.isIP(target.host) ? target.host : undefined;
   const name = sniffHost(first) ?? (ip ? (fakeName(ip) ?? nameOf(ip)) : undefined) ?? target.host;
-  if (blocked(name, ip)) return void socket.destroy(); // Shield
+  if (shieldBlocks(name, ip)) return void socket.destroy(); // Shield
   const tlsHello = first[0] === 0x16;
   const web = tlsHello || /^[A-Z]{3,7} \S+ HTTP\/1\.[01]\r\n/.test(first.toString("latin1", 0, 2100));
   const relayIt = !LOCAL.test(name) && (OWN_HOSTS.has(name) || route(name, ip, app) !== "direct");
@@ -1402,7 +1402,7 @@ async function handleHttp(socket: net.Socket, conn: Connection, first: Buffer, l
     const m = url?.match(/^(?:\[([^\]]+)\]|([^:]+)):(\d+)$/);
     if (!m) return httpError(socket, "400 Bad Request");
     target = { host: m[1] ?? m[2], port: Number(m[3]) };
-    if (blocked(target.host)) return httpError(socket, "403 Forbidden"); // Shield
+    if (shieldBlocks(target.host)) return httpError(socket, "403 Forbidden"); // Shield
     if (relayed(conn)) {
       socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
       return relayOpen(conn, socket, target, rest);
@@ -1416,7 +1416,7 @@ async function handleHttp(socket: net.Socket, conn: Connection, first: Buffer, l
     }
     if (u.protocol !== "http:") return httpError(socket, "400 Bad Request");
     target = { host: u.hostname.replace(/^\[|\]$/g, ""), port: Number(u.port || 80) };
-    if (blocked(target.host)) return httpError(socket, "403 Forbidden"); // Shield
+    if (shieldBlocks(target.host)) return httpError(socket, "403 Forbidden"); // Shield
     // relay mode: the request as it came, absolute URL and all (it says where each one on this connection goes)
     if (relayed(conn) && !LOCAL.test(target.host) && (OWN_HOSTS.has(target.host) || route(target.host, undefined, await appOf(socket, target)) !== "direct")) {
       return relayServe(conn, socket, head, { ...target, tls: false });

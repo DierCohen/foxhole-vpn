@@ -36,7 +36,7 @@ routing**, on Linux, macOS, Windows and Android (phones and TVs). A desktop app,
 - 📱 **Share with your phone** on the same Wi-Fi
 - 📲 **Foxhole on your phone**: the desktop app gives your Android phone or TV the app itself over the Wi-Fi, with no VPN needed there to get it, then signs it in with your relay ([Install](#install))
 - 📺 **Smart DNS for a TV or console**: set its DNS to your computer, and YouTube and blocked or sanctioned sites open on it, with no app
-- 🧱 **Shield**: malware, ads and trackers blocked before they load, and at a switch social networks, porn, gambling, clickbait, other VPNs and crypto miners, with rules of your own; and **YouTube's ads** taken out in your browsers
+- 🧱 **Shield**: malware, ads and trackers blocked before they load, and at a switch social networks, porn, gambling, clickbait, other VPNs and crypto miners, with rules of your own; **Recently blocked** shows what it stopped, each let through with a tap; and **YouTube's ads** taken out in your browsers
 <!-- Share Foxhole: hidden for now
 - 📲 **Share Foxhole** with the family, no internet needed: your bridge, relay and split tunneling by QR code or link, and from an Android phone the app itself to a phone nearby -->
 - 🧮 **Look like a calculator** (Android): for a phone that may be searched, Foxhole's icon and name become a calculator's that works as one, and your code, then =, opens Foxhole. Android's own Settings still list Foxhole, and while it's connected Android shows its VPN
@@ -155,6 +155,11 @@ whole-system mode, in apps using the proxy in Proxy only mode, in relay mode, an
 DNS (on an iPhone, apps using the proxy). **Manage custom rules** blocks a site no list has, or lets through one a
 list has: `ads.example.com` with its subdomains, `*.example.com` only its subdomains, an address or a range
 (`10.0.0.0/8`). Your rules come first, and Foxhole's own sites are never blocked.
+
+A site that won't open may be Shield's doing: **Recently blocked** lists the sites it stopped lately, the newest
+first, with the list that has each, and **Let through** adds an Allow rule for one (in the TUI, select it and press
+Enter). The card says how many sites it has blocked. It's kept in memory on your device only, and goes when Foxhole
+quits. Split tunneling's **Check** says so too when Shield blocks the site it checked.
 
 The lists are [HaGeZi's](https://github.com/hagezi/dns-blocklists) (GPL-3.0), with StevenBlack's
 [fake news list](https://github.com/StevenBlack/hosts) (MIT) in Clickbait and

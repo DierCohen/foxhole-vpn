@@ -272,6 +272,12 @@
       <div class="shield-lists" id="shield-youtube"></div>
       <div class="shield-lists" id="shield-lists"></div>
     </div>
+    <!-- Recently blocked (app.js renderStopped, blocker.ts recentBlocks): what Shield stopped lately, each with Let through -->
+    <details class="group" id="shield-recent">
+      <summary class="label"><svg class="i"><use href="#i-eye-off"/></svg><span>Recently blocked</span> <span class="count" id="shield-recent-count"></span><svg class="i chev"><use href="#i-chevron"/></svg></summary>
+      <div class="rules" id="shield-recent-list"></div>
+      <p class="fine">A site that won't open may be here. Let through adds an Allow rule for it to your custom rules. Kept on this device only till Foxhole quits.</p>
+    </details>
     <details class="group" id="shield-custom">
       <summary class="label"><svg class="i"><use href="#i-sliders"/></svg><span>Manage custom rules</span> <span class="count" id="shield-count"></span><svg class="i chev"><use href="#i-chevron"/></svg></summary>
       <form id="shield-add">

@@ -25,7 +25,7 @@ import { ServerCheck, sortLocations, FASTEST_CODE, type LocSort } from "./server
 import { startSmartDns, smartDnsHost, smartDnsProblem, type SmartDns } from "./smartdns.js";
 import { log, logLines, onLog } from "./log.js";
 import { useSplit, splitOn, splitSummary, parseRule, parseSite, appOf, wayOf, hits, recentSites, countryOf, withCountry, smartKey, type Split, type Via } from "./split.js";
-import { useBlocker, blockerOf, refreshBlocker, onBlockerChange, listState, LIST_IDS, type Blocker, type ListId } from "./blocker.js";
+import { useBlocker, blockerOf, blockerOn, refreshBlocker, onBlockerChange, listState, blocked, recentBlocks, blockedSites, LIST_IDS, type Blocker, type ListId, type Stopped } from "./blocker.js";
 import { useYoutube, onYoutubeNotice, forgetRefusers } from "./youtube.js";
 import { listApps } from "./apps.js";
 import { helperFor, helperInstalled, helperReady } from "./helper.js";
@@ -243,6 +243,8 @@ const LIST_NAMES: Record<ListId, string> = {
   vpns: "Other VPNs and proxies",
   crypto: "Crypto miners",
 };
+/** What Shield's stopping a site with: its list's name, or the user's own rule. */
+const blockedBy = (by: ListId | "rule") => (by === "rule" ? "your own rule" : LIST_NAMES[by]);
 
 /** A country's name with its flag in front, where the TUI shows flags (EMOJI). */
 const flagged = (code: string, name: string) => (EMOJI ? `${flag(code)} ${name}` : name);
@@ -491,6 +493,7 @@ export class Tui {
   #shieldOpen = false; // Shield's popup: its lists
   #shieldSel = 0;
   #shieldNote = "";
+  #shieldRecent: (Stopped & { by: ListId | "rule" })[] = []; // Recently blocked as drawn: held while one's selected, so it doesn't move under the cursor
   #splitSel = 0; // 0: "Everything else", then the rules, then "+ add a site"
   #splitStart = 0; // the first row shown, when the list scrolls
   #splitShown = 0; // how many rows are shown
@@ -593,7 +596,7 @@ export class Tui {
     let seen = -1;
     setInterval(() => {
       const n = relayStats.relayed + relayStats.fronted;
-      if (this.#splitOpen || (this.#relayOn() && n !== seen && !this.#wizard)) (seen = n), this.#render();
+      if (this.#splitOpen || this.#shieldOpen || (this.#relayOn() && n !== seen && !this.#wizard)) (seen = n), this.#render();
     }, 1000).unref();
     onRelayNotice((msg) => {
       if (/older code/.test(msg)) (this.#relayOld = true), (this.#relayOldId ??= this.#conn.relay ? relayWay(this.#conn.relay).slice(3) : (this.#settings.relay?.deploymentId ?? null));
@@ -2378,7 +2381,7 @@ export class Tui {
           return void this.#changeSetting({ smartDns: !this.#settings.smartDns || undefined }).then(() => this.#smartDnsTurn).then(() => this.#askRouter());
         if (item === "relayCert") return void this.#trust(!this.#caOk);
         if (item === "telegram") return void ((this.#tgOpen = true), this.#render());
-        if (item === "shield") return void ((this.#settingsOpen = false), (this.#shieldOpen = true), (this.#shieldNote = ""), this.#render());
+        if (item === "shield") return void ((this.#settingsOpen = false), this.#openShield());
         if (item === "news") return void ((this.#settingsOpen = false), this.#openNews(false));
         if (item === "give") return this.#giveOpen();
         // typed in place: the username starts from the current value, the rest from scratch
@@ -2420,6 +2423,7 @@ export class Tui {
   #openShield(): void {
     this.#shieldOpen = true;
     this.#shieldNote = "";
+    this.#shieldSel = Math.min(this.#shieldSel, LIST_IDS.length); // on a list or YouTube's: Recently blocked's rows, as they are now
     this.#render();
   }
 
@@ -3022,10 +3026,11 @@ export class Tui {
     this.#render();
   }
 
-  /** Keystrokes while Shield's popup is open: a list on or off. */
+  /** Keystrokes while Shield's popup is open: a list on or off, or a site stopped lately let through. */
   #shieldKey(key: readline.Key): void {
     const b = blockerOf(this.#settings.blocker);
-    const n = LIST_IDS.length + 1; // and YouTube's ads
+    const fixed = LIST_IDS.length + 1; // the lists, and YouTube's ads
+    const n = fixed + (blockerOn(b) ? this.#shieldRecent.length : 0); // and Recently blocked
     if (key.name === "t" && b.youtube && !this.#caOk) return void ((this.#trustAsk = "youtube"), (this.#trustFor = "youtube"), this.#render());
     switch (key.name) {
       case "escape":
@@ -3042,6 +3047,7 @@ export class Tui {
         break;
       case "return":
       case "space": {
+        if (this.#shieldSel >= fixed) return this.#letThrough(this.#shieldSel - fixed);
         const id = LIST_IDS[this.#shieldSel];
         if (id) return this.#saveShield({ ...b, lists: LIST_IDS.filter((l) => (l === id) !== b.lists.includes(l)) });
         // YouTube's ads: turned on, apps found refusing the certificate are tried again, and it's asked for if need be
@@ -3056,6 +3062,22 @@ export class Tui {
         });
       }
     }
+    this.#render();
+  }
+
+  /** Recently blocked's `i`th site let through: an Allow rule for it (the window's Let through), the rows under it moving up. */
+  #letThrough(i: number): void {
+    const r = this.#shieldRecent[i];
+    if (!r) return this.#render();
+    const b = blockerOf(this.#settings.blocker);
+    const match = parseSite(r.site) ?? r.site;
+    const rules = b.rules ?? [];
+    const had = rules.find((x) => x.match === match);
+    this.#saveShield({ ...b, rules: had ? rules.map((x) => (x === had ? { match, via: "allow" as const } : x)) : [...rules, { match, via: "allow" as const }] });
+    if (this.#shieldNote) return; // not saved: the note says why
+    this.#shieldRecent = this.#shieldRecent.filter((x) => x !== r);
+    this.#shieldSel = Math.min(this.#shieldSel, LIST_IDS.length + this.#shieldRecent.length); // the last one gone: the one before, or YouTube's
+    this.#shieldNote = green(`✓ Let through: ${fit(match, 44)}`); // the help above says how
     this.#render();
   }
 
@@ -3221,7 +3243,10 @@ export class Tui {
     const tone = verdict === "blocked" ? red : verdict === "sanctioned" || verdict === "partly" ? yellow : verdict === "open" ? green : bold;
     const way = now === "probe" ? "Save data sends it the way it opens." : `It ${now === "vpn" ? "uses the VPN" : "goes direct"} now.`;
     // three lines where typing's help has two: the smart line isn't there while typing
-    this.#checkLines = [tone(bold(title)), `directly: ${tryText(got.direct)} · VPN: ${tryText(got.vpn)}`, dim(more)];
+    // and Shield's, which the check itself goes past: from the window, or Shield's Recently blocked (b) once it's tried
+    const by = blocked(site);
+    const shield = by ? [red(by === "rule" ? "Shield blocks it: one of your own rules." : `Shield blocks it: it's on the ${LIST_NAMES[by]} list.`)] : [];
+    this.#checkLines = [tone(bold(title)), `directly: ${tryText(got.direct)} · VPN: ${tryText(got.vpn)}`, dim(more), ...shield];
     this.#splitNote = this.#checked ? `${way} ${cyan(`enter: ${want === "vpn" ? "use the VPN for it" : "send it direct"}`)}` : dim(way);
     this.#render();
   }
@@ -3446,7 +3471,7 @@ export class Tui {
       e?.key === "password" ? "•".repeat(e.text.length) + cursor : s.password ? "••••••••" : dim("optional"),
       dim("⏎ QR code for your phone"),
       onOff(!!s.smartDns) + (s.smartDns && this.#smartDnsYields ? yellow("  paused") : s.smartDns && this.#smartDnsError ? red("  ✗ can't start") : s.smartDns && this.#routerNeedsHelper ? yellow("  a allow Telegram") : ""),
-      (blockerOf(s.blocker).lists.length ? green(`${blockerOf(s.blocker).lists.length} of ${LIST_IDS.length} lists`) : dim("off")) + dim("  ⏎ or b"),
+      (blockerOf(s.blocker).lists.length ? green(`${blockerOf(s.blocker).lists.length} of ${LIST_IDS.length} lists`) + (blockedSites() ? dim(` · ${blockedSites().toLocaleString("en-US")} sites blocked`) : "") : dim("off")) + dim("  ⏎ or b"),
       e?.key === "tv" ? e.text + cursor : dim("⏎ type its code"),
       this.#newsValue(),
       dim("⏎ QR code and link"),
@@ -4122,7 +4147,7 @@ export class Tui {
           : this.#settingsOpen
           ? this.#tgOpen ? this.#telegramPopup(frame.length) : this.#give ? this.#givePopup(frame.length) : this.#settingsPopup(frame.length)
           : this.#shieldOpen
-          ? this.#shieldPopup()
+          ? this.#shieldPopup(frame.length)
           : this.#splitOpen
             ? this.#splitPopup(frame.length)
             : this.#dataOpen
@@ -4228,9 +4253,36 @@ export class Tui {
     );
   }
 
-  /** Shield's popup: each list, on or off, and whether it's blocking yet. */
-  #shieldPopup(): string[] {
+  /**
+   * Shield's popup: each list, on or off, and whether it's blocking yet; then Recently blocked, the sites it stopped
+   * lately (blocker.ts recentBlocks), the newest first, each let through with enter. Those rows are held while one's
+   * selected: they'd move under the cursor as sites are stopped.
+   */
+  #shieldPopup(frameHeight: number): string[] {
     const b = blockerOf(this.#settings.blocker);
+    const fixed = LIST_IDS.length + 1;
+    const on = blockerOn(b);
+    if (this.#shieldSel < fixed || !on) this.#shieldRecent = on ? recentBlocks() : [];
+    const recent = this.#shieldRecent;
+    const pick = this.#shieldSel - fixed; // the site selected, if one is
+    const { slice } = window(Math.max(0, pick), recent.length, Math.max(2, frameHeight - 25)); // what fits beside the rest
+    const ago = (at: number) => {
+      const min = Math.floor((Date.now() - at) / 60_000);
+      return min < 1 ? "just now" : min < 60 ? `${min} min ago` : `${Math.floor(min / 60)} h ago`;
+    };
+    const stopped = !on
+      ? []
+      : [
+          "",
+          bold("Recently blocked") + (recent.length ? dim(` (${recent.length})`) : ""),
+          ...(recent.length
+            ? slice.map((i) => {
+                const r = recent[i];
+                const site = fit(r.site, 30);
+                return `${i === pick ? cyan("❯") : " "} ${i === pick ? bold(site) : site}${" ".repeat(Math.max(1, 32 - vw(site)))}${dim(`${blockedBy(r.by)} · ${ago(r.at)}`)}`;
+              })
+            : [dim("  Nothing blocked yet: the sites Shield stops show here.")]),
+        ];
     const rows = LIST_IDS.map((id, i) => {
       const here = i === this.#shieldSel;
       const on = b.lists.includes(id);
@@ -4248,13 +4300,16 @@ export class Tui {
       [
         "",
         ...rows,
+        ...stopped,
         "",
-        ...(ytHere
+        ...(pick >= 0
+          ? [dim("A site that won't open may be here: enter lets it through, with an"), dim("Allow rule of your own. Kept only till foxhole quits.")]
+          : ytHere
           ? [dim("YouTube's ads taken out of its pages in your browsers, with"), dim("foxhole's certificate trusted: it opens YouTube here to edit them.")]
           : [dim("Blocks the sites on the lists you turn on: in every app in Whole"), dim("system mode, else in apps using the proxy, and for TVs using"), dim("Smart DNS. Changes apply to new connections.")]),
         ...(own ? [dim(`And ${own} rule${own === 1 ? "" : "s"} of your own, from the desktop app or settings.json.`)] : []),
         this.#shieldNote,
-        dim("↑↓ select · enter on/off · esc close"),
+        dim(pick >= 0 ? "↑↓ select · enter let it through · esc close" : "↑↓ select · enter on/off · esc close"),
       ],
       { title: bold(cyan("Shield")), width: 66 },
     );
@@ -4274,7 +4329,7 @@ export class Tui {
     ];
     // smart's line, with save data's under it for Iran's, or why there's none for Russia's
     const country = sp.default === "vpn" && e === null ? countryOf(sp) : null;
-    const room = Math.max(3, frameHeight - 13 - (country ? 1 : 0)); // what fits beside the popup's other lines
+    const room = Math.max(3, frameHeight - 13 - (country ? 1 : 0) - Math.max(0, (this.#checkLines?.length ?? 0) - 3)); // what fits beside the popup's other lines
     const { start, slice } = window(this.#splitSel, all.length, room);
     this.#splitStart = start;
     this.#splitShown = slice.length;

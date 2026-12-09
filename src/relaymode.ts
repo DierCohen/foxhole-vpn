@@ -26,7 +26,7 @@ import { parseEnvelope, withSpares, type RelayConfig } from "./httprelay.js";
 import { siteContext } from "./mitm.js";
 import { DOH_HOST, question, answerAddrs, nxdomain } from "./dns.js";
 import { viaOf, currentSplit, type Split } from "./split.js";
-import { blocked } from "./blocker.js";
+import { shieldBlocks } from "./blocker.js";
 import { YOUTUBE, answerEdited, editedText, readable, youtubeWanted } from "./youtube.js";
 import { log } from "./log.js";
 import { bridgeFor, bridgeSpent, cloudflareSpent, countBridge, openBridge, SPENT, type BridgeError } from "./bridge.js";
@@ -340,7 +340,7 @@ export async function realIp(conn: Conn, name: string): Promise<string | null> {
 async function answerDns(conn: Conn, q: Buffer): Promise<Buffer> {
   const qi = question(q);
   if (!qi) throw new Error("bad DNS query");
-  if (blocked(qi.name)) return nxdomain(q, qi.end); // Shield: a browser's own DoH
+  if (shieldBlocks(qi.name)) return nxdomain(q, qi.end); // Shield: a browser's own DoH
   const real = REAL(qi.name) || viaOf(qi.name) === "direct";
   if (!real && qi.type === 1) return dnsAnswer(q, qi.end, [fakeIp(qi.name)], 2);
   if (!real && [28, 64, 65].includes(qi.type)) return dnsAnswer(q, qi.end, [], 2); // no IPv6 (the tun has none), no HTTPS records (no QUIC, no ECH)
@@ -691,7 +691,7 @@ async function onRequest(req: http.IncomingMessage, res: http.ServerResponse): P
     return fail(res, 400, "That isn't a URL.");
   }
   const host = url.hostname.toLowerCase();
-  if (blocked(host)) return fail(res, 403, "Shield blocks this site."); // an HTTP proxy's next request, to another site
+  if (shieldBlocks(host)) return fail(res, 403, "Shield blocks this site."); // an HTTP proxy's next request, to another site
   if (host === DOH_HOST && url.pathname === "/dns-query" && req.method === "POST") {
     try {
       const a = await answerDns(c.conn, await readBody(req, 65_535));

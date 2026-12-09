@@ -899,7 +899,12 @@ private fun Cards(s: State, c: Country?, nav: Nav, m: HomeSize) {
         { CardIcon(R.drawable.ic_shield) },
         w.t("Shield"),
         { Line(if (lists.isNotEmpty()) named else w.t("Off"), if (lists.isNotEmpty()) v else v.merge(TextStyle(color = p.ink3))) },
-        { Line(if (lists.isNotEmpty()) forWhat else w.t("Block ads, trackers and malware"), small) },
+        {
+          // how many sites it's stopped since Foxhole started (app.js renderCards), in "for the whole system"'s place:
+          // a phone's always is, and the card's half a phone wide
+          val stopped = if (s.shield.blocked > 0) w.t("{} sites blocked", "%,d".format(java.util.Locale.US, s.shield.blocked)) else forWhat
+          Line(if (lists.isNotEmpty()) stopped else w.t("Block ads, trackers and malware"), small)
+        },
         Modifier.fillMaxSize(), onClick = { tapped("shield"); nav.open(SheetId.SHIELD) }, end = { Chevron() },
       )
       CardBadge(s.badges["shield"])

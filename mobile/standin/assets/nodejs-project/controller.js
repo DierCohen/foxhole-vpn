@@ -186,6 +186,15 @@ function base() {
         i < 2 ? { id, on: true, state: "ready", count: 120345 - i * 40000 } : { id, on: false }),
       rules: [{ match: "tracker.example.com", via: "block" }],
       youtube: false,
+      // Recently blocked (blocker.ts recentBlocks), the newest first, and how many sites since Foxhole started
+      recent: [
+        { site: "graph.facebook.com", by: "ads", at: Date.now() - 20_000 },
+        { site: "doubleclick.net", by: "ads", at: Date.now() - 3 * 60_000 },
+        { site: "stats.g.doubleclick.net", by: "ads", at: Date.now() - 7 * 60_000 },
+        { site: "login-microsoftonline.secure-verify-account.example", by: "malware", at: Date.now() - 64 * 60_000 },
+        { site: "tracker.example.com", by: "rule", at: Date.now() - 2 * 3600_000 },
+      ],
+      blocked: 1234,
     },
     shieldNote: null,
     pw: null,
@@ -786,7 +795,8 @@ export class Controller extends EventEmitter {
     const vpn = verdict === "down" ? "timed out" : this.#s.active ? "opens" : "not tried (not connected)";
     const now = this.#s.split.rules.find((r) => r.match === site)?.via ?? (this.#s.split.default === "vpn" ? "vpn" : "direct");
     const want = verdict === "open" ? "direct" : verdict === "down" ? null : "vpn";
-    return { site, verdict, title, more, direct, vpn, now, offer: want && now !== want ? want : null };
+    const shield = this.#s.shield.recent.find((r) => r.site === site)?.by ?? null; // Shield blocks it here: one it stopped lately
+    return { site, verdict, title, more, direct, vpn, now, offer: want && now !== want ? want : null, shield };
   }
   // YouTube's switch, as controller.js setYoutubeAds: on, the certificate's asked for while it isn't trusted
   async setYoutubeAds(on) {
@@ -820,6 +830,8 @@ export class Controller extends EventEmitter {
     const want = via === "allow" ? "allow" : "block";
     const had = rules.find((r) => r.match === match);
     if (had?.via === want) return this.#shieldNote("warn", `${match} is already in the list.`);
+    // let through: gone from Recently blocked, as the core's recentBlocks has only what's still blocked
+    if (want === "allow") this.#set({ shield: { recent: this.#s.shield.recent.filter((r) => r.site !== match) } });
     return this.#blockRules(had ? rules.map((r) => (r === had ? { match, via: want } : r)) : [...rules, { match, via: want }]);
   }
   async toggleBlockRule(match) {

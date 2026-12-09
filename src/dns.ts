@@ -3,7 +3,7 @@ import dns from "node:dns";
 import net from "node:net";
 import tls from "node:tls";
 import { viaOf } from "./split.js";
-import { blocked } from "./blocker.js";
+import { shieldBlocks } from "./blocker.js";
 import { caPem } from "./mitm.js";
 import { hot } from "./hot.js";
 
@@ -329,7 +329,7 @@ export async function startDnsForwarder(o: DnsForwarderOptions): Promise<DnsForw
   // answers, no VPN data), else through the tunnel. Every answer is remembered for the proxy.
   const query = async (q: Buffer): Promise<Buffer> => {
     const qi = question(q);
-    if (qi && blocked(qi.name)) return nxdomain(q, qi.end); // Shield: before the tunnel's asked, or macOS routes it
+    if (qi && shieldBlocks(qi.name)) return nxdomain(q, qi.end); // Shield: before the tunnel's asked, or macOS routes it
     const name = qi?.name ?? null;
     const local = name && viaOf(name) === "direct" ? o.local?.() : null;
     const ans = (local && (await askLocal(q, local.server, local.from).catch(() => null))) || (await doh(q));

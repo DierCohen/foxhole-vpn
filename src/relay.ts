@@ -8,7 +8,7 @@ import net from "node:net";
 import { startDnsForwarder, type DnsForwarderOptions } from "./dns.js";
 import { useSplit, viaOf, currentSplit, appOf, type Split } from "./split.js";
 import { OWN_HOSTS } from "./proxy.js";
-import { useBlocker, type Blocker } from "./blocker.js";
+import { useBlocker, onStopped, BLOCKED_MARK, type Blocker } from "./blocker.js";
 
 // Private, loopback, link-local and CGNAT addresses: the LAN's routes already take them
 const LOCAL = /^(10\.|127\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/;
@@ -63,7 +63,8 @@ export function directRoutes(via: string[], run: (argv: string[]) => Promise<boo
  * global-darwin.ts macGuardPlan): unless foxhole said "stop" first (it stopped global mode itself), stdin's end means
  * foxhole's gone (killed, crashed), and a SIGTERM may be the Mac shutting down: the guard's commands run then, or every
  * lookup would go on to this relay that's going (macOS keeps the DNS setting, a restart too), and the traffic into a
- * tunnel with no proxy behind it.
+ * tunnel with no proxy behind it. On stderr, the sites Shield stops (blocker.ts BLOCKED_MARK), for the app's Recently
+ * blocked.
  */
 export async function relayMain(o: { dns: DnsForwarderOptions; split: Split; via: string[]; prefix?: string[] }): Promise<void> {
   let split = o.split;
@@ -108,6 +109,10 @@ export async function relayMain(o: { dns: DnsForwarderOptions; split: Split; via
     }
   });
   process.stdin.on("end", quit);
+  // a site Shield stopped, to the app's Recently blocked: its stderr is the app's log pipe (log.ts logStream, tapLog).
+  // With foxhole gone, that pipe's closed: a lookup stopped before the guard has run mustn't crash the relay (EPIPE)
+  process.stderr.on("error", () => {});
+  onStopped((site) => process.stderr.write(`${BLOCKED_MARK}${site}\n`));
   // SIGHUP: the terminal `foxhole global` ran in, closed (foxhole cleans up then too, the guard's a second go at it)
   for (const sig of ["SIGTERM", "SIGHUP"] as const) process.on(sig, quit);
   await startDnsForwarder({ ...o.dns, onAnswer: (name, ips) => routes.answer(name, ips) });

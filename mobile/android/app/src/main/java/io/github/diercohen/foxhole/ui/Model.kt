@@ -186,7 +186,17 @@ data class Split(
 
 @Immutable data class BlockRule(val match: String, val via: String)
 
-@Immutable data class Shield(val lists: List<BlockList>, val rules: List<BlockRule>, val youtube: Boolean)
+/** A site Shield stopped lately (blocker.ts recentBlocks): what stops it now (a list's id, "rule") and when it was last. */
+@Immutable data class Stopped(val site: String, val by: String, val at: Long)
+
+/** Shield (controller.js #shieldView): its lists, the user's rules, YouTube's switch, Recently blocked, and how many sites it's stopped since Foxhole started. */
+@Immutable data class Shield(
+  val lists: List<BlockList>,
+  val rules: List<BlockRule>,
+  val youtube: Boolean,
+  val recent: List<Stopped> = emptyList(),
+  val blocked: Int = 0,
+)
 
 @Immutable data class RelayStats(val relayed: Long, val fronted: Long)
 
@@ -484,6 +494,8 @@ data class State(
           sh.optJSONArray("lists").map { l -> BlockList(l.optString("id"), l.optBoolean("on"), l.str("state"), l.optInt("count")) },
           sh.optJSONArray("rules").map { r -> BlockRule(r.optString("match"), r.optString("via")) },
           sh.optBoolean("youtube"),
+          sh.optJSONArray("recent").map { r -> Stopped(r.optString("site"), r.optString("by"), r.optLong("at")) },
+          sh.optInt("blocked"),
         ),
         shieldNote = Note.of(o.obj("shieldNote")),
         relayOn = o.optBoolean("relayOn"),

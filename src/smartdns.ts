@@ -15,7 +15,7 @@ import { filteredByName, serveByName, type Target } from "./proxy.js";
 import { countryOf, currentSplit, ruleFor } from "./split.js";
 import { filterAddress, local, knownBlocked, learnBlocked, refreshLists, sanctioned } from "./smart.js";
 import { log } from "./log.js";
-import { blocked } from "./blocker.js";
+import { shieldBlocks } from "./blocker.js";
 import { nxdomain } from "./dns.js";
 
 const TTL = 60; // seconds: a device asks again soon after connecting or disconnecting
@@ -182,7 +182,7 @@ export async function startSmartDns(
   const reply = async (m: Buffer): Promise<Buffer | null> => {
     const q = questionOf(m);
     if (!q) return null;
-    if (blocked(q.name)) return nxdomain(m, q.end); // Shield, connected or not: the home's devices are spared ads and malware too
+    if (shieldBlocks(q.name)) return nxdomain(m, q.end); // Shield, connected or not: the home's devices are spared ads and malware too
     const self = o.vpn() ? o.self() : null;
     if (self) void refreshLists(countryOf(currentSplit())); // the sanctioned list if it isn't here yet: connected, it comes through the VPN
     if (self && needsVpn(q.name)) return answerWith(m, q.end, q.type, self);

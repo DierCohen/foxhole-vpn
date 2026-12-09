@@ -42,6 +42,11 @@ export function flushCounted(): void {
   repeats.clear();
 }
 
+const taps: ((line: string) => boolean)[] = [];
+
+/** `tap` sees each line a child prints first, and keeps one it takes (true) out of the log: a message, not a log line. */
+export const tapLog = (tap: (line: string) => boolean): void => void taps.push(tap);
+
 /** Logs each line a child prints, e.g. tun2socks' JSON ({"level","msg"}) as "tun2socks: [info] msg". */
 export function logStream(name: string, stream: NodeJS.ReadableStream): void {
   let rest = "";
@@ -49,7 +54,7 @@ export function logStream(name: string, stream: NodeJS.ReadableStream): void {
     const lines = (rest + d.toString()).split("\n");
     rest = lines.pop() ?? "";
     for (const line of lines) {
-      if (!line.trim()) continue;
+      if (!line.trim() || taps.some((tap) => tap(line))) continue;
       try {
         const j = JSON.parse(line) as { level?: string; msg?: string };
         log(`${name}: ${j.level ? `[${j.level}] ` : ""}${j.msg ?? line}`);

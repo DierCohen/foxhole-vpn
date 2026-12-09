@@ -294,6 +294,7 @@ function render() {
   renderEntitled();
   renderSplit();
   renderShield();
+  renderStopped();
   renderSettings();
   renderWays();
   renderNet();
@@ -603,7 +604,7 @@ function renderKillSwitch() {
 const globalMode = () => (S.active ? S.globalOn : !!S.wantGlobal);
 
 function renderCards() {
-  section("cards", [S.net, S.netChecking, S.ip, S.ipChecking, S.proxy, S.splitSummary, S.globalOn, S.lanIp, S.relayOn, S.shield.lists], () => {
+  section("cards", [S.net, S.netChecking, S.ip, S.ipChecking, S.proxy, S.splitSummary, S.globalOn, S.lanIp, S.relayOn, S.shield.lists, S.shield.blocked], () => {
     const fill = (id, v, s, cls = "") => {
       $(`${id} .v`).className = `v ${cls}`;
       $(`${id} .v`).innerHTML = v;
@@ -630,7 +631,9 @@ function renderCards() {
     fill("#c-split", esc(split ?? t`Off`), split ? (S.globalOn ? t`for the whole system` : t`for the proxy`) : t`everything through the ${S.relayOn ? t`relay` : "VPN"}`, split ? "" : "dim");
     const lists = S.shield.lists.filter((l) => l.on);
     const named = lists.length <= 2 ? lists.map((l) => LISTS_SHOWN[l.id][1]).join(LANG === "fa" ? "، " : ", ") : t`${lists.length} lists`;
-    fill("#c-shield", lists.length ? esc(named) : t`Off`, lists.length ? (S.globalOn ? t`for the whole system` : t`for the proxy`) : t`Block ads, trackers and malware`, lists.length ? "" : "dim");
+    // how many sites it's stopped since Foxhole started, once it has, in its mode's place: both don't fit the card
+    const mode = S.shield.blocked ? t`${S.shield.blocked.toLocaleString("en-US")} sites blocked` : S.globalOn ? t`for the whole system` : t`for the proxy`;
+    fill("#c-shield", lists.length ? esc(named) : t`Off`, lists.length ? mode : t`Block ads, trackers and malware`, lists.length ? "" : "dim");
   });
 }
 
@@ -1171,13 +1174,20 @@ async function checkTyped() {
   drawCheck(c);
 }
 
+/** Check's line when Shield blocks the site here (the check itself goes past it), with Let it through. */
+function shieldSays(by) {
+  if (!by) return "";
+  const why = by === "rule" ? t`Shield blocks it: one of your own rules.` : t`Shield blocks it: it's on the ${blockedBy(by)} list.`;
+  return `<span class="shield-says">${icon("shield")}<span>${why} <button class="link" type="button" data-check-let>${t`Let it through`}</button></span></span>`;
+}
+
 function drawCheck(c) {
   checked = c;
   const box = $("#split-check");
   box.dataset.v = c.verdict;
   const now = c.now === "probe" ? t`Save data sends it the way it opens.` : t`It ${c.now === "vpn" ? t`uses the VPN` : t`goes direct`} now.`;
   box.innerHTML = t`<span class="dot">${icon(VERDICT_ICON[c.verdict])}</span>
-    <div><b>${esc(tr(c.title))}<span class="site">${esc(c.site)}</span></b>${c.more ? `<span>${esc(tr(c.more))}</span>` : ""}
+    <div><b>${esc(tr(c.title))}<span class="site">${esc(c.site)}</span></b>${(c.more ? `<span>${esc(tr(c.more))}</span>` : "") + shieldSays(c.shield)}
     <span class="ways">Directly: ${esc(tr(c.direct))} · VPN: ${esc(tr(c.vpn))}</span><span>${now}</span></div>
     ${c.offer ? `<button class="btn" type="button" data-check-via="${c.offer}">${c.offer === "vpn" ? t`Use the VPN` : t`Send direct`}</button>` : ""}`;
 }
@@ -1323,7 +1333,7 @@ const LISTS_SHOWN = {
 let knownBlockRules = null; // the rules last drawn: a new one pops in
 
 function renderShield() {
-  section("shield", [S.shield, S.shieldNote, S.smartDns === null, S.caOk], () => {
+  section("shield", [S.shield.lists, S.shield.rules, S.shield.youtube, S.shieldNote, S.smartDns === null, S.caOk], () => {
     const sh = S.shield;
     $("#shield-info").textContent =
       t`Shield blocks the sites on the lists you turn on: in every app in Whole system mode, in apps using the proxy in Proxy only mode.` +
@@ -1363,6 +1373,40 @@ function renderShield() {
       : t`<div class="empty"><b>No rules yet</b>Block a site no list has, or allow one a list blocks.</div>`;
   });
 }
+
+// ── Shield's Recently blocked (controller.js #shieldView recent): the sites it stopped lately, each with Let through ─
+
+let knownStopped = null; // the sites last drawn: a new one pops in
+
+/** What Shield's stopping a site with: its list's name, or the user's own rule. */
+const blockedBy = (by) => (by === "rule" ? t`Your own rule` : LISTS_SHOWN[by]?.[1] ?? by);
+
+/**
+ * Draws Recently blocked: hidden while Shield blocks nothing. Not while the pointer or the keyboard is on its rows: they'd
+ * move under a click as sites are stopped, which is all the time on a page with ads; they're drawn once it leaves.
+ */
+function renderStopped() {
+  const sh = S.shield;
+  const on = sh.lists.some((l) => l.on) || sh.rules.some((r) => r.via === "block");
+  const recent = sh.recent ?? [];
+  $("#shield-recent").hidden = !on;
+  $("#shield-recent-count").textContent = recent.length ? `(${recent.length})` : "";
+  const list = $("#shield-recent-list");
+  if (!on || list.matches(":hover, :focus-within")) return;
+  section("shield-recent", [recent, Math.floor(Date.now() / 60_000)], () => {
+    const before = knownStopped;
+    knownStopped = new Set(recent.map((r) => r.site));
+    list.innerHTML = recent.length
+      ? recent
+          .map((r) => `<div class="rule stopped${before && !before.has(r.site) ? " fresh" : ""}" data-match="${esc(r.site)}">
+            <div class="what"><span class="m" title="${esc(r.site)}">${esc(r.site)}</span><span class="by">${esc(blockedBy(r.by))} · ${ago(r.at) || t`just now`}</span></div>
+            <button class="btn" type="button" data-let title="${t`Add an Allow rule for it: new connections go past Shield`}">${t`Let through`}</button></div>`)
+          .join("")
+      : t`<div class="empty"><b>Nothing blocked yet</b>Sites Shield stops show here, the newest first.</div>`;
+  });
+}
+for (const leave of ["mouseleave", "focusout"])
+  $("#shield-recent-list").addEventListener(leave, () => setTimeout(renderStopped)); // after focus has moved on
 
 function drawRecent() {
   const typed = $("#split-input").value.trim().toLowerCase();
@@ -2931,6 +2975,14 @@ document.addEventListener("click", async (e) => {
   if (btn.dataset.site) return act("addRule", btn.dataset.site);
   if (btn.dataset.direct) return act("addRule", btn.dataset.direct).then(drawData); // the Data sheet's "Send direct"
   if (btn.dataset.hide) return act("hideSite", btn.dataset.hide, btn.dataset.on !== "1").then(drawData);
+  if (btn.hasAttribute("data-check-let") && checked) return act("addBlockRule", checked.site, "allow").then((ok) => ok && drawCheck({ ...checked, shield: null }));
+  if (btn.hasAttribute("data-let")) {
+    // Recently blocked's Let through: an Allow rule, the row gone at once (its list may be held under the pointer)
+    const row = btn.closest(".rule");
+    row.classList.add("leaving");
+    // not let through (the note says why): it's back
+    return setTimeout(() => (row.remove(), act("addBlockRule", row.dataset.match, "allow").then((ok) => ok || (drawn.delete("shield-recent"), renderStopped()))), 260);
+  }
   if (btn.dataset.checkVia && checked) return act("addRule", checked.site, btn.dataset.checkVia).then((ok) => ok && drawCheck({ ...checked, now: btn.dataset.checkVia, offer: null }));
   if (btn.hasAttribute("data-pick-open")) return openPicker($("#split-input").value.trim());
   if (btn.hasAttribute("data-close")) return closeSheet();

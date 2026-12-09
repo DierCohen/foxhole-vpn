@@ -515,6 +515,14 @@ private fun CheckBox(c: Check, s: State, draft: SplitDraft) {
         }
       }
       if (!more.isNullOrEmpty()) CssText(more, style = sub)
+      // Shield blocks it here, which the check itself goes past (app.js shieldSays)
+      r.str("shield")?.let { by ->
+        ShieldSays(by) {
+          Client.scope.launchCatching {
+            if (Client.act("addBlockRule", site, "allow") == true) draft.check = c.copy(result = JSONObject(r.toString()).put("shield", JSONObject.NULL))
+          }
+        }
+      }
       CssText(ways, style = baseText().css(11.5f, 400, p.ink2).copy(fontFamily = Mono))
       CssText(nowText, style = sub)
     }
@@ -544,6 +552,21 @@ private fun CheckBox(c: Check, s: State, draft: SplitDraft) {
       dot()
       words(Modifier.weight(1f))
       button(Modifier)
+    }
+  }
+}
+
+/** Check's line when Shield blocks the site here (style.css .check .shield-says): why, and Let it through. */
+@Composable
+private fun ShieldSays(by: String, onLet: () -> Unit) {
+  val w = LocalWords.current
+  val ink = Color(0xFFFF9AAA)
+  val why = if (by == "rule") w.t("Shield blocks it: one of your own rules.") else w.t("Shield blocks it: it's on the {} list.", blockedBy(by))
+  Row(Modifier.padding(top = 3.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Ico(R.drawable.ic_shield, Modifier.padding(top = 1.dp), size = 15.dp, tint = ink)
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+      CssText(why, style = baseText().css(12.5f, 400, ink))
+      InlineLink(w.t("Let it through"), onClick = onLet)
     }
   }
 }

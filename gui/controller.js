@@ -38,7 +38,7 @@ import { startSmartDns, smartDnsHost, smartDnsProblem } from "./dist/smartdns.js
 import { startGateway } from "./dist/gateway.js";
 import { log, logLines, onLog } from "./dist/log.js";
 import { useSplit, splitSummary, parseRule, parseSite, appOf, wayOf, hits, recentSites, countryOf, withCountry, smartHits } from "./dist/split.js";
-import { useBlocker, blockerOf, refreshBlocker, onBlockerChange, listState, LIST_IDS } from "./dist/blocker.js";
+import { useBlocker, blockerOf, refreshBlocker, onBlockerChange, listState, LIST_IDS, blocked, recentBlocks, blockedSites } from "./dist/blocker.js";
 import { useYoutube, onYoutubeNotice, forgetRefusers } from "./dist/youtube.js";
 import { traffic, runsOut, sizeOf, setCounting, forget as forgetTraffic } from "./dist/traffic.js";
 import { knownBlocked, sanctioned, verdictOf, verdictText, tryText, wantOf } from "./dist/smart.js";
@@ -2816,6 +2816,7 @@ export class Controller extends EventEmitter {
       vpn: tryText(vpn),
       now, // "probe": save data decides, the way the verdict wants
       offer: want && now !== "probe" && now !== want ? want : null,
+      shield: blocked(site), // what of Shield's stops it here (a list's id, "rule"), which the check itself goes past
     };
   }
 
@@ -2897,13 +2898,19 @@ export class Controller extends EventEmitter {
     return true;
   }
 
-  /** Shield as the window shows it: each list, on with its state (blocking, being got, not got) or off; the user's rules. */
+  /**
+   * Shield as the window shows it: each list, on with its state (blocking, being got, not got) or off; the user's rules;
+   * the sites it stopped lately that it still blocks (its Recently blocked, the newest first: site, list or "rule", when),
+   * and how many it has stopped since Foxhole started.
+   */
   #shieldView() {
     const b = this.#shield();
     return {
       lists: LIST_IDS.map((id) => (b.lists.includes(id) ? { id, on: true, ...listState(id) } : { id, on: false })),
       rules: b.rules ?? [],
       youtube: !!b.youtube,
+      recent: recentBlocks(),
+      blocked: blockedSites(),
     };
   }
 

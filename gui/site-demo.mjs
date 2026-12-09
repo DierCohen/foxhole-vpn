@@ -61,6 +61,9 @@ const STATES = {
 };
 const states = {};
 for (const [name, [line, wantGlobal]] of Object.entries(STATES)) states[name] = { ...(await stateOf(line)), ...common, wantGlobal };
+// Shield's Recently blocked: how long ago each was, which site-core.js makes a time again as it's shown
+const built = Date.now();
+for (const s of Object.values(states)) if (s.shield?.recent) s.shield.recent = s.shield.recent.map(({ at, ...r }) => ({ ...r, ago: built - at }));
 
 // The window's files, as they are
 fs.rmSync(out, { recursive: true, force: true });
@@ -72,10 +75,11 @@ fs.writeFileSync(
 (() => {
   const STATES = ${JSON.stringify(states)};
   let listener = null, current = "off", version = null;
-  /** A state as the window gets it: its Locations looked at 4 minutes ago, the release's version where the page knows it. */
+  /** A state as the window gets it: its Locations looked at 4 minutes ago, Shield's sites stopped as long ago as in the stand-in, the release's version where the page knows it. */
   const fresh = (name) => {
     const s = structuredClone(STATES[name]);
     if (s.servers?.at) s.servers.at = Date.now() - 4 * 60_000;
+    if (s.shield?.recent) s.shield.recent = s.shield.recent.map(({ ago, ...r }) => ({ ...r, at: Date.now() - ago }));
     if (version) s.version = version;
     return s;
   };

@@ -1,6 +1,7 @@
 package io.github.diercohen.foxhole.ui
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -9,26 +10,37 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.github.diercohen.foxhole.R
@@ -41,6 +53,7 @@ import kotlinx.coroutines.delay
 class ShieldDraft {
   var typed by mutableStateOf("")
   var open by mutableStateOf(false)
+  var recentOpen by mutableStateOf(false) // Recently blocked (index.html #shield-recent)
 }
 
 /** Each list's icon and name, in the core's order (app.js LISTS_SHOWN). */
@@ -106,7 +119,9 @@ fun ColumnScope.Shield(s: State, nav: Nav) {
         }
       }
     }
-    Group(1, key, line = false) { Custom(s, nav, draft) }
+    // Recently blocked: while Shield blocks anything
+    if (sh.lists.any { it.on } || sh.rules.any { it.via == "block" }) Group(1, key) { Recent(s, nav, draft) }
+    Group(2, key, line = false) { Custom(s, nav, draft) }
   }
 }
 
@@ -172,7 +187,7 @@ private fun ListRow(
 
 /** A link in a line of words (style.css .link): a small grey pill, the words' size. */
 @Composable
-private fun InlineLink(text: String, onClick: () -> Unit) {
+internal fun InlineLink(text: String, onClick: () -> Unit) {
   val p = LocalPalette.current
   val shape = RoundedCornerShape(999.dp)
   CssText(
@@ -237,5 +252,146 @@ private fun ColumnScope.Custom(s: State, nav: Nav, draft: ShieldDraft) {
       w.t("A rule covers the site's subdomains, and the most specific one wins: block a site no list has, or allow one a list blocks. Changes apply to new connections."),
       Modifier.padding(top = 16.dp), style = baseText().css(12f, 400, p.ink3, lineHeight = 1.55f),
     )
+  }
+}
+
+/** What Shield's stopping a site with (app.js blockedBy): its list's name, or the user's own rule. */
+@Composable
+internal fun blockedBy(by: String): String {
+  val w = LocalWords.current
+  return if (by == "rule") w.t("Your own rule") else LISTS_SHOWN[by]?.second?.let { w.t(it) } ?: by
+}
+
+/**
+ * Recently blocked (index.html #shield-recent; app.js renderStopped): opened by its label; the sites Shield stopped
+ * lately, the newest first, each with Let through (an Allow rule), and the fine print. Its rows hold still while a
+ * finger's on them, and a little after, or a TV's remote is in them: they'd move under a tap as sites are stopped.
+ */
+@Composable
+private fun ColumnScope.Recent(s: State, nav: Nav, draft: ShieldDraft) {
+  val p = LocalPalette.current
+  val w = LocalWords.current
+  val tv = LocalTv.current
+  val recent = s.shield.recent
+  val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+  val turn by animateFloatAsState(if (draft.recentOpen) 90f else 0f, tween(300, easing = Out), label = "chevron")
+  Row(
+    Modifier.fillMaxWidth().tap(10.dp, pressed = 1f, label = w.t("Recently blocked")) { draft.recentOpen = !draft.recentOpen },
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    Ico(R.drawable.ic_eye_off, tint = p.ink3)
+    CssText(w.t("Recently blocked"), style = baseText().css(14f, 680), maxLines = 1)
+    if (recent.isNotEmpty()) CssText("(${recent.size})", Modifier.padding(start = 2.dp), style = baseText().css(12f, 600, p.ink3), maxLines = 1)
+    Box(Modifier.weight(1f))
+    Ico(R.drawable.ic_chevron, Modifier.graphicsLayer { scaleX = if (rtl) -1f else 1f; rotationZ = if (rtl) -turn else turn }, tint = p.ink3)
+  }
+  if (!draft.recentOpen) return
+  var touching by remember { mutableStateOf(false) }
+  var focused by remember { mutableStateOf(false) }
+  var frozen by remember { mutableStateOf<List<Stopped>?>(null) } // the rows as they were when a finger or the remote came
+  val latest by rememberUpdatedState(recent)
+  LaunchedEffect(touching, focused) {
+    if (touching || focused) frozen = frozen ?: latest
+    else {
+      delay(1500)
+      frozen = null
+    }
+  }
+  val gone = remember { mutableStateListOf<String>() } // let through: gone at once, though the rows are held
+  LaunchedEffect(recent) { gone.retainAll { g -> recent.any { it.site == g } } }
+  val shown = (frozen ?: recent).filter { it.site !in gone }
+  val known = remember { mutableStateOf<Set<String>?>(null) }
+  val before = known.value
+  LaunchedEffect(shown) { known.value = shown.map { it.site }.toSet() }
+  val leaving = remember { mutableStateListOf<String>() }
+  val lets = remember { HashMap<String, FocusRequester>() }
+  Column {
+    if (shown.isEmpty()) Empty(w.t("<div class=\"empty\"><b>Nothing blocked yet</b>Sites Shield stops show here, the newest first.</div>"))
+    else Column(
+      Modifier
+        .pointerInput(Unit) {
+          awaitPointerEventScope {
+            while (true) touching = awaitPointerEvent(PointerEventPass.Initial).changes.any { it.pressed }
+          }
+        }
+        .onFocusChanged { focused = it.hasFocus },
+      verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+      shown.forEachIndexed { i, r ->
+        androidx.compose.runtime.key(r.site) {
+          val focus = lets.getOrPut(r.site) { FocusRequester() }
+          StoppedRow(r, fresh = before != null && r.site !in before, leaving = r.site in leaving, focus) {
+            if (tv) {
+              val next = (shown.getOrNull(i + 1) ?: shown.getOrNull(i - 1))?.let { lets[it.site] } ?: nav.shieldFirst
+              runCatching { next.requestFocus() }
+            }
+            leaving += r.site
+            Client.scope.launchCatching {
+              delay(260)
+              try {
+                if (Client.act("addBlockRule", r.site, "allow") == true) gone += r.site
+              } finally {
+                leaving -= r.site
+              }
+            }
+          }
+        }
+      }
+    }
+    CssText(
+      w.t("A site that won't open may be here. Let through adds an Allow rule for it to your custom rules. Kept on this device only till Foxhole quits."),
+      Modifier.padding(top = 16.dp), style = baseText().css(12f, 400, p.ink3, lineHeight = 1.55f),
+    )
+  }
+}
+
+/**
+ * A site Shield stopped (style.css .rule.stopped): its name, and what stops it and when, under it; then Let through.
+ * Laid out as in English in Persian too, as the custom rules are (RuleRow).
+ */
+@Composable
+private fun StoppedRow(r: Stopped, fresh: Boolean, leaving: Boolean, focus: FocusRequester, onLet: () -> Unit) {
+  val p = LocalPalette.current
+  val w = LocalWords.current
+  val by = blockedBy(r.by)
+  val ago = ago(r.at, w) ?: w.t("just now")
+  CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+    val shape = RoundedCornerShape(14.dp)
+    val pop = remember { Animatable(if (fresh) 0f else 1f) }
+    LaunchedEffect(Unit) { if (fresh) pop.keptTo(1f, tween(700, easing = Spring)) }
+    val out by keptFloatAsState(if (leaving) 1f else 0f, tween(350, easing = Out))
+    Row(
+      Modifier.fillMaxWidth()
+        .graphicsLayer {
+          val v = pop.value
+          val m = moved(v)
+          val o = if (Motion.still) 0f else out
+          alpha = v.coerceIn(0f, 1f) * (1f - out)
+          translationY = (1f - m) * -8.dp.toPx()
+          translationX = o * 30.dp.toPx()
+          val k = (0.96f + 0.04f * m) * (1f - 0.04f * o)
+          scaleX = k
+          scaleY = k
+        }
+        .background(Color.White.copy(alpha = 0.035f), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line)
+        .absolutePadding(left = 14.dp, right = 8.dp, top = 8.dp, bottom = 8.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        CssText(
+          r.site,
+          style = baseText().css(13f).copy(fontFamily = Mono, textDirection = TextDirection.Ltr, textAlign = TextAlign.Left),
+          maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+        // what and when in the screen's language, read its own way
+        CssText("$by · $ago", style = baseText().css(11.5f, 400, p.ink3).copy(textDirection = TextDirection.Content), maxLines = 1, overflow = TextOverflow.Ellipsis)
+      }
+      Btn(
+        w.t("Let through"), Modifier.focusRequester(focus), label = w.t("Add an Allow rule for it: new connections go past Shield"),
+        height = 30.dp, padX = 12.dp, size = 12.5f, radius = 10.dp, onClick = onLet,
+      )
+    }
   }
 }

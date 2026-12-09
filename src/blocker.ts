@@ -7,7 +7,7 @@
 import net from "node:net";
 import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { log } from "./log.js";
+import { log, tapLog } from "./log.js";
 import { fetchText, folder as listsFolder } from "./smart.js";
 import { parseSite, ruleFor } from "./split.js";
 
@@ -220,6 +220,67 @@ export function blocked(name?: string, ip?: string): ListId | "rule" | null {
   }
   return null;
 }
+
+// ── What Shield stopped lately: so a site that won't open can be found blocked, and let through (Shield's Recently
+// blocked). Only in memory, gone when Foxhole quits; macOS's DNS relay, which blocks in a process of its own, tells
+// the app on its log's pipe (relay.ts, BLOCKED_MARK).
+
+/** A site Shield stopped: the name (an address, for a rule's), and when it was last. */
+export interface Stopped {
+  site: string;
+  at: number;
+}
+
+const RECENT_MAX = 50;
+const recent = new Map<string, { at: number; ip?: string }>(); // site → when last, and its address (a rule may block that), the newest last
+const seen = new Set<number>(); // every site stopped since Foxhole started, by hash: how many
+const SEEN_MAX = 100_000;
+const stopListeners: ((site: string) => void)[] = [];
+
+/** Notes `site` (at `ip`) as just stopped. */
+function noteStopped(site: string, ip?: string): void {
+  recent.delete(site);
+  recent.set(site, { at: Date.now(), ...(ip && ip !== site && { ip }) });
+  if (recent.size > RECENT_MAX) recent.delete(recent.keys().next().value!);
+  if (seen.size < SEEN_MAX) seen.add(hashName(site));
+  for (const cb of stopListeners) cb(site);
+}
+
+/** What blocks a connection or a lookup Foxhole carries, as blocked() says, noted among the sites stopped lately. */
+export function shieldBlocks(name?: string, ip?: string): ListId | "rule" | null {
+  const by = blocked(name, ip);
+  const site = name && !net.isIP(name) ? name.toLowerCase().replace(/\.$/, "") : (ip ?? name);
+  if (by && site) noteStopped(site, ip);
+  return by;
+}
+
+/** Calls `cb` with each site Shield stops (macOS's DNS relay sends them on to the app). */
+export const onStopped = (cb: (site: string) => void): void => void stopListeners.push(cb);
+
+/**
+ * The sites stopped lately that Shield still blocks, the newest first, with what blocks each now: one let through since
+ * (a rule, a list turned off) isn't there.
+ */
+export function recentBlocks(): (Stopped & { by: ListId | "rule" })[] {
+  const out: (Stopped & { by: ListId | "rule" })[] = [];
+  for (const [site, { at, ip }] of [...recent].reverse()) {
+    const by = net.isIP(site) ? blocked(undefined, site) : blocked(site, ip);
+    if (by) out.push({ site, at, by });
+  }
+  return out;
+}
+
+/** How many different sites Shield has stopped since Foxhole started. */
+export const blockedSites = (): number => seen.size;
+
+/** A line macOS's DNS relay prints for a site it stopped: the app's log pipe hands it here, not to the log. */
+export const BLOCKED_MARK = "shield stopped ";
+tapLog((line) => {
+  if (!line.startsWith(BLOCKED_MARK)) return false;
+  const site = line.slice(BLOCKED_MARK.length).trim().toLowerCase();
+  if (/^[a-z0-9_.:-]{1,253}$/.test(site)) noteStopped(site);
+  return true;
+});
 
 /** The lists are to be read again from their files (macOS's DNS relay, told some came). */
 export const reloadBlockLists = (): void => loaded.clear();

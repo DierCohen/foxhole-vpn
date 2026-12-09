@@ -250,12 +250,13 @@ export function withBridge(list: Country[], link: string | null = bridgeInUse())
 const hubServer = (p: HubProxy): Server => ({ hostname: p.host, port: p.port, quarantined: false, hub: { username: p.username, password: p.password, ...(p.place && { place: p.place }), ...(p.country && { country: p.country }) } });
 
 /**
- * `list` with the hub's proxies (hub.ts hubProxies, the newest hub.json kept) as the "Fox Knocks Hub" location's last
+ * `list` with the hub's proxies (hub.ts hubProxies, the newest hub.json kept, in another order each time: the server
+ * check's first few, and so the pick, aren't always hub.json's first) as the "Fox Knocks Hub" location's last
  * servers, in place of the ones it had, and each through `link` after them too (bridgedOf): a list made before hub.json
  * came, or changed, brought up to it, with no wait for Mozilla's. None with no Mozilla list: the location's Firefox
  * VPN's first (hubAlone, signed out). Pure.
  */
-export function withHub(list: Country[], proxies: HubProxy[] = hubProxies(), link: string | null = bridgeInUse()): Country[] {
+export function withHub(list: Country[], proxies: HubProxy[] = shuffled(hubProxies()), link: string | null = bridgeInUse()): Country[] {
   const servers = proxies.map(hubServer);
   const at = list.findIndex((c) => c.code === HUB_CODE);
   if (at < 0) return servers.length && list.length ? [{ code: HUB_CODE, name: HUB_NAME, locked: false, available: true, servers: [...servers, ...bridgedOf(servers, link)] }, ...list] : list;
@@ -268,11 +269,11 @@ export function withHub(list: Country[], proxies: HubProxy[] = hubProxies(), lin
 
 /**
  * "Fox Knocks Hub" for one with no Mozilla account, who has no pass for Firefox VPN's servers: the hub's proxies, and
- * only through the user's bridge (`link`), whose Worker is theirs: the network sees the bridge, not the proxies, and the
- * hub's list isn't given to anyone with Foxhole alone. Always the location, so its row's there to be picked: with no
+ * only through the user's bridge (`link`), in another order each time (withHub), whose Worker is theirs: the network
+ * sees the bridge, not the proxies, and the hub's list isn't given to anyone with Foxhole alone. Always the location, so its row's there to be picked: with no
  * bridge, or while hub.json has none, it has no servers, and a connect says what it needs (hubNeeds). Pure.
  */
-export function hubAlone(proxies: HubProxy[] = hubProxies(), link: string | null = bridgeInUse()): Country {
+export function hubAlone(proxies: HubProxy[] = shuffled(hubProxies()), link: string | null = bridgeInUse()): Country {
   const servers = link ? proxies.map((p) => ({ ...hubServer(p), via: link })) : [];
   return { code: HUB_CODE, name: HUB_NAME, locked: false, available: true, servers };
 }

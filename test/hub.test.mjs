@@ -150,7 +150,7 @@ const kept = readFileSync(path.join(home, ".config", "foxhole-vpn", "hub.json"),
 assert.equal(kept, published, "kept as it came: sealed on this disk too");
 assert.ok(!kept.includes("alpha-fr"));
 const list = [{ code: "HUB", name: "Fox Knocks Hub", locked: false, available: true, servers: [{ hostname: "p.m1.fastly-masque.net", port: 2499, quarantined: false }] }];
-assert.deepEqual(withHub(list)[0].servers.slice(1).map((s) => `${s.hostname}:${s.port}`), ["alpha-fr.proxy.example:40478", "beta-fr.proxy.example:52476"], "the location's last servers: the kept list's");
+assert.deepEqual(withHub(list)[0].servers.slice(1).map((s) => `${s.hostname}:${s.port}`).sort(), ["alpha-fr.proxy.example:40478", "beta-fr.proxy.example:52476"], "the location's last servers: the kept list's");
 trustForTest(publicKey, null);
 assert.equal(hub(), null, "a build without the key (one the developer didn't make): no hub");
 assert.deepEqual(withHub(list)[0].servers.length, 1, "Fox Knocks Hub: Firefox VPN's own alone");

@@ -1048,7 +1048,7 @@ private fun Toast(s: State, nav: Nav, modifier: Modifier, toasting: MutableState
       if (said != null) {
         val relay = msg.act?.kind == "relay" || msg.act?.kind == "setupRelay"
         val pill = RoundedCornerShape(11.dp)
-        // its button, and before it, where it offers Relay instead of Firefox VPN, that that's for emergencies (app.js sosTag)
+        // its button, and before it, where it offers Relay instead of Firefox VPN, that that's for emergencies (index.html #toast-sos)
         Row(Modifier.padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           if (relay) Tier(w.t("Emergency use only"), TierKind.SOS)
           Box(

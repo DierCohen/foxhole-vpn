@@ -123,7 +123,6 @@ globalThis.FA = {
   "{} min ago": "{} دقیقه پیش",
   "{} h ago": "{} ساعت پیش",
   "{} is blocked on this network": "{} در این شبکه مسدود است",
-  "<div class=\"loc-note\"><div><b>Firefox VPN is blocked on this network</b>None of its locations answer here. Relay goes through Google instead.</div><span class=\"sos-go\">{}<button class=\"btn\" data-go=\"{}\">{}</button></span></div>": "<div class=\"loc-note\"><div><b>Firefox VPN در این شبکه مسدود است</b>هیچ کدام از مکانهایش اینجا پاسخ نمی دهند. رله به جای آن از Google می رود.</div><span class=\"sos-go\">{}<button class=\"btn\" data-go=\"{}\">{}</button></span></div>",
   "Use Relay": "استفاده از رله",
   "Set up Relay": "راه اندازی رله",
   "Set up Relay…": "راه اندازی رله…",

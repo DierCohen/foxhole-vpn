@@ -179,9 +179,6 @@ fun ColumnScope.Locations(s: State, nav: Nav) {
         s.countries.isEmpty() -> items(7) { Skeleton() }
         shown.isEmpty() -> item { Empty(w.t("<div class=\"empty\"><b>No country matches “{}”</b>Try a name like Germany, or a code like DE.</div>", esc(nav.search.trim())), retry = false) }
         else -> {
-          // none of Firefox VPN's answers here: the relay, over the list (app.js noneNote); a TV has none
-          val sv = s.servers
-          if (sv != null && sv.looked && !sv.checking && sv.ok == 0 && sv.of > 0 && !screen.tv) item(key = "none") { NoneNote(s, nav) }
           itemsIndexed(shown, key = { _, c -> c.code }) { i, c ->
             if (c.code == FASTEST) FastestRow(c, s) { connect(c) } else LocRow(c, s, nav) { connect(c) }
             if (i == lastHead && shown.size > i + 1) Sep()
@@ -451,46 +448,6 @@ private fun FastestRow(c: Spot, s: State, onClick: () -> Unit) {
       Box(Modifier.width(14.dp), contentAlignment = Alignment.Center) { StateDot(active, connecting) }
     }
     if (active) BarAtStart(RoundedCornerShape(3.dp))
-  }
-}
-
-/** None of Firefox VPN's locations answers here (app.js noneNote, style.css .loc-note): the relay, its setup if there's none yet. */
-@Composable
-private fun NoneNote(s: State, nav: Nav) {
-  val w = LocalWords.current
-  val p = LocalPalette.current
-  val set = s.settings.relay != null
-  val shape = RoundedCornerShape(16.dp)
-  val html = w.t(
-    "<div class=\"loc-note\"><div><b>Firefox VPN is blocked on this network</b>None of its locations answer here. Relay goes through Google instead.</div><span class=\"sos-go\">{}<button class=\"btn\" data-go=\"{}\">{}</button></span></div>",
-    "", if (set) "relay" else "setupRelay", if (set) w.t("Use Relay") else w.t("Set up Relay"),
-  )
-  val div = parseHtml(html).filterIsInstance<El>().firstOrNull { it.has("loc-note") }
-  val text = div?.elements?.firstOrNull { it.tag == "div" }
-  val head = text?.elements?.firstOrNull { it.tag == "b" }
-  val rest = text?.kids?.filter { it !== head }?.joinToString("") { it.html() } ?: ""
-  val button = div?.elements?.firstOrNull { it.tag == "span" }?.elements?.firstOrNull { it.tag == "button" } ?: div?.elements?.firstOrNull { it.tag == "button" }
-  Row(
-    Modifier.padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 8.dp).fillMaxWidth()
-      .background(linear(135f, Color(0x1AFF5A78), Color(0x1A9B4DFF)), shape)
-      .insetShadow(shape, 0.dp, 0.dp, 1.dp, Color(0x38FF8A99))
-      .padding(start = 14.dp, end = 12.dp, top = 11.dp, bottom = 11.dp),
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(12.dp),
-  ) {
-    Column(Modifier.weight(1f)) {
-      CssText(plain(head?.inner ?: ""), Modifier.padding(bottom = 2.dp), style = baseText().css(13f, 700, Color(0xFFFFB3BD)))
-      CssText(plain(rest).trim(), style = baseText().css(12f, color = p.ink3, lineHeight = 1.45f))
-    }
-    // Relay on its own, without Firefox VPN: for emergencies, over its button (app.js sosTag)
-    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-      Tier(w.t("Emergency use only"), TierKind.SOS)
-      Btn(plain(button?.inner ?: "").trim(), height = 32.dp, padX = 12.dp, size = 12f, radius = 11.dp) {
-        if (!set) return@Btn nav.show(DialogId.RELAY_INTRO)
-        nav.close() // the orb behind it shows the connecting
-        Client.fire("connect", RELAY)
-      }
-    }
   }
 }
 

@@ -692,20 +692,13 @@ function renderList() {
     // under the last of the relay and "Fastest here" shown, when countries follow
     const last = shown.findLastIndex((c) => heads.includes(c));
     const sep = last >= 0 && last < shown.length - 1 ? `<div class="sep${rise ? " rise" : ""}" style="--d:2"></div>` : "";
-    list.innerHTML = noneNote() + shown.map((c, i) => rowHtml(c, i, rise) + (i === last ? sep : "")).join("");
+    list.innerHTML = shown.map((c, i) => rowHtml(c, i, rise) + (i === last ? sep : "")).join("");
     retip();
   });
   reveal();
 }
 
 const INVITE_FLAGS = ["US", "DE", "GB", "JP", "NL"]; // a few of Firefox VPN's locations, on the invite to sign in for them
-
-/**
- * Relay offered alone, without Firefox VPN (the Locations' blocked note; index.html's toast has its own): a tag that it's
- * for emergencies, why on hover.
- */
-const sosTag = () =>
-  `<small class="sos" title="${esc(t`For when Firefox VPN can't be used: Relay is slower, your script sees more of what you browse, and heavy use puts your Google account at risk.`)}">${t`Emergency use only`}</small>`;
 
 /**
  * Signed out (controller.js #guest): in place of Firefox VPN's locations, held back, an invite to sign in for them, as
@@ -723,17 +716,6 @@ function guestInvite() {
   const more = n > INVITE_FLAGS.length ? `<span>+${n - INVITE_FLAGS.length}</span>` : "";
   return `<div class="loc-invite"><div class="flag-stack" aria-hidden="true">${INVITE_FLAGS.map((c) => `<img src="${flagSrc(c)}" alt="">`).join("")}${more}</div>
       <b>${title}</b><p>${line}</p><button class="btn primary" type="button" data-signin-show>${icon("user")}${go}</button></div>`;
-}
-
-/**
- * None of Firefox VPN's locations answers here, as the last look heard (servercheck.ts): a note over the list, its
- * button to the relay, or to its setup.
- */
-function noneNote() {
-  const sv = S.servers;
-  if (!sv?.looked || sv.checking || sv.ok || !sv.of || S.tv) return "";
-  const set = !!S.settings?.relay;
-  return t`<div class="loc-note"><div><b>Firefox VPN is blocked on this network</b>None of its locations answer here. Relay goes through Google instead.</div><span class="sos-go">${sosTag()}<button class="btn" data-go="${set ? "relay" : "setupRelay"}">${set ? t`Use Relay` : t`Set up Relay`}</button></span></div>`;
 }
 
 /** How long ago a look ended (`at`, ms since 1970), in words: nothing under a minute. */
@@ -1069,7 +1051,7 @@ function renderToast(ph) {
     $("#toast-acts").hidden = !said;
     go.textContent = said ?? "";
     go.classList.toggle("relay", m.act?.kind === "relay" || m.act?.kind === "setupRelay");
-    $("#toast-sos").hidden = !go.classList.contains("relay"); // Relay instead of Firefox VPN: for emergencies (sosTag)
+    $("#toast-sos").hidden = !go.classList.contains("relay"); // Relay instead of Firefox VPN: for emergencies
     replay(el, "on");
     if (m.tone === "ok" || m.tone === "info") toastTimer = setTimeout(() => el.classList.remove("on"), 6000);
   });
@@ -1085,7 +1067,7 @@ function actLabel(a) {
   return S.active ? t`Switch to ${to.name}` : t`Connect to ${to.name}`;
 }
 
-/** Does what a message's button (or the none-answer note's) offers: connects there, or to the relay, or opens the relay's setup. */
+/** Does what a message's button offers: connects there, or to the relay, or opens the relay's setup. */
 function doAct(a) {
   if (a?.kind === "setupRelay") return $("#relay-modal").classList.add("on");
   if (a?.kind === "setupBridge") return closeSheet(), openWizard("bridge"); // Fox Knocks Hub signed out: through a bridge of one's own
@@ -2846,7 +2828,6 @@ document.addEventListener("click", async (e) => {
     $("#toast").classList.remove("on");
     return doAct(S.message?.act);
   }
-  if (btn.dataset.go) return doAct({ kind: btn.dataset.go }); // the note over the Locations: none answers here
   // the sign-in screen's: the bridge's or Relay's Manage, over it (where Mozilla's blocked, the way to the sign-in),
   // Fox Knocks Hub's bridge setup (the wizard), or Foxhole's window
   if (btn.dataset.signinWays === "setup-bridge") return waysOpen("bridge");

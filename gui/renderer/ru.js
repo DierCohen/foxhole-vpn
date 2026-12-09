@@ -122,7 +122,6 @@ globalThis.RU = {
   "{} min ago": "{} мин назад",
   "{} h ago": "{} ч назад",
   "{} is blocked on this network": "{}: заблокировано в этой сети",
-  "<div class=\"loc-note\"><div><b>Firefox VPN is blocked on this network</b>None of its locations answer here. Relay goes through Google instead.</div><span class=\"sos-go\">{}<button class=\"btn\" data-go=\"{}\">{}</button></span></div>": "<div class=\"loc-note\"><div><b>Firefox VPN заблокирован в этой сети</b>Ни одна из его локаций здесь не отвечает. Ретранслятор идёт вместо этого через Google.</div><span class=\"sos-go\">{}<button class=\"btn\" data-go=\"{}\">{}</button></span></div>",
   "Use Relay": "Через ретранслятор",
   "Set up Relay": "Настроить ретранслятор",
   "Set up Relay…": "Настроить ретранслятор…",

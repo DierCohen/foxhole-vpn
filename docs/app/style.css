@@ -647,12 +647,6 @@ input:focus { background: rgba(0, 0, 0, 0.34); box-shadow: inset 0 0 0 1px color
 .row .to .flag-i { width: 1.1em; height: 1.1em; margin-inline-end: 0.35em; vertical-align: -0.2em; }
 /* "Fox Knocks Hub"'s line, once where it comes out is known (app.js hubLine): words, not a code, on one line */
 .row .cd.exit { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: 0.02em; }
-/* none of Firefox VPN's locations answers here: the relay, which goes through Google (app.js renderList) */
-.loc-note { display: flex; align-items: center; gap: 12px; margin: 2px 4px 8px; padding: 11px 12px 11px 14px; border-radius: 16px; font-size: 12px; color: var(--ink-3);
-  background: linear-gradient(135deg, rgba(255, 90, 120, 0.1), rgba(155, 77, 255, 0.1)); box-shadow: inset 0 0 0 1px rgba(255, 138, 153, 0.22); }
-.loc-note b { display: block; margin-bottom: 2px; font-size: 13px; color: #ffb3bd; }
-.loc-note div { flex: 1; min-width: 0; line-height: 1.45; }
-.loc-note .btn { flex: none; height: 32px; padding: 0 12px; font-size: 12px; }
 #c-loc .s.no { color: #ff8a99; }
 .tiers { display: flex; align-items: center; gap: 4px; }
 .tier { font-size: 10px; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; padding: 4px 8px; border-radius: 999px; }
@@ -1406,15 +1400,12 @@ kbd { font-family: var(--mono); font-size: 12px; padding: 1px 6px; border-radius
 .loc-invite p { max-width: 300px; font-size: 12.5px; line-height: 1.5; color: var(--ink-3); }
 .loc-invite p b { font-size: inherit; font-weight: 650; color: var(--ink-2); }
 .loc-invite .btn { margin-top: 8px; }
-/* Relay offered alone, without Firefox VPN (app.js sosTag): for emergencies, in amber, after its name; the blocked
-   note's over its button, the toast's before its button */
+/* Relay offered alone, without Firefox VPN: for emergencies, in amber, before the toast's button */
 .sos { display: inline-block; vertical-align: middle; margin-inline-start: 8px; padding: 3px 7px; border-radius: 999px; font-size: 9.5px; font-weight: 800;
   line-height: 1.3; letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; cursor: help;
   color: #ffd27a; background: rgba(255, 194, 71, 0.12); box-shadow: inset 0 0 0 1px rgba(255, 194, 71, 0.34); }
 [dir="rtl"] .sos { font-size: 11px; }
 .sos[hidden] { display: none; }
-.loc-note .sos-go { flex: none; display: flex; flex-direction: column; align-items: center; gap: 6px; }
-.loc-note .sos { margin-inline-start: 0; }
 .toast-acts { flex: none; display: flex; align-items: center; gap: 8px; margin-inline-start: auto; }
 .toast-acts[hidden] { display: none; }
 .toast-acts .sos { margin-inline-start: 0; }

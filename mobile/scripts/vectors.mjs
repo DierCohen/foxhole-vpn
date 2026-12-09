@@ -1,10 +1,13 @@
 // The native screens' pictures as Android vector drawables (res/drawable): the window's icons and fox (index.html's
-// sprite, <symbol>s) as ic_<name>.xml and fox.xml, and its flags (gui/renderer/flags/*.svg) as flag_<code>.xml. Run it
-// again after changing them: node scripts/vectors.mjs
+// sprite, <symbol>s) as ic_<name>.xml and fox.xml, its flags (gui/renderer/flags/*.svg) as flag_<code>.xml, and the
+// foxes of its pictures (gui/renderer/img: Firefox's curious fox and Kit's head and tail) as fox_curious.xml,
+// kit_head.xml and kit_tail.xml. Run it again after changing them: node scripts/vectors.mjs
 //
 // The SVG here is simple, and so is this: shapes (path, rect, circle, ellipse, line, polygon, polyline) become paths;
 // groups and nested <svg>s become <group>s (a nested one clipped to its view box); fills and strokes are inherited as
-// SVG has them; the fox's gradients (in its shapes' own box, as SVG's default) are mapped onto the drawing.
+// SVG has them, and a <style>'s classes are applied; linear gradients, in their shapes' own box (SVG's default, the
+// fox's) or in the drawing's (userSpaceOnUse, turned by a gradientTransform that keeps their angles), are mapped onto
+// the drawing, their stops' opacity in their colors; a clip-path clips a group around what it's on.
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -125,15 +128,48 @@ function box(d) {
   return [x0, y0, Math.max(...xs) - x0, Math.max(...ys) - y0];
 }
 
-/** "#abc", "#aabbcc", a name: Android's #AARRGGBB, or null for none. */
-function color(c) {
+/** "#abc", "#aabbcc", a name: Android's #AARRGGBB (`alpha`: its opacity), or null for none. */
+function color(c, alpha = 1) {
   if (!c || c === "none" || c === "transparent") return null;
-  if (c === "currentColor" || c === "white") return "#FFFFFFFF";
-  if (c === "black") return "#FF000000";
+  const a = Math.round(alpha * 255).toString(16).toUpperCase().padStart(2, "0");
+  if (c === "currentColor" || c === "white") return `#${a}FFFFFF`;
+  if (c === "black") return `#${a}000000`;
   const h = c.replace("#", "");
   const full = h.length === 3 ? [...h].map((d) => d + d).join("") : h;
   if (!/^[0-9a-fA-F]{6}$/.test(full)) throw new Error(`a color this doesn't know: ${c}`);
-  return `#FF${full.toUpperCase()}`;
+  return `#${a}${full.toUpperCase()}`;
+}
+
+/**
+ * A <style>'s classes put on the elements they're on, as attributes (over the element's own, as CSS is): enough for
+ * an illustrator's export (.st1{fill:url(#a)}, .st2,.st3{…}).
+ */
+function applyClasses(el, css) {
+  const rules = [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^}]*)\}/g)].map((m) => ({
+    classes: m[1].split(",").map((x) => x.trim()),
+    decls: m[2].split(";").map((d) => d.split(":").map((x) => x.trim())).filter((d) => d.length === 2 && d[0]),
+  }));
+  const walk = (e) => {
+    const mine = (e.attrs.class ?? "").split(/\s+/).filter(Boolean).map((c) => "." + c);
+    for (const r of rules) {
+      if (r.classes.some((c) => !/^\.[\w-]+$/.test(c))) throw new Error(`a selector this doesn't know: ${r.classes.join(",")}`);
+      if (r.classes.some((c) => mine.includes(c))) for (const [k, v] of r.decls) e.attrs[k] = v;
+    }
+    e.kids.forEach(walk);
+  };
+  walk(el);
+}
+
+/** A gradient's point (x, y) through its gradientTransform: one that keeps angles (a turn, a flip, a scale and a move). */
+function gradientPoint(g, x, y) {
+  const t = g.attrs.gradientTransform;
+  if (!t) return [x, y];
+  const m = /^\s*matrix\(([^)]*)\)\s*$/.exec(t);
+  if (!m) throw new Error(`a gradientTransform this doesn't know: ${t}`);
+  const [a, b, c, d, e, f] = m[1].trim().split(/[\s,]+/).map(Number);
+  // a linear gradient's lines stay square to it only if its angles are kept
+  if (Math.abs(a * c + b * d) > 1e-9 || Math.abs(Math.hypot(a, b) - Math.hypot(c, d)) > 1e-9) throw new Error(`a gradientTransform that skews: ${t}`);
+  return [a * x + c * y + e, b * x + d * y + f];
 }
 
 /** An SVG transform as a vector drawable group's attributes. */
@@ -153,6 +189,15 @@ const INHERITED = ["fill", "stroke", "stroke-width", "stroke-linecap", "stroke-l
 function draw(el, style, gradients, pad) {
   const own = { ...style };
   for (const k of INHERITED) if (el.attrs[k] !== undefined) own[k] = el.attrs[k];
+  // clipped (clip-path: url(#…)): a group clipped to its clip path's shapes, around it
+  const clip = /^url\(#([\w-]+)\)$/.exec(el.attrs["clip-path"] ?? "")?.[1];
+  if (clip) {
+    const c = gradients[clip];
+    if (!c || c.tag !== "clipPath") throw new Error(`no clipPath #${clip}`);
+    const shape = c.kids.map((k) => pathOf(k)).join(" ").replace(/\s+/g, " ").trim();
+    const { "clip-path": _, ...rest } = el.attrs;
+    return `${pad}<group>\n${pad}  <clip-path android:pathData="${shape}" />\n${draw({ ...el, attrs: rest }, style, gradients, pad + "  ")}${pad}</group>\n`;
+  }
   const inner = () => el.kids.map((k) => draw(k, own, gradients, pad + "  ")).join("");
   if (el.tag === "g") return `${pad}<group${groupTransform(el.attrs.transform)}>\n${inner()}${pad}</group>\n`;
   if (el.tag === "svg") {
@@ -163,7 +208,7 @@ function draw(el, style, gradients, pad) {
     return `${pad}<group android:scaleX="${fmt(s)}" android:scaleY="${fmt(s)}" android:translateX="${fmt(tx)}" android:translateY="${fmt(ty)}">\n` +
       `${pad}  <clip-path android:pathData="M${fmt(vx)},${fmt(vy)}h${fmt(vw)}v${fmt(vh)}h${fmt(-vw)}Z" />\n${inner()}${pad}</group>\n`;
   }
-  if (["defs", "linearGradient", "stop", "title"].includes(el.tag)) return "";
+  if (["defs", "linearGradient", "stop", "title", "style", "clipPath"].includes(el.tag)) return "";
   const d = pathOf(el);
   if (d === null) throw new Error(`an element this doesn't know: <${el.tag}>`);
   const opacity = num(el.attrs.opacity, 1);
@@ -174,10 +219,17 @@ function draw(el, style, gradients, pad) {
   if (grad) {
     const g = gradients[grad];
     if (!g) throw new Error(`no gradient #${grad}`);
-    const [bx, by, bw, bh] = box(d);
-    const at = (k, d0, base, size) => fmt(base + num(g.attrs[k], d0) * size);
-    const stops = g.kids.filter((k) => k.tag === "stop").map((s) => `${pad}      <item android:offset="${fmt(num(s.attrs.offset))}" android:color="${color(s.attrs["stop-color"])}" />\n`).join("");
-    fillXml = `${pad}  <aapt:attr name="android:fillColor">\n${pad}    <gradient android:type="linear" android:startX="${at("x1", 0, bx, bw)}" android:startY="${at("y1", 0, by, bh)}" android:endX="${at("x2", 1, bx, bw)}" android:endY="${at("y2", 0, by, bh)}">\n${stops}${pad}    </gradient>\n${pad}  </aapt:attr>\n`;
+    if (g.tag !== "linearGradient") throw new Error(`#${grad} isn't a linear gradient`);
+    let ends;
+    if (g.attrs.gradientUnits === "userSpaceOnUse") {
+      ends = [gradientPoint(g, num(g.attrs.x1), num(g.attrs.y1)), gradientPoint(g, num(g.attrs.x2, 1), num(g.attrs.y2))];
+    } else {
+      if (g.attrs.gradientTransform) throw new Error(`#${grad}: a gradientTransform in its shape's box`);
+      const [bx, by, bw, bh] = box(d);
+      ends = [[bx + num(g.attrs.x1) * bw, by + num(g.attrs.y1) * bh], [bx + num(g.attrs.x2, 1) * bw, by + num(g.attrs.y2) * bh]];
+    }
+    const stops = g.kids.filter((k) => k.tag === "stop").map((s) => `${pad}      <item android:offset="${fmt(num(s.attrs.offset))}" android:color="${color(s.attrs["stop-color"], num(s.attrs["stop-opacity"], 1))}" />\n`).join("");
+    fillXml = `${pad}  <aapt:attr name="android:fillColor">\n${pad}    <gradient android:type="linear" android:startX="${fmt(ends[0][0])}" android:startY="${fmt(ends[0][1])}" android:endX="${fmt(ends[1][0])}" android:endY="${fmt(ends[1][1])}">\n${stops}${pad}    </gradient>\n${pad}  </aapt:attr>\n`;
   } else if (color(fill)) attrs += ` android:fillColor="${color(fill)}"`;
   if (fill !== "none") {
     const a = opacity * num(own["fill-opacity"], 1);
@@ -194,12 +246,13 @@ function draw(el, style, gradients, pad) {
   return fillXml ? `${pad}<path${attrs}>\n${fillXml}${pad}</path>\n` : `${pad}<path${attrs} />\n`;
 }
 
-/** A drawing (its <svg> or <symbol>) as a vector drawable, `size` dp square. */
+/** A drawing (its <svg> or <symbol>) as a vector drawable, `size` dp square (or [width, height]). */
 function vector(el, style, gradients, size, from) {
   const [, , vw, vh] = el.attrs.viewBox.split(/[\s,]+/).map(Number);
+  const [w, h] = Array.isArray(size) ? size : [size, size];
   const body = el.kids.map((k) => draw(k, style, gradients, "  ")).join("");
   const aapt = body.includes("aapt:attr") ? ' xmlns:aapt="http://schemas.android.com/aapt"' : "";
-  return `${HEAD(from)}<vector xmlns:android="http://schemas.android.com/apk/res/android"${aapt}\n    android:width="${size}dp" android:height="${size}dp"\n    android:viewportWidth="${fmt(vw)}" android:viewportHeight="${fmt(vh)}">\n${body}</vector>\n`;
+  return `${HEAD(from)}<vector xmlns:android="http://schemas.android.com/apk/res/android"${aapt}\n    android:width="${fmt(w)}dp" android:height="${fmt(h)}dp"\n    android:viewportWidth="${fmt(vw)}" android:viewportHeight="${fmt(vh)}">\n${body}</vector>\n`;
 }
 
 const all = (el, tag) => [...(el.tag === tag ? [el] : []), ...el.kids.flatMap((k) => all(k, tag))];
@@ -217,6 +270,18 @@ for (const s of all(sprite, "symbol")) {
   const logo = all(s, "path").length > 0 && all(s, "path").every((p) => p.attrs.fill && p.attrs.fill !== "none");
   writeFileSync(join(out, `${name}.xml`), vector(s, id === "fox" || logo ? {} : ICON, gradients, id === "fox" ? 64 : 24, "gui/renderer/index.html"));
   icons++;
+}
+
+// the window's pictures of foxes (gui/renderer/img): Firefox's curious fox (Settings' Mozilla accounts), and Kit's head
+// and tail, over and out of the sign-in screen's Sign in. Each as big in dp as its view box is in pixels, as the window draws them
+const IMGS = ["fox-curious", "kit-head", "kit-tail"];
+for (const f of IMGS) {
+  const text = readFileSync(join(root, "gui/renderer/img", `${f}.svg`), "utf8");
+  const svg = parse(text).kids[0];
+  applyClasses(svg, [...text.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]).join("\n"));
+  const defs = Object.fromEntries(all(svg, "linearGradient").concat(all(svg, "clipPath")).map((g) => [g.attrs.id, g]));
+  const [, , vw, vh] = svg.attrs.viewBox.split(/[\s,]+/).map(Number);
+  writeFileSync(join(out, `${f.replace(/-/g, "_")}.xml`), vector(svg, {}, defs, [vw, vh], `gui/renderer/img/${f}.svg`));
 }
 
 // the flags. Fox Knocks Hub's (hub.svg, Firefox's logo) is soft gradients and shadows, more than a vector drawable
@@ -245,4 +310,4 @@ ${codes.map((c) => `  "${c.toUpperCase()}" to R.drawable.flag_${c},`).join("\n")
 )
 `,
 );
-console.log(`${icons} icons and ${flags.length} flags in ${out}, and ${kt}`);
+console.log(`${icons} icons, ${IMGS.length} foxes and ${flags.length} flags in ${out}, and ${kt}`);

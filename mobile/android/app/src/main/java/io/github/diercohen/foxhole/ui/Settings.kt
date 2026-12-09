@@ -143,16 +143,19 @@ fun ColumnScope.Settings(s: State, nav: Nav) {
     if (!tv) Group(i++, key) { Disguise(s, d) }
     // the Bridge (#bridge-zone), in Cloudflare's orange, then Relay (#relay-zone), in its purple: in short, what's kept
     // and what's left of its day (Ways.kt BridgeSum, RelaySum); all of it in its Manage
-    RelayZone(Modifier.groupRise(i++, key), bridge = true) {
+    RelayZone(Modifier.groupRise(i++, key), Zone.BRIDGE) {
       Group(0, key, line = false, rise = false) { BridgeSum(s, nav) }
     }
-    RelayZone(Modifier.groupRise(i++, key), bridge = false, top = 4.dp) { // 18 under the bridge's, as the window's margins fold together
+    RelayZone(Modifier.groupRise(i++, key), Zone.RELAY, top = 4.dp) { // 18 under the bridge's, as the window's margins fold together
       Group(0, key, line = false, rise = false) { RelaySum(s, nav) }
     }
     NoteLine(s.settingsNote)
-    Group(i++, key) { Accounts(s, nav, d) }
     s.posts?.let { n -> Group(i++, key) { NewsCard(n, nav) } }
     Group(i++, key) { Channel() }
+    // Mozilla accounts (#accounts-zone): a section of its own as the Bridge's and Relay's, in Firefox's purple with its fox
+    RelayZone(Modifier.groupRise(i++, key), Zone.ACCOUNTS) {
+      Group(0, key, line = false, rise = false) { Accounts(s, nav, d) }
+    }
     Group(i, key, line = false) { About(s, nav) }
   }
 }
@@ -424,12 +427,16 @@ fun Modifier.shake(count: Int): Modifier {
   return graphicsLayer { translationX = x.value.dp.toPx() }
 }
 
+/** Settings' sections in a card of their own: the Bridge's, Relay's, and Mozilla accounts'. */
+private enum class Zone { BRIDGE, RELAY, ACCOUNTS }
+
 /**
- * A way's section of Settings (style.css .relay-zone): a card in Relay's deep purple, or (`bridge`, .bridge-zone) in
- * Cloudflare's deep orange, a little wider than the groups, its own group in it.
+ * A section of Settings in a card (style.css .relay-zone): Relay's, in its deep purple; the Bridge's (.bridge-zone),
+ * in Cloudflare's deep orange; Mozilla accounts' (.accounts-zone), in the dark purple of Firefox's pages. A little
+ * wider than the groups, its own group in it.
  */
 @Composable
-private fun RelayZone(modifier: Modifier, bridge: Boolean, top: Dp = 14.dp, content: @Composable ColumnScope.() -> Unit) {
+private fun RelayZone(modifier: Modifier, zone: Zone, top: Dp = 14.dp, content: @Composable ColumnScope.() -> Unit) {
   val shape = RoundedCornerShape(22.dp)
   Column(
     modifier.padding(top = top, bottom = 14.dp)
@@ -443,10 +450,21 @@ private fun RelayZone(modifier: Modifier, bridge: Boolean, top: Dp = 14.dp, cont
         radius = 50.dp.toPx()
         spread = (-26).dp.toPx()
         offset = Offset(0f, 22.dp.toPx())
-        color = if (bridge) Color(0x8CF38020) else Color(0xB39B4DFF)
+        color = when (zone) {
+          Zone.BRIDGE -> Color(0x8CF38020)
+          Zone.RELAY -> Color(0xB39B4DFF)
+          Zone.ACCOUNTS -> Color(0xBF7543E3)
+        }
       }
-      .background(if (bridge) BRIDGE_ZONE else ZONE, shape)
-      .insetShadow(shape, 0.dp, 0.dp, 1.dp, if (bridge) Color(0x47FAAE40) else Color(0x3DC996FF))
+      .background(when (zone) { Zone.BRIDGE -> BRIDGE_ZONE; Zone.RELAY -> ZONE; Zone.ACCOUNTS -> ACCOUNTS_ZONE }, shape)
+      .insetShadow(
+        shape, 0.dp, 0.dp, 1.dp,
+        when (zone) {
+          Zone.BRIDGE -> Color(0x47FAAE40)
+          Zone.RELAY -> Color(0x3DC996FF)
+          Zone.ACCOUNTS -> Color(0x38C7A8FF)
+        },
+      )
       .insetShadow(shape, 1.dp, 0.dp, 0.dp, Color.White.copy(alpha = 0.1f))
       .padding(horizontal = 18.dp),
     content = content,
@@ -466,6 +484,17 @@ private val BRIDGE_ZONE = object : androidx.compose.ui.graphics.ShaderBrush() {
       shaders[0],
       android.graphics.PorterDuff.Mode.SRC_OVER,
     )
+  }
+}
+
+/** Mozilla accounts' ground (style.css .accounts-zone): Firefox's dark purple, a violet light from above. */
+private val ACCOUNTS_ZONE = object : androidx.compose.ui.graphics.ShaderBrush() {
+  override fun createShader(size: androidx.compose.ui.geometry.Size): android.graphics.Shader {
+    val shaders = listOf(
+      linear(180f, Color(0xFF210340), Color(0xFF210340)),
+      radial(0.5f, -0.18f, Stop(Color(0x8C7543E3)), Stop(Color.Transparent, 0.72f), rx = 0.74f, ry = 1.18f),
+    ).map { (it as androidx.compose.ui.graphics.ShaderBrush).createShader(size) }
+    return android.graphics.ComposeShader(shaders[0], shaders[1], android.graphics.PorterDuff.Mode.SRC_OVER)
   }
 }
 
@@ -567,24 +596,68 @@ fun ColumnScope.Cert(s: State) {
   }
 }
 
-/** Mozilla accounts (#accounts): each one's row, tapped to use it, its button to sign out; adding one, signing in another device. */
+/**
+ * Mozilla accounts (#accounts), in their card: each one's row, tapped to use it, its button to sign out; adding one,
+ * in the bridge's orange with black words, and signing in another device, Firefox's curious fox beside them.
+ */
 @Composable
 private fun ColumnScope.Accounts(s: State, nav: Nav, d: SettingsDraft) {
   val w = LocalWords.current
   val tv = LocalTv.current
-  IconLabel(R.drawable.ic_user, w.t("Mozilla accounts"))
+  IconLabel(R.drawable.ic_user, w.t("Mozilla accounts"), tint = Color(0xFFC7A8FF))
   Hint(w.t("The VPN uses the one in use, from now on too. Tap another to switch to it."))
   if (s.accounts.isEmpty()) Hint(plain(w.t("""<div class="hint">None yet.</div>""")))
   else Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
     for (a in s.accounts) AccountRow(a, remove = {
       d.logout = a.id
       nav.show(DialogId.LOGOUT)
-    }) { Client.fire("useAccount", a.id) }
+    }, purple = true) { Client.fire("useAccount", a.id) }
   }
-  RowBtns {
+  AcctFoot {
     // a TV waits for a sign-in from another device; else the choice
-    Btn(w.t("Add account"), icon = R.drawable.ic_plus) { nav.show(if (tv) DialogId.TV_WAIT else DialogId.ADD) }
+    Btn(w.t("Add account"), icon = R.drawable.ic_plus, primary = true, fill = BRIDGE_FILL, glow = BridgeOrange.a, ink = Color(0xFF15141A)) {
+      nav.show(if (tv) DialogId.TV_WAIT else DialogId.ADD)
+    }
     if (s.accounts.isNotEmpty()) Btn(w.t("Sign in a TV or phone"), icon = R.drawable.ic_tv) { nav.sendOpen(null) } // it sends an account's sign-in
+  }
+}
+
+/**
+ * Mozilla accounts' buttons, Firefox's curious fox beside them (style.css .acct-foot): the fox 200 wide, smaller (to
+ * 120) as the buttons need room, at least as wide as the widest of them; the buttons side by side where they fit,
+ * each grown alike, else one above the other. The fox stands on the card's foot, under the group's padding, and in
+ * Persian at the start of the line, still looking in.
+ */
+@Composable
+private fun AcctFoot(buttons: @Composable () -> Unit) {
+  val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+  val fox: @Composable () -> Unit = {
+    Image(painterResource(R.drawable.fox_curious), null, Modifier.graphicsLayer { if (rtl) scaleX = -1f })
+  }
+  Layout(listOf(buttons, fox), Modifier.fillMaxWidth()) { (bs, f), c ->
+    val width = c.maxWidth
+    val gap = 12.dp.roundToPx()
+    val g = 10.dp.roundToPx()
+    val mins = bs.map { it.maxIntrinsicWidth(Constraints.Infinity) }
+    val foxW = (width - gap - (mins.maxOrNull() ?: 0)).coerceIn(120.dp.roundToPx(), 200.dp.roundToPx())
+    val room = (width - gap - foxW).coerceAtLeast(0)
+    val side = mins.sum() + g * (mins.size - 1).coerceAtLeast(0) <= room
+    val extra = if (side && mins.isNotEmpty()) (room - mins.sum() - g * (mins.size - 1)) / mins.size else 0
+    val placed = bs.mapIndexed { k, b -> b.measure(Constraints.fixedWidth(if (side) mins[k] + extra else room)) }
+    val btnsH = if (side) placed.maxOfOrNull { it.height } ?: 0 else placed.sumOf { it.height } + g * (placed.size - 1).coerceAtLeast(0)
+    val foxH = foxW * 20 / 43
+    val sink = 18.dp.roundToPx()
+    val fp = f.first().measure(Constraints.fixed(foxW, foxH))
+    val height = maxOf(btnsH, foxH - sink)
+    layout(width, height) {
+      var x = 0
+      var y = height - btnsH
+      for (pl in placed) {
+        pl.placeRelative(x, y)
+        if (side) x += pl.width + g else y += pl.height + g
+      }
+      fp.placeRelative(width - foxW, height - foxH + sink)
+    }
   }
 }
 

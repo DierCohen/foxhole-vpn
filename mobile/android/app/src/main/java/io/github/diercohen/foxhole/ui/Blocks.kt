@@ -177,11 +177,14 @@ fun Spinner(size: Dp = 16.dp, color: Color = LocalPalette.current.fox, track: Co
   }
 }
 
-/** The buttons of a template (.buttons): wrapped, centered; a button's icon is its <ico>, its words the rest. */
+/**
+ * The buttons of a template (.buttons): wrapped, centered; a button's icon is its <ico>, its words the rest. `kit`:
+ * the sign-in screen's, Kit looking over its primary (Onboard.kt kit), with room above for its head.
+ */
 @Composable
-private fun Buttons(e: El, modifier: Modifier, onTap: (Tap) -> Unit) {
+fun Buttons(e: El, modifier: Modifier, onTap: (Tap) -> Unit, kit: Boolean = false) {
   FlowRow(
-    modifier.padding(top = 6.dp),
+    modifier.padding(top = if (kit) 6.dp + KIT_HEAD * KIT_HEAD_OVER else 6.dp),
     horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
     verticalArrangement = Arrangement.spacedBy(10.dp),
   ) {
@@ -189,7 +192,8 @@ private fun Buttons(e: El, modifier: Modifier, onTap: (Tap) -> Unit) {
       if (b.tag != "button") continue
       val ico = b.elements.firstOrNull { it.tag == "ico" }
       val words = plain(b.kids.filterNot { it === ico }.joinToString("") { it.html() }).trim()
-      Btn(words, icon = iconRes(ico?.get("n")), primary = b.has("primary")) { onTap(Tap("button", b.attrs)) }
+      val lit = b.has("primary")
+      Btn(words, if (kit && lit) Modifier.kit() else Modifier, icon = iconRes(ico?.get("n")), primary = lit) { onTap(Tap("button", b.attrs)) }
     }
   }
 }

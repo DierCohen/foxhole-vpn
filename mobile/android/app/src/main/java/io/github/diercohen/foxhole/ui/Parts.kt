@@ -523,11 +523,12 @@ fun Btn(
   wrap: Boolean = false,
   fill: androidx.compose.ui.graphics.Brush? = null, // a primary's own ground (the bridge's: Cloudflare's orange)
   glow: Color? = null, // its shadow's color with that ground (the bridge's: its orange), else the fox's
+  ink: Color? = null, // its words' and icon's color, where not the usual (Add account's: black on the bridge's orange)
   onClick: () -> Unit,
 ) {
   val p = LocalPalette.current
   val shape = RoundedCornerShape(radius)
-  val ink = when {
+  val fg = ink ?: when {
     done -> Color(0xFF03150F)
     primary -> Color.White
     else -> p.ink
@@ -554,8 +555,8 @@ fun Btn(
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-      if (done) Ico(R.drawable.ic_check, tint = ink) else if (icon != null) Ico(icon, tint = ink)
-      val style = baseText().css(size, 650, ink, lineHeight = 1.2f)
+      if (done) Ico(R.drawable.ic_check, tint = fg) else if (icon != null) Ico(icon, tint = fg)
+      val style = baseText().css(size, 650, fg, lineHeight = 1.2f)
       if (text.isEmpty()) return@Row
       if (wrap) CssText(text, style = style.copy(textAlign = TextAlign.Center), maxLines = 3, overflow = TextOverflow.Ellipsis)
       else CssText(text, style = style, maxLines = 1, softWrap = false)

@@ -34,6 +34,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -106,6 +112,8 @@ fun Onboard(s: State, nav: Nav) {
         Blocks(nodes, BlockLook.OVERLAY, rise = said.stage, onTap = { signInTap(it, nav, tv) }) { e ->
           when {
             e.tag == "x-fox" -> ({ FoxHero() })
+            // a phone's Sign in, Kit looking over it (style.css #onboard .choice.primary)
+            e.tag == "div" && e.has("buttons") && said.stage == "choose" && !tv -> ({ Buttons(e, Modifier, { signInTap(it, nav, tv) }, kit = true) })
             e.tag == "div" && e.has("tvpair") -> ({ TvPair(e, s, relay = false, look = BlockLook.OVERLAY) { signInTap(it, nav, tv) } })
             e.tag == "div" && e.has("accounts") -> ({ Accounts(others) })
             // Fox Knocks Hub at its foot (Ways.kt): it needs no account (a phone's; a TV has no signed-out locations)
@@ -223,9 +231,44 @@ private fun Accounts(others: List<Account>) {
   }
 }
 
+/** Kit's head's size (its width), and how much of it is over the button: its flat cut, 127 of its 160 high. */
+val KIT_HEAD = 44.dp
+const val KIT_HEAD_OVER = 127f / 186f
+
+/** Kit's tail's size (its height). */
+private val KIT_TAIL = 36.dp
+
+/**
+ * Kit, Firefox's fox (Firefox's Kit card; kit_head.xml, kit_tail.xml), at the sign-in screen's Sign in (style.css
+ * #onboard .choice.primary): its head looking over the button's top edge near its start, its flat cut on the edge,
+ * and its tail curling out of its start side, turned to come out that way, and back over it. Over what the button
+ * draws, within its padding; in Persian, from its other side. The room above for the head is the caller's.
+ */
+@Composable
+fun Modifier.kit(): Modifier {
+  val head = painterResource(R.drawable.kit_head)
+  val tail = painterResource(R.drawable.kit_tail)
+  val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+  return drawWithContent {
+    drawContent()
+    // a picture `w` wide at `start` from the button's start, `top` from its top; turned (scaleX(-1)) or not
+    fun put(p: androidx.compose.ui.graphics.painter.Painter, start: Float, top: Float, w: Float, h: Float, turned: Boolean) {
+      val x = if (rtl) size.width - start - w else start
+      translate(x, top) {
+        scale(if (turned) -1f else 1f, 1f, pivot = Offset(w / 2, h / 2)) { with(p) { draw(Size(w, h)) } }
+      }
+    }
+    val hw = KIT_HEAD.toPx()
+    put(head, 34.dp.toPx(), -hw * KIT_HEAD_OVER, hw, hw * 160f / 186f, turned = rtl)
+    val th = KIT_TAIL.toPx()
+    // its foot's cut, 48 of its 159 wide from the side it comes out of, on the button's start
+    put(tail, -th * 48f / 248f, -8.dp.toPx(), th * 159f / 248f, th, turned = !rtl)
+  }
+}
+
 /** An account's row (app.js accountRow): its picture, its email and how it is, and its data left as a ring. */
 @Composable
-fun AccountRow(x: Account, remove: (() -> Unit)? = null, onClick: () -> Unit) {
+fun AccountRow(x: Account, remove: (() -> Unit)? = null, purple: Boolean = false, onClick: () -> Unit) {
   val p = LocalPalette.current
   val w = LocalWords.current
   val shape = RoundedCornerShape(14.dp)
@@ -233,7 +276,12 @@ fun AccountRow(x: Account, remove: (() -> Unit)? = null, onClick: () -> Unit) {
   val what = listOf(if (x.current) w.t("In use") else "", x.error ?: left, if (x.firefox) w.t("Firefox's sign-in") else "").filter { it.isNotEmpty() }.joinToString(" · ")
   Row(
     Modifier.fillMaxWidth()
-      .then(if (x.current) Modifier.background(Color(0x14FF7A1A), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, Color(0x52FF7A1A)) else Modifier)
+      // the one in use lit in the fox's orange; in Settings' card, in its soft purple (.accounts-zone .acct-row.current)
+      .then(
+        if (!x.current) Modifier
+        else if (purple) Modifier.background(Color(0x1AC7A8FF), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, Color(0x5CC7A8FF))
+        else Modifier.background(Color(0x14FF7A1A), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, Color(0x52FF7A1A)),
+      )
       .tap(14.dp, enabled = !x.current, pressed = 0.99f, onClick = onClick)
       .padding(start = 10.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
     verticalAlignment = Alignment.CenterVertically,

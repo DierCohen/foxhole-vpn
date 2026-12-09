@@ -216,6 +216,98 @@ async function loopGuard() {
   console.log("ok - a dial that loops back to the VPN server is refused");
 }
 
+// IPv6 through a hub proxy only once it's found to carry it: the proxy in use is asked (a TLS handshake with Cloudflare's
+// DNS over IPv6 through it) at the first IPv6 an app wants, and till it says yes, an app's IPv6 is refused at once and
+// never sent to it, so the app takes IPv4 (Telegram's tries had each hung for the dial's whole time through a proxy
+// with none). IPv4 through it, and IPv6 through Firefox VPN, go as ever.
+async function hubIpv6() {
+  const PROBE = "CONNECT [2606:4700:4700::1111]:443 HTTP/1.1";
+  /** A stand-in hub proxy: its CONNECT lines in `seen`; `v6`, whether it reaches IPv6 (none: a 502 for an IPv6 address). */
+  const standIn = async (v6) => {
+    const seen = [];
+    const server = tls.createServer({ key: readFileSync(key), cert: readFileSync(cert) }, (s) => {
+      s.on("error", () => {});
+      s.once("data", (d) => {
+        const line = d.toString("latin1").split("\r\n")[0];
+        seen.push(line);
+        if (!v6 && /^CONNECT \[/.test(line)) return void s.end("HTTP/1.1 502 Bad Gateway\r\n\r\n");
+        s.write("HTTP/1.1 200 Connection established\r\n\r\n");
+        if (line !== PROBE) return void s.end();
+        // the check's TLS, as Cloudflare's DNS would answer it (a self-signed certificate: this test takes any)
+        new tls.TLSSocket(s, { isServer: true, key: readFileSync(key), cert: readFileSync(cert) }).on("error", () => {});
+      });
+    });
+    const port = await listen(server);
+    const conn = { server: { hostname: "127.0.0.1", port, hub: { username: "user", password: "pass", place: "Stand-in" } }, currentPass: async () => ({ token: "faketoken", notBefore: 0, expires: 2 ** 31 }) };
+    return { seen, server, conn, handle: await startProxy(conn, "127.0.0.1", 0) };
+  };
+  // as tun2socks asks: SOCKS5, an address (Telegram's DC4 over IPv6, 2001:67c:4e8:f004::a), port 443
+  const V6 = [0x04, 0x20, 0x01, 0x06, 0x7c, 0x04, 0xe8, 0xf0, 0x04, 0, 0, 0, 0, 0, 0, 0, 0x0a];
+  const socks = async (handle, address) => {
+    const c = net.connect(handle.port, "127.0.0.1");
+    c.on("error", () => {});
+    await write(c, Buffer.from([0x05, 0x01, 0x00]));
+    await read(c);
+    const t0 = Date.now();
+    await write(c, Buffer.from([0x05, 0x01, 0x00, ...address, 0x01, 0xbb]));
+    const reply = await read(c);
+    c.destroy();
+    return { ok: reply[1] === 0x00, ms: Date.now() - t0 };
+  };
+  const http = async (handle, hostPort) => {
+    const c = net.connect(handle.port, "127.0.0.1");
+    c.on("error", () => {});
+    const t0 = Date.now();
+    await write(c, `CONNECT ${hostPort} HTTP/1.1\r\n\r\n`);
+    const reply = (await read(c)).toString("latin1").split("\r\n")[0];
+    c.destroy();
+    return { reply, ms: Date.now() - t0 };
+  };
+  const until = async (f, ms = 5000) => {
+    for (const t0 = Date.now(); Date.now() - t0 < ms; await new Promise((r) => setTimeout(r, 25))) if (await f()) return true;
+    return false;
+  };
+  // Telegram's address as it's asked for: from SOCKS written out in full, from HTTP as the app wrote it
+  const appV6 = (seen) => seen.filter((l) => /^CONNECT \[2001:67c:4e8:f004:(?:0:0:0:|:)a\]:443 HTTP\/1\.1$/.test(l)).length;
+
+  // a proxy with no IPv6: refused at once, before it's asked and after
+  {
+    const { seen, server, handle } = await standIn(false);
+    const s6 = await socks(handle, V6);
+    assert.ok(!s6.ok && s6.ms < 1000, `IPv6 by SOCKS through the hub refused at once (${s6.ms} ms)`);
+    assert.ok(await until(() => seen.includes(PROBE)), "the proxy is asked whether it reaches IPv6");
+    await new Promise((r) => setTimeout(r, 100)); // its answer (a 502) taken
+    const h6 = await http(handle, "[2001:67c:4e8:f004::a]:443");
+    assert.ok(/^HTTP\/1\.1 502 /.test(h6.reply) && h6.ms < 1000, `IPv6 by HTTP CONNECT refused at once after it said no (${h6.reply}, ${h6.ms} ms)`);
+    assert.equal(appV6(seen), 0, "an app's IPv6 never sent to it");
+    assert.equal(seen.filter((l) => l === PROBE).length, 1, "asked once, not at each IPv6");
+    assert.ok((await socks(handle, [0x01, 192, 0, 2, 1])).ok, "IPv4 through it still goes");
+    assert.equal(seen.at(-1), "CONNECT 192.0.2.1:443 HTTP/1.1", `IPv4 asked of the hub's proxy (${JSON.stringify(seen)})`);
+    await handle.close();
+    server.close();
+  }
+  // a proxy that reaches IPv6: refused while it's being asked, then through it
+  {
+    const { seen, server, handle } = await standIn(true);
+    assert.ok(!(await socks(handle, V6)).ok, "IPv6 refused while it isn't known yet");
+    assert.ok(await until(async () => (await socks(handle, V6)).ok), "once it's found to reach IPv6, an app's IPv6 goes through it");
+    assert.ok(appV6(seen) >= 1, `IPv6 asked of the hub's proxy (${JSON.stringify(seen)})`);
+    await handle.close();
+    server.close();
+  }
+  // Firefox VPN's servers: IPv6 asked of them as ever
+  {
+    const { seen, server, conn, handle } = await standIn(false);
+    delete conn.server.hub;
+    await http(handle, "[2001:67c:4e8:f004::a]:443");
+    assert.equal(seen.at(-1), "CONNECT [2001:67c:4e8:f004::a]:443 HTTP/1.1", "IPv6 through Firefox VPN asked for at once");
+    assert.ok(!seen.includes(PROBE), "and nothing asked of the server first");
+    await handle.close();
+    server.close();
+  }
+  console.log("ok - IPv6 through a hub proxy only once it's found to reach it; refused at once till then");
+}
+
 // The VPN refuses port 22, so SSH to GitHub must go to ssh.github.com:443 instead.
 async function githubSsh() {
   const seen = []; // the CONNECT line of each upstream dial
@@ -581,6 +673,7 @@ await httpScenarios();
 await scenario("a dropped upstream connection is retried automatically", 5);
 await loopGuard();
 await githubSsh();
+await hubIpv6();
 await googlePush();
 await pushAroundVpn();
 await killSwitchLetsOut();

@@ -463,10 +463,66 @@ async function isGithubSsh(target: Target): Promise<boolean> {
 // that connection on its own port, around the VPN, where nothing closes it.
 const PUSH_PORTS: ReadonlySet<number> = new Set([5228, 5229, 5230]);
 
+// ── IPv6 through a hub proxy. Free proxies may reach no IPv6 address, and those in hub.json on 2026-12-09 didn't: a
+// CONNECT to one (Telegram's, Cloudflare's or Google's DNS) got no answer at all, where IPv4 opened in a second. Apps are
+// given IPv6 all the same (so none goes around the VPN), and Telegram tries its servers' now and then: each try hung
+// for UPSTREAM_TIMEOUT_MS, its upload waiting. So the proxy in use is asked, at the first IPv6 an app wants, whether it
+// reaches Cloudflare's DNS over IPv6 (a TLS handshake through it, its certificate checked: not only the CONNECT's 200).
+// Till it says yes, an app's IPv6 is refused at once; its answer stands for V6_KEEP_MS, then it's asked again (one
+// connection: through the bridge, one of the Worker's requests).
+const V6_PROBE = { host: "2606:4700:4700::1111", port: 443, name: "one.one.one.one" };
+const V6_KEEP_MS = 30 * 60_000;
+const V6_TLS_MS = 10_000;
+/** Each hub proxy's answer, by its name and port: whether it carries IPv6, till when that stands, and whether it's being asked. */
+const hubV6 = new Map<string, { ok: boolean; until: number; asking: boolean }>();
+
+/**
+ * Whether hub proxy `server` carries IPv6, as it was last found; not known yet, or its answer old, it's asked in the
+ * background (once at a time), and meanwhile its last answer stands (none: no).
+ */
+function hubCarriesV6(server: Upstream): boolean {
+  const key = `${server.hostname}:${server.port}`;
+  const known = hubV6.get(key) ?? { ok: false, until: 0, asking: false };
+  hubV6.set(key, known);
+  if (!known.asking && Date.now() >= known.until) {
+    known.asking = true;
+    void askV6(server).then((ok) => {
+      if (ok !== known.ok || !known.until) log(`hub: the proxy in use (${server.hub?.place ?? key}) ${ok ? "reaches IPv6: apps' IPv6 goes through it" : "doesn't reach IPv6: apps' IPv6 is refused at once, and they take IPv4"}`);
+      Object.assign(known, { ok, until: Date.now() + V6_KEEP_MS, asking: false });
+    });
+  }
+  return known.ok;
+}
+
+/** Whether Cloudflare's DNS opens over IPv6 through hub proxy `server`, its TLS handshake done and its certificate good. Never throws. */
+async function askV6(server: Upstream): Promise<boolean> {
+  let up: tls.TLSSocket | undefined;
+  try {
+    up = await openUpstream(server, "", { host: V6_PROBE.host, port: V6_PROBE.port });
+    const inner = tls.connect({ socket: up, servername: V6_PROBE.name });
+    return await new Promise<boolean>((resolve) => {
+      const done = (ok: boolean) => (clearTimeout(timer), inner.destroy(), resolve(ok));
+      const timer = setTimeout(() => done(false), V6_TLS_MS);
+      inner.once("secureConnect", () => done(true));
+      inner.once("error", () => done(false));
+    });
+  } catch {
+    return false;
+  } finally {
+    up?.destroy();
+  }
+}
+
 /** Opens the VPN tunnel to `target`, or null (with a warning) if it can't. A hub proxy's (hub.ts) needs no pass: its own login. */
 async function dial(conn: Connection, target: Target): Promise<tls.TLSSocket | null> {
   const server = conn.server;
   if (!server) return null;
+  // IPv6 through a hub proxy only once it's found to carry it (hubCarriesV6): till then the app is told at once
+  // there's no way, and takes IPv4
+  if (server.hub && net.isIP(target.host) === 6 && !hubCarriesV6(server)) {
+    warn(`IPv6 [${target.host}]:${target.port} refused at once: the hub's proxy in use isn't known to reach IPv6, so the app takes IPv4`);
+    return null;
+  }
   // Global mode with its bypass route gone (network change): our own upstream dial came
   // back through the tun. Dialing again would loop, a new connection each turn.
   if (target.host === server.ip) return null;

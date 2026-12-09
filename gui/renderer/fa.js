@@ -597,7 +597,7 @@ globalThis.FA = {
   "Your relay {} has used up its Google quota for today: it comes back within 24 hours.": "رله {} شما سهم امروزش از Google را تمام کرده: تا 24 ساعت دیگر برمی گردد.",
   "Each connection is one of the Worker's 100,000 free requests a day. Cloudflare's terms don't allow a VPN or proxy on its services: the account is yours, and so is the call.": "هر اتصال یکی از 100,000 درخواست رایگان روزانه Worker است. شرایط Cloudflare استفاده از سرویس هایش برای VPN یا پراکسی را مجاز نمی داند: حساب مال شماست، و تصمیم هم با شما.",
   "Anyone who has your key, or this bridge's link, can browse any site through your Worker, on your Cloudflare account: keep both to yourself, and send the bridge only to devices you trust.": "هر کسی که کلید شما یا پیوند این پل را داشته باشد، می تواند از راه Worker شما و به حساب Cloudflare شما هر سایتی را باز کند: هر دو را پیش خودتان نگه دارید، و پل را فقط به دستگاه هایی بفرستید که به آنها اعتماد دارید.",
-  "bridge": "پل",
+  "via Bridge": "از راه پل",
   "That isn't a bridge's link: it's the Worker's address with its key after it.": "این پیوند پل نیست: پیوند پل نشانی Worker است با کلیدش در انتها.",
   "Checking the bridge…": "در حال بررسی پل…",
   "The bridge isn't kept: {}.": "پل ذخیره نشد: {}.",

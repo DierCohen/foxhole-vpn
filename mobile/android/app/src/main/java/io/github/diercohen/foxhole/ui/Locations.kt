@@ -325,7 +325,7 @@ private fun LocRow(c: Spot, s: State, nav: Nav, onClick: () -> Unit) {
 /** Soft red: a location blocked here, and none answering (style.css .here.no, #loc-count.none). */
 /** What says a location is blocked here: its row, the Locations' head, the home screen's Location card (Home.kt). */
 internal val BlockedText = Color(0xFFFF8A99)
-internal val BridgeText = Color(0xFF45B6FF) // the window's --sky: a location that answers only through the user's bridge
+internal val BridgeText = Color(0xFFF38020) // Cloudflare's orange, as the window's tag (style.css .bridge-tag): a location that answers only through the user's bridge
 
 /**
  * A country's code, then how quickly it answers here, or that it doesn't, or that it's being looked at (app.js rowHtml's

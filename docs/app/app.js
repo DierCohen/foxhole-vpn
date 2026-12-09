@@ -523,7 +523,7 @@ function renderHero(ph) {
   const blocked = l?.here?.s === "blocked" && l.code !== S.active;
   const hubAt = l?.code === HUB && !!l.exit;
   const line = fast ? fastestLine(l) : blocked ? t`Blocked on this network` : hubAt ? hubLine(l) : t`Click to change`;
-  const viaBridge = bridged(fast ? country(l.to) : l); // "· bridge" after it, as its row has ("Fastest here": where it goes now)
+  const viaBridge = bridged(fast ? country(l.to) : l); // "· via Bridge" after it, as its row has ("Fastest here": where it goes now)
   section("loc-here", [line, blocked, viaBridge], () => {
     $("#c-loc .s").innerHTML = (fast || hubAt ? line : esc(line)) + (viaBridge ? bridgeTag() : "");
     $("#c-loc .s").classList.toggle("no", blocked);
@@ -791,8 +791,8 @@ function rowHtml(c, i, rise) {
 
 // ── The Bridge tag: a location that answers here only through the user's bridge (servercheck.ts `bridge`) ──────
 
-/** The tag (HTML): "· bridge" and its info mark, after the code in its row and in the Location card's line; its note (#bridge-tip) says why. */
-const bridgeTag = () => `<span class="here bridged bridge-tag">${t`bridge`}${icon("info")}</span>`;
+/** The tag (HTML): "· via Bridge" and its info mark, after the code in its row and in the Location card's line; its note (#bridge-tip) says why. */
+const bridgeTag = () => `<span class="here bridged bridge-tag">${t`via Bridge`}${icon("info")}</span>`;
 /** Whether a location's servers answer here only through the user's bridge. */
 const bridged = (c) => c?.here?.s === "ok" && !!c.here.bridge;
 

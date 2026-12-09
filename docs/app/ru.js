@@ -596,7 +596,7 @@ globalThis.RU = {
   "Your relay {} has used up its Google quota for today: it comes back within 24 hours.": "Ваш ретранслятор {} исчерпал квоту Google на сегодня: он вернётся в течение 24 часов.",
   "Each connection is one of the Worker's 100,000 free requests a day. Cloudflare's terms don't allow a VPN or proxy on its services: the account is yours, and so is the call.": "Каждое соединение — один из 100 000 бесплатных запросов Worker в день. Условия Cloudflare не разрешают VPN или прокси на его сервисах: аккаунт ваш, и решение тоже.",
   "Anyone who has your key, or this bridge's link, can browse any site through your Worker, on your Cloudflare account: keep both to yourself, and send the bridge only to devices you trust.": "Любой, у кого есть ваш ключ или ссылка этого моста, может открыть через ваш Worker любой сайт за счёт вашего аккаунта Cloudflare: держите и то и другое при себе и отправляйте мост только на устройства, которым доверяете.",
-  "bridge": "мост",
+  "via Bridge": "через мост",
   "That isn't a bridge's link: it's the Worker's address with its key after it.": "Это не ссылка моста: это адрес Worker с его ключом в конце.",
   "Checking the bridge…": "Проверка моста…",
   "The bridge isn't kept: {}.": "Мост не сохранён: {}.",

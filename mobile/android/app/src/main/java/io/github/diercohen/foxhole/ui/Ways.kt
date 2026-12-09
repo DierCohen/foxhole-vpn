@@ -823,7 +823,7 @@ fun BridgeTag(size: Float = 11f, hub: Boolean = false, guest: Boolean = false) {
       verticalAlignment = Alignment.CenterVertically,
     ) {
       CssText(" · ", style = baseText().css(size, 400, p.ink4), maxLines = 1, softWrap = false)
-      CssText(w.t("bridge"), style = baseText().css(size, 400, BridgeText, spacing = 0.02f), maxLines = 1, softWrap = false)
+      CssText(w.t("via Bridge"), style = baseText().css(size, 400, BridgeText, spacing = 0.02f), maxLines = 1, softWrap = false)
       if (!tv) Ico(R.drawable.ic_info, Modifier.padding(start = 3.dp), size = (size * 1.15f).dp, tint = BridgeText)
     }
     if (open) BridgeNote(hub, guest) { open = false }
@@ -846,12 +846,12 @@ private fun BridgeNote(hub: Boolean, guest: Boolean, close: () -> Unit) {
       Modifier.widthIn(max = 290.dp)
         .boxShadow(shape, 18.dp, 40.dp, (-12).dp, Color.Black.copy(alpha = 0.85f))
         .background(Color(0xFF120E1D), shape)
-        .insetShadow(shape, 0.dp, 0.dp, 1.dp, Color(0x8C80CAFF))
+        .insetShadow(shape, 0.dp, 0.dp, 1.dp, Color(0x8CF38020))
         .clickable(remember { MutableInteractionSource() }, null, onClick = close)
         .padding(start = 12.dp, end = 12.dp, top = 9.dp, bottom = 10.dp),
       verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-      CssText(w.t("Why through the bridge?"), style = baseText().css(13.5f, 700, Color(0xFFD6EDFF), lineHeight = 1.3f))
+      CssText(w.t("Why through the bridge?"), style = baseText().css(13.5f, 700, Color(0xFFFFE2C4), lineHeight = 1.3f))
       CssText(
         when {
           !hub -> w.t("This network blocks Firefox VPN's servers for this location. Foxhole reaches them through your bridge, your own Cloudflare Worker, which the network lets through.")

@@ -1471,12 +1471,16 @@ kbd { font-family: var(--mono); font-size: 12px; padding: 1px 6px; border-radius
 .signin-ways .words span { font-size: 12.5px; color: var(--ink-3); line-height: 1.45; }
 @media (max-width: 520px) { .signin-ways { flex-wrap: wrap; } .signin-ways .btn { width: 100%; } }
 /* the Locations, signed out: Fox Knocks Hub, then an invite to sign in for Firefox VPN's, a few of their flags on it;
-   nothing to search or sort, and the paid locations' tip isn't for now */
+   nothing to search or sort, and the paid locations' tip isn't for now. Firefox's Kit looks in over the invite's right
+   edge, near its bottom (img/kit-peek.webp, cut where that edge is; not mirrored in Persian: the middle's the words'),
+   and the line over the button keeps clear of it. --kit: its width */
 .locations.guest :is(.search, #loc-sort, .tip) { display: none; }
-.loc-invite { display: flex; flex-direction: column; align-items: center; gap: 6px; margin: 8px 4px 10px; padding: 20px 18px 18px; border-radius: 18px; text-align: center;
+.loc-invite { --kit: 49px; position: relative; overflow: hidden; display: flex; flex-direction: column; align-items: center; gap: 6px; margin: 8px 4px 10px; padding: 20px 18px 18px; border-radius: 18px; text-align: center;
   background: rgba(255, 255, 255, 0.03); box-shadow: inset 0 0 0 1px var(--line); animation: rise 0.8s var(--out) both; }
 .loc-invite b { font-size: 15px; font-weight: 720; }
-.loc-invite p { max-width: 300px; font-size: 12.5px; line-height: 1.5; color: var(--ink-3); }
+.loc-invite::after { content: ""; position: absolute; right: 0; bottom: 19px; width: var(--kit); aspect-ratio: 363 / 910;
+  background: url("img/kit-peek.webp") center / contain no-repeat; pointer-events: none; }
+.loc-invite p { max-width: min(300px, 100% - 2 * (var(--kit) - 12px)); text-wrap: balance; font-size: 12.5px; line-height: 1.5; color: var(--ink-3); }
 .loc-invite p b { font-size: inherit; font-weight: 650; color: var(--ink-2); }
 .loc-invite .btn { margin-top: 8px; }
 /* Relay offered alone, without Firefox VPN: for emergencies, in amber, before the toast's button */

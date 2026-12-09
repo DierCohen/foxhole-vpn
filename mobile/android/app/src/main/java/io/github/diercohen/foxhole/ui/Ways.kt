@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -29,8 +30,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -45,6 +48,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -758,7 +762,8 @@ private val INVITE_FLAGS = listOf("US", "DE", "GB", "JP", "NL")
 /**
  * Signed out (controller.js #guest; app.js guestInvite): in place of Firefox VPN's locations, held back, an invite to
  * sign in for them, as the sign-in stands (its button brings the sign-in screen up). Nothing of Relay's: Fox
- * Knocks Hub, over it, is the way without an account.
+ * Knocks Hub, over it, is the way without an account. Firefox's Kit looks in over its right edge, near its bottom, in
+ * Persian too (style.css .loc-invite::after): the line over the button keeps clear of it.
  */
 @Composable
 fun GuestInvite(s: State, nav: Nav) {
@@ -774,33 +779,36 @@ fun GuestInvite(s: State, nav: Nav) {
   }
   val shape = RoundedCornerShape(18.dp)
   val card = Modifier.padding(start = 4.dp, end = 4.dp, top = 8.dp, bottom = 10.dp).fillMaxWidth()
-  val text = baseText().css(12.5f, 400, p.ink3, lineHeight = 1.5f).copy(textAlign = TextAlign.Center)
-  Column(
-    card.background(Color.White.copy(alpha = 0.03f), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line).padding(start = 18.dp, end = 18.dp, top = 20.dp, bottom = 18.dp),
-    horizontalAlignment = Alignment.CenterHorizontally,
-    verticalArrangement = Arrangement.spacedBy(6.dp),
-  ) {
-    // a stack of their flags, each over the last, and how many more (style.css .flag-stack): 34 each, 10 under the next,
-    // ringed in the sheet's dark
-    val more = n > INVITE_FLAGS.size
-    val count = INVITE_FLAGS.size + if (more) 1 else 0
-    val ring = Color(0xFF1A1424)
-    Box(Modifier.padding(bottom = 8.dp).width((39 + 24 * (count - 1)).dp).height(39.dp)) {
-      INVITE_FLAGS.forEachIndexed { i, c ->
-        Box(Modifier.offset(x = (24 * i).dp).size(39.dp).background(ring, CircleShape).padding(2.5.dp)) { Flag(c, 34.dp) }
+  val text = baseText().css(12.5f, 400, p.ink3, lineHeight = 1.5f).copy(textAlign = TextAlign.Center, lineBreak = LineBreak.Heading)
+  Box(card.clip(shape).background(Color.White.copy(alpha = 0.03f), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line)) {
+    Column(
+      Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 20.dp, bottom = 18.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+      // a stack of their flags, each over the last, and how many more (style.css .flag-stack): 34 each, 10 under the next,
+      // ringed in the sheet's dark
+      val more = n > INVITE_FLAGS.size
+      val count = INVITE_FLAGS.size + if (more) 1 else 0
+      val ring = Color(0xFF1A1424)
+      Box(Modifier.padding(bottom = 8.dp).width((39 + 24 * (count - 1)).dp).height(39.dp)) {
+        INVITE_FLAGS.forEachIndexed { i, c ->
+          Box(Modifier.offset(x = (24 * i).dp).size(39.dp).background(ring, CircleShape).padding(2.5.dp)) { Flag(c, 34.dp) }
+        }
+        if (more) Box(
+          Modifier.offset(x = (24 * INVITE_FLAGS.size).dp).size(39.dp).background(ring, CircleShape).padding(2.5.dp)
+            .background(linear(135f, Color(0xFF2E2545), Color(0xFF171222)), CircleShape),
+          contentAlignment = Alignment.Center,
+        ) { CssText("+${n - INVITE_FLAGS.size}", style = baseText().css(11f, 800, p.ink2, lineHeight = 1f), maxLines = 1) }
       }
-      if (more) Box(
-        Modifier.offset(x = (24 * INVITE_FLAGS.size).dp).size(39.dp).background(ring, CircleShape).padding(2.5.dp)
-          .background(linear(135f, Color(0xFF2E2545), Color(0xFF171222)), CircleShape),
-        contentAlignment = Alignment.Center,
-      ) { CssText("+${n - INVITE_FLAGS.size}", style = baseText().css(11f, 800, p.ink2, lineHeight = 1f), maxLines = 1) }
+      CssText(title, style = baseText().css(15f, 720).copy(textAlign = TextAlign.Center))
+      Rich(line, Modifier.padding(horizontal = 37.dp).widthIn(max = 300.dp), style = text, bold = p.ink2)
+      Btn(go, Modifier.padding(top = 8.dp), icon = R.drawable.ic_user, primary = true) {
+        nav.close()
+        Client.fire("showSignIn")
+      }
     }
-    CssText(title, style = baseText().css(15f, 720).copy(textAlign = TextAlign.Center))
-    Rich(line, Modifier.widthIn(max = 300.dp), style = text, bold = p.ink2)
-    Btn(go, Modifier.padding(top = 8.dp), icon = R.drawable.ic_user, primary = true) {
-      nav.close()
-      Client.fire("showSignIn")
-    }
+    Image(painterResource(R.drawable.kit_peek), null, Modifier.align(AbsoluteAlignment.BottomRight).padding(bottom = 19.dp).width(49.dp).aspectRatio(363f / 910f))
   }
 }
 

@@ -9,7 +9,7 @@
 // SVG has them, and a <style>'s classes are applied; linear gradients, in their shapes' own box (SVG's default, the
 // fox's) or in the drawing's (userSpaceOnUse, turned by a gradientTransform that keeps their angles), are mapped onto
 // the drawing, their stops' opacity in their colors; a clip-path clips a group around what it's on.
-import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -305,6 +305,9 @@ for (const f of IMGS) {
   const [, , vw, vh] = svg.attrs.viewBox.split(/[\s,]+/).map(Number);
   writeFileSync(join(out, `${f.replace(/-/g, "_")}.xml`), vector(svg, {}, defs, [vw, vh], `gui/renderer/img/${f}.svg`));
 }
+
+// Kit looking in over the edge of the Locations' invite is a picture in the window too: the same one
+copyFileSync(join(root, "gui/renderer/img/kit-peek.webp"), join(out, "../drawable-nodpi/kit_peek.webp"));
 
 // the flags. Fox Knocks Hub's (hub.svg, Firefox's logo) is soft gradients and shadows, more than a vector drawable
 // draws: it's a picture, res/drawable-nodpi/flag_hub.png, that SVG drawn 192 px square. After changing it:

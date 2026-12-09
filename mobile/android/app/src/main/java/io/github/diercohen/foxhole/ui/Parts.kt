@@ -206,6 +206,7 @@ fun Flag(code: String?, size: Dp = 36.dp, active: Boolean = false, modifier: Mod
           // Relay: its purple (style.css .flag.relay)
           code == RELAY -> linear(135f, Stop(Color(0xFFD9A0FF)), Stop(Color(0xFF9B4DFF), 0.55f), Stop(Color(0xFFFF5AD8)))
           code == FASTEST -> linear(135f, p.mint, p.sky) // the Fastest sort's colors (Locations.kt SortSeg)
+          code == HUB -> androidx.compose.ui.graphics.SolidColor(Color(0xFF321A69)) // Firefox's logo's own dark purple (style.css .flag.hub)
           res == null -> linear(135f, Color(0xFF2E2545), Color(0xFF171222))
           else -> androidx.compose.ui.graphics.SolidColor(Color(0xFF1C1628))
         },
@@ -216,10 +217,11 @@ fun Flag(code: String?, size: Dp = 36.dp, active: Boolean = false, modifier: Mod
       code == RELAY -> Ico(R.drawable.ic_relay, size = size * 0.5f, tint = Color.White)
       code == FASTEST -> Ico(R.drawable.ic_bolt, size = size * 0.53f, tint = Color(0xFF08100D))
       res == null -> CssText(code.orEmpty(), style = baseText().css(12f * size.value / 36f, 800, p.ink2, spacing = 0.04f))
+      // "Fox Knocks Hub": Firefox's logo (flag_hub.png) with room around it, cut round, as it is: not zoomed in as a
+      // flag is, and no glass shine over it (style.css .flag.hub)
+      code == HUB -> Image(painterResource(res), null, Modifier.fillMaxSize().padding(size * 0.12f).clip(CircleShape))
       else -> {
-        // "Fox Knocks Hub" has Firefox's logo (flag_hub.png): not zoomed in as a flag is, which would cut its rim
-        val zoom = if (code == HUB) 1f else 1.04f
-        Image(painterResource(res), null, Modifier.fillMaxSize().graphicsLayer { scaleX = zoom; scaleY = zoom })
+        Image(painterResource(res), null, Modifier.fillMaxSize().graphicsLayer { scaleX = 1.04f; scaleY = 1.04f })
         // light from the top left, shade underneath, a bright rim
         Box(
           Modifier.fillMaxSize()

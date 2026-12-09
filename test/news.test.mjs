@@ -64,7 +64,7 @@ assert.deepEqual(pictureOf(exif(true, 6)), { type: "jpeg", w: 640, h: 360 });
 const tg = {
   id: "telegram", date: "2026-11-20",
   title: { en: "Foxhole is on Telegram", fa: "Foxhole در تلگرام" },
-  description: { en: "Join **Fox Knocks**.\n\n![The channel](media/tg.png)\n\n[![Watch](media/poster.jpg)](https://youtu.be/aqz-KE-bpKQ)\n\nMore on [GitHub](https://github.com/Diercohen/foxhole-vpn).", fa: "به **Fox Knocks** بپیوندید.\n\n![کانال](media/tg.png)" },
+  description: { en: "Join **Fox Knocks**.\n\n![The channel](media/tg.png)\n\n[![Watch](media/poster.jpg)](https://youtu.be/aqz-KE-bpKQ)\n\nMore on [GitHub](https://github.com/DierCohen/foxhole-vpn).", fa: "به **Fox Knocks** بپیوندید.\n\n![کانال](media/tg.png)" },
   submitText: { en: "Open Telegram", fa: "باز کردن تلگرام" }, submitUrl: "https://t.me/FoxKnocks",
   closeText: { en: "Not now" },
 };
@@ -140,7 +140,7 @@ assert.equal(viewOf(feed, tg, "ru", true).lang, "en", "Russian's reader, of a po
 const bare = viewOf(feedOf({ ...data, images: {} }), tg, "en", true);
 assert.deepEqual(bare.blocks.map((b) => [b.kind, b.src]), [["p", undefined], ["video", undefined], ["p", undefined]], "a picture the feed doesn't have isn't shown; a video stays, without its poster");
 assert.deepEqual(viewOf(feed, older, "en", true), { id: "hello", date: "2026-10-02", lang: "en", title: "Hello", blocks: [{ kind: "p", depth: 0, spans: [{ text: "The first one." }] }], submit: null, url: null, place: null, close: null, fresh: true });
-assert.deepEqual([...linksOf(feed)].sort(), ["https://github.com/Diercohen/foxhole-vpn", "https://t.me/FoxKnocks", "https://www.youtube.com/watch?v=aqz-KE-bpKQ"]);
+assert.deepEqual([...linksOf(feed)].sort(), ["https://github.com/DierCohen/foxhole-vpn", "https://t.me/FoxKnocks", "https://www.youtube.com/watch?v=aqz-KE-bpKQ"]);
 // a button that goes to a place in the app: no site to open, and not an address the apps open either
 const toBridge = { ...older, id: "bridge", submitText: { en: "Set up a bridge" }, submitUrl: "foxhole://bridge/setup" };
 const placed = feedOf({ ...data, newerPosts: [toBridge] });
@@ -392,7 +392,7 @@ assert.equal(asked.length, before, "not got again");
 assert.deepEqual(await postImages("hello", "en"), {});
 assert.deepEqual(await postImages("no such post", "en"), {});
 // what the apps may open of it
-for (const url of ["https://t.me/FoxKnocks", "https://www.youtube.com/watch?v=aqz-KE-bpKQ", "https://github.com/Diercohen/foxhole-vpn"]) assert.equal(newsLink(url), true, url);
+for (const url of ["https://t.me/FoxKnocks", "https://www.youtube.com/watch?v=aqz-KE-bpKQ", "https://github.com/DierCohen/foxhole-vpn"]) assert.equal(newsLink(url), true, url);
 for (const url of ["https://t.me/Another", "https://example.com/", "t.me/FoxKnocks", null, 5]) assert.equal(newsLink(url), false, String(url));
 
 // closed, or its button pressed: not again, and the next waits

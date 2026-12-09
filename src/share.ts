@@ -206,7 +206,7 @@ ${t`<li>Open Foxhole and tap <b>Sign in from another device</b>: ${there} signs 
         : wait
           ? `<p class="wait"><i></i>${apk.progress != null ? t`${there} is getting Foxhole for this phone: ${apk.progress}%` : t`${there} is getting Foxhole for this phone…`}</p>
 <p class="fine">${t`This page shows its download as soon as it's there.`}</p>`
-          : `<p>${t`Foxhole for Android, Windows, Mac and Linux is on <a href="https://github.com/Diercohen/foxhole-vpn/releases/latest">GitHub</a>; or get it from a phone that has it, on the same Wi-Fi: <b>Settings → Share Foxhole</b>.`}</p>`;
+          : `<p>${t`Foxhole for Android, Windows, Mac and Linux is on <a href="https://github.com/DierCohen/foxhole-vpn/releases/latest">GitHub</a>; or get it from a phone that has it, on the same Wi-Fi: <b>Settings → Share Foxhole</b>.`}</p>`;
   // no iPhone app: what a computer's Foxhole can do for one
   const ios = o.computer ? `<p id="ios" hidden>${t`There's no Foxhole for iPhone. Foxhole on ${there} can still open blocked sites on it: there, <b>Settings → Smart DNS for a TV or console</b>.`}</p>` : "";
   return `<!doctype html><html lang="${o.lang === "fa" || o.lang === "ru" ? o.lang : "en"}"${o.lang === "fa" ? ' dir="rtl"' : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">

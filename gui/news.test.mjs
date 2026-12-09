@@ -18,7 +18,7 @@ const data = {
   issued: "2026-11-27T10:00:00.000Z",
   posts: [
     { id: "telegram", date: "2026-11-20", title: { en: "Foxhole is on Telegram", fa: "Foxhole در تلگرام" },
-      description: { en: "Join **Fox Knocks**.\n\n![The channel](media/tg.png)\n\nhttps://www.aparat.com/v/jipxd7j\n\nMore on [GitHub](https://github.com/Diercohen/foxhole-vpn).", fa: "به **Fox Knocks** بپیوندید.\n\n![کانال](media/tg.png)" },
+      description: { en: "Join **Fox Knocks**.\n\n![The channel](media/tg.png)\n\nhttps://www.aparat.com/v/jipxd7j\n\nMore on [GitHub](https://github.com/DierCohen/foxhole-vpn).", fa: "به **Fox Knocks** بپیوندید.\n\n![کانال](media/tg.png)" },
       submitText: { en: "Open Telegram", fa: "باز کردن تلگرام" }, submitUrl: "https://t.me/FoxKnocks", closeText: { en: "Not now", fa: "الان نه" } },
     { id: "hello", date: "2026-10-02", title: { en: "Hello" }, description: { en: "The first one." } },
     { id: "for-tv", date: "2026-11-25", title: { en: "On your TV" }, description: { en: "Use the remote." }, platforms: ["tv"] },
@@ -58,7 +58,7 @@ assert.deepEqual(await c.postImages("no such post"), {});
 assert.deepEqual(await c.postImages({}), {});
 
 // what the window may open of them: the addresses its posts link, nothing else
-for (const url of ["https://t.me/FoxKnocks", "https://www.aparat.com/v/jipxd7j", "https://github.com/Diercohen/foxhole-vpn"]) assert.equal(c.newsLink(url), true, url);
+for (const url of ["https://t.me/FoxKnocks", "https://www.aparat.com/v/jipxd7j", "https://github.com/DierCohen/foxhole-vpn"]) assert.equal(c.newsLink(url), true, url);
 for (const url of ["https://t.me/Another", "https://example.com/", "http://t.me/FoxKnocks", "javascript:alert(1)", "", null, undefined, {}]) assert.equal(c.newsLink(url), false, String(url));
 // and what a TV without a browser shows of them: the address as a QR code, for a phone's camera
 const code = c.postQr("https://t.me/FoxKnocks");
@@ -96,7 +96,7 @@ assert.deepEqual(make({ tv: false }).posts().map((p) => p.id), ["telegram", "hel
     setProxy: (o) => (calls.push(["proxy", o]), Promise.resolve()),
     closeAllConnections: () => (calls.push(["closed"]), Promise.resolve()),
   };
-  guardFrames(ses, "https://github.com/Diercohen/foxhole-vpn/");
+  guardFrames(ses, "https://github.com/DierCohen/foxhole-vpn/");
   const page = "file:///opt/Foxhole/resources/app.asar/renderer/index.html";
   const asks = (permission, details) => new Promise((r) => ses.request(null, permission, r, details));
   assert.equal(await asks("media", { isMainFrame: true, requestingUrl: page }), true, "the page's own camera (a QR code)");
@@ -113,7 +113,7 @@ assert.deepEqual(make({ tv: false }).posts().map((p) => p.id), ["telegram", "hel
   assert.equal(ses.check(null, "fullscreen", "https://www.youtube-nocookie.com", { isMainFrame: false }), true);
   // YouTube's player is told who shows it; Aparat's isn't asked that
   assert.deepEqual(ses.filter, { urls: [`${VIDEO_FRAMES.youtube}/embed/*`] });
-  ses.headers({ requestHeaders: { Accept: "*/*" } }, (r) => assert.deepEqual(r, { requestHeaders: { Accept: "*/*", Referer: "https://github.com/Diercohen/foxhole-vpn/" } }));
+  ses.headers({ requestHeaders: { Accept: "*/*" } }, (r) => assert.deepEqual(r, { requestHeaders: { Accept: "*/*", Referer: "https://github.com/DierCohen/foxhole-vpn/" } }));
   assert.deepEqual(calls.filter(([what]) => what === "clear").map(([, o]) => o), [{ storages: ["cookies"] }, { origin: VIDEO_FRAMES.youtube }, { origin: VIDEO_FRAMES.aparat }]);
   // through the VPN while it's on, the names looked up there; the connections of the other way aren't used again
   assert.deepEqual(frameProxy(null), { mode: "system" });

@@ -1207,7 +1207,7 @@ globalThis.FA = {
   "{} is getting Foxhole for this phone: {}%": "{} دارد Foxhole را برای این گوشی دانلود می کند: {}%",
   "{} is getting Foxhole for this phone…": "{} دارد Foxhole را برای این گوشی دانلود می کند…",
   "This page shows its download as soon as it's there.": "به محض آماده شدن، این صفحه دانلودش را نشان می دهد.",
-  "Foxhole for Android, Windows, Mac and Linux is on <a href=\"https://github.com/Diercohen/foxhole-vpn/releases/latest\">GitHub</a>; or get it from a phone that has it, on the same Wi-Fi: <b>Settings → Share Foxhole</b>.": "Foxhole برای Android، Windows، Mac و Linux در <a href=\"https://github.com/Diercohen/foxhole-vpn/releases/latest\">GitHub</a> است؛ یا آن را روی همان وای فای از گوشی ای بگیرید که آن را دارد: <b>تنظیمات ← اشتراک Foxhole</b>.",
+  "Foxhole for Android, Windows, Mac and Linux is on <a href=\"https://github.com/DierCohen/foxhole-vpn/releases/latest\">GitHub</a>; or get it from a phone that has it, on the same Wi-Fi: <b>Settings → Share Foxhole</b>.": "Foxhole برای Android، Windows، Mac و Linux در <a href=\"https://github.com/DierCohen/foxhole-vpn/releases/latest\">GitHub</a> است؛ یا آن را روی همان وای فای از گوشی ای بگیرید که آن را دارد: <b>تنظیمات ← اشتراک Foxhole</b>.",
   "There's no Foxhole for iPhone. Foxhole on {} can still open blocked sites on it: there, <b>Settings → Smart DNS for a TV or console</b>.": "Foxhole برای iPhone نیست. ولی Foxhole روی {} می تواند سایت های مسدود را روی آن باز کند: آنجا، <b>تنظیمات ← DNS هوشمند برای تلویزیون یا کنسول</b>.",
   "Foxhole from {}": "Foxhole از {}",
   "Firefox's free VPN, on this device too.": "VPN رایگان Firefox، روی این دستگاه هم.",

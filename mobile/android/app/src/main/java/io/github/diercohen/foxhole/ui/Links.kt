@@ -9,7 +9,7 @@ import android.os.Build
 
 /** What the screens open outside the app (as gui/main.js does): named pages, the repo's, Telegram's link to the proxy, and what the news link. */
 object Links {
-  const val REPO = "https://github.com/Diercohen/foxhole-vpn"
+  const val REPO = "https://github.com/DierCohen/foxhole-vpn"
   private val NAMED = mapOf(
     "repo" to REPO,
     "releases" to "$REPO/releases",

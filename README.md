@@ -48,7 +48,7 @@ routing**, on Linux, macOS, Windows and Android (phones and TVs). A desktop app,
 ## Install
 
 **Desktop app** (no Node.js needed): download from the
-[latest release](https://github.com/Diercohen/foxhole-vpn/releases/latest).
+[latest release](https://github.com/DierCohen/foxhole-vpn/releases/latest).
 
 - **Mac:** `Foxhole-<version>-arm64.dmg` (Apple chip) or `-x64.dmg` (Intel), macOS 13+.
   First start: **System Settings → Privacy & Security → Open Anyway**.
@@ -387,7 +387,7 @@ bridge made on a computer: its link is the Worker's address, then `/` and the `K
 Proxy only, with nothing installed but Docker (sign in to Firefox on your computer first):
 
 ```sh
-docker build -t foxhole-sandbox -f sandbox/Dockerfile https://github.com/Diercohen/foxhole-vpn.git
+docker build -t foxhole-sandbox -f sandbox/Dockerfile https://github.com/DierCohen/foxhole-vpn.git
 docker run -it --rm --init -p 127.0.0.1:1080:1080 \
   -v "<path to your Firefox profile>/signedInUser.json:/root/.mozilla/firefox/sandbox.default/signedInUser.json:ro" \
   -v foxhole-config:/root/.config/foxhole-vpn \

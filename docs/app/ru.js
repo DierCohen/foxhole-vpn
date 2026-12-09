@@ -1206,7 +1206,7 @@ globalThis.RU = {
   "{} is getting Foxhole for this phone: {}%": "{} загружает Foxhole для этого телефона: {}%",
   "{} is getting Foxhole for this phone…": "{} загружает Foxhole для этого телефона…",
   "This page shows its download as soon as it's there.": "Ссылка на загрузку появится на этой странице, как только приложение будет готово.",
-  "Foxhole for Android, Windows, Mac and Linux is on <a href=\"https://github.com/Diercohen/foxhole-vpn/releases/latest\">GitHub</a>; or get it from a phone that has it, on the same Wi-Fi: <b>Settings → Share Foxhole</b>.": "Foxhole для Android, Windows, Mac и Linux есть на <a href=\"https://github.com/Diercohen/foxhole-vpn/releases/latest\">GitHub</a>; или получите его с телефона, где он есть, в той же сети Wi-Fi: <b>Настройки → Поделиться Foxhole</b>.",
+  "Foxhole for Android, Windows, Mac and Linux is on <a href=\"https://github.com/DierCohen/foxhole-vpn/releases/latest\">GitHub</a>; or get it from a phone that has it, on the same Wi-Fi: <b>Settings → Share Foxhole</b>.": "Foxhole для Android, Windows, Mac и Linux есть на <a href=\"https://github.com/DierCohen/foxhole-vpn/releases/latest\">GitHub</a>; или получите его с телефона, где он есть, в той же сети Wi-Fi: <b>Настройки → Поделиться Foxhole</b>.",
   "There's no Foxhole for iPhone. Foxhole on {} can still open blocked sites on it: there, <b>Settings → Smart DNS for a TV or console</b>.": "Foxhole для iPhone нет. Но Foxhole на устройстве {} всё равно может открывать на нём заблокированные сайты: там откройте <b>Настройки → Smart DNS для телевизора или приставки</b>.",
   "Foxhole from {}": "Foxhole с устройства {}",
   "Firefox's free VPN, on this device too.": "Бесплатный VPN от Firefox, и на этом устройстве.",

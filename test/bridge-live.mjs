@@ -34,7 +34,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-const REPO = "Diercohen/foxhole-vpn";
+const REPO = "DierCohen/foxhole-vpn";
 const FIREFOX_CLIENT_ID = "5882386c6d801776"; // auth.ts: Firefox's, whose VPN tokens Guardian takes
 const VPN_SERVER = "p.m1.fastly-masque.net"; // serverlist.ts CATCH_ALL: the "Fox Knocks Hub" location's own server
 const UA = "foxhole-bridge-live";

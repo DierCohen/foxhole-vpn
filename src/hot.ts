@@ -32,7 +32,7 @@ export interface Hot {
 
 /** The developer's key: what it signed is taken, nothing else (its other half stays on the developer's computer). */
 export const KEY = createPublicKey({ key: Buffer.from("MCowBQYDK2VwAyEAaI7LDlK8MSWd7EkfjgPqkgVVhFBvFFhmw7aGvppFVsQ=", "base64"), format: "der", type: "spki" });
-const REPO = "Diercohen/foxhole-vpn";
+const REPO = "DierCohen/foxhole-vpn";
 /** Where a file of the repo is got from: GitHub's own, jsDelivr on Fastly and on Cloudflare, githack on Cloudflare (all answered from Iran, 2026-11). */
 export const mirrorsOf = (path: string): string[] => [
   `https://raw.githubusercontent.com/${REPO}/main/${path}`,

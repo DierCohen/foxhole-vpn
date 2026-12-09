@@ -1,6 +1,6 @@
 # foxhole-vpn in a container, so nothing is installed on your computer and the app sees only what you mount: your
 # Firefox profile (read-only) and a volume for its own settings. Build straight from GitHub (or, in a clone, with . for the URL):
-#   docker build -t foxhole-sandbox -f sandbox/Dockerfile https://github.com/Diercohen/foxhole-vpn.git
+#   docker build -t foxhole-sandbox -f sandbox/Dockerfile https://github.com/DierCohen/foxhole-vpn.git
 # Where Docker Hub refuses (Iran), take the base from a mirror: --build-arg BASE=registry.docker.ir/library/node:22-bookworm-slim
 ARG BASE=node:22-bookworm-slim
 FROM ${BASE}

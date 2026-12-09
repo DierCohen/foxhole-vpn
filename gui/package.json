@@ -4,7 +4,7 @@
   "desktopName": "foxhole-desktop.desktop",
   "version": "2.1.0",
   "description": "Foxhole VPN's desktop app: Firefox's free VPN for your whole system (unofficial)",
-  "homepage": "https://github.com/Diercohen/foxhole-vpn#readme",
+  "homepage": "https://github.com/DierCohen/foxhole-vpn#readme",
   "author": "Dier Cohen",
   "license": "MIT",
   "private": true,
@@ -41,7 +41,7 @@
       "icon": "build/linux-icons",
       "synopsis": "Firefox's free VPN for your whole system (unofficial)",
       "desktop": { "entry": { "Keywords": "VPN;Proxy;Firefox;Mozilla;" } },
-      "maintainer": "Dier Cohen <Diercohen@users.noreply.github.com>"
+      "maintainer": "Dier Cohen <DierCohen@users.noreply.github.com>"
     }
   }
 }

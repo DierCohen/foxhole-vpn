@@ -2,7 +2,7 @@
 // Signs hot.json, the fixes every Foxhole picks up without a release (src/hot.ts). Edit its "data", then run
 //   node sign-hot.mjs
 // It sets data.issued to now (a Foxhole takes only a file issued after the one it has), signs, and writes it back:
-// commit and push it. jsDelivr can keep the old one up to 12 hours: https://purge.jsdelivr.net/gh/Diercohen/foxhole-vpn@main/hot.json
+// commit and push it. jsDelivr can keep the old one up to 12 hours: https://purge.jsdelivr.net/gh/DierCohen/foxhole-vpn@main/hot.json
 // clears it. The key stays on this computer, in ~/.foxhole-release/hot-ed25519.pem (or $FOXHOLE_HOT_KEY).
 //
 // data can have:

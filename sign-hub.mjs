@@ -23,7 +23,7 @@
 // may answer on other networks than this one), unless --working is given: then it's left out. --no-check tries none.
 // It sets data.issued to now (a Foxhole takes only a list issued after the one it has), keeps the rest of data
 // ("expires": "<ISO>", from when the whole list is ignored), and writes hub.json: commit and push it.
-// jsDelivr can keep the old one up to 12 hours: https://purge.jsdelivr.net/gh/Diercohen/foxhole-vpn@main/hub.json clears it.
+// jsDelivr can keep the old one up to 12 hours: https://purge.jsdelivr.net/gh/DierCohen/foxhole-vpn@main/hub.json clears it.
 //   FOXHOLE_HUB="$PWD/hub.json" foxhole     (or the app, from gui/: npm start) Foxhole with this file's proxies in place
 //                                           of GitHub's: a look at a list before it's pushed (in a build with the key)
 import { createPrivateKey, createPublicKey, randomBytes, sign } from "node:crypto";

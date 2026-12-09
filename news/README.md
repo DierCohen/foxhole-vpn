@@ -16,7 +16,7 @@ button), and with none to tell of `e` lists them all, as Settings → News does 
 Every Foxhole asks for `feed.json` when it starts and every 6 hours after, from the same mirrors as `hot.json`, and
 takes only a feed that key signed, never one older than the one it has. It's signed as the news' feed: a signed
 `hot.json` isn't taken for one, nor the feed for a `hot.json`. jsDelivr can keep the old one up to 12 hours:
-https://purge.jsdelivr.net/gh/Diercohen/foxhole-vpn@main/news/feed.json clears it.
+https://purge.jsdelivr.net/gh/DierCohen/foxhole-vpn@main/news/feed.json clears it.
 
 `node sign-news.mjs --check` only checks, and says how each post reads; with `--drafts` it checks `drafts/` too,
 which is otherwise left alone: park a post there till it's time (`drafts/telegram.json` is one to start from).

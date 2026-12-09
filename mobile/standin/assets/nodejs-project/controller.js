@@ -87,7 +87,7 @@ const POSTS = [
       { kind: "pre", depth: 0, spans: [{ text: "foxhole relay AKfycbx… --key …" }] },
       { kind: "p", depth: 0, spans: [{ text: "The same on YouTube:" }] },
       { kind: "video", depth: 0, spans: [], site: "youtube", id: "aqz-KE-bpKQ", href: "https://www.youtube.com/watch?v=aqz-KE-bpKQ" },
-      { kind: "p", depth: 0, spans: [{ text: "Written out too, in " }, { text: "the README's part on networks where vpn.mozilla.org is blocked", href: "https://github.com/Diercohen/foxhole-vpn#where-vpnmozillaorg-is-blocked-eg-iran" }, { text: "." }] },
+      { kind: "p", depth: 0, spans: [{ text: "Written out too, in " }, { text: "the README's part on networks where vpn.mozilla.org is blocked", href: "https://github.com/DierCohen/foxhole-vpn#where-vpnmozillaorg-is-blocked-eg-iran" }, { text: "." }] },
     ],
   },
   {
@@ -274,7 +274,7 @@ const STATES = {
           { kind: "h", depth: 0, mark: "", spans: [{ text: "What's new" }] },
           { kind: "li", depth: 0, mark: "•", spans: [{ text: "Data", b: true }, { text: ": the sites that spend the VPN's data, and " }, { text: "Send direct", code: true }, { text: "." }] },
           { kind: "li", depth: 1, mark: "◦", spans: [{ text: "Hidden sites stay hidden, " }, { text: "as asked", i: true }, { text: "." }] },
-          { kind: "p", depth: 0, spans: [{ text: "Fixes " }, { text: "#212", href: "https://github.com/Diercohen/foxhole-vpn/pull/212" }, { text: ". The old way is " }, { text: "gone", s: true }, { text: "." }] },
+          { kind: "p", depth: 0, spans: [{ text: "Fixes " }, { text: "#212", href: "https://github.com/DierCohen/foxhole-vpn/pull/212" }, { text: ". The old way is " }, { text: "gone", s: true }, { text: "." }] },
           { kind: "pre", depth: 0, spans: [{ text: "adb install -r foxhole.apk" }] },
         ] },
         { version: "10.0.1", blocks: [{ kind: "li", depth: 0, mark: "1.", spans: [{ text: "Faster connects on Android TV." }] }] },

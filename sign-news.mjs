@@ -6,7 +6,7 @@
 // only a feed issued after the one it has), signs it as sign-hot.mjs signs hot.json, with the same key
 // (~/.foxhole-release/hot-ed25519.pem, or $FOXHOLE_HOT_KEY) but as the news (src/news.ts SIGNED_AS: a Foxhole doesn't
 // take one for the other), and writes it: commit and push news/, the pictures too.
-// jsDelivr can keep the old feed up to 12 hours: https://purge.jsdelivr.net/gh/Diercohen/foxhole-vpn@main/news/feed.json
+// jsDelivr can keep the old feed up to 12 hours: https://purge.jsdelivr.net/gh/DierCohen/foxhole-vpn@main/news/feed.json
 // clears it.
 //
 //   node sign-news.mjs --check     only checks the posts and says how each reads (needs no key); with --drafts, those

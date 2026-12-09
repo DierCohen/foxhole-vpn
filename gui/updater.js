@@ -240,9 +240,14 @@ export class Updater {
   async update() {
     const t = this.#target;
     if (this.#ready || !t || !this.#version || this.#phase) return !!this.#ready;
-    const v = this.#version;
     [this.#phase, this.#progress, this.#error, this.#waiting] = ["downloading", 0, null, true];
     this.#changed();
+    // what the last look found may be old by now (looks are 6 hours apart, put off while the computer or phone sleeps,
+    // and one GitHub doesn't answer keeps the one before's): asked again, so the latest is got, not each in between.
+    // No answer: the one known (its notes are fetched again at the next look)
+    const now = await this.#try((way) => latest(way)).catch(() => null);
+    if (now && newer(now, this.#version)) [this.#version, this.#notes] = [now, null];
+    const v = this.#version;
     const file = this.#file(v);
     try {
       for (const d of [this.#downloads, this.#dir]) mkdirSync(d, { recursive: true });

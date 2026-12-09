@@ -27,10 +27,11 @@ const blob = randomBytes(300_000);
 const ranges = []; // the Range header of each request for the file
 let cut = true; // the first download breaks off halfway
 let down = false; // GitHub answers no way
+let newest = "9.9.9"; // the latest release
 const gh = https.createServer({ key: readFileSync(key), cert: readFileSync(cert) }, (req, res) => {
   if (down) return req.socket.destroy();
   const base = `https://127.0.0.1:${gh.address().port}`;
-  if (req.url === "/releases/latest") return res.writeHead(302, { location: `${base}/releases/tag/v9.9.9` }).end();
+  if (req.url === "/releases/latest") return res.writeHead(302, { location: `${base}/releases/tag/v${newest}` }).end();
   if (req.url === "/releases/download/v9.9.9/app.dmg" || req.url === "/releases/download/v9.9.9/Foxhole-9.9.9.AppImage" || req.url === "/releases/download/v9.9.9/phone-and-TV-android-foxhole-9.9.9.apk") return res.writeHead(302, { location: "/cdn/app.dmg" }).end(); // GitHub sends files from elsewhere
   if (req.url === "/releases.atom") return res.writeHead(200).end(`<feed><entry><link href="${base}/releases/tag/v9.9.9"/><content type="html">&lt;ul&gt;&lt;li&gt;New&lt;/li&gt;&lt;/ul&gt;</content></entry></feed>`);
   if (req.url !== "/cdn/app.dmg") return res.writeHead(404).end();
@@ -155,6 +156,19 @@ assert.equal(w.installByHand(), false);
   assert.equal(seen[seen.indexOf("downloading vpn true") + 1], "downloading vpn false", "waiting till the first bytes come, then not");
   assert.ok(!seen.includes("downloading direct true"), "the first way did it");
   assert.equal(b.state().waiting, false);
+}
+
+// a release out since the last look (1.2.1 offered 1.3.1, though 2.0.0 was out): the button gets the latest, not the one it knew
+{
+  newest = "9.9.8";
+  const s = new Updater({ dir: path.join(dir, "upd-stale"), downloads: path.join(dir, "stale"), target, ways: () => [direct], changed: () => {} });
+  s.start();
+  await s.check();
+  assert.equal(s.state().version, "9.9.8");
+  newest = "9.9.9";
+  assert.equal(await s.update(), true);
+  assert.equal(s.state().version, "9.9.9", "the latest is asked for again at the press");
+  assert.ok(existsSync(path.join(dir, "stale", "Foxhole-9.9.9.AppImage")), "and it's the one downloaded");
 }
 
 // no way gets to GitHub, and nothing came: the error says which ways were tried

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Made by mobile/scripts/vectors.mjs from gui/renderer/flags/al.svg: change it there, then run the script again. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="60dp" android:height="60dp"
+    android:viewportWidth="60" android:viewportHeight="60">
+  <path android:pathData="M0,0h60v60h-60Z" android:fillColor="#FFE41E20" />
+  <path android:pathData="M30,19.5L31.2,17L32.4,14.6L33.6,12.4L35.4,11.2L37.2,11.2L38.8,11.8L40.6,12.6L41.2,13.4L39.4,13.1L40.4,14.4L38.4,14.1L36.8,14.2L35.6,15.4L35,17.4L36,18.2L39,16.6L42,14L45,11.8L47.6,10.4L46.8,13.2L49.2,13.6L47.4,16.4L49.6,17.4L47.4,20L49.4,21.4L46.8,23.6L48.4,25.4L45.4,26.8L46.4,29L43.2,29.6L43.6,32L40.4,31.6L40,33.6L37.2,32.6L36.2,34L38.4,36.4L40,38.4L38.2,38.2L37.4,39.6L36.4,37.8L34.6,36.4L33.8,38.6L36.2,43L34.2,42.6L35.2,46.4L32.8,45.4L32.6,48.6L30,46.6L30,46.6L27.4,48.6L27.2,45.4L24.8,46.4L25.8,42.6L23.8,43L26.2,38.6L25.4,36.4L23.6,37.8L22.6,39.6L21.8,38.2L20,38.4L21.6,36.4L23.8,34L22.8,32.6L20,33.6L19.6,31.6L16.4,32L16.8,29.6L13.6,29L14.6,26.8L11.6,25.4L13.2,23.6L10.6,21.4L12.6,20L10.4,17.4L12.6,16.4L10.8,13.6L13.2,13.2L12.4,10.4L15,11.8L18,14L21,16.6L24,18.2L25,17.4L24.4,15.4L23.2,14.2L21.6,14.1L19.6,14.4L20.6,13.1L18.8,13.4L19.4,12.6L21.2,11.8L22.8,11.2L24.6,11.2L26.4,12.4L27.6,14.6L28.8,17L30,19.5Z" android:fillColor="#FF000000" />
+</vector>

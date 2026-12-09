@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Made by mobile/scripts/vectors.mjs from gui/renderer/flags/uy.svg: change it there, then run the script again. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="60dp" android:height="60dp"
+    android:viewportWidth="60" android:viewportHeight="60">
+  <path android:pathData="M0,0h60v60h-60Z" android:fillColor="#FFFFFFFF" />
+  <path android:pathData="M0,6.67h60v6.67h-60Z" android:fillColor="#FF0038A8" />
+  <path android:pathData="M0,20h60v6.67h-60Z" android:fillColor="#FF0038A8" />
+  <path android:pathData="M0,33.33h60v6.67h-60Z" android:fillColor="#FF0038A8" />
+  <path android:pathData="M0,46.67h60v6.67h-60Z" android:fillColor="#FF0038A8" />
+  <path android:pathData="M0,0h33.33v33.33h-33.33Z" android:fillColor="#FFFFFFFF" />
+  <path android:pathData="M21.67,16.67L27.47,16.67" android:fillColor="#FF000000" android:strokeColor="#FFFCD116" android:strokeWidth="1.5" android:strokeLineCap="round" />
+  <path android:pathData="M21.29,18.58L24.8,20.04" android:fillColor="#FF000000" android:strokeColor="#FFFCD116" android:strokeWidth="1.5" android:strokeLineCap="round" />
+  <path android:pathData="M20.21,20.21L24.31,24.31" android:fillColor="#FF000000" android:strokeColor="#FFFCD116" android:strokeWidth="1.5" android:strokeLineCap="round" />
+  <path android:pathData="M18.58,21.29L20.04,24.8" android:fillColor="#FF000000" android:strokeColor="#FFFCD116" android:strokeWidth="1.5" android:strokeLineCap="round" />
+  <path android:pathData="M16.67,21.67L16.67,27.47" android:fillColor="#FF000000" android:strokeColor="#FFFCD116" android:strokeWidth="1.5" android:strokeLineCap="round" />
+  <path android:pathData="M14.76,21.29L13.3,24.8" android:fillColor="#FF000000" android:strokeColor="#FFFCD116" android:strokeWidth="1.5" android:strokeLineCap="round" />
+  <path android:pathData="M13.13,20.21L9.03,24.31" android:fillColor="#FF000000" android:strokeColor="#FFFCD116" android:strokeWidth="1.5" android:strokeLineCap="round" />
+  <path android:pathData="M12.05,18.58L8.54,20.04" android:fillColor="#FF000000" android:strokeColor="#FFFCD116" android:strokeWidth="1.5" android:strokeLineCap="round" />
+  <path android:pathData="M11.67,16.67L5.87,16.67" android:fillColor="#FF000000" android:strokeColor="#FFFCD116" android:strokeWidth="1.5" android:strokeLineCap="round" />
+  <path android:pathData="M12.05,14.76L8.54,13.3" android:fillColor="#FF000000" android:strokeColor="#FFFCD116" android:strokeWidth="1.5" android:strokeLineCap="round" />
+  <path android:pathData="M13.13,13.13L9.03,9.03" android:fillColor="#FF000000" android:strokeColor="#FFFCD116" android:strokeWidth="1.5" android:strokeLineCap="round" />
+  <path android:pathData="M14.76,12.05L13.3,8.54" android:fillColor="#FF000000" android:strokeColor="#FFFCD116" android:strokeWidth="1.5" android:strokeLineCap="round" />
+  <path android:pathData="M16.67,11.67L16.67,5.87" android:fillColor="#FF000000" android:strokeColor="#FFFCD116" android:strokeWidth="1.5" android:strokeLineCap="round" />
+  <path android:pathData="M18.58,12.05L20.04,8.54" android:fillColor="#FF000000" android:strokeColor="#FFFCD116" android:strokeWidth="1.5" android:strokeLineCap="round" />
+  <path android:pathData="M20.21,13.13L24.31,9.03" android:fillColor="#FF000000" android:strokeColor="#FFFCD116" android:strokeWidth="1.5" android:strokeLineCap="round" />
+  <path android:pathData="M21.29,14.76L24.8,13.3" android:fillColor="#FF000000" android:strokeColor="#FFFCD116" android:strokeWidth="1.5" android:strokeLineCap="round" />
+  <path android:pathData="M11.87,16.67a4.8,4.8 0 1 0 9.6,0a4.8,4.8 0 1 0 -9.6,0Z" android:fillColor="#FFFCD116" />
+  <path android:pathData="M11.87,16.67a4.8,4.8 0 1 0 9.6,0a4.8,4.8 0 1 0 -9.6,0Z" android:strokeColor="#FF7B3F00" android:strokeWidth="0.5" />
+</vector>

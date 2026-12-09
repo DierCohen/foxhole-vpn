@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Made by mobile/scripts/vectors.mjs from gui/renderer/flags/py.svg: change it there, then run the script again. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="60dp" android:height="60dp"
+    android:viewportWidth="60" android:viewportHeight="60">
+  <path android:pathData="M0,0h60v20.3h-60Z" android:fillColor="#FFD52B1E" />
+  <path android:pathData="M0,20h60v20.3h-60Z" android:fillColor="#FFFFFFFF" />
+  <path android:pathData="M0,40h60v20h-60Z" android:fillColor="#FF0038A8" />
+  <path android:pathData="M21.4,30a8.6,8.6 0 1 0 17.2,0a8.6,8.6 0 1 0 -17.2,0Z" android:fillColor="#FFFFFFFF" android:strokeColor="#FF000000" android:strokeWidth="0.4" />
+  <path android:pathData="M22.8,30a7.2,7.2 0 1 0 14.4,0a7.2,7.2 0 1 0 -14.4,0Z" android:strokeColor="#FFD52B1E" android:strokeWidth="1.4" />
+  <path android:pathData="M27.2,26.2A4.8,4.8 0 1 0 32.8,26.2" android:strokeColor="#FF3E8E41" android:strokeWidth="1.1" android:strokeLineCap="round" />
+  <path android:pathData="M30,27.6L30.58,29.4L32.47,29.4L30.94,30.51L31.53,32.3L30,31.19L28.47,32.3L29.06,30.51L27.53,29.4L29.42,29.4Z" android:fillColor="#FFFEDF00" />
+</vector>

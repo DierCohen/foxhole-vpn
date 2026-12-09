@@ -192,8 +192,8 @@ const SHARE_FOXHOLE = false;
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 // The countries with a picture in flags/ (<code>.svg; pictures, as Windows draws no flag emoji); the rest show their code.
-// Russia's is Split tunneling's (its sites direct), not a location's.
-const FLAGS = new Set("AR AT AU BE BG BR CA CL CO DE DK ES FI FR GB GH HK IE IR IT JP KR MX MY NL NO NZ PE PH PT RU SE SG TH US ZA".split(" "));
+// Russia's is Split tunneling's too (its sites direct), Iran's only Split tunneling's.
+const FLAGS = new Set("AE AL AR AT AU BA BE BG BR CA CH CL CO CY CZ DE DK EC EE ES FI FR GB GE GH GR GT HK HR HU ID IE IL IN IR IS IT JP KR LT LU LV MD MK MX MY NG NL NO NZ PA PE PH PL PT PY RO RS RU SE SG SI SK SV TH UA US UY VN ZA".split(" "));
 const flagSrc = (code) => `flags/${code.toLowerCase()}.svg`;
 const RELAY = "RELAY"; // the Relay "location" (controller.js): the web through the user's own Apps Script
 const FASTEST = "FASTEST"; // "Fastest here" (servercheck.ts FASTEST_CODE): whichever answers here quickest, picked as it connects

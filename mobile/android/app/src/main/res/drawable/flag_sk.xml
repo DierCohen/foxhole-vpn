@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Made by mobile/scripts/vectors.mjs from gui/renderer/flags/sk.svg: change it there, then run the script again. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="60dp" android:height="60dp"
+    android:viewportWidth="60" android:viewportHeight="60">
+  <path android:pathData="M0,0h60v20.3h-60Z" android:fillColor="#FFFFFFFF" />
+  <path android:pathData="M0,20h60v20.3h-60Z" android:fillColor="#FF0B4EA2" />
+  <path android:pathData="M0,40h60v20h-60Z" android:fillColor="#FFEE1C25" />
+  <path android:pathData="M13,12H31V33Q31,42 22,46Q13,42 13,33Z" android:fillColor="#FFEE1C25" />
+  <path android:pathData="M20.9,15h2.2v23h-2.2Z" android:fillColor="#FFFFFFFF" />
+  <path android:pathData="M17.4,19h9.2v2.2h-9.2Z" android:fillColor="#FFFFFFFF" />
+  <path android:pathData="M15.6,25h12.8v2.4h-12.8Z" android:fillColor="#FFFFFFFF" />
+  <path android:pathData="M15.25,40.75Q16.5,36 19,37Q22,33 25,37Q27.5,36 28.75,40.75Q26.5,44 22,46Q17.5,44 15.25,40.75Z" android:fillColor="#FF0B4EA2" />
+  <path android:pathData="M13,12H31V33Q31,42 22,46Q13,42 13,33Z" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.4" />
+</vector>

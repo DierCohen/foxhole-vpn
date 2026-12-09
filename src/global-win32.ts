@@ -18,8 +18,9 @@ import { readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startDnsForwarder, type DnsForwarder } from "./dns.js";
-import { PRIVATE_CIDRS, DOH_HOST, stopProcess, directPriv, OtherVpnError, runningVpnApps, SPLIT_ROUTES, addressOf, type GlobalSessionOptions, type Priv, type Rerouter } from "./global.js";
-import { GUARDIAN_HOST, pinGuardian } from "./guardian.js";
+import { PRIVATE_CIDRS, DOH_HOST, stopProcess, directPriv, OtherVpnError, runningVpnApps, SPLIT_ROUTES, addressOf, guardianAddress, type GlobalSessionOptions, type Priv, type Rerouter } from "./global.js";
+import { pinGuardian } from "./guardian.js";
+import { WIN_KS_RULES } from "./killswitch.js";
 import { logStream } from "./log.js";
 
 const exec = promisify(execFile);
@@ -177,12 +178,13 @@ export const WIN_RESTORE = join(WIN_DIR, "restore.ps1");
  * in Foxhole itself, and Windows keeps the rule: a computer that went off with the session on, or a Foxhole killed with
  * no one left to undo it, has no DNS until it goes (seen: "You're offline" from Foxhole too). This takes the rule and
  * the session's firewall rules away, unless a session's on (its adapter, there from its start to its end, or its
- * forwarder answering). They're read before that look, so a session coming on meanwhile keeps its own.
+ * forwarder answering). They're read before that look, so a session coming on meanwhile keeps its own. The kill
+ * switch's too (killswitch.ts): a restart ends one Foxhole never took off, as on Linux and macOS, where none outlives one.
  */
 export const winRestoreScript = () => `# Foxhole's restore: as Windows starts and as anyone signs in, removes what a whole-system session that never stopped left. Nothing else.
 $ErrorActionPreference = 'SilentlyContinue'
 $rules = @(Get-DnsClientNrptRule | Where-Object { $_.Comment -eq '${TAG}' })
-$fw = @(Get-NetFirewallRule -DisplayName '${TAG}')
+$fw = @(Get-NetFirewallRule -DisplayName ${[TAG, ...WIN_KS_RULES].map((n) => `'${n}'`).join(", ")})
 if (-not ($rules.Count + $fw.Count)) { exit 0 }
 if (@(Get-NetAdapter -Name '${TUN}' | Where-Object { $_.Status -ne 'Not Present' }).Count) { exit 0 }
 $c = New-Object Net.Sockets.TcpClient
@@ -374,6 +376,7 @@ export class WindowsRouting implements Rerouter<WinWatch> {
   #directDns = false; // DNS not tunnelled: the resolvers are pinned too
   #orig: WinRoute | null = null;
   #pinnedIps: string[] = []; // VPN server + Guardian, kept across re-pins
+  #resolvers: string[] = []; // direct DNS's, pinned too
   #t2s: ChildProcess | null = null;
   #dns: DnsForwarder | null = null;
 
@@ -402,7 +405,7 @@ export class WindowsRouting implements Rerouter<WinWatch> {
     const serverIp = await addressOf(server); // a door's is its own, a bridged one's its bridge's (serverlist.ts)
     server.ip = serverIp;
     // Guardian too, while DNS still works: renewing the pass must not need the tunnel.
-    const guardianIp = (await lookup(GUARDIAN_HOST, { family: 4 })).address;
+    const guardianIp = await guardianAddress();
     pinGuardian(guardianIp);
     this.#pinnedIps = [...new Set([serverIp, guardianIp])];
     this.#orig = up;
@@ -487,7 +490,18 @@ export class WindowsRouting implements Rerouter<WinWatch> {
     ).catch(() => "");
     const ips = out.split(/\s+/).filter((ip) => /^\d{1,3}(\.\d{1,3}){3}$/.test(ip) && !ip.startsWith("127."));
     for (const ip of ips) await this.#pinRoute(ip, up).catch(() => {});
+    this.#resolvers = ips;
     return ips;
+  }
+
+  /** What the session reaches around the tunnel, which the kill switch lets out (killswitch.ts): the pins. */
+  allowed(): string[] {
+    return [...this.#pinnedIps, ...this.#resolvers];
+  }
+
+  /** DNS isn't tunnelled: the kill switch mustn't refuse it (its resolvers are among the pins). */
+  get directDns(): boolean {
+    return this.#directDns;
   }
 
   async uplink(): Promise<WinWatch | null> {

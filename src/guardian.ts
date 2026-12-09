@@ -21,6 +21,9 @@ export function pinGuardian(ip: string): void {
   pinnedIp = ip;
 }
 
+/** The address pinned last (pinGuardian), if any. */
+export const pinnedGuardian = (): string | null => pinnedIp;
+
 // Where vpn.mozilla.org is blocked (Iran), the one call that can't be reached directly goes through this relay.
 let relay: RelayConfig | null = null;
 

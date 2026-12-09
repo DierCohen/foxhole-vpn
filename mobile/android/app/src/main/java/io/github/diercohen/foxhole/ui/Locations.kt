@@ -301,7 +301,7 @@ private fun LocRow(c: Spot, s: State, nav: Nav, onClick: () -> Unit) {
           val words = c.code == HUB && c.exit != null
           val line = when {
             c.intro -> AnnotatedString(w.t("Not set up yet"))
-            relay -> AnnotatedString(w.t("via Google · your Apps Script"))
+            relay -> AnnotatedString(w.t("via Google · EMERGENCY USE"))
             else -> codeLine(if (c.code == HUB) hubLine(c.exit, w) else c.code, here, blocked, w, p.ink3, p.ink4)
           }
           val lineStyle = baseText().css(11f, color = p.ink3, spacing = if (LocalType.current.rtl || words) (if (words && !LocalType.current.rtl) 0.02f else 0f) else 0.08f)

@@ -6,8 +6,9 @@
 // The script is what makes this safe, not a detail: sudo gives any program of this user the script as root, so it only
 // runs the exact commands a session needs (global.ts's and global-darwin.ts's, kept in step by test/helper.test.mjs),
 // never a command or a tun2socks of the caller's. What's left to a program of this user: sending this computer's traffic
-// through a SOCKS proxy on this computer, adding host routes, and (macOS) choosing the DNS server and turning on
-// ipconfig's verbose mode, which shows the Wi-Fi's name. Nothing that reaches a
+// through a SOCKS proxy on this computer, adding host routes, (macOS) choosing the DNS server and turning on
+// ipconfig's verbose mode, which shows the Wi-Fi's name, and the kill switch: refusing what leaves around the tunnel but
+// for addresses given (killswitch.ts), rules the script makes itself. Nothing that reaches a
 // root shell. On macOS no JavaScript runs as root with it either: the DNS relay stays the user's (global-darwin.ts).
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -16,6 +17,7 @@ import { PRIVATE_CIDRS, TELEGRAM_CIDRS, directPriv, sudoPriv, type Priv } from "
 import { DNS_FLUSH, NRPT_ADD, RESTORE_TASK, WIN_DIR, WIN_RESTORE, isWindowsAdmin, nrptRuleLeft, planStaleCleanup, ps, restoreInstalled, taskExists, taskPriv, uacPriv, windowsSid, winRestoreInstall } from "./global-win32.js";
 import { answers } from "./restore.js";
 import { log, logStream } from "./log.js";
+import { WIN_NOT_TUN, linuxKillSwitchSh, macKillSwitchSh } from "./killswitch.js";
 
 // macOS: /usr/local can be the user's own there (Homebrew), and a folder in a user's folder could be swapped
 const dirOf = (platform: string) => (platform === "darwin" ? "/Library/PrivilegedHelperTools/foxhole" : "/usr/local/libexec/foxhole");
@@ -25,7 +27,7 @@ const WIN_NET = join(WIN_DIR, "net.ps1");
 const WIN_T2S = join(WIN_DIR, "tun2socks.exe");
 const IS_WIN = process.platform === "win32";
 // Each system's script's version, raised when it changes: the next whole-system mode there asks once, to put the new one in
-const VERSIONS: Record<string, string> = { linux: "2", darwin: "3", win32: "2" };
+const VERSIONS: Record<string, string> = { linux: "3", darwin: "4", win32: "3" };
 const VERSION = VERSIONS[process.platform] ?? "1";
 const SUPPORTED = process.platform === "linux" || process.platform === "darwin"; // with sudo
 
@@ -49,6 +51,13 @@ num() { case "$1" in ""|*[!0-9]*) return 1;; esac; }
 port() { case "$1" in "$2"*) num "\${1#"$2"}" ;; *) return 1 ;; esac; }
 private() { case "$1" in 10.0.0.0/8|172.16.0.0/12|192.168.0.0/16|100.64.0.0/10) return 0;; esac; return 1; }
 `;
+
+/** The kill switch's command on both sh platforms (killswitch.ts): its rules are the script's own, from addresses it checks. */
+const KS_CASE = `  killswitch)
+    case "$2" in
+      on) shift 2; for a; do ip4 "$a" || no; done; ks_on "$@"; exit $? ;;
+      off) [ $# = 2 ] || no; ks_off; exit $? ;;
+    esac ;;`;
 
 const linuxScript = () => {
   const dir = dirOf("linux"), NET = `${dir}/net`, T2S = `${dir}/tun2socks`;
@@ -89,7 +98,7 @@ cleanup() {
     try ip route del $cidr $via dev "$2" proto boot metric 0
   done
 }
-
+${linuxKillSwitchSh()}
 case "$*" in
   "version ${VERSIONS.linux}") [ -x ${T2S} ]; exit $? ;;
   uninstall) rm -f /etc/sudoers.d/foxhole-*; rm -rf ${dir}; exit 0 ;;
@@ -136,6 +145,7 @@ case "$1" in
   resolvectl)
     [ $# = 4 ] && [ "$2 $3" = "dns foxhole0" ] && port "$4" 198.18.0.1: || no
     run "$@" ;;
+${KS_CASE}
 esac
 no
 `;
@@ -147,7 +157,7 @@ const darwinScript = () => {
   return `${preamble(NET)}
 # route's way out the uplink: a gateway, or -interface DEV
 out() { if [ "$1" = -interface ]; then [ $# = 2 ] && dev "$2"; else [ $# = 1 ] && ip4 "$1"; fi; }
-
+${macKillSwitchSh()}
 case "$*" in
   "version ${VERSIONS.darwin}") [ -x ${T2S} ]; exit $? ;;
   uninstall) rm -f /etc/sudoers.d/foxhole-*; rm -rf ${dir}; exit 0 ;;
@@ -193,6 +203,7 @@ case "$1" in
       *) no ;;
     esac
     run "$@" ;;
+${KS_CASE}
 esac
 no
 `;
@@ -229,6 +240,7 @@ export function helperPriv(): Priv {
   return {
     ...priv,
     guard: (orig) => priv.spawn(["guard", orig.gw ?? "-", orig.dev], true),
+    killSwitch: (ips) => priv.run(ips ? ["killswitch", "on", ...ips] : ["killswitch", "off"]),
     // macOS's DNS relay, as this user: its routes through the helper
     relay: {
       via: ["sudo", "-n", NET],
@@ -255,6 +267,8 @@ export const taskName = (sid: string) => `foxhole-net-${sid}`;
 const IP = String.raw`(\d{1,3}\.){3}\d{1,3}`;
 const PRIVATE = PRIVATE_CIDRS.map((c) => c.replaceAll(".", String.raw`\.`)).join("|");
 const HALVES = String.raw`(0\.0\.0\.0/1|128\.0\.0\.0/1)`;
+const RANGE = String.raw`${IP}-${IP}`;
+const NOT_TUN = WIN_NOT_TUN.replaceAll(".", String.raw`\.`);
 /** What the Windows helper runs besides tun2socks and winScripts, as one line. Exported for its test. */
 export const WIN_ALLOWED = [
   String.raw`^netsh interface ipv4 (add|delete) route prefix=(${IP}/32|${PRIVATE}) interface=\d+( nexthop=${IP})? store=active\z`,
@@ -266,6 +280,11 @@ export const WIN_ALLOWED = [
   String.raw`^netsh advfirewall firewall add rule name=foxhole-vpn dir=out action=block protocol=UDP remoteport=443\z`,
   String.raw`^netsh advfirewall firewall delete rule name=foxhole-vpn\z`,
   String.raw`^taskkill /F /IM tun2socks\.exe\z`,
+  // the kill switch (killswitch.ts winKillSwitchPlan): Foxhole's own block rules, put in or taken away, and no allow rule
+  String.raw`^netsh advfirewall firewall add rule name=foxhole-ks-[ab] dir=out action=block protocol=any localip=${NOT_TUN} remoteip=${RANGE}(,${RANGE})*\z`,
+  String.raw`^netsh advfirewall firewall add rule name=foxhole-killswitch dir=out action=block protocol=any remoteip=2000::/3\z`,
+  String.raw`^netsh advfirewall firewall add rule name=foxhole-killswitch dir=out action=block protocol=(UDP|TCP) remoteport=53 localip=${NOT_TUN}\z`,
+  String.raw`^netsh advfirewall firewall delete rule name=(foxhole-killswitch|foxhole-ks-[ab])\z`,
 ];
 const plain = (s: string) => `'${s.replaceAll("'", "''")}'`;
 const stale = planStaleCleanup();
@@ -290,7 +309,7 @@ $cleanup = @(${stale.map((a) => plain(JSON.stringify(a))).join(", ")})
 
 function Allowed([string[]]$a) {
   if ($a.Count -eq 7 -and ($a[0..5] -join ' ') -ceq '${ps("").slice(0, 6).join(" ")}') { return $scripts -ccontains $a[6] }
-  foreach ($x in $a) { if ($x -cnotmatch '^[A-Za-z0-9./:=_-]+\\z') { return $false } }
+  foreach ($x in $a) { if ($x -cnotmatch '^[A-Za-z0-9./:=_,-]+\\z') { return $false } }
   $line = $a -join ' '
   foreach ($r in $allowed) { if ($line -cmatch $r) { return $true } }
   return $false

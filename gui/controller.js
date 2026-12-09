@@ -27,7 +27,8 @@ import { STEPS, LIMITS, KEY_PLACEHOLDER, relayTemplate, highlightJs, deploymentI
 import { BRIDGE_STEPS, BRIDGE_PLACEHOLDER, bridgeFromAddress, bridgeTemplate } from "./dist/bridgesetup.js";
 import { FIREFOX_STEPS } from "./dist/firefoxsetup.js";
 import { network, publicExit, publicIp, lanIp, firewallHint } from "./dist/netinfo.js";
-import { helperFor, helperInstalled, helperReady } from "./dist/helper.js";
+import { helperFor, helperInstalled, helperPriv, helperReady } from "./dist/helper.js";
+import { killSwitchOff } from "./dist/killswitch.js";
 import { strandedDns, quietPriv, putDnsBack } from "./dist/dnsback.js";
 import { loadSettings, saveSettings, proxyHost, validPort, loginFor, telegramLink, onJoin, ruleable, withNetRule, withHidden, bridgesOf, bridgesPatch, relaysOf, relaysPatch } from "./dist/settings.js";
 import { startTokenReceiver, loadSavedToken, saveToken, forgetToken, tokenProblem } from "./dist/tokenserver.js";
@@ -145,6 +146,10 @@ export class Controller extends EventEmitter {
   #active = null;
   #global = null;
   #leavingGlobal = false; // whole-system mode is being taken down
+  // the kill switch (killswitch.ts) left on with no session: tun2socks died, or it wouldn't come off. Reconnect (whole
+  // system again) or Disconnect lifts it; why it couldn't go on or come off
+  #ksBlocking = false;
+  #ksError = null;
   #globalCountry = null;
   #tun2socksPath = null;
   #busy = false;
@@ -283,7 +288,11 @@ export class Controller extends EventEmitter {
   async start({ connect = false, global = false } = {}) {
     // the DNS a whole-system session that never stopped left pointing at it: all below needs lookups, so a moment for it
     // first (one that has to ask goes on meanwhile)
-    const dnsBack = this.#dnsBack().catch((err) => log(`DNS: ${err.message}`));
+    // a kill switch a Foxhole that didn't stop left on (killswitch.ts) goes before that, or nothing gets out. ponytail:
+    // with a connect at login, the moments till whole-system mode is back go around the VPN; keeping it would need its
+    // pins let out for Guardian and the server, by name, before DNS works
+    const ksBack = this.#settings.killSwitch && !this.#android ? this.#ksLift() : Promise.resolve();
+    const dnsBack = ksBack.then(() => this.#dnsBack()).catch((err) => log(`DNS: ${err.message}`));
     await Promise.race([dnsBack, new Promise((r) => setTimeout(r, 5000).unref())]);
     useRelay(this.#relay()); // where vpn.mozilla.org is blocked, relay Guardian's control calls (httprelay.ts)
     useBridge(bridgesOf(this.#settings)); // the locations this network blocks, through the user's bridges (bridge.ts)
@@ -1813,6 +1822,7 @@ export class Controller extends EventEmitter {
     this.#netPaused = null;
     this.cancelOffline(); // a connect waiting for the internet doesn't
     if (this.#global) await this.#disableGlobal();
+    if (this.#ksBlocking) await this.#ksLift(); // Disconnect: the internet back, the VPN's or not
     if (!this.#proxy) return;
     await this.#proxy.close();
     this.#proxy = null;
@@ -1835,6 +1845,8 @@ export class Controller extends EventEmitter {
   async pick(code) {
     this.#netPaused = null; // the user's choice from now on
     this.#forUpdate = null; // a connection an update turned on is the user's now
+    // the kill switch blocking (tun2socks died): whole-system mode back first, which lets the next server out as it's picked
+    if (this.#ksBlocking && this.#active && !this.#global) await this.toggleGlobal();
     const off = !this.#active;
     await this.connect(code, { again: () => this.pick(code) }); // with no internet, once it's back
     if (!off || !this.#active || this.#settings.proxyOnly || this.#global) return;
@@ -1982,6 +1994,9 @@ export class Controller extends EventEmitter {
         this.#say("info", "preparing tun2socks…");
         const tun2socks = () => this.#tun2socks();
         if (process.platform === "win32") this.#say("info", "going global… if Windows asks, allow PowerShell (Foxhole's network helper)");
+        // a kill switch kept from before goes first where this one has none (through the relay): its rules would block it
+        const ks = !!this.#settings.killSwitch && !this.#relayOn();
+        if (this.#ksBlocking && !ks) await this.#ksLift();
         const helper = await helperFor(password, tun2socks);
         if (!helper) await tun2socks();
         this.#say("info", process.platform === "win32" ? "going global… if Windows asks, allow PowerShell (Foxhole's network helper)" : "going global…");
@@ -1992,6 +2007,8 @@ export class Controller extends EventEmitter {
           proxyPort: this.#proxy.port,
           tun2socksPath: helper?.tun2socksPath ?? this.#tun2socksPath,
           force: false,
+          // not through the relay: Google's fronts change, and its checks borrow routes around the tunnel
+          killSwitch: ks,
         });
       }
       session.onExit((code) => {
@@ -2001,9 +2018,12 @@ export class Controller extends EventEmitter {
         this.#globalDown = false;
         const stopped = `${this.#android ? "Android's VPN" : "tun2socks"} stopped (${code})`;
         this.#say("error", `${stopped} — restoring networking…`);
-        void session?.stop().finally(async () => {
+        // the kill switch stays: nothing goes around the VPN till Reconnect or Disconnect
+        void session?.stop({ keepKillSwitch: true }).finally(async () => {
+          this.#ksLeft(session);
           this.#smartDnsBack();
           this.#refreshNet();
+          if (this.#ksBlocking) return this.#say("error", `${stopped} — the kill switch is blocking the internet`);
           if (!this.#android) return this.#say("error", `${stopped} — global off`);
           // Android has no Proxy only (mobile/node/main.mjs): with its VPN gone, the connection goes too
           await this.disconnect();
@@ -2029,11 +2049,13 @@ export class Controller extends EventEmitter {
       this.#say("info", "verifying…");
       const relay = this.#relayOn();
       const ip = await session.verifyExitIp(relay);
+      if (ip) this.#ksBlocking = false; // a kill switch kept before is this session's now
       if (ip) this.#say("ok", `global ON · exit IP ${ip}`);
       else drop = await this.#globalNoInternet(session, relay);
     } catch (err) {
       this.#say("error", `global failed: ${err.message}`);
-      await session?.stop().catch(() => {});
+      await session?.stop({ keepKillSwitch: this.#ksBlocking }).catch(() => {}); // a kill switch kept before stays
+      if (session) this.#ksLeft(session);
       this.#global = null;
       this.#smartDnsBack();
       if (this.#android) drop = err; // Android's VPN refused, or not answering
@@ -2057,7 +2079,8 @@ export class Controller extends EventEmitter {
     this.#global = null;
     this.#globalCountry = null;
     this.#globalDown = false;
-    await session.stop().catch(() => {});
+    await session.stop({ keepKillSwitch: this.#ksBlocking }).catch(() => {}); // a kill switch kept before stays
+    this.#ksLeft(session);
     this.#smartDnsBack();
     const conn = this.#conn;
     const check = !relay ? checkVpn(conn, conn.server)
@@ -2080,6 +2103,7 @@ export class Controller extends EventEmitter {
     this.#globalDown = false;
     try {
       await session.stop();
+      this.#ksLeft(session);
       this.#say("info", "global off (SOCKS proxy still on)");
     } finally {
       this.#smartDnsBack();
@@ -2089,6 +2113,44 @@ export class Controller extends EventEmitter {
       this.#refreshNet();
     }
     if (this.#proxyStale) await this.#restartProxy();
+  }
+
+  /**
+   * The kill switch's switch (killswitch.ts): saved, and in force at once where whole-system mode's on (not through the
+   * relay); off, a kill switch left blocking goes too.
+   */
+  async setKillSwitch(on) {
+    if (this.#busy || this.#android) return;
+    const { killSwitch: _, ...rest } = this.#settings;
+    this.#settings = on ? { ...rest, killSwitch: true } : rest;
+    saveSettings(this.#settings);
+    this.#changed();
+    if (this.#global && !this.#relayOn()) await this.#global.setKillSwitch(!!on);
+    else if (!on && this.#ksBlocking) await this.#ksLift();
+    this.#changed();
+  }
+
+  /** What a stopped session left of its kill switch: still on (kept, or it wouldn't come off), and why. */
+  #ksLeft(session) {
+    this.#ksBlocking = !!session.killSwitch;
+    this.#ksError = session.killSwitchError ?? null;
+  }
+
+  /** Takes off a kill switch no session has, through what needs no asking (the network helper, or root); idempotent. */
+  async #ksLift() {
+    const priv = (await quietPriv().catch(() => null)) ?? (process.platform === "linux" && (await helperReady()) ? helperPriv() : null);
+    try {
+      if (!priv) throw new Error("no network helper to take it off with: restart the computer, or run foxhole restore");
+      await killSwitchOff(priv);
+      this.#ksBlocking = false;
+      this.#ksError = null;
+    } catch (err) {
+      if (this.#ksBlocking) this.#ksError = err.message; // at a start, with none known of, nothing to say
+      log(`kill switch: ${err.message}`);
+    } finally {
+      priv?.close?.();
+      this.#changed();
+    }
   }
 
   /** The proxy address; one port serves both SOCKS5 and HTTP. Shared: the one other devices use. */
@@ -3041,6 +3103,7 @@ export class Controller extends EventEmitter {
       this.#changed();
       await this.#global.stop().catch(() => {});
     }
+    if (this.#ksBlocking) await this.#ksLift(); // quitting's a Disconnect too
     await this.#gateway?.().catch(() => {});
     await this.#proxy?.close();
     this.#receiver?.close();
@@ -3314,6 +3377,10 @@ export class Controller extends EventEmitter {
       // the relay's auth key stays in the main process, out of the window; the id (it's in a URL) and whether a key is set are shown
       helper: ["linux", "darwin", "win32"].includes(process.platform) ? helperInstalled() : null, // null: no network helper here
       wantGlobal: !this.#settings.proxyOnly, // the mode shown while off
+      // the kill switch (killswitch.ts; its switch is settings.killSwitch): on with whole-system mode's session, blocking
+      // with none (tun2socks died), why it couldn't go on or come off. Null on a phone: Android's "Block connections
+      // without VPN" is the system's own
+      killSwitch: this.#android ? null : { armed: !!this.#global?.killSwitch, blocking: this.#ksBlocking, error: this.#global?.killSwitchError ?? this.#ksError },
       // the relay's key and the bridge's link stay here: the window has that there's one, and whose
       settings: {
         ...this.#settings,

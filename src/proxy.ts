@@ -659,7 +659,7 @@ let directOk = true;
 
 // TEST-NET-1 (RFC 5737) is never routed: a connection to it reaches this proxy only if
 // connections from directFrom loop back through the tun.
-const PROBE: Target = { host: "192.0.2.1", port: 9 };
+export const PROBE: Target = { host: "192.0.2.1", port: 9 };
 let probing = 0;
 let probeSeen = false;
 
@@ -755,8 +755,18 @@ function firstBytes(socket: net.Socket, ms = 2000): Promise<Buffer> {
   });
 }
 
+// Global mode's kill switch (global.ts): what goes direct is let out by address before it's dialed
+let allowDirect: ((ip: string) => Promise<void>) | null = null;
+export const setAllowDirect = (fn: typeof allowDirect): void => void (allowDirect = fn);
+
 /** Connects to `target` outside the VPN, within `ms`; in global mode from the uplink's address, past the tun. */
-function dialDirect(target: Target, ms = UPSTREAM_TIMEOUT_MS): Promise<net.Socket | null> {
+async function dialDirect(target: Target, ms = UPSTREAM_TIMEOUT_MS): Promise<net.Socket | null> {
+  if (allowDirect) {
+    const ip = net.isIP(target.host) ? target.host : await lookup(target.host, { family: 4 }).then((a) => a.address, () => null);
+    if (!ip) return (warn(`no address found for ${target.host}`), null);
+    await allowDirect(ip);
+    target = { host: ip, port: target.port };
+  }
   return new Promise((resolve) => {
     const s = net.connect({ host: target.host, port: target.port, ...(directFrom ? { localAddress: directFrom, family: 4 } : {}) });
     const fail = (err: Error) => {
@@ -1057,12 +1067,13 @@ let lookLogged: string | null = null;
 
 /**
  * The network as it is now, looked at directly: "online" as soon as a site abroad opens; null where it can't be told
- * (global mode with direct connections held, or macOS's, which would route them around the tun for every app). Not
+ * (global mode with direct connections held, or macOS's, which would route them around the tun for every app, or with
+ * the kill switch on). Not
  * online, what each site answered is logged (once, while it stays the same): why the window says "You're offline", for
  * a network the look gets wrong.
  */
 export async function reach(ms = 4000): Promise<Reach | null> {
-  if (pinDirect || !directOk) return null;
+  if (pinDirect || allowDirect || !directOk) return null; // the kill switch's: its sites would be let out for good
   const knocks = (hosts: string[]) => hosts.map((host) => knock(host, ms));
   const opens = (ks: Promise<Knock>[]) => Promise.any(ks.map((k) => k.then((x) => (x.ok ? x : Promise.reject())))).catch(() => null);
   const world = knocks(WORLD), home = knocks(homeSites()); // home's meanwhile: asked only if the world doesn't open

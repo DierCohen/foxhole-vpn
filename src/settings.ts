@@ -31,6 +31,7 @@ export interface Settings {
   // 100,000 requests a day: one found spent for the day hands its work on to the next (bridge.ts bridgeFor)
   moreBridges?: string[];
   proxyOnly?: boolean; // connecting doesn't go on to whole-system mode, the default: the mode last picked (TUI, desktop app)
+  killSwitch?: boolean; // whole-system mode's kill switch (killswitch.ts): nothing goes around the VPN, even if it drops (desktop app)
   smartDns?: boolean; // this computer is the DNS server of the home's TV, console, iPhone: blocked sites through the VPN (smartdns.ts)
   networks?: Record<string, NetRule>; // what joining a network does, by its name as netinfo.ts network() gives it
   lang?: "en" | "fa" | "ru"; // the desktop and phone apps' language (Settings → Language): their window, tray and notification
@@ -155,6 +156,7 @@ export function parseSettings(json: string): Settings {
     ...(typeof o.relayOn === "boolean" ? { relayOn: o.relayOn } : {}),
     ...withoutNone(bridgesPatch(parseBridges(o.bridge, o.moreBridges))),
     ...(o.proxyOnly === true ? { proxyOnly: true } : {}),
+    ...(o.killSwitch === true ? { killSwitch: true } : {}),
     ...(o.smartDns === true ? { smartDns: true } : {}),
     ...(parseNetworks(o.networks) && { networks: parseNetworks(o.networks) }),
     ...(o.lang === "en" || o.lang === "fa" || o.lang === "ru" ? { lang: o.lang } : {}),

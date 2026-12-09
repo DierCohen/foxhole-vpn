@@ -282,6 +282,7 @@ function render() {
   renderVerTip();
   renderHero(ph);
   renderCards();
+  renderKillSwitch();
   renderBadges();
   renderList();
   renderToast(ph);
@@ -569,6 +570,35 @@ function renderHero(ph) {
   mode.classList.toggle("disabled", ph === "busy" || (S.auth.stage !== "ready" && !S.guest));
 }
 
+/**
+ * The kill switch beside the mode switch (killswitch.ts; null on a phone, which has Android's own "Block connections
+ * without VPN"): its switch, the lock's color by what it's doing, and the words for that in its note (ksTip), under what
+ * it is. Blocking (the VPN dropped), Whole system beside it reconnects, and the orb disconnects.
+ */
+function renderKillSwitch() {
+  const ks = S.killSwitch;
+  if (!ks && ksTipOn) ksTip(false);
+  section("killswitch", [ks, S.settings.killSwitch, S.globalOn, S.relayOn, S.busy, S.auth.stage], () => {
+    const el = $("#ks");
+    el.hidden = !ks;
+    if (!ks) return;
+    const on = !!S.settings.killSwitch;
+    const err = tr(ks.error); // the core's words, in the window's language where they're known
+    const [state, say] = ks.blocking ? ["blocking", err ?? t`The VPN dropped and the kill switch is blocking the internet: choose Whole system to reconnect, or disconnect to unblock.`]
+      : !on ? ["", t`Off: if the VPN drops in Whole system mode, the internet goes on without it.`]
+      : err ? ["warn", err]
+      : S.relayOn ? ["warn", t`On, but not with Relay: it guards Whole system mode through Firefox VPN.`]
+      : ks.armed && S.globalOn ? ["armed", t`On and guarding: nothing gets around the VPN now.`]
+      : ["", t`On: it guards Whole system mode, blocking the internet if the VPN drops.`];
+    el.className = `ks${on ? " on" : ""}${state ? ` ${state}` : ""}${S.busy || (S.auth.stage !== "ready" && !S.guest) ? " disabled" : ""}`;
+    attr(el, "aria-checked", String(on));
+    put($("#ks-tip .now"), "textContent", say);
+    put($("#ks-tip .now"), "className", `now ${state}`);
+    put($("#ks .ks-k"), "textContent", ks.blocking ? t`Internet blocked` : t`Kill switch`);
+    if (ksTipOn) ksTip(true); // placed again: its words, or the switch's width, changed
+  });
+}
+
 /** The mode switch's side: while off, the mode it connects in. */
 const globalMode = () => (S.active ? S.globalOn : !!S.wantGlobal);
 
@@ -596,6 +626,7 @@ function renderCards() {
     // Telegram through the proxy, the rest of this device not: Proxy only mode's (whole-system mode takes it anyway)
     $("#tg-proxy").hidden = !p || S.globalOn;
     const split = S.splitSummary;
+    // the kill switch on with Whole system refuses what goes around the VPN: direct sites use it (global.ts #direct)
     fill("#c-split", esc(split ?? t`Off`), split ? (S.globalOn ? t`for the whole system` : t`for the proxy`) : t`everything through the ${S.relayOn ? t`relay` : "VPN"}`, split ? "" : "dim");
     const lists = S.shield.lists.filter((l) => l.on);
     const named = lists.length <= 2 ? lists.map((l) => LISTS_SHOWN[l.id][1]).join(LANG === "fa" ? "، " : ", ") : t`${lists.length} lists`;
@@ -810,19 +841,34 @@ function bridgeTip(tag) {
     const c = country(tipTag.closest(".row")?.dataset.code ?? S.active ?? S.selected);
     $("#bridge-tip .words > span").textContent = !c?.here?.hub ? t`This network blocks Firefox VPN's servers for this location. Foxhole reaches them through your bridge, your own Cloudflare Worker, which the network lets through.`
       : S.guest ? t`Without a Mozilla account, Fox Knocks Hub's proxies go through your bridge, your own Cloudflare Worker: the network sees it, not them.` : t`This network blocks Firefox VPN's servers and the hub's proxies here. Foxhole reaches the hub's through your bridge, your own Cloudflare Worker, which the network lets through.`;
-    tip.classList.remove("above");
-    placeTip(tip, tipTag);
-    const b = tipTag.getBoundingClientRect();
-    if (b.bottom + 15 + tip.offsetHeight > innerHeight - 12) (tip.style.top = `${b.top - 15 - tip.offsetHeight}px`), tip.classList.add("above");
+    placeNote(tip, tipTag);
   }
   tip.classList.toggle("on", !!tipTag);
+}
+
+/** A note (the Bridge tag's, the kill switch's) under `anchor` as the brand's popover is placed, or over it where the window ends first. */
+function placeNote(tip, anchor) {
+  tip.classList.remove("above");
+  placeTip(tip, anchor);
+  const b = anchor.getBoundingClientRect();
+  if (b.bottom + 15 + tip.offsetHeight > innerHeight - 12) (tip.style.top = `${b.top - 15 - tip.offsetHeight}px`), tip.classList.add("above");
+}
+
+let ksTipOn = false; // the kill switch's note is open
+/** The kill switch's note, from its info mark: open while the pointer's on it (or after a tap on it), as the Bridge tag's. */
+function ksTip(on) {
+  ksTipOn = on && $("#ks-info").checkVisibility();
+  if (ksTipOn) placeNote($("#ks-tip"), $("#ks-info"));
+  $("#ks-tip").classList.toggle("on", ksTipOn);
 }
 document.addEventListener("pointerover", (e) => {
   if (e.pointerType !== "mouse") return; // a tap opens and closes it (the click handler)
   const tag = e.target.closest?.(".bridge-tag") ?? null;
   if (tag !== tipTag) bridgeTip(tag);
+  const ks = !!e.target.closest?.("#ks-info");
+  if (ks !== ksTipOn) ksTip(ks);
 });
-document.addEventListener("scroll", () => tipTag && bridgeTip(null), true); // the list or the page scrolled from under it
+document.addEventListener("scroll", () => (tipTag && bridgeTip(null), ksTipOn && ksTip(false)), true); // the list or the page scrolled from under it
 /** Drawn anew: the open note on the same tag's new copy (its row's, or the Location card's), or closed. */
 function retip() {
   if (!tipTag || tipTag.isConnected) return;
@@ -843,7 +889,7 @@ function relayRow(c, i, rise) {
   const cls = [c.code === S.active && "active", c.code === S.connecting && "connecting", c.intro && "off", rise && "rise"].filter(Boolean).join(" ");
   const title = c.code === S.active ? t`Connected` : c.intro ? t`What's Relay? Set it up` : t`Browse through your own relay`;
   return `<button class="row ${cls}" ${c.intro ? 'id="relay-intro"' : `data-code="${esc(c.code)}"`} style="--i:${i}" title="${title}">
-    ${flag(c.code)}<span><div class="nm">${esc(c.name)}</div><div class="cd">${c.intro ? t`Not set up yet` : t`via Google · your Apps Script`}</div></span>
+    ${flag(c.code)}<span><div class="nm">${esc(c.name)}</div><div class="cd">${c.intro ? t`Not set up yet` : t`via Google · EMERGENCY USE`}</div></span>
     <span class="tiers">${t`<span class="tier relay">relay</span>`}</span><span class="state-dot"><i></i></span></button>`;
 }
 
@@ -2806,6 +2852,9 @@ document.addEventListener("click", async (e) => {
   const tag = e.target.closest(".bridge-tag");
   if (tag) return void bridgeTip(tag === tipTag && e.pointerType !== "mouse" ? null : tag); // tapped again: closed
   if (tipTag) bridgeTip(null);
+  // the kill switch's info mark, inside its switch: its note, not the switch
+  if (e.target.closest("#ks-info")) return void ksTip(!(ksTipOn && e.pointerType !== "mouse"));
+  if (ksTipOn) ksTip(false);
   const btn = e.target.closest("button, .link, #toast");
   // an account's row (not its button): use it
   const row = !btn && e.target.closest("[data-use]");
@@ -2907,6 +2956,9 @@ document.addEventListener("click", async (e) => {
     case "copy-proxy":
       act("copy", S.proxy?.addr ?? "");
       return flash(btn, icon("check"));
+    case "ks":
+      if (S.badges?.killswitch) void act("badgeClicked", "killswitch"); // its fifth click, and the badge is gone
+      return act("setKillSwitch", !S.settings.killSwitch); // off lifts a block too
     case "c-split": case "c-shield": {
       const card = btn.id.slice(2);
       if (S.badges?.[card]) void act("badgeClicked", card); // its fifth click, and the badge is gone

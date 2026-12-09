@@ -22,6 +22,7 @@ import { runGlobal, directPriv, isPrivileged, dialHost, staleCleanupScript, pars
 import { bridgesOf, loadSettings, saveSettings, proxyHost, loginFor, type Settings } from "./settings.js";
 import { askBridge, bridgeHost, bridgeKey, bridgeWorker, newBridgeKey, parseBridge, BRIDGE_VERSION } from "./bridge.js";
 import { restoreWindows, serveElevated, uacPriv, HELPER_CMD } from "./global-win32.js";
+import { killSwitchOff, killSwitchScript } from "./killswitch.js";
 import { planMacRestore, parseRouteGet, parseServices, dnsBefore, forgetDnsBack, macDnsServers } from "./global-darwin.js";
 import { UNINSTALL_CMD, winUninstall } from "./helper.js";
 import { strandedDns, quietPriv, putDnsBack } from "./dnsback.js";
@@ -906,17 +907,18 @@ async function cmdRestore() {
       process.exit(1);
     }
     await restoreWindows(directPriv());
+    await killSwitchOff(directPriv());
     ok = true;
   } else {
     // What a killed global session leaves, removed in one shell so sudo asks for the password once, here;
-    // elevating itself spares `sudo foxhole`, which nvm's PATH doesn't survive.
-    const script = process.platform === "darwin" ? await macRestoreScript() : staleCleanupScript(parseDefaultRoute(spawnSync("ip", ["route"]).stdout?.toString() ?? "", "foxhole0"));
+    // elevating itself spares `sudo foxhole`, which nvm's PATH doesn't survive. The kill switch too, last.
+    const script = (process.platform === "darwin" ? await macRestoreScript() : staleCleanupScript(parseDefaultRoute(spawnSync("ip", ["route"]).stdout?.toString() ?? "", "foxhole0"))) + "\n" + killSwitchScript(null);
     const root = process.getuid?.() === 0;
     if (!root) console.log(dim("sudo asks for your password: restoring the network needs it."));
     ok = spawnSync(root ? "sh" : "sudo", [...(root ? [] : ["sh"]), "-c", script], { stdio: "inherit" }).status === 0;
     if (ok && process.platform === "darwin") forgetDnsBack(await macDnsServers()); // the DNS kept from before is back
   }
-  console.log(ok ? green("Network restored: Foxhole's routes, DNS and tun2socks are gone.") : red("Network not restored: sudo was refused."));
+  console.log(ok ? green("Network restored: Foxhole's routes, DNS, kill switch and tun2socks are gone.") : red("Network not restored: sudo was refused."));
   console.log(portFree ? green(`Port ${port} is free for the proxy.`) : yellow(`Port ${port} is still taken (above).`));
   if (!ok || !portFree) process.exit(1);
 }

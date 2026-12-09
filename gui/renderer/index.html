@@ -147,6 +147,12 @@
   <span class="words"><b>Why through the bridge?</b><span>This network blocks Firefox VPN's servers for this location. Foxhole reaches them through your bridge, your own Cloudflare Worker, which the network lets through.</span></span>
 </div>
 
+<!-- The kill switch's note (app.js ksTip): what it is, and what it's doing now, from its info mark as the Bridge tag's -->
+<div class="popover" id="ks-tip" role="tooltip">
+  <svg class="popover-arrow" viewBox="0 0 20 9" aria-hidden="true"><path class="fill" d="M0 8.5Q2 8.5 3.17 7.41L7.81 3.05Q10 1 12.19 3.05L16.83 7.41Q18 8.5 20 8.5L20 10.5L0 10.5Z"/><path class="edge" d="M0 8.5Q2 8.5 3.17 7.41L7.81 3.05Q10 1 12.19 3.05L16.83 7.41Q18 8.5 20 8.5"/></svg>
+  <span class="words"><b>What's the kill switch?</b><span>In Whole system mode, if the VPN drops or Foxhole stops unexpectedly, it blocks the internet, so nothing leaves this computer outside the VPN. It stays blocked till you reconnect or disconnect. Your local network and split tunneling's direct sites still work.</span><span class="now"></span></span>
+</div>
+
 <main class="stage">
   <section class="hero glass spot rise" style="--d:1">
     <div class="toast" id="toast" role="status"><i class="dot"></i><span id="toast-text"></span><div class="toast-acts" id="toast-acts" hidden><small class="sos" id="toast-sos" title="For when Firefox VPN can't be used: Relay is slower, your script sees more of what you browse, and heavy use puts your Google account at risk." hidden>Emergency use only</small><button class="toast-go" type="button" id="toast-go"></button></div></div>
@@ -170,10 +176,15 @@
       <p id="status-sub"></p>
     </div>
 
-    <div class="seg mode" id="mode" data-v="0">
-      <span class="thumb"></span>
-      <button data-mode="proxy"><svg class="i"><use href="#i-plug"/></svg>Proxy only</button>
-      <button data-mode="global"><svg class="i"><use href="#i-monitor"/></svg>Whole system</button>
+    <div class="mode-row">
+      <div class="seg mode" id="mode" data-v="0">
+        <span class="thumb"></span>
+        <button data-mode="proxy"><svg class="i"><use href="#i-plug"/></svg>Proxy only</button>
+        <button data-mode="global"><svg class="i"><use href="#i-monitor"/></svg>Whole system</button>
+      </div>
+      <!-- the kill switch (killswitch.ts): Whole system's, so beside its switch, on the same row (a card would push the
+           cards off a laptop's screen); not on a phone, which has Android's own (app.js renderKillSwitch) -->
+      <button class="ks" type="button" role="switch" id="ks" aria-checked="false" aria-describedby="ks-tip" hidden><svg class="i"><use href="#i-lock"/></svg><span class="ks-k">Kill switch</span><span class="ks-info" id="ks-info" aria-hidden="true"><svg class="i"><use href="#i-info"/></svg></span><i class="ks-knob" aria-hidden="true"></i><span class="tier new" data-badge="killswitch" hidden></span></button>
     </div>
 
     <div class="cards">

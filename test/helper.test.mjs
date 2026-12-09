@@ -10,6 +10,7 @@ import { macGuardPlan } from "../dist/global-darwin.js";
 import { directRoutes } from "../dist/relay.js";
 import { useSplit } from "../dist/split.js";
 import { PRIVATE_CIDRS, TELEGRAM_CIDRS, QUIC_REJECT, pinCmd, planDirect, planDirectTeardown, planSetup, planStaleCleanup, planTeardown } from "../dist/global.js";
+import { WIN_KS_RULES, WIN_NOT_TUN, winKillSwitchPlan } from "../dist/killswitch.js";
 
 const T2S = "/usr/local/libexec/foxhole/tun2socks";
 const script = helperScript("linux")
@@ -57,6 +58,32 @@ for (const argv of [
   const r = sh(argv);
   assert.ok(!r.stdout.startsWith("RUN"), `ran: ${argv.join(" ")}`);
   assert.notEqual(r.status, 0, `allowed: ${argv.join(" ")}`);
+}
+
+// The kill switch (killswitch.ts): its rules the script's own, from the addresses given, each an IPv4 one; and the guard
+// leaves it, so a killed Foxhole's internet stays blocked
+for (const platform of ["linux", "darwin"]) {
+  const s = helperScript(platform)
+    .replace(`run() { exec "$@"; }`, `run() { echo "RUN $*"; exit 0; }`)
+    .replace(`try() { "$@" 2>/dev/null; }`, `try() { echo "$*"; }`)
+    .replace("\nks_on() {", `\nks_on() { echo "KS_ON $*"; return 0; }\nks_on_real() {`)
+    .replace("\nks_off() {", "\nks_off() { echo KS_OFF; return 0; }\nks_off_real() {");
+  assert.ok(s.includes("ks_on_real() {") && s.includes("ks_off_real() {"), `${platform}: the test's ks_on and ks_off went in`);
+  const f = join(dir, `ks-${platform}`);
+  writeFileSync(f, s);
+  const ks = (argv) => spawnSync("sh", [f, ...argv], { input: "", encoding: "utf8" });
+  assert.equal(ks(["killswitch", "on", "151.101.1.1", "8.8.8.8"]).stdout, "KS_ON 151.101.1.1 8.8.8.8\n", `${platform}: on, with the pins`);
+  assert.equal(ks(["killswitch", "on"]).stdout, "KS_ON \n", `${platform}: on, with none`);
+  assert.equal(ks(["killswitch", "off"]).stdout, "KS_OFF\n", `${platform}: off`);
+  if (platform === "linux") assert.ok(!ks(["guard", "-", "eth0"]).stdout.includes("KS_"), "the guard leaves the kill switch on");
+  for (const argv of [
+    ["killswitch"], ["killswitch", "flush"], ["killswitch", "off", "x"], ["killswitch", "on", "1.2.3.0/24"], ["killswitch", "on", "-j"], ["killswitch", "on", "1.2.3.4", "ACCEPT"],
+    ["killswitch", "on", "1.2.3.4;id"], ["killswitch", "on", "$(id)"], ["killswitch", "on", ""], ["killswitch", "on", "1.2.3.4 -j ACCEPT"], ["ks_on", "1.2.3.4"], ["ks_off"], ["ks_rules"],
+  ]) {
+    const r = ks(argv);
+    assert.ok(!/KS_|RUN/.test(r.stdout), `${platform} ran: ${argv.join(" ")}`);
+    assert.notEqual(r.status, 0, `${platform} allowed: ${argv.join(" ")}`);
+  }
 }
 
 // The installer: a bad rule never counts, the tun2socks path is quoted, the rule names this one script.
@@ -126,7 +153,7 @@ assert.ok(macInst.endsWith("ipconfig setverbose 1 || true # shows the Wi-Fi's na
 
 // Windows: the helper's checks are .NET regexes in PowerShell; these patterns mean the same to JavaScript, with \z as $.
 const winPatterns = WIN_ALLOWED.map((r) => new RegExp(r.replaceAll("\\z", "$")));
-const winOk = (argv) => argv.every((a) => /^[A-Za-z0-9.\/:=_-]+$/.test(a)) && winPatterns.some((r) => r.test(argv.join(" ")));
+const winOk = (argv) => argv.every((a) => /^[A-Za-z0-9.\/:=_,-]+$/.test(a)) && winPatterns.some((r) => r.test(argv.join(" ")));
 const up = { ifIndex: 12, gw: "192.168.1.1" };
 for (const argv of [
   pinRoute("add", "151.101.1.1", up), pinRoute("delete", "151.101.1.1", up), pinRoute("add", "10.0.0.0/8", up), pinRoute("delete", "100.64.0.0/10", up), pinRoute("add", "9.9.9.9", { ifIndex: 3, gw: null }),
@@ -141,13 +168,31 @@ for (const argv of [
   ["netsh", "interface", "ipv4", "set", "address", "name=Ethernet", "source=dhcp"], ["taskkill", "/F", "/IM", "explorer.exe"],
   ["netsh", "interface", "ipv4", "add", "route", "prefix=1.2.3.4/32", "interface=12", "store=active", "&", "whoami"], ["netsh", "interface", "ipv4", "add", "route", "prefix=1.2.3.4/32", "interface=12", "store=active\n"],
 ]) assert.ok(!winOk(argv), `allowed: ${argv.join(" ")}`);
+// the kill switch's (killswitch.ts): its block rules in and out, and nothing else a comma now passes for
+const ksPins = ["151.101.1.1", "8.8.8.8"];
+for (const argv of [...winKillSwitchPlan(ksPins, "a", { dns53: true }), ...winKillSwitchPlan(ksPins, "b", null), ...WIN_KS_RULES.map((n) => ["netsh", "advfirewall", "firewall", "delete", "rule", `name=${n}`])]) {
+  assert.ok(winOk(argv), `refused: ${argv.join(" ")}`);
+}
+const ksRule = (...rest) => ["netsh", "advfirewall", "firewall", "add", "rule", ...rest];
+for (const argv of [
+  ksRule("name=foxhole-ks-a", "dir=out", "action=allow", "protocol=any", `localip=${WIN_NOT_TUN}`, "remoteip=1.2.3.4-1.2.3.4"),
+  ksRule("name=foxhole-ks-a", "dir=in", "action=block", "protocol=any", `localip=${WIN_NOT_TUN}`, "remoteip=1.2.3.4-1.2.3.4"),
+  ksRule("name=foxhole-ks-a", "dir=out", "action=block", "protocol=any", "localip=any", "remoteip=1.2.3.4-1.2.3.4"),
+  ksRule("name=foxhole-ks-a", "dir=out", "action=block", "protocol=any", `localip=${WIN_NOT_TUN}`, "remoteip=any"),
+  ksRule("name=foxhole-ks-a", "dir=out", "action=block", "protocol=any", `localip=${WIN_NOT_TUN}`, "remoteip=1.2.3.4-1.2.3.4,"),
+  ksRule("name=foxhole-ks-c", "dir=out", "action=block", "protocol=any", `localip=${WIN_NOT_TUN}`, "remoteip=1.2.3.4-1.2.3.4"),
+  ksRule("name=foxhole-killswitch", "dir=out", "action=block", "protocol=UDP", "remoteport=53", "localip=any"),
+  ksRule("name=foxhole-killswitch", "dir=out", "action=allow", "protocol=any", "remoteip=2000::/3"),
+  ["netsh", "advfirewall", "firewall", "delete", "rule", "name=foxhole-ks-a,foxhole-vpn"],
+  ["netsh", "advfirewall", "set", "allprofiles", "firewallpolicy", "blockinbound,allowoutbound"],
+]) assert.ok(!winOk(argv), `allowed: ${argv.join(" ")}`);
 for (const line of [ps(NRPT_ADD), winStale()[0], ps(DNS_FLUSH)]) assert.ok(winScripts().includes(line.at(-1)), `not in the helper: ${line.at(-1)}`);
 const sid = "S-1-5-21-1-2-3-1001";
 const winFull = winInstall(sid, "C:\\Users\\o'brien\\.cache\\foxhole-vpn\\tun2socks.exe");
 assert.ok(!winFull.includes('"foxhole"') && winFull.includes("C:\\Users\\o''brien"), "the install's path quoted for PowerShell");
 assert.ok(winFull.includes(`(A;;GRGX;;;${sid})`), "only this user may start the task");
 const winNet = winScript("foxhole-net-x");
-for (const r of ["'^[A-Za-z0-9./:=_-]+\\z'", "-match '\\s'", "'^socks5://127\\.0\\.0\\.1:\\d+\\z'"]) assert.ok(winNet.includes(r), `in the script as a regex: ${r}`);
+for (const r of ["'^[A-Za-z0-9./:=_,-]+\\z'", "-match '\\s'", "'^socks5://127\\.0\\.0\\.1:\\d+\\z'"]) assert.ok(winNet.includes(r), `in the script as a regex: ${r}`);
 assert.ok(winNet.includes("TokenImpersonationLevel]::Anonymous"), "the app's end of the pipe can't impersonate SYSTEM");
 assert.ok(winFull.length < 32_000, `the install fits a command line: ${winFull.length}`);
 // the restore task goes in with the helper (as Windows starts: what a session that never stopped left), as SYSTEM, at startup and sign-in
@@ -165,7 +210,7 @@ assert.ok(at("Get-NetAdapter -Name 'foxhole0'") < at("ConnectAsync('127.0.0.1', 
 assert.ok(at("ConnectAsync('127.0.0.1', 53)") < at("$rules | Remove-DnsClientNrptRule -Force") && at("$rules | Remove-DnsClientNrptRule -Force") < at("$fw | Remove-NetFirewallRule"));
 assert.ok(!/Remove-DnsClientNrptRule|Remove-NetFirewallRule/.test(rs.slice(0, rs.indexOf("$rules | Remove"))), "nothing's removed before the looks");
 // the helper's uninstall: its own task; the restore task and the folder only once no user's helper is left
-assert.ok(winScript("foxhole-net-x").includes("version 2:"), "the Windows helper's version went up: the next whole-system mode puts the new one in");
+assert.ok(winScript("foxhole-net-x").includes("version 3:"), "the Windows helper's version went up: the next whole-system mode puts the new one in");
 assert.ok(winNet.includes("Unregister-ScheduledTask -TaskName 'foxhole-net-x'"), "uninstall: this user's task");
 const lastOne = winNet.slice(winNet.indexOf("if (-not @(Get-ScheduledTask -TaskName 'foxhole-net-*'"));
 assert.ok(lastOne.indexOf(`Unregister-ScheduledTask -TaskName '${RESTORE_TASK}'`) > 0 && lastOne.indexOf("Remove-Item -Recurse -Force $PSScriptRoot") > 0, "uninstall: the restore task and the folder, the last one's");

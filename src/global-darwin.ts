@@ -4,13 +4,12 @@
 // of the DoH forwarder on 127.0.0.1:53 (the system resolver can't use a port).
 import { execFile, type spawn } from "node:child_process";
 import { promisify } from "node:util";
-import { lookup } from "node:dns/promises";
 import { connect } from "node:net";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { PRIVATE_CIDRS, DOH_HOST, isVpnDev, stopProcess, OtherVpnError, runningVpnApps, SPLIT_ROUTES, addressOf, type GlobalSessionOptions, type Rerouter } from "./global.js";
-import { GUARDIAN_HOST, pinGuardian } from "./guardian.js";
-import { currentSplit } from "./split.js";
+import { PRIVATE_CIDRS, DOH_HOST, isVpnDev, stopProcess, OtherVpnError, runningVpnApps, SPLIT_ROUTES, addressOf, guardianAddress, type GlobalSessionOptions, type Rerouter } from "./global.js";
+import { pinGuardian } from "./guardian.js";
+import { NO_SPLIT, currentSplit } from "./split.js";
 import { blockerDir, currentBlocker } from "./blocker.js";
 import { userHome } from "./profile.js";
 
@@ -293,6 +292,7 @@ export class DarwinRouting implements Rerouter<MacRoute> {
   #directDns = false; // DNS not tunnelled: the resolvers are pinned too
   #orig: MacRoute | null = null;
   #pinnedIps: string[] = []; // VPN server + Guardian, kept across re-pins
+  #resolvers: string[] = []; // direct DNS's, pinned too
   #lent = lentRoutes((argv, quiet) => this.#o.priv.run(argv, quiet), (ip) => this.#pinnedIps.includes(ip)); // relay checks' (lend)
 
   constructor(o: GlobalSessionOptions) {
@@ -309,7 +309,7 @@ export class DarwinRouting implements Rerouter<MacRoute> {
     const serverIp = await addressOf(server); // a door's is its own, a bridged one's its bridge's (serverlist.ts)
     server.ip = serverIp;
     // Guardian too, while DNS still works: renewing the pass must not need the tunnel.
-    const guardianIp = (await lookup(GUARDIAN_HOST, { family: 4 })).address;
+    const guardianIp = await guardianAddress();
     pinGuardian(guardianIp);
     this.#pinnedIps = [...new Set([serverIp, guardianIp])];
     this.#orig = orig;
@@ -401,7 +401,21 @@ export class DarwinRouting implements Rerouter<MacRoute> {
       if (ip.startsWith("127.")) continue;
       await this.#pinRoute("-host", ip, up).catch(() => {});
     }
+    this.#resolvers = ips.filter((ip) => !ip.startsWith("127."));
     return ips;
+  }
+
+  /** What the session reaches around the tunnel, which the kill switch lets out (killswitch.ts): the pins. */
+  allowed(): string[] {
+    return [...this.#pinnedIps, ...this.#resolvers];
+  }
+
+  /**
+   * Split tunneling's rules for the DNS relay to route by: none with the kill switch on. Then direct sites come through
+   * the tunnel, and the proxy lets each address out (global.ts allowDirect) before it routes it around (pin).
+   */
+  #split() {
+    return this.#o.killSwitch ? NO_SPLIT : currentSplit();
   }
 
   async uplink(): Promise<MacRoute | null> {
@@ -453,7 +467,7 @@ export class DarwinRouting implements Rerouter<MacRoute> {
     const relayJs = JSON.stringify(new URL("./relay.js", import.meta.url).href);
     // Only root may listen on 127.0.0.1:53, anyone on all addresses: without root, there, and the forwarder answers this computer only (dns.ts)
     const dns = { socksHost: proxyHost, socksPort: proxyPort, dohHost: DOH_HOST, host: priv.relay ? "0.0.0.0" : "127.0.0.1", port: 53, connections: 8 };
-    const opts = JSON.stringify({ dns, split: currentSplit(), via: via(this.#orig!), prefix: priv.relay?.via ?? [] });
+    const opts = JSON.stringify({ dns, split: this.#split(), via: via(this.#orig!), prefix: priv.relay?.via ?? [] });
     // In the desktop app execPath is Electron's, run as plain Node (env: sudo clears the environment)
     const node = process.versions.electron ? ["env", "ELECTRON_RUN_AS_NODE=1", process.execPath] : [process.execPath];
     const relay = [...node, "--input-type=module", "-e", `import { relayMain } from ${relayJs}; await relayMain(${opts}); // ${DNS_MARK}`];
@@ -500,7 +514,7 @@ export class DarwinRouting implements Rerouter<MacRoute> {
 
   /** Split tunneling's rules changed: the relay routes by the new ones. */
   splitChanged(): void {
-    this.#relay?.stdin?.write(`rules ${JSON.stringify(currentSplit())}\n`);
+    this.#relay?.stdin?.write(`rules ${JSON.stringify(this.#split())}\n`);
   }
 
   /** Shield's settings or lists changed: the relay answers by the new ones, reading the lists from the user's folder. */

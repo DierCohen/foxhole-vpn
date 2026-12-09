@@ -10,7 +10,7 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { lookup } from "node:dns/promises";
-import { startProxy } from "../dist/proxy.js";
+import { startProxy, setAllowDirect } from "../dist/proxy.js";
 import { useSplit } from "../dist/split.js";
 import { shouldRotate } from "../dist/guardian.js";
 process.env.HOME = process.env.USERPROFILE = mkdtempSync(path.join(os.tmpdir(), "foxhole-home-")); // the data counts (traffic.json) go here, not in ~/.config
@@ -399,6 +399,39 @@ async function pushAroundVpn() {
   console.log("ok - notifications around the VPN: directly where the push server answers that way, else through the VPN, once picked");
 }
 
+// Global mode's kill switch (global.ts) lets a direct site's address out before the proxy dials it, a name looked up first
+async function killSwitchLetsOut() {
+  const allowed = [];
+  let letOut = false;
+  const site = net.createServer((s) => s.end(letOut ? "after" : "before"));
+  const port = await listen(site);
+  const conn = { server: { hostname: "127.0.0.1", port: 1 }, async currentPass() { return { token: "t", notBefore: 0, expires: 2 ** 31 }; } };
+  const handle = await startProxy(conn, "127.0.0.1", 0);
+  useSplit(() => ({ default: "direct", rules: [] }));
+  setAllowDirect(async (ip) => {
+    allowed.push(ip);
+    await new Promise((r) => setTimeout(r, 100)); // the firewall's while
+    letOut = true;
+  });
+  const c = net.connect(handle.port, "127.0.0.1");
+  await write(c, Buffer.from([0x05, 0x01, 0x00]));
+  await read(c);
+  const heard = new Promise((r) => {
+    let all = Buffer.alloc(0);
+    c.on("data", (d) => (all = Buffer.concat([all, d]))).on("end", () => r(all));
+  });
+  await write(c, Buffer.concat([Buffer.from([0x05, 0x01, 0x00, 0x03, 9]), Buffer.from("localhost"), Buffer.from([port >> 8, port & 0xff])]));
+  const all = await heard;
+  assert.equal(all[1], 0x00, "connected");
+  assert.equal(all.subarray(10).toString(), "after", "dialed once let out");
+  assert.deepEqual(allowed, ["127.0.0.1"], "by its address");
+  setAllowDirect(null);
+  useSplit(() => ({ default: "vpn", rules: [] }));
+  await handle.close();
+  site.close();
+  console.log("ok - the kill switch lets a direct site's address out before it's dialed");
+}
+
 // Quitting closes the proxy while a tunnel may still be opening: that tunnel must close
 // too, or it keeps foxhole from exiting until the far end gives up on it.
 async function closeMidDial() {
@@ -550,5 +583,6 @@ await loopGuard();
 await githubSsh();
 await googlePush();
 await pushAroundVpn();
+await killSwitchLetsOut();
 target.close();
 process.exit(0);

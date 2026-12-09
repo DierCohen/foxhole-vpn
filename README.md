@@ -26,6 +26,7 @@ routing**, on Linux, macOS, Windows and Android (phones and TVs). A desktop app,
 - 🚧 **Blocked while you're on it**: when this network starts blocking the location in use, Foxhole looks again and says so, with **Switch to** one that works (on Android, in its notification too); through Fastest here, it moves on by itself
 - 🧦 **SOCKS5 and HTTP proxy on one port** (`127.0.0.1:1080`) for any app
 - 🛡️ **Whole-system mode** (TUN) with DNS over HTTPS inside the tunnel and IPv6/QUIC leak protection
+- 🔒 **Kill switch** (computers): in whole-system mode nothing gets around the VPN, and if it drops, the internet stays blocked till you reconnect or disconnect. Its switch is beside Whole system; its ⓘ says what it does and what it's doing now. See [Kill switch](#kill-switch)
 - 📞 **Calls** through it: UDP to the ports the VPN takes (WebRTC's), in whole-system mode
 - ✂️ **Split tunneling**: pick the sites and apps that skip the VPN, or the only ones that use it (apps: on computers and on Android)
 - 🇮🇷 🇷🇺 **Iranian or Russian sites direct**, picked in one tap, and with Iran's **Save data**: other sites go direct too where they open, blocked ones through the VPN
@@ -169,6 +170,34 @@ and the ad slots in search and the feed are hidden. Its certificate must be trus
 (relay mode's: made on your device and never sent anywhere). YouTube's own apps don't trust it, so they get YouTube
 as it is, ads and all: Foxhole notices the first refusal and lets them be. When YouTube changes its ads, hot.json
 (Foxhole's signed fixes) can follow without a release.
+
+## Kill switch
+
+The **Kill switch** beside **Whole system** (desktop app; macOS, Linux and Windows) guards whole-system mode. While
+it's on, the system firewall lets nothing out around the tunnel but what Foxhole itself needs there: the VPN's
+server, Mozilla's Guardian (for the pass), your local network, and, where DNS isn't tunnelled, your resolvers. DNS
+anywhere else and IPv6 beyond the local network are refused. So an app that binds to the Wi-Fi itself, or a route
+the network brings back, still can't go around the VPN. Split tunneling still works, as with Windscribe's firewall:
+each address a direct site connects to is let out as Foxhole connects to it, and stays let out till the session ends
+(so after a drop too).
+
+If the VPN drops (tun2socks stops, or Foxhole is killed or crashes), the routes go back but the block stays: the
+switch turns red and says **Internet blocked**. **Whole system** reconnects (the new session takes the block over
+without a gap); **Disconnect**, turning the switch off, or quitting Foxhole lifts it. A Foxhole killed with it on
+lifts it as it starts again. A restart always does too: on Linux and macOS the rules don't outlive one, and Windows'
+restore task (with the network helper) takes them away at startup and sign-in. `foxhole restore` lifts it from a
+terminal.
+
+- **Linux**: an iptables chain, `FOXHOLE-KS`, jumped to first from `OUTPUT` (ip6tables too), swapped whole with
+  `iptables-restore` as the pins change; nftables and legacy iptables both work.
+- **macOS**: pf rules in the anchor `com.apple/foxhole`, which macOS's own `/etc/pf.conf` reads; pf is turned on with
+  a reference of Foxhole's own, released as the switch comes off, so other users of pf aren't affected.
+- **Windows**: Windows Firewall block rules named `foxhole-killswitch`, `foxhole-ks-a` and `foxhole-ks-b` (block
+  rules win over any allow rule); traffic from the tunnel's own address isn't blocked.
+
+It's off at first. It doesn't work through Relay, whose Google fronts change and whose checks go around the tunnel
+(the ⓘ says so). On Android, use Android's own: in its VPN settings, Foxhole's **Always-on VPN** and **Block connections without
+VPN**.
 
 ## Where Firefox VPN is blocked (e.g. Iran)
 

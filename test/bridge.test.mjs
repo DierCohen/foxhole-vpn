@@ -114,7 +114,7 @@ const sframe = (op, data, fin = true) => {
   return Buffer.concat([head, data]);
 };
 const asked = []; // the servers asked for, as the link's last part had them
-const seen = { pongs: [], closes: 0, sockets: new Set(), taken: [] }; // taken: the counts Foxhole sent of the bytes it has (text messages)
+const seen = { pongs: [], closes: 0, sockets: new Set(), taken: [], biggest: 0 }; // taken: the counts Foxhole sent of the bytes it has (text messages); biggest: its largest message
 let mode = "whole"; // how the server's bytes are sent: "whole" frames, or "pieces" (three frames a chunk, written a few bytes at a time)
 let answer = "ok"; // "ok", or what's said in place of the WebSocket: "200" (a page), "accept" (another's Sec-WebSocket-Accept)
 /** Where the bridge takes a server asked for: a stand-in's port; null, not one it carries to. */
@@ -145,7 +145,7 @@ bridge.on("upgrade", (req, socket) => {
     socket.on("data", (d) => {
       buf = Buffer.concat([buf, d]);
       for (let f; (f = read(buf)); buf = f.rest) {
-        if (f.op === 2) tcp.write(f.data);
+        if (f.op === 2) tcp.write(f.data), (seen.biggest = Math.max(seen.biggest, f.data.length));
         else if (f.op === 1) seen.taken.push(Number(f.data.toString()));
         else if (f.op === 10) seen.pongs.push(f.data.toString());
         else if (f.op === 8) seen.closes++, socket.end(sframe(8, f.data)), tcp.end();
@@ -187,6 +187,8 @@ const back = (s, data) =>
   const big = randomBytes(3_000_000);
   const sha = (b) => createHash("sha256").update(b).digest("hex");
   assert.equal(sha(await back(s, big)), sha(big), "3 MB there and back, as they were");
+  // written at once, they went as messages Cloudflare takes: it ends a bridge sent one of more than 64 KiB
+  assert.ok(seen.biggest > 0 && seen.biggest <= 65_536, `no message over 64 KiB (the largest: ${seen.biggest} bytes)`);
   // the bridge is told how much has been taken, as it's taken: each count more than the last, none of bytes not come
   assert.ok(await until(() => seen.taken.at(-1) > 3_000_005 - 256 * 1024), `the count it's told keeps up (${seen.taken.at(-1)})`);
   assert.ok(seen.taken.length >= 10 && seen.taken.length <= 13, `about every 256 KB (${seen.taken.length} for 3 MB)`);

@@ -228,6 +228,12 @@ const MAX_HEAD = 16_384;
 // The bridge is told how much of the server's bytes has been taken, this often: it reads no more from the server while
 // it's 2 MB ahead of that (worker.js WINDOW), or a download quicker than this line would pile up in the Worker.
 const TAKEN_EVERY = 256 * 1024;
+// Cloudflare ends a WebSocket whose client sends it a message of more than 64 KiB, with no word to say why, and the
+// Worker's own connection with it (found 2026-12-09 on the user's Worker: 65,536 bytes passed, 65,537 didn't). A TLS
+// connection through the bridge hands it 64 KB read from an app as one write of 65,624 (TLS's records with it), and an
+// upload is all such writes, cut off within the first 0.4 MB: Telegram's videos through the hub never went. So a write
+// is sent as messages of this at most, each whole: half Cloudflare's limit, to spare.
+const MESSAGE_MAX = 32 * 1024;
 
 export interface BridgeOptions {
   /** The bridge's address, where it's pinned (global mode); else its name is looked up. */
@@ -406,7 +412,10 @@ class BridgeSocket extends Duplex {
   override _write(chunk: Buffer, _enc: BufferEncoding, done: (err?: Error | null) => void): void {
     if (!this.#open) return void (this.#waiting = () => this._write(chunk, _enc, done));
     if (this.#closing || !this.#out.writable) return done(failed("the bridge's connection has ended"));
-    this.#out.write(frame(2, chunk), done);
+    // in messages of MESSAGE_MAX at most (above), in order; done once the last is written
+    let at = 0;
+    while (chunk.length - at > MESSAGE_MAX) this.#out.write(frame(2, chunk.subarray(at, (at += MESSAGE_MAX))));
+    this.#out.write(frame(2, chunk.subarray(at)), done);
   }
 
   override _final(done: (err?: Error | null) => void): void {

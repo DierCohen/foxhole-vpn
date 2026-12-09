@@ -150,12 +150,12 @@ fun ColumnScope.Settings(s: State, nav: Nav) {
       Group(0, key, line = false, rise = false) { RelaySum(s, nav) }
     }
     NoteLine(s.settingsNote)
-    s.posts?.let { n -> Group(i++, key) { NewsCard(n, nav) } }
     Group(i++, key) { Channel() }
     // Mozilla accounts (#accounts-zone): a section of its own as the Bridge's and Relay's, in Firefox's purple with its fox
     RelayZone(Modifier.groupRise(i++, key), Zone.ACCOUNTS) {
       Group(0, key, line = false, rise = false) { Accounts(s, nav, d) }
     }
+    s.posts?.let { n -> Group(i++, key) { NewsCard(n, nav) } }
     Group(i, key, line = false) { About(s, nav) }
   }
 }

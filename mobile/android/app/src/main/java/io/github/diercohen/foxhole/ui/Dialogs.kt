@@ -72,13 +72,13 @@ enum class DialogId(val high: Boolean) {
   /** Sign in from another device: this device's QR code and code (app.js tvModal), a TV's Add account. */
   TV_WAIT(true),
 
-  /** Get the VPN relay from a computer or phone (app.js relayWait). */
+  /** Get the bridge, or the relay, from a computer or phone (Nav.waitOpen: nav.ways.wait says which). */
   RELAY_WAIT(true),
 
   /** Why Foxhole would see the Wi-Fi's name, before Android asks (app.js askWifi). */
   WIFI(true),
 
-  /** Mozilla's VPN service blocked here, or not offered: a relay gets around it (app.js sayBlocked). */
+  /** A connect found Mozilla's VPN service blocked here, or not offered: a bridge gets around it (app.js sayBlocked). */
   BLOCKED(false),
 
   /** The Locations' Relay, not set up yet: what it is, and getting one (index.html #relay-modal). */
@@ -160,10 +160,10 @@ fun Dialogs(s: State, nav: Nav, high: Boolean) {
   for (d in DialogId.entries.sortedBy { nav.dialogs.indexOf(it) }) if (d.high == high) key(d) {
     when (d) {
       DialogId.TV_WAIT -> Frame(d, nav, width = 760.dp) { TvWait(s, nav) }
-      DialogId.RELAY_WAIT -> Frame(d, nav, width = 760.dp, look = FrameLook.RELAY) { RelayWait(s, nav) }
+      DialogId.RELAY_WAIT -> Frame(d, nav, width = 760.dp, look = if (nav.ways.wait == "relay") FrameLook.RELAY else FrameLook.BRIDGE) { RelayWait(s, nav) }
       DialogId.WIFI -> Frame(d, nav) { Wifi(nav) }
       DialogId.BLOCKED -> Frame(d, nav) { Blocked(s, nav) }
-      DialogId.RELAY_INTRO -> Frame(d, nav) { RelayIntro(nav) }
+      DialogId.RELAY_INTRO -> Frame(d, nav) { RelayIntro(s, nav) }
       // style.css .modal .box.picker: as tall as the window allows, left-aligned, its list scrolling
       DialogId.TRUST -> Frame(d, nav) { Trust(s, nav) }
       DialogId.ADD -> Frame(d, nav) { AddAccount(nav) }
@@ -186,14 +186,16 @@ fun Dialogs(s: State, nav: Nav, high: Boolean) {
         Frame(d, nav, width = 540.dp, pad = PaddingValues(start = 28.dp, end = 28.dp, top = 24.dp, bottom = 24.dp), gap = 12.dp, first = f) { PostDialog(s, nav, f) }
       }
       // style.css #ways-modal .box: wide, as the window's setup is; nearly the whole width on a phone
-      DialogId.WAYS -> Frame(d, nav, width = 920.dp, side = 16.dp, pad = PaddingValues(start = 18.dp, end = 18.dp, top = 20.dp, bottom = 20.dp), gap = 14.dp) { WaysDialog(s, nav) }
+      DialogId.WAYS -> remember { FocusRequester() }.let { f ->
+        Frame(d, nav, width = 920.dp, side = 16.dp, pad = PaddingValues(start = 18.dp, end = 18.dp, top = 20.dp, bottom = 20.dp), gap = 14.dp, first = f) { WaysDialog(s, nav, f) }
+      }
       DialogId.APPS -> Frame(d, nav, width = 460.dp, side = 32.dp, tall = 640.dp, pad = PaddingValues(start = 18.dp, end = 18.dp, top = 22.dp, bottom = 16.dp), gap = 10.dp) { Picker(s, nav) }
     }
   }
 }
 
-/** A dialog's box: the window's (on Android, solid), or the relay's purple. */
-enum class FrameLook { PLAIN, RELAY }
+/** A dialog's box: the window's (on Android, solid), the relay's purple, or the bridge's dark orange. */
+enum class FrameLook { PLAIN, RELAY, BRIDGE }
 
 /** How tall a dialog's content can be before its box scrolls (Frame says); outside one, unspecified. */
 val LocalRoom = staticCompositionLocalOf { Dp.Unspecified }
@@ -239,6 +241,7 @@ fun Frame(
       // Firefox's VPN not turned on: dark red (style.css body[data-unentitled] .modal .box), solid over the backdrop
       FrameLook.PLAIN -> if (p.unentitled) linear(160f, Color(0xFF361119), Color(0xFF15070B)) else linear(160f, Color(0xFF261E38), Color(0xFF110E1C))
       FrameLook.RELAY -> RELAY_BOX
+      FrameLook.BRIDGE -> BRIDGE_BOX
     }
     Column(
       Modifier.width(minOf(width, maxWidth - side))
@@ -254,11 +257,13 @@ fun Frame(
         .layer(nav, id, first)
         .then(
           if (look == FrameLook.RELAY) Modifier.boxShadow(shape, 30.dp, 80.dp, (-30).dp, Color(0xCC9B4DFF))
+          else if (look == FrameLook.BRIDGE) Modifier.boxShadow(shape, 30.dp, 80.dp, (-30).dp, Color(0xB3F38020))
           else Modifier.boxShadow(shape, 40.dp, 90.dp, (-40).dp, Color.Black.copy(alpha = 0.85f)),
         )
         .background(bg, shape)
         .then(
           if (look == FrameLook.RELAY) Modifier.insetShadow(shape, 0.dp, 0.dp, 1.dp, Color(0x47C996FF))
+          else if (look == FrameLook.BRIDGE) Modifier.insetShadow(shape, 0.dp, 0.dp, 1.dp, Color(0x47FAAE40))
           else Modifier.insetShadow(shape, 1.dp, 0.dp, 0.dp, Color.White.copy(alpha = 0.07f)).insetShadow(shape, 0.dp, 0.dp, 1.dp, Color.White.copy(alpha = 0.06f)).litEdge(p, shape),
         )
         .clip(shape)
@@ -275,13 +280,19 @@ fun Frame(
   }
 }
 
-/** The relay's dialog (style.css #relaywait-modal .box): pink and violet glows on a deep purple. */
-private val RELAY_BOX = object : androidx.compose.ui.graphics.ShaderBrush() {
+/** The relay's dialog: pink and violet glows on a deep purple. */
+private val RELAY_BOX = wayBox(Color(0x29FF6BD6), Color(0x3D7C5CFF), linear(160f, Color(0xEB2B1158), Color(0xF012072A)))
+
+/** The bridge's: Settings' Bridge card's (style.css .bridge-zone), its orange glows on a dark orange. */
+private val BRIDGE_BOX = wayBox(Color(0x33FAAE40), Color(0x38F38020), linear(160f, Stop(Color(0xFF4A1D06)), Stop(Color(0xFF2A1004), 0.52f), Stop(Color(0xFF170802))))
+
+/** A way's dialog's ground: `ground`, a glow at its top end (`end`) and one at its bottom start (`start`) over it. */
+private fun wayBox(end: Color, start: Color, ground: Brush) = object : androidx.compose.ui.graphics.ShaderBrush() {
   override fun createShader(size: androidx.compose.ui.geometry.Size): android.graphics.Shader {
     val shaders = listOf(
-      radial(1f, 0f, Stop(Color(0x29FF6BD6)), Stop(Color.Transparent, 0.58f), rx = 1.2f, ry = 0.8f),
-      radial(0f, 1f, Stop(Color(0x3D7C5CFF)), Stop(Color.Transparent, 0.62f), rx = 1f, ry = 0.7f),
-      linear(160f, Color(0xEB2B1158), Color(0xF012072A)),
+      radial(1f, 0f, Stop(end), Stop(Color.Transparent, 0.58f), rx = 1.2f, ry = 0.8f),
+      radial(0f, 1f, Stop(start), Stop(Color.Transparent, 0.62f), rx = 1f, ry = 0.7f),
+      ground,
     ).map { (it as androidx.compose.ui.graphics.ShaderBrush).createShader(size) }
     return android.graphics.ComposeShader(
       android.graphics.ComposeShader(shaders[2], shaders[1], android.graphics.PorterDuff.Mode.SRC_OVER),
@@ -319,7 +330,7 @@ fun Modifier.layer(nav: Nav, me: Any, first: FocusRequester? = null): Modifier {
     .focusProperties { onExit = { if (tv && nav.top == me) cancelFocusChange() } }.focusGroup()
 }
 
-// ── A sign-in, or a relay, from another device (app.js tvPanel, relayPanel) ─────────────────────────────────
+// ── A sign-in, or a bridge or relay, from another device (app.js tvPanel; relayPanel) ─────────────────────────────────
 
 /** This device's network, for the other device to be on it: its name (or that it's hidden), its address. */
 private fun showName(s: State, w: Words) =
@@ -359,12 +370,13 @@ fun tvPanel(s: State, w: Words, tv: Boolean): String {
 }
 
 /**
- * A TV or phone waiting for a bridge or relay from a computer or phone (app.js relayPanel), with Relay's switch as it
- * is there: as HTML, its QR code <x-qr>.
+ * A TV or phone waiting for a bridge, or a relay (`way`), from a computer or phone, the relay with its switch as it is
+ * there: as HTML, its QR code <x-qr>. The other one is taken too, if that's what's sent.
  */
-fun relayPanel(s: State, w: Words, tv: Boolean): String {
+fun relayPanel(s: State, w: Words, tv: Boolean, way: String): String {
   val t = s.tvWait?.takeIf { it.want == "relay" }
-  val intro = w.t("""<p>Make the bridge or relay on a computer, in Foxhole there: <b>Settings</b> → <b>Bridge</b>, or <b>Settings</b> → <b>Relay</b>. Then send it here from that computer, or from a phone that has it.</p>""")
+  val name = if (way == "relay") w.t("Relay") else w.t("Bridge") // as its part of Settings is there
+  val intro = w.t("""<p>Make it on a computer, in Foxhole there: <b>Settings</b> → <b>{}</b>. Then send it here from that computer, or from a phone that has it.</p>""", name)
   if (t?.error != null) return """$intro<div class="err-box">${esc(t.error)}</div>"""
   if (t == null) return intro + w.t("""<div class="waiting"><span class="spin"></span>Getting a code…</div>""")
   val net = if (t.host != null) {
@@ -374,13 +386,13 @@ fun relayPanel(s: State, w: Words, tv: Boolean): String {
   return intro + w.t(
     """<div class="tvpair">{}<div class="tv-how">
     <ol class="steps">
-      <li><span>On that computer or phone, open <b>Foxhole</b>, then <b>Settings</b> → <b>Bridge</b> or <b>Relay</b> → <b>Send to a TV or phone</b>.</span></li>
+      <li><span>On that computer or phone, open <b>Foxhole</b>, then <b>Settings</b> → <b>{}</b> → <b>Send to a TV or phone</b>.</span></li>
       <li><span>Scan this QR code, or type this code:</span></li>
     </ol>
     <div class="tv-code">{} {}</div>
     {}
   </div></div>""",
-    qr, esc(t.code.take(3)), esc(t.code.drop(3)), net,
+    qr, name, esc(t.code.take(3)), esc(t.code.drop(3)), net,
   )
 }
 
@@ -407,14 +419,15 @@ fun TvPair(e: El, s: State, relay: Boolean, look: BlockLook, onTap: (Tap) -> Uni
     }
   }
   val qr = s.tvWait?.qr
+  val label = if (s.tvWait?.want == "relay" && !relay) LocalWords.current.t("The QR code to send the bridge with") else null // else the relay's, or a sign-in's
   if (narrow) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
-      if (qr != null && e.elements.any { it.tag == "x-qr" }) QrCode(qr, 236.dp, relay)
+      if (qr != null && e.elements.any { it.tag == "x-qr" }) QrCode(qr, 236.dp, relay, label)
       how()
     }
   } else {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(30.dp)) {
-      if (qr != null && e.elements.any { it.tag == "x-qr" }) QrCode(qr, 236.dp, relay)
+      if (qr != null && e.elements.any { it.tag == "x-qr" }) QrCode(qr, 236.dp, relay, label)
       Column(Modifier.weight(1f)) { how() }
     }
   }
@@ -491,9 +504,8 @@ fun signInTap(t: Tap, nav: Nav, tv: Boolean) {
     t["data-lang"] != null -> Client.fire("setLang", t["data-lang"]!!) // the sign-in screen's other languages (langLink)
     t["data-from"] != null -> nav.show(DialogId.TV_WAIT) // Sign in from another device
     t["data-wifi"] != null -> nav.show(DialogId.WIFI)
-    t["id"] == "onboard-relay" -> nav.show(DialogId.RELAY_WAIT) // a TV's: the relay from a phone or computer
-    t["id"] == "onboard-bridge" -> nav.waysOpen("bridge") // a phone's: the bridge's Manage over the sign-in screen, which waits under it
-    t["id"] == "onboard-relay-way" -> nav.waysOpen("relay") // or Relay's
+    t["id"] == "onboard-bridge-get" -> nav.waitOpen("bridge") // a TV's: the bridge from a phone or computer
+    t["id"] == "onboard-bridge" -> nav.waysOpen("bridge") // the bridge's Manage over the sign-in screen, which waits under it
     t.act != null -> {
       if (t.act == "addAccount" && tv) nav.hide(DialogId.TV_WAIT)
       val act = t.act!!
@@ -516,16 +528,17 @@ private fun ColumnScope.TvWait(s: State, nav: Nav) {
   LinkPill(w.t("Cancel")) { nav.hide(DialogId.TV_WAIT) }
 }
 
-/** Get a bridge or relay from a computer or phone (app.js relayWait), in the relay's purple: whichever it sends. */
+/** Get the bridge, in its orange, or the relay, in its purple, from a computer or phone (nav.ways.wait). */
 @Composable
 private fun ColumnScope.RelayWait(s: State, nav: Nav) {
   val w = LocalWords.current
   val tv = LocalTv.current
-  LockOrb(R.drawable.ic_relay, relay = true)
-  Title(w.t("Get your bridge or relay"), BlockLook.DIALOG)
+  val relay = nav.ways.wait == "relay"
+  if (relay) LockOrb(R.drawable.ic_relay, relay = true) else LockOrb(R.drawable.ic_cloudflare, colors = BridgeOrange.orb, glow = BridgeOrange.a)
+  Title(if (relay) w.t("Get your relay") else w.t("Get your bridge"), BlockLook.DIALOG)
   // its body (#relaywait-body): its how-to, then the code, 14px apart
   Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-    Panel(relayPanel(s, w, tv), s, relay = true, look = BlockLook.DIALOG, rise = null) { signInTap(it, nav, tv) }
+    Panel(relayPanel(s, w, tv, nav.ways.wait), s, relay = relay, look = BlockLook.DIALOG, rise = null) { signInTap(it, nav, tv) }
   }
   LinkPill(w.t("Cancel")) { nav.hide(DialogId.RELAY_WAIT) }
 }
@@ -608,21 +621,19 @@ fun LockOrb(res: Int, relay: Boolean = false, colors: List<Color>? = null, glow:
 
 // ── The relay's way through Mozilla's block (app.js sayBlocked, the phone's texts in setPlatform) ───────────
 
-/** A phone's or TV's relay is made on a computer, then brought here (app.js relayWait): its button's words. */
+/** A phone's or TV's relay is made on a computer, then brought here (Nav.waitOpen): its button's words. */
 @Composable
 private fun getRelay(): String = if (LocalTv.current) LocalWords.current.t("Get it from your phone or computer") else LocalWords.current.t("Get it from your computer")
 
 /**
- * Mozilla's VPN service blocked here (#blocked-modal), or not offered in the country: why, and how a relay gets
- * around it, made on a computer and brought here; in the relay's purple. On a phone, a bridge too (its Manage), as the
- * sign-in screen offers both (Onboard.kt): Mozilla's sign-in goes through either.
+ * Mozilla's VPN service blocked here (#blocked-modal), or not offered in the country, as a connect found: why, and the
+ * user's own Cloudflare bridge, which gets around it, in its orange; its Manage has the ways to get one.
  */
 @Composable
 private fun ColumnScope.Blocked(s: State, nav: Nav) {
   val w = LocalWords.current
-  val tv = LocalTv.current
   val text = blockText(BlockLook.DIALOG, null).copy(textAlign = TextAlign.Center)
-  LockOrb(R.drawable.ic_shield, relay = true)
+  LockOrb(R.drawable.ic_cloudflare, colors = BridgeOrange.orb, glow = BridgeOrange.a)
   Title(if (s.blockedRegion) w.t("Firefox VPN isn't offered in your country") else w.t("Mozilla's VPN service is blocked here"), BlockLook.DIALOG)
   CssText(
     when {
@@ -632,24 +643,13 @@ private fun ColumnScope.Blocked(s: State, nav: Nav) {
     },
     style = text,
   )
-  CssText(w.t("A relay gets around it: a free script on your own Google account that asks Mozilla for Foxhole, from Google. It's made on a computer, then brought here:"), style = text)
-  val steps = w.t("<li><span>On a computer with Foxhole (Windows, Mac or Linux): <b>Settings</b> → <b>Relay</b> → <b>Manage</b> → <b>Set up step by step</b>. It takes a few minutes, and Foxhole shows each click.</span></li>") +
-    if (tv) w.t("<li><span>Pick <b>Get it from your phone or computer</b>: this TV shows a QR code and a 6-character code. On the computer, or a phone that has the relay, open <b>Settings</b> → <b>Relay</b> → <b>Send to a TV or phone</b>, then scan the QR code or type the code.</span></li>")
-    else w.t("<li><span>Tap <b>Get it from your computer</b>: this phone shows a 6-character code. On the computer, open <b>Settings</b> → <b>Relay</b> → <b>Send to a TV or phone</b>, and type it.</span></li>")
-  Steps(parseHtml(steps).filterIsInstance<El>().map { li -> li.elements.firstOrNull { it.tag == "span" }?.inner ?: li.inner }, relay = true)
-  if (!tv) {
-    CssText(w.t("Or a bridge: a free Worker on your own Cloudflare account, set up in Settings → Bridge → Manage."), style = text)
-    Btn(w.t("Set up a bridge"), Modifier.fillMaxWidth(), icon = R.drawable.ic_cloudflare) {
-      nav.hide(DialogId.BLOCKED)
-      goSetUp(nav, "bridge")
-    }
-  }
+  CssText(w.t("Your own Cloudflare bridge gets you through: a free Worker on your Cloudflare account that carries Firefox VPN, Mozilla's sign-in and Foxhole's updates past the block. It's made on a computer, then brought here."), style = text)
   WrapActions(
     { Btn(w.t("Not now"), it) { nav.hide(DialogId.BLOCKED) } },
     {
-      Btn(getRelay(), it, icon = R.drawable.ic_relay, primary = true, relay = true) {
+      Btn(w.t("Set up a bridge"), it, icon = R.drawable.ic_cloudflare, primary = true, fill = BRIDGE_FILL, glow = BridgeOrange.a) {
         nav.hide(DialogId.BLOCKED)
-        nav.show(DialogId.RELAY_WAIT)
+        goSetUp(nav, "bridge")
       }
     },
   )
@@ -679,24 +679,36 @@ private fun ColumnScope.Trust(s: State, nav: Nav) {
   }
 }
 
-/** The Locations' Relay, not set up (#relay-modal): what it is, and getting one made on a computer. */
+/**
+ * The Locations' Relay, not set up (#relay-modal): what it is, for emergencies, and getting one made on a computer;
+ * where no bridge is kept, the bridge first, the way to Firefox VPN itself.
+ */
 @Composable
-private fun ColumnScope.RelayIntro(nav: Nav) {
+private fun ColumnScope.RelayIntro(s: State, nav: Nav) {
   val w = LocalWords.current
   val text = blockText(BlockLook.DIALOG, null).copy(textAlign = TextAlign.Center)
   LockOrb(R.drawable.ic_relay, relay = true)
-  Title(w.t("Relay: your own way through"), BlockLook.DIALOG)
-  CssText(w.t("A free script on your own Google account fetches the web for you. Your internet provider sees only a visit to Google, so Relay gets through where Firefox VPN is blocked (e.g. Iran), and lets Foxhole reach Firefox VPN there too."), style = text)
-  CssText(w.t("It carries web pages only, and sites can still see your IP. Make it on a computer, where Foxhole shows each click, then send it to this phone."), style = text)
-  WrapActions(
-    { Btn(w.t("Not now"), it) { nav.hide(DialogId.RELAY_INTRO) } },
-    {
-      Btn(getRelay(), it, icon = R.drawable.ic_spark, primary = true, relay = true) {
+  Title(w.t("Relay: for emergencies"), BlockLook.DIALOG)
+  CssText(w.t("For when Firefox VPN can't be used at all: a free script on your own Google account fetches web pages for you. It's slow, opens web pages only, sites still see your IP, and heavy use puts your Google account at risk."), style = text)
+  val bridged = bridgeKept(s)
+  if (!bridged) CssText(w.t("Where Firefox VPN is blocked, set up your own Cloudflare bridge instead: it carries Firefox VPN itself, for every app."), style = text)
+  CssText(w.t("Either is made on a computer, where Foxhole shows each click, then sent to this phone."), style = text)
+  val relayBtn: @Composable (Modifier) -> Unit = {
+    Btn(if (bridged) getRelay() else w.t("Relay anyway"), it, icon = if (bridged) R.drawable.ic_spark else null, primary = bridged, relay = bridged) {
+      nav.hide(DialogId.RELAY_INTRO)
+      nav.waitOpen("relay")
+    }
+  }
+  if (bridged) WrapActions({ Btn(w.t("Not now"), it) { nav.hide(DialogId.RELAY_INTRO) } }, relayBtn)
+  else {
+    WrapActions(relayBtn, {
+      Btn(w.t("Set up a bridge"), it, icon = R.drawable.ic_cloudflare, primary = true, fill = BRIDGE_FILL, glow = BridgeOrange.a) {
         nav.hide(DialogId.RELAY_INTRO)
-        nav.show(DialogId.RELAY_WAIT)
+        goSetUp(nav, "bridge")
       }
-    },
-  )
+    })
+    LinkPill(w.t("Not now")) { nav.hide(DialogId.RELAY_INTRO) }
+  }
 }
 
 /**

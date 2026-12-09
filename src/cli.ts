@@ -2,7 +2,7 @@
 import net from "node:net";
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { codeNow, fetchServerList, hubAlone, hubNeeds, HUB_CODE, type Country } from "./serverlist.js";
+import { bridgeInUse, codeNow, fetchServerList, hubAlone, hubNeeds, HUB_CODE, type Country } from "./serverlist.js";
 import { findAccount, openBrowser, FULL_DISK_ACCESS, type AccountState, type ProfileAccessError } from "./profile.js";
 import { FirefoxAuth, FxaError, StaticAuth, type Authenticator } from "./auth.js";
 import { FIREFOX, authFor, loadAccounts, peekFirefox, saveAccounts, withFirefox, withOwn, without } from "./accounts.js";
@@ -51,7 +51,7 @@ function arg(name: string): string | undefined {
 
 const ENV_TOKEN = "FOXHOLE_ACCESS_TOKEN";
 
-/** ensureAuth found Mozilla's account server blocked here (no relay set): the TUI says so as it opens. */
+/** ensureAuth found Mozilla's account server blocked here (no relay set): the TUI says so as it opens, offering a bridge. */
 let blockedAtStart: GuardianBlocked | null = null;
 /** The TUI's start (cmdTui): with no account, the first sign-in offers Fox Knocks Hub without one too (h: tui.ts NO_ACCOUNT). */
 let guestOffer = false;
@@ -144,7 +144,7 @@ async function ensureAuth(): Promise<Authenticator> {
     try {
       await auth.getAccessToken(AbortSignal.timeout(15_000));
     } catch (err) {
-      if (err instanceof GuardianBlocked) blockedAtStart = err; // the TUI offers the relay at once
+      if (err instanceof GuardianBlocked) blockedAtStart = err; // the TUI offers a bridge at once
       if ((err as FxaError).errno !== 110) return auth; // Mozilla out of reach for now: the connect says so, and tries again
       console.log(red(`The sign-in to ${email} has ended (signed out elsewhere, or expired): sign in again in Foxhole's desktop app.`));
       console.log(dim("Using Firefox's sign-in meanwhile."));
@@ -179,7 +179,7 @@ async function ensureAuth(): Promise<Authenticator> {
     errors.push(`Your saved token ${problem}.`, "Get a new one below.");
   }
   // Mozilla's account server is blocked here, and no relay is set: not the window below (Firefox can't reach it
-  // either), the TUI's popup, with the relay's setup a key away; once it's set, the login's tokens come through it
+  // either), the TUI's popup, with a bridge's setup a key away; once it's set, the login's tokens come through it
   if (blocked) return (blockedAtStart = blocked), new FirefoxAuth(account!);
   // Mozilla out of reach for now, as with an account of Foxhole's own: the connect says so, and tries again
   if (away) return new FirefoxAuth(account!);
@@ -672,7 +672,7 @@ async function pickCountry(code: string): Promise<Awaited<ReturnType<typeof find
   console.error(dim("finding the quickest location here…"));
   const pick = await here.quickest(await fetchServerList());
   if (!pick) {
-    console.error(red("none of Firefox VPN's locations answer on this network") + dim(" · a relay gets through: run foxhole, then s for Settings → Relay"));
+    console.error(red("none of Firefox VPN's locations answer on this network") + dim(bridgeInUse() ? " · through your bridge neither: foxhole bridge checks it" : " · a bridge gets through: foxhole bridge says how to set one up"));
     process.exit(1);
   }
   console.error(dim(`the quickest here: ${countryName(pick.code, pick.name)}`));

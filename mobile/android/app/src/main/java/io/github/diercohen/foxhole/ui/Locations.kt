@@ -171,8 +171,9 @@ fun ColumnScope.Locations(s: State, nav: Nav) {
           if (relay != null) item(key = RELAY) { LocRow(relay, s, nav) { connect(relay) } }
           item(key = "invite") { GuestInvite(s, nav) }
         }
-        // the relay still goes: it's for when Mozilla can't be reached
+        // Mozilla's list blocked here: a bridge, while there's none. The relay still goes: it's for emergencies
         s.listError != null -> {
+          if (s.listBlocked && !bridgeKept(s)) item { BridgeInvite(w.t("Mozilla's blocked here"), nav) }
           if (relay != null) item { LocRow(relay, s, nav) { connect(relay) } }
           item { Empty(w.t("{}<div class=\"empty\"><b>Couldn't load the locations</b>{}<br><button class=\"btn\" data-act=\"reloadList\">{}Try again</button></div>", "", esc(s.listError), ""), retry = true) }
         }
@@ -181,7 +182,11 @@ fun ColumnScope.Locations(s: State, nav: Nav) {
         else -> {
           itemsIndexed(shown, key = { _, c -> c.code }) { i, c ->
             if (c.code == FASTEST) FastestRow(c, s) { connect(c) } else LocRow(c, s, nav) { connect(c) }
-            if (i == lastHead && shown.size > i + 1) Sep()
+            if (i == lastHead && shown.size > i + 1) {
+              Sep()
+              // few of them, or none, answer here, and no bridge is kept: one carries Firefox VPN to the rest
+              blockedHere(s)?.let { none -> BridgeInvite(if (none) w.t("All locations are blocked here") else w.t("Most locations are blocked here"), nav) }
+            }
           }
         }
       }
@@ -624,6 +629,40 @@ private fun Skeleton() {
         drawRoundRect(brush, cornerRadius = androidx.compose.ui.geometry.CornerRadius(6.dp.toPx()))
       },
     )
+  }
+}
+
+/**
+ * Firefox VPN's locations blocked on this network, as the last look heard (app.js blockedHere): true, all of them; false,
+ * more than half; null, fewer, or not known, or with a bridge kept, which carries to them where it can.
+ */
+internal fun blockedHere(s: State): Boolean? {
+  val sv = s.servers ?: return null
+  if (!sv.looked || sv.checking || sv.of == 0 || bridgeKept(s) || s.guest != null) return null
+  return if (sv.ok == 0) true else if (sv.ok * 2 < sv.of) false else null
+}
+
+/** The user's own Cloudflare bridge, offered over the locations this network blocks (app.js bridgeInvite, .bridge-invite): `title`, why. */
+@Composable
+private fun BridgeInvite(title: String, nav: Nav) {
+  val p = LocalPalette.current
+  val w = LocalWords.current
+  val shape = RoundedCornerShape(18.dp)
+  Row(
+    Modifier.padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 10.dp).fillMaxWidth()
+      .background(linear(135f, Color(0x29F38020), Color(0x14FAAE40)), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, Color(0x47FAAE40))
+      .padding(start = 14.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(12.dp),
+  ) {
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+      CssText(title, style = baseText().css(13.5f, 700))
+      CssText(w.t("Your own free Cloudflare bridge gets you through."), style = baseText().css(12.5f, 400, p.ink2, lineHeight = 1.45f))
+    }
+    Btn(w.t("Set up a bridge"), primary = true, fill = BRIDGE_FILL, glow = BridgeOrange.a, size = 12.5f, height = 38.dp, padX = 13.dp) {
+      nav.close()
+      goSetUp(nav, "bridge")
+    }
   }
 }
 

@@ -1052,14 +1052,15 @@ private fun Toast(s: State, nav: Nav, modifier: Modifier, toasting: MutableState
       CssText(msg.text, style = baseText().css(13f, 550), maxLines = 2, overflow = TextOverflow.Ellipsis, onTextLayout = { cut = it.hasVisualOverflow })
       if (said != null) {
         val relay = msg.act?.kind == "relay" || msg.act?.kind == "setupRelay"
+        val bridge = msg.act?.kind == "setupBridge"
         val pill = RoundedCornerShape(11.dp)
         // its button, and before it, where it offers Relay instead of Firefox VPN, that that's for emergencies (index.html #toast-sos)
         Row(Modifier.padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           if (relay) Tier(w.t("Emergency use only"), TierKind.SOS)
           Box(
             Modifier
-              .boxShadow(pill, 6.dp, 16.dp, (-8).dp, if (relay) Color(0xFF9B4DFF) else p.mint)
-              .background(if (relay) linear(135f, Stop(Color(0xFFD9A0FF)), Stop(Color(0xFF9B4DFF), 0.55f), Stop(Color(0xFFFF5AD8))) else linear(135f, p.mint, p.sky), pill)
+              .boxShadow(pill, 6.dp, 16.dp, (-8).dp, if (relay) Color(0xFF9B4DFF) else if (bridge) BridgeOrange.a else p.mint)
+              .background(if (relay) linear(135f, Stop(Color(0xFFD9A0FF)), Stop(Color(0xFF9B4DFF), 0.55f), Stop(Color(0xFFFF5AD8))) else if (bridge) BRIDGE_FILL else linear(135f, p.mint, p.sky), pill)
               .tap(11.dp, enabled = on, pressed = 0.97f, label = said) {
                 on = false
                 doAct(msg.act, nav)
@@ -1113,7 +1114,7 @@ private fun actLabel(a: Act?, s: State, w: Words): String? = when (a?.kind) {
 
 /**
  * Does what a message's button offers (app.js doAct): connects there, or to the relay, or opens the relay's setup, or
- * the bridge's (Fox Knocks Hub signed out: the bridge's Manage, as a phone has no setup step by step).
+ * the bridge's (Firefox VPN blocked here, or Fox Knocks Hub signed out: the bridge's Manage, as a phone has no setup step by step).
  */
 private fun doAct(a: Act?, nav: Nav) {
   when (a?.kind) {

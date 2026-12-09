@@ -475,17 +475,16 @@ private fun AskTrust(s: State, nav: Nav) {
 }
 
 /**
- * Mozilla's VPN service found blocked again (app.js sayBlocked): its dialog, unless a relay's set up; it goes if one is
- * set up meanwhile (from the sign-in screen, over it).
+ * A connect found Mozilla's VPN service blocked (app.js sayBlocked): its dialog, the bridge's, once for each, unless a
+ * bridge's set up; it goes if one is set up meanwhile.
  */
 @Composable
 private fun SayBlocked(s: State, nav: Nav) {
-  val seen = remember { intArrayOf(0) } // the core's count, as far as it was said
-  val relay = s.settings.relay != null
-  LaunchedEffect(s.blocked, relay) {
-    if (s.blocked > seen[0] && !relay) nav.show(DialogId.BLOCKED)
-    if (relay) nav.hide(DialogId.BLOCKED)
-    seen[0] = s.blocked
+  val kept = bridgeKept(s)
+  LaunchedEffect(s.blocked, kept) {
+    if (s.blocked > Client.blockedSaid && !kept) nav.show(DialogId.BLOCKED)
+    if (kept) nav.hide(DialogId.BLOCKED)
+    Client.blockedSaid = s.blocked
   }
 }
 

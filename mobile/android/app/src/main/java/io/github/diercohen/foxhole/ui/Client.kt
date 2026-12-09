@@ -45,6 +45,9 @@ object Client {
   /** Android's question whether the notification may be shown, asked once while the app runs (App.kt AskNotify). */
   @Volatile var notifyAsked = false
 
+  /** The core's count of connects that found Mozilla's VPN service blocked, as far as it was said (App.kt SayBlocked). */
+  @Volatile var blockedSaid = 0
+
   /** A TV's link (its QR code's, http://host/#x.y), from the camera app's foxhole://tv?l=…: Sign in a TV or phone takes it. */
   val tvLink = MutableStateFlow<String?>(null)
 

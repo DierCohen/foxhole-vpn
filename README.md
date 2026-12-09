@@ -18,7 +18,7 @@ routing**, on Linux, macOS, Windows and Android (phones and TVs). A desktop app,
 ## Features
 
 - 🌍 **Free VPN servers**: US, Germany, Japan, Australia, Argentina, South Africa
-- 🚦 **Which locations work here**: Foxhole tries each location's server in the background, the way a connect does (a TLS handshake: no data counted), and Locations marks the ones this network blocks, with how quickly the others answer and how long ago it looked. **Sorted** the fastest here first, or free first (Firefox's way), or A–Z. A connect to a blocked one offers one that works, a click away (in the tray too, and in a notification when the window's behind); when none works here, it offers Relay. In the app, on Android and in the terminal (`c` checks again, `f` sorts, `n` takes what's offered)
+- 🚦 **Which locations work here**: Foxhole tries each location's server in the background, the way a connect does (a TLS handshake: no data counted), and Locations marks the ones this network blocks, with how quickly the others answer and how long ago it looked. **Sorted** the fastest here first, or free first (Firefox's way), or A–Z. A connect to a blocked one offers one that works, a click away (in the tray too, and in a notification when the window's behind); when none works here, it offers a [bridge](#a-bridge-for-blocked-locations-experimental) of your own. In the app, on Android and in the terminal (`c` checks again, `f` sorts, `n` takes what's offered)
 - 🚪 **More ways in**: Firefox VPN has more addresses than its list names, and a network that blocks a location's own may not block another that goes to the same place. **Fox Knocks Hub**, first in Locations, is wherever Firefox VPN's network sends you: its nearest place to you (from Iran: the Netherlands, now and then Belgium), or, through a bridge, to Cloudflare's machine, so no country is promised; it's reached by any of some 200 addresses; the **US** has one more; and **Hong Kong**, which isn't on Firefox's list, is reached by one. Foxhole knocks on them as it does on the list's servers and connects by one that answers: on an Iranian network where Thailand's was the only one of the list's 34 servers to answer, Fox Knocks Hub, the US and Hong Kong did too. On the command line, `--country hub` (`nearest`, as before, too)
 - 🛰️ **The hub**: where none of Firefox VPN's addresses for Fox Knocks Hub answer (nor your bridge, if you have one), Fox Knocks Hub goes through one of the HTTPS proxies the developer lists in [`hub.json`](hub.json) instead, signed as `hot.json` is, encrypted so that GitHub shows none of them nor their logins (the apps carry the key), and published again as proxies come and go. Firefox VPN's own come first: a hub proxy is knocked on only once they're all silent, then through your bridge if it's blocked too, and it needs no pass from Mozilla, only its own login. **Without a Mozilla account**, Fox Knocks Hub is in Locations too, and goes through your own [bridge](#a-bridge-for-blocked-locations-experimental): its proxies are reached through your Worker alone, so the network sees your Worker, not them (with no bridge, picking it says so and offers its setup). It carries the web (TCP), not UDP; it sees which sites you connect to, as Firefox VPN's servers do, and none of what HTTPS carries. The app says when you're connected through it, and so does Locations in the terminal (`hub proxy`)
 - 🌉 **A bridge of your own** (experimental): a location the network still blocks can be reached through a free Cloudflare Worker on your own account, which passes Foxhole's encrypted connection on to Firefox VPN's server. Foxhole uses it only where a location doesn't answer by itself, and Locations says `bridge` on those; it also reaches Mozilla and Foxhole's updates where they're blocked, before the relay. See [A bridge for blocked locations](#a-bridge-for-blocked-locations-experimental)
@@ -43,7 +43,7 @@ routing**, on Linux, macOS, Windows and Android (phones and TVs). A desktop app,
 - 🔘 **Quick Settings tile and a widget** on Android: on or off without opening the app, and the month's data left on the home screen
 - 🗣️ **In Persian too** (فارسی), right to left: the desktop and phone apps, with the tray, the notification, the tile and the widget, by Settings → Language. **In Russian too** (Русский), by the same setting. The terminal UI and the CLI stay in English
 - 📣 **News from the developer**: a channel to join, a how-to on video, a change that needs a word. A post comes up once, with its own button, and all of them stay in **Settings → News** (in the terminal: **`e`**)
-- 🟣 **Relay mode** for networks that block Firefox VPN (e.g. Iran)
+- 🟣 **Relay mode**, for emergencies: web pages through a free Google script of your own, where neither Firefox VPN nor your bridge gets through
 
 ## Install
 
@@ -114,7 +114,8 @@ In the TUI: pick a location and press **Enter** to connect (it starts disconnect
 the default, goes to the quickest that answers on this network).
 **`c`** checks again which locations work on this network, **`f`** sorts them another way
 (the fastest here first, the default; free first; or A–Z), and **`n`** takes what the status line
-offers: a location that works here when the one picked, or in use, is blocked; or the relay.
+offers: a location that works here when the one picked, or in use, is blocked; or a bridge's setup
+when none does.
 **`g`** ticks or unticks **Global TUN**: ticked, the default, connecting goes on to
 whole-system mode (asks for your password in-app), and your choice is kept for next
 time. **`t`** split tunneling (**`i`** Iranian or **`r`** Russian sites direct, the same key again for neither; **`s`** save data, with Iran's; **`?`** checks a site as you type it), **`m`** data by site (**`h`** hides a site from it, **`a`** shows the hidden, **`c`** stops counting, till Foxhole restarts or always, or counts again), **`b`** Shield, **`a`** accounts, **`l`** logs, **`s`** settings
@@ -206,9 +207,15 @@ VPN**.
 
 ## Where Firefox VPN is blocked (e.g. Iran)
 
-Set up a **relay**: a free Google Apps Script on your own account. In the desktop app it's
-**Settings → Relay → Manage**, then **Set up step by step**; in the TUI, `s`, then **Google Relay** and
-**Set up step by step** there. It shows each click with a screenshot. The relay:
+Set up your own **bridge**: a free Cloudflare Worker on your own account, which carries Firefox VPN itself, for
+every app, and Mozilla's sign-in and Foxhole's updates, past the block. In the desktop app it's **Settings → Bridge →
+Manage**, then **Set up step by step**; in the TUI, `s`, then **Cloudflare Bridge** and **Set up step by step** there.
+It shows each click with a screenshot. Where Foxhole finds Mozilla or Firefox VPN blocked, with no bridge yet, it offers
+this setup. More in [A bridge for blocked locations](#a-bridge-for-blocked-locations-experimental).
+
+For emergencies, when neither Firefox VPN nor the bridge gets through, there's also a **relay**: a free Google Apps
+Script on your own account. Its setup is **Settings → Relay → Manage**, then **Set up step by step**; in the TUI, `s`,
+then **Google Relay**. The relay:
 
 - reaches `vpn.mozilla.org` for foxhole when it's blocked, or refuses your
   country ("VPN not available in this region"): only small control calls,
@@ -219,10 +226,10 @@ Set up a **relay**: a free Google Apps Script on your own account. In the deskto
   relay away since 2026-11 (HTTP 406), so where it's blocked, foxhole makes
   each next token through Firefox VPN while it's connected, and a TV or phone
   signed in from another device gets its first token with the sign-in.
-  Without a relay, foxhole says which one is blocked and offers the setup; and
+  Without either, foxhole says which one is blocked and offers the bridge's setup; and
 - can carry your browsing itself: pick **Relay** in Locations, after **Fastest here** and **Fox Knocks Hub**. It
   goes through this script, at Google. Before one's set up, its row is dimmed, and picking it says what Relay is and
-  opens its setup.
+  opens its setup, or, where you have no bridge, the bridge's instead.
 
 A [bridge](#a-bridge-for-blocked-locations-experimental), where you have one, is tried before the relay for all of
 these but browsing. The relay has a switch of its own in **Settings → Relay** (in the desktop and Android

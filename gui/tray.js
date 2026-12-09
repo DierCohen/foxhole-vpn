@@ -39,8 +39,8 @@ function withExit(s, t, code, now = false) {
 }
 
 /**
- * What the last message offers (controller.js #message's act), as an item under Connect: where it works, the relay,
- * the relay's setup, or a bridge's for Fox Knocks Hub signed out (in the window); none once it's done, or while connecting.
+ * What the last message offers (controller.js #message's act), as an item under Connect: where it works, a bridge's
+ * setup (in the window), or, for emergencies, the relay or its setup; none once it's done, or while connecting.
  */
 function offer(s, t, act) {
   const a = s.message?.act;

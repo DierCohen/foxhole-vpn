@@ -12,6 +12,7 @@ import android.util.Log
 import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebChromeClient
@@ -213,6 +214,7 @@ fun SignInPage(nav: Nav) {
   val w = LocalWords.current
   val ctx = LocalContext.current
   var loading by remember { mutableStateOf(true) }
+  var failed by remember { mutableStateOf(false) } // it didn't open: no answer (blocked here, or no internet)
   var loaded by remember { mutableStateOf(0) } // the pages loaded in it (the edge's check of the browser, then Mozilla's page)
   var web by remember { mutableStateOf<WebView?>(null) }
   val cover by Client.signInCover.collectAsState()
@@ -241,11 +243,16 @@ fun SignInPage(nav: Nav) {
       if (old != null) OldWebView(old, nav)
       else {
         AndroidView(
-          factory = { c -> signInView(c, onLoaded = { loading = false; loaded++ }, onBroken = if (unsure) ({ tooOld = version }) else null).also { web = it } },
+          factory = { c -> signInView(c, onLoaded = { loading = false; loaded++ }, onFailed = { failed = true }, onBroken = if (unsure) ({ tooOld = version }) else null).also { web = it } },
           modifier = Modifier.fillMaxSize(),
           onRelease = { it.destroy() },
         )
         if (loading) Box(Modifier.fillMaxSize().background(Color(0xFF07060C)), contentAlignment = Alignment.Center) { Spinner(36.dp, p.fox) }
+        else if (failed) NoPage(nav) {
+          failed = false
+          loading = true
+          web?.loadUrl(Fxa.url())
+        }
       }
     }
   }
@@ -256,14 +263,14 @@ fun SignInPage(nav: Nav) {
   }
   // a TV: the remote goes into the page once it's there
   val tv = LocalTv.current
-  LaunchedEffect(loading) {
-    if (!loading && tv) web?.requestFocus()
+  LaunchedEffect(loading, failed) {
+    if (!loading && !failed && tv) web?.requestFocus()
   }
 }
 
 /** The page's WebView: as Firefox, nothing kept from before, Mozilla's sites only, its channel there before the page's scripts. */
 @SuppressLint("SetJavaScriptEnabled")
-private fun signInView(ctx: Context, onLoaded: () -> Unit, onBroken: (() -> Unit)?): WebView {
+private fun signInView(ctx: Context, onLoaded: () -> Unit, onFailed: () -> Unit, onBroken: (() -> Unit)?): WebView {
   // a fresh sign-in each time (to switch accounts too), nothing left behind: it's the app's only WebView
   CookieManager.getInstance().removeAllCookies(null)
   CookieManager.getInstance().flush()
@@ -328,6 +335,13 @@ private fun signInView(ctx: Context, onLoaded: () -> Unit, onBroken: (() -> Unit
       if (!early) inject(view)
     }
 
+    // the page itself got no answer, not something in it: the WebView's own error page comes up, which NoPage covers
+    override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+      if (!request.isForMainFrame) return
+      Log.w("foxhole", "sign-in page: ${error.errorCode} ${error.description}")
+      onFailed()
+    }
+
     override fun onPageFinished(view: WebView, url: String?) {
       if (!early) inject(view)
       onLoaded()
@@ -343,6 +357,34 @@ private fun signInView(ctx: Context, onLoaded: () -> Unit, onBroken: (() -> Unit
   Log.i("foxhole", "sign-in page: WebView ${Fxa.webViewVersion(ctx)}, channel ${if (early) "at the start" else "injected"}")
   v.loadUrl(Fxa.url())
   return v
+}
+
+/**
+ * Mozilla's page didn't open (blocked on this network, most likely: the bridge carries Mozilla's servers, not its pages):
+ * try again, or a sign-in from another device that's signed in, whose bridge comes with it.
+ */
+@Composable
+private fun NoPage(nav: Nav, retry: () -> Unit) {
+  val p = LocalPalette.current
+  val w = LocalWords.current
+  Column(
+    Modifier.fillMaxSize().background(Color(0xFF07060C)).pointerInput(Unit) { detectTapGestures { } }
+      .scrolls(androidx.compose.foundation.rememberScrollState()).padding(28.dp),
+    verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterVertically),
+  ) {
+    CssText(w.t("Mozilla's sign-in page didn't open"), style = baseText().css(24f, 800, p.ink, lineHeight = 1.25f))
+    CssText(
+      w.t("It may be blocked on this network. Sign in from another device that's signed in: its Cloudflare bridge comes along, and gets Foxhole through here."),
+      style = baseText().css(16f, color = p.ink.copy(alpha = 0.75f), lineHeight = 1.5f),
+    )
+    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+      Btn(w.t("Sign in from another device"), icon = R.drawable.ic_monitor, primary = true) {
+        Client.closeSignIn()
+        nav.show(DialogId.TV_WAIT)
+      }
+      Btn(w.t("Try again"), icon = R.drawable.ic_refresh, onClick = retry)
+    }
+  }
 }
 
 /** The WebView apps by their packages, as people know them. */

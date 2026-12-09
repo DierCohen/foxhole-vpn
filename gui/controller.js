@@ -133,11 +133,11 @@ export class Controller extends EventEmitter {
   #servers = new ServerCheck(() => this.#changed()); // which of the countries' servers answer on this network (servercheck.ts)
   #newsFailed = false; // the news couldn't be told (#news): said once in the log
   #serversWhere; // the network they were looked at on: its name and this device's address on it
-  #blocked = 0; // times vpn.mozilla.org was found blocked here: the window says so (with the relay's setup) as it goes up
+  #blocked = 0; // connects to Firefox VPN, signed in, that found Mozilla's VPN service blocked here: the window says so as it goes up
   #blockedRegion = false; // the last time, it answered 451: Mozilla refuses this country
   #blockedHost = GUARDIAN_HOST; // the last time's: vpn.mozilla.org, or another of Mozilla's (its account server, the server list)
-  #blockedTold = false; // said once already: a background check doesn't say it again, a connect does
   #listError = null;
+  #listBlocked = null; // ...as Mozilla's server for it is blocked here: a connect that needs the locations says so (#connect)
   #listing = null; // the locations being loaded: one load at a time
   #selected = loadLastCountry(); // where the power button connects
   #proxy = null;
@@ -169,8 +169,9 @@ export class Controller extends EventEmitter {
   #globalDown = false; // whole-system mode's session says the network's down
   #netWatch = null; // the looks at the network (proxy.ts watchReach) while something waits for it
   // { tone: info | ok | warn | error, text, line, id, act }; act, what its button does: { kind: "connect", code, from }
-  // (a location that works here, `from` the one blocked), { kind: "relay" } or { kind: "setupRelay" } (none works
-  // here), or { kind: "setupBridge" } (Fox Knocks Hub signed out, with no bridge: #hubNeeds)
+  // (a location that works here, `from` the one blocked); { kind: "setupBridge", blocked } (the user's own Cloudflare
+  // bridge, none kept: `blocked`, none works here; else Fox Knocks Hub signed out, #hubNeeds); or, for emergencies, with
+  // a bridge kept that doesn't get through either, { kind: "relay" } or { kind: "setupRelay" } (#wayAct)
   #message = null;
   #viaFastest = false; // connected through "Fastest here": blocked here later, it moves on by itself
   #troubleRun = null; // a look at the server in use, its connections failing (#serverTrouble)
@@ -589,7 +590,7 @@ export class Controller extends EventEmitter {
         const net = err.errno === 110 || err instanceof GuardianBlocked ? null : await this.#netOff();
         if (gen !== this.#gen) continue;
         if (err.errno === 110) this.#auth = { stage: "expired", email, id: a.current };
-        else if (err instanceof GuardianBlocked) this.#auth = { stage: "offline", email, blocked: err.host }; // the window offers a relay
+        else if (err instanceof GuardianBlocked) this.#auth = { stage: "offline", email, blocked: err.host }; // the window offers a bridge
         else this.#auth = { stage: "offline", email, error: `Couldn't get the VPN's token: ${err.message}`, net }; // tried again in a while, or once the internet's back
         this.#changed();
         this.#followNet();
@@ -618,7 +619,7 @@ export class Controller extends EventEmitter {
           await auth.getAccessToken(AbortSignal.timeout(15_000));
           return auth;
         } catch (err) {
-          // no answer (offline, a timeout, or blocked here with no relay set: the window offers one): the login is
+          // no answer (offline, a timeout, or blocked here with no relay set: the window offers a bridge): the login is
           // fine, so try again in a while rather than the Browser Console (Firefox couldn't reach Mozilla either)
           if (err instanceof GuardianBlocked || ["TypeError", "TimeoutError", "AbortError"].includes(err.name)) {
             await this.#mozillaAway(account.email, err, gen);
@@ -1340,7 +1341,7 @@ export class Controller extends EventEmitter {
   }
 
   async #loadList() {
-    this.#listError = null;
+    this.#listError = this.#listBlocked = null;
     this.#changed();
     try {
       this.#countries = order(await fetchServerList());
@@ -1349,7 +1350,7 @@ export class Controller extends EventEmitter {
       const at = this.#looked();
       if (at) void this.#servers.look(at); // which answer here, for the Locations to say (signed in: #signIn)
     } catch (err) {
-      this.#saysBlocked(err); // with no relay set: the window offers one
+      if (err instanceof GuardianBlocked) this.#listBlocked = err; // the Locations say why; the window's dialog waits for a connect
       this.#listError = `server list failed: ${err.message}`;
     }
     this.#changed();
@@ -1500,7 +1501,7 @@ export class Controller extends EventEmitter {
   /** Re-reads the data used, quietly: a failed check keeps what's shown. */
   #refreshUsage() {
     if (this.#auth.stage !== "ready") return; // no account's to look at, or not yet
-    this.#conn.refreshUsage().then(() => this.#changed(), (err) => !this.#blockedTold && this.#saysBlocked(err) && this.#changed());
+    this.#conn.refreshUsage().then(() => this.#changed(), () => {});
   }
 
   /**
@@ -1564,7 +1565,10 @@ export class Controller extends EventEmitter {
       step = "getting the locations";
       if (this.#listError && !this.#rows().some((c) => c.code === code)) await unlessStopped(signal, this.reloadList()); // the start found no internet: the locations come now
       country = this.#rows().find((c) => c.code === (code ?? this.#selected));
-      if (!country) return null;
+      if (!country) {
+        if (this.#listBlocked) throw this.#listBlocked; // no locations, as Mozilla's blocked here: said
+        return null;
+      }
       relay = country === RELAY_ROW ? this.#relayWay() : null; // { google }: the user's Apps Script
       fastest = country === FASTEST_ROW;
       this.#connecting = this.#selected = country.code;
@@ -1680,7 +1684,8 @@ export class Controller extends EventEmitter {
           // Mozilla refused the VPN's token (a new one too: Connection asks again), or wouldn't give one. What a restart
           // did, which this said to do: a new one, the window showing it being got (and trying again while Mozilla won't
           // give one), then this connect again by itself. Once: refused again, it's said.
-          if (this.#tokenRetry) this.#say("error", `Mozilla refused the VPN's token: ${err.message} — try again in a few minutes`);
+          // (406: the relay turned away, which a bridge isn't)
+          if (this.#tokenRetry) this.#say("error", `Mozilla refused the VPN's token: ${err.message} — try again in a few minutes`, err.status === 406 ? this.#bridgeAct() : null);
           else {
             this.#tokenSource?.forget?.();
             forgetToken(); // a saved one (Firefox's Browser Console)
@@ -1695,8 +1700,8 @@ export class Controller extends EventEmitter {
           const blocked = this.#saysBlocked(err);
           // fetch's own message is just "fetch failed"; the network reason is in its cause
           const cause = err.cause;
-          // its server blocked here: the toast's button goes to the quickest location that answers, else to the relay. Not
-          // for one of hub proxies alone (signed out: #guestHub), which none of Firefox VPN's stands in for: its own words
+          // its server blocked here: the toast's button goes to the quickest location that answers, else to a bridge (#wayAct).
+          // Not for one of hub proxies alone (signed out: #guestHub), which none of Firefox VPN's stands in for: its own words
           const hubOnly = !!country?.servers?.length && country.servers.every((x) => x.hub);
           const here = err instanceof VpnCheckError && !err.answered && !hubOnly;
           const on = this.#active && this.#active !== RELAY_ROW ? this.#active : null; // a server that answers here, in use
@@ -1707,8 +1712,11 @@ export class Controller extends EventEmitter {
           const named = here && (works || on) && country && country !== RELAY_ROW && country !== FASTEST_ROW && (country.locked || country.available);
           const go = works && { kind: "connect", code: works.code, ...(named && { from: country.code }) };
           if (named) this.#say("error", `connect failed: ${label(country)} is blocked on this network`, go || null);
-          else if (here && !works && this.#noneAnswer()) this.#say("error", "connect failed: Firefox VPN is blocked on this network", this.#relayAct());
-          else this.#say("error", `connect failed: ${err.message}${cause ? ` (${cause.code ?? cause.message})` : ""}${hint}`, go || null);
+          else if (here && !works && this.#noneAnswer()) {
+            const way = this.#wayAct(); // the hint beside the bridge's: with one kept, the button's the relay's own
+            this.#say("error", `connect failed: Firefox VPN is blocked on this network${way?.kind === "setupBridge" ? hint : ""}`, way);
+          }
+          else this.#say("error", `connect failed: ${err.message}${cause ? ` (${cause.code ?? cause.message})` : ""}${hint}`, go || (blocked ? this.#bridgeAct() : null));
           const id = this.#message.id;
           // why, when it's the network (nothing said since): a connect that looked first waits for it, as one found offline does
           if (!blocked)
@@ -1805,13 +1813,16 @@ export class Controller extends EventEmitter {
     await run;
   }
 
-  /** Counts err when it says vpn.mozilla.org is blocked here, or refuses the country (with no relay set), for the window to say so; whether it did. */
+  /**
+   * Counts err when it says vpn.mozilla.org (or another of Mozilla's) is blocked here, or refuses the country, with no
+   * relay set, for the window to say so; whether it did. A connect's alone, which needs the sign-in: at the start, with
+   * no account yet, the dialog was there under the sign-in screen before anything was asked of Firefox VPN.
+   */
   #saysBlocked(err) {
     if (!(err instanceof GuardianBlocked)) return false;
     this.#blockedRegion = err.region;
     this.#blockedHost = err.host;
     this.#blocked++;
-    this.#blockedTold = true;
     return true;
   }
 
@@ -3217,12 +3228,19 @@ export class Controller extends EventEmitter {
     return !!sv?.looked && !sv.checking && sv.ok === 0;
   }
 
+  /** With something of Mozilla's or Firefox VPN's blocked here: the bridge's setup, on a button; null with one kept. */
+  #bridgeAct() {
+    return bridgesOf(this.#settings).length ? null : { kind: "setupBridge", blocked: true };
+  }
+
   /**
-   * With Firefox VPN blocked here: the relay's button (one saved, its switch off too: connecting turns it on), its setup's
-   * if there's none yet; none on a TV (its apps don't trust relay mode).
+   * With Firefox VPN blocked here, the button to the way past it: the user's own Cloudflare bridge's setup, while there's
+   * none (a TV's too). With one kept, and it doesn't get through either, the relay, for emergencies: one saved (its
+   * switch off too: connecting turns it on), else its setup; none on a TV (its apps don't trust relay mode).
    */
-  #relayAct() {
-    if (this.#android?.tv) return null;
+  #wayAct() {
+    const bridge = this.#bridgeAct();
+    if (bridge || this.#android?.tv) return bridge;
     return this.#relayWay() || this.#settings.relay ? { kind: "relay" } : { kind: "setupRelay" };
   }
 
@@ -3230,7 +3248,7 @@ export class Controller extends EventEmitter {
    * The VPN's connections fail while the network's fine (proxy.ts onServerTrouble): the server in use is looked at, and
    * if it's silent, all of them (servercheck.ts trouble). Another of the location's servers answers: connected to it.
    * The location's blocked here now: "Fastest here" moves on to the quickest that answers by itself, else the toast
-   * says so, its button to that one, or to the relay when none answers. One look at a time.
+   * says so, its button to that one, or to a bridge when none answers. One look at a time.
    */
   async #serverTrouble() {
     const country = this.#active;
@@ -3257,7 +3275,7 @@ export class Controller extends EventEmitter {
       return;
     }
     if (found.to) this.#say("warn", `${name} got blocked on this network`, { kind: "connect", code: found.to.code, from: country.code });
-    else this.#say("error", `${name} got blocked on this network, as all of Firefox VPN's locations are`, this.#relayAct());
+    else this.#say("error", `${name} got blocked on this network, as all of Firefox VPN's locations are`, this.#wayAct());
   }
 
   #note(where, tone, text) {
@@ -3352,6 +3370,7 @@ export class Controller extends EventEmitter {
       servers: this.#servers.summary(this.#countries), // the Locations' head: a look under way, or how many answer
 
       listError: this.#listError,
+      listBlocked: !!this.#listBlocked, // ...Mozilla's server for it blocked here: the Locations offer a bridge
       selected: this.#selected,
       active: this.#active?.code ?? null,
       global: this.#global || this.#leavingGlobal ? (gc?.code ?? null) : null,

@@ -4,8 +4,8 @@
 // Android's VPN refused, or taken away (another VPN app), disconnects too. A
 // sign-in that's ended while connected disconnects and asks to sign in again; a token Guardian refuses at a connect is
 // got anew, and the connect goes on by itself, once. "Fastest here": its pick, the next quickest when that's blocked by
-// then, and none answering said with the relay's button. The location in use blocked while connected: said with a
-// button to one that answers, or the relay's; through "Fastest here", moved by itself. Another VPN on (Windscribe's
+// then, and none answering said with the bridge's setup. The location in use blocked while connected: said with a
+// button to one that answers, or the bridge's setup; through "Fastest here", moved by itself. Another VPN on (Windscribe's
 // routes): whole-system mode says which before a password's asked. An account that hasn't turned on Firefox's VPN, turned on
 // since: the window's back to its colors as it's come back to, and as a connect gets its pass. Android's VPN stands in for whole-system mode (no root here);
 // Mozilla's account server, the server list and Guardian are stand-ins, the VPN's server a TLS one; `ip` and `ps` too.
@@ -322,7 +322,7 @@ assert.ok(logLines.some((l) => l.endsWith(`connect: ${pick} is blocked here; to 
 assert.deepEqual(here(pick), { s: "blocked" }, "what the connect found, the list says");
 await c.disconnect();
 
-// none answers: said, the relay's setup its button (none's set up)
+// none answers: said, the bridge's setup its button (none's set up), not the relay's
 cut.add(portOf[next]);
 c.checkServers(true);
 assert.ok(await until(() => !c.state().servers.checking && c.state().servers.ok === 0), "none answers here now");
@@ -330,13 +330,13 @@ assert.deepEqual(fastest().here, { s: "blocked" }, "\"Fastest here\" too");
 await c.connect("FASTEST");
 assert.equal(c.state().active, null);
 assert.equal(text(), "connect failed: Firefox VPN is blocked on this network");
-assert.deepEqual(c.state().message.act, { kind: "setupRelay" }, "its button: the relay's setup");
+assert.deepEqual(c.state().message.act, { kind: "setupBridge", blocked: true }, "its button: the bridge's setup");
 cut.clear();
 c.checkServers(true);
 assert.ok(await until(() => !c.state().servers.checking && c.state().servers.ok === 2));
 
 // ── the location in use blocked while connected (proxy.ts onServerTrouble): the proxy's connections there fail, the
-// internet works: said, with a button to one that answers; none does, the relay's; through "Fastest here", moved by
+// internet works: said, with a button to one that answers; none does, the bridge's setup; through "Fastest here", moved by
 // itself. A failure looks at the network twice a minute at most: the clock's put forward for each (and left so: put back,
 // the passes got meanwhile would look new, not due again as Guardian's stand-in has them)
 let skew = 0;
@@ -362,7 +362,7 @@ cut.add(portOf.NL);
 skew += 31_000;
 await throughProxy();
 assert.ok(await until(() => text() === "Netherlands got blocked on this network, as all of Firefox VPN's locations are"), `said (${text()})`);
-assert.deepEqual(c.state().message.act, { kind: "setupRelay" }, "its button: the relay's setup");
+assert.deepEqual(c.state().message.act, { kind: "setupBridge", blocked: true }, "its button: the bridge's setup");
 await c.disconnect();
 cut.clear();
 c.checkServers(true);
@@ -465,5 +465,5 @@ https.request = realRequest;
 server.close();
 server2.close();
 door.close();
-console.log("ok - vpn check: connected only once the internet opens through the server (a move to one that doesn't keeps the one there was); whole-system mode with none through it goes, and on Android the connection with it, saying whether the VPN carries; Android's VPN refused or taken away disconnects too; an ended sign-in disconnects and asks to sign in again; a refused token at a connect, got anew and connected by itself, once; a connect that hangs, cancelled at once (a move's, the connection there was staying), ended by Disconnect, or given up on in its time; \"Fastest here\" picks the quickest, the next when that's blocked, and says none answers with the relay's button; the location in use blocked: said with a button, or moved by itself through \"Fastest here\"; Firefox's VPN turned on for the account since it was found not to be: back to its colors while a connect's under way, and as the window's come back to; another VPN on, whole-system mode says which before a password");
+console.log("ok - vpn check: connected only once the internet opens through the server (a move to one that doesn't keeps the one there was); whole-system mode with none through it goes, and on Android the connection with it, saying whether the VPN carries; Android's VPN refused or taken away disconnects too; an ended sign-in disconnects and asks to sign in again; a refused token at a connect, got anew and connected by itself, once; a connect that hangs, cancelled at once (a move's, the connection there was staying), ended by Disconnect, or given up on in its time; \"Fastest here\" picks the quickest, the next when that's blocked, and says none answers with the bridge's setup; the location in use blocked: said with a button, or moved by itself through \"Fastest here\"; Firefox's VPN turned on for the account since it was found not to be: back to its colors while a connect's under way, and as the window's come back to; another VPN on, whole-system mode says which before a password");
 process.exit(0);

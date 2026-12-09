@@ -51,6 +51,7 @@ fun iconRes(name: String?): Int? = when (name) {
   "relay" -> R.drawable.ic_relay
   "refresh" -> R.drawable.ic_refresh
   "spark" -> R.drawable.ic_spark
+  "sliders" -> R.drawable.ic_sliders
   "wifi" -> R.drawable.ic_wifi
   "external" -> R.drawable.ic_external
   "copy" -> R.drawable.ic_copy
@@ -178,8 +179,8 @@ fun Spinner(size: Dp = 16.dp, color: Color = LocalPalette.current.fox, track: Co
 }
 
 /**
- * The buttons of a template (.buttons): wrapped, centered; a button's icon is its <ico>, its words the rest. `kit`:
- * the sign-in screen's, Kit looking over its primary (Onboard.kt kit), with room above for its head.
+ * The buttons of a template (.buttons): wrapped, centered; a button's icon is its <ico>, its words the rest; a primary
+ * one of the bridge's (.cf) in Cloudflare's orange. `kit`: the sign-in screen's, Kit looking over its primary (Onboard.kt kit), with room above for its head.
  */
 @Composable
 fun Buttons(e: El, modifier: Modifier, onTap: (Tap) -> Unit, kit: Boolean = false) {
@@ -193,7 +194,8 @@ fun Buttons(e: El, modifier: Modifier, onTap: (Tap) -> Unit, kit: Boolean = fals
       val ico = b.elements.firstOrNull { it.tag == "ico" }
       val words = plain(b.kids.filterNot { it === ico }.joinToString("") { it.html() }).trim()
       val lit = b.has("primary")
-      Btn(words, if (kit && lit) Modifier.kit() else Modifier, icon = iconRes(ico?.get("n")), primary = lit) { onTap(Tap("button", b.attrs)) }
+      val cf = lit && b.has("cf")
+      Btn(words, if (kit && lit) Modifier.kit() else Modifier, icon = iconRes(ico?.get("n")), primary = lit, fill = if (cf) BRIDGE_FILL else null, glow = if (cf) BridgeOrange.a else null) { onTap(Tap("button", b.attrs)) }
     }
   }
 }

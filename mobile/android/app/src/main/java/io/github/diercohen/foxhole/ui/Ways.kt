@@ -34,6 +34,8 @@ import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -76,8 +78,8 @@ import java.util.Locale
 // bridge's link is pasted, a relay's ID and key typed. Then Fox Knocks Hub offered without an account at the sign-in
 // screen's foot (it goes through the bridge then); and the Bridge tag's note: why a location goes through the bridge.
 
-/** Any bridge or relay kept, whatever Relay's switch (app.js waysKept). */
-fun waysKept(s: State) = s.settings.bridges.isNotEmpty() || s.settings.relays.isNotEmpty()
+/** A bridge kept (app.js bridgeKept): with none, what's blocked here offers one. */
+fun bridgeKept(s: State) = s.settings.bridges.isNotEmpty()
 
 /** The bridge's own buttons, in Cloudflare's orange (style.css .bridge-zone .btn.primary, #ways-setup). */
 val BRIDGE_FILL: Brush = linear(135f, BridgeOrange.a, BridgeOrange.b)
@@ -109,6 +111,9 @@ class WaysDraft {
   /** Whose Manage is open, or was last (app.js waysKind): "bridge" or "relay". */
   var kind by mutableStateOf("bridge")
 
+  /** Which of them is waited for from a computer or phone (DialogId.RELAY_WAIT), or was last: "bridge" or "relay". */
+  var wait by mutableStateOf("bridge")
+
   var link by mutableStateOf("") // one more bridge's link, as typed
   var linkWhy by mutableStateOf<String?>(null) // why it isn't kept
   var relayId by mutableStateOf("")
@@ -134,6 +139,12 @@ fun Nav.waysOpen(kind: String = "bridge") {
   ways.bridgeUndo = null
   ways.relayUndo = null
   show(DialogId.WAYS)
+}
+
+/** Gets a way from a computer or phone that has it (DialogId.RELAY_WAIT): the bridge, or (`kind` "relay") the relay. */
+fun Nav.waitOpen(kind: String) {
+  ways.wait = if (kind == "relay") "relay" else "bridge"
+  show(DialogId.RELAY_WAIT)
 }
 
 /** A way's Manage over Settings (app.js goSetUp): Settings is there as it closes. */
@@ -184,7 +195,7 @@ fun ColumnScope.BridgeSum(s: State, nav: Nav) {
   RowBtns {
     Btn(w.t("Manage"), icon = R.drawable.ic_sliders, primary = true, fill = BRIDGE_FILL, glow = BridgeOrange.a) { nav.waysOpen("bridge") }
     if (send) Btn(w.t("Send to a TV or phone"), icon = R.drawable.ic_share) { nav.sendOpen(null, "bridge") }
-    Btn(getIt(), icon = R.drawable.ic_relay) { nav.show(DialogId.RELAY_WAIT) }
+    Btn(getIt(), icon = R.drawable.ic_relay) { nav.waitOpen("bridge") }
   }
   if (send) Hint(w.t("Every device you send your bridge to uses the same Worker: together they get its 100,000 free requests a day."))
 }
@@ -224,7 +235,7 @@ fun ColumnScope.RelaySum(s: State, nav: Nav) {
   RowBtns {
     Btn(w.t("Manage"), icon = R.drawable.ic_sliders, primary = true, relay = true) { nav.waysOpen("relay") }
     if (send) Btn(w.t("Send to a TV or phone"), icon = R.drawable.ic_share) { nav.sendOpen(null, "relay") }
-    Btn(getIt(), icon = R.drawable.ic_relay) { nav.show(DialogId.RELAY_WAIT) }
+    Btn(getIt(), icon = R.drawable.ic_relay) { nav.waitOpen("relay") }
   }
 }
 
@@ -322,10 +333,11 @@ private fun Donut(left: Left, cf: Boolean, tone: Color?, off: Boolean) {
  * A way's Manage (index.html #ways-modal; app.js renderWays), in the way's colors: the bridge's (Cloudflare's orange) or
  * Relay's (its purple), by nav.ways.kind. Its head, its name and what it does; what it gives, and getting one from a
  * computer (a phone has no setup step by step); those kept, a row each, and one more to add; Relay's switch over the
- * relays, and the certificate, on a phone where Relay can open sites here.
+ * relays, and the certificate, on a phone where Relay can open sites here. `first`: getting one, where a TV's remote
+ * goes as it opens, not a link's field.
  */
 @Composable
-fun ColumnScope.WaysDialog(s: State, nav: Nav) {
+fun ColumnScope.WaysDialog(s: State, nav: Nav, first: FocusRequester) {
   val w = LocalWords.current
   val p = LocalPalette.current
   val tv = LocalTv.current
@@ -362,7 +374,7 @@ fun ColumnScope.WaysDialog(s: State, nav: Nav) {
     }
   }
   val get: @Composable () -> Unit = {
-    Btn(getIt(), icon = R.drawable.ic_relay, primary = true, relay = !bridge, fill = if (bridge) BRIDGE_FILL else null, glow = if (bridge) BridgeOrange.a else null) { nav.show(DialogId.RELAY_WAIT) }
+    Btn(getIt(), Modifier.focusRequester(first), icon = R.drawable.ic_relay, primary = true, relay = !bridge, fill = if (bridge) BRIDGE_FILL else null, glow = if (bridge) BridgeOrange.a else null) { nav.waitOpen(nav.ways.kind) }
   }
   val intro = RoundedCornerShape(18.dp)
   BoxWithConstraints(

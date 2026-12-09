@@ -153,6 +153,9 @@ private fun stageHtml(a: Auth, s: State, w: Words, tv: Boolean): String {
   val from = """<button class="btn" type="button" data-from>${icon("monitor")}${w.t("Sign in from another device")}</button>"""
   val fromToo = if (tv) "" else w.t("""<p class="fine">Or <span class="link" data-from>get the sign-in from another device</span> with Foxhole, signed in to it.</p>""")
   val email = esc(a.email ?: w.t("your account"))
+  // the user's own bridge, the way past a block: a TV's from a phone or computer; a phone's in the bridge's Manage
+  val bridged = s.settings.bridges.isNotEmpty()
+  fun getBridge(primary: Boolean) = """<button class="btn${if (primary) " primary" else ""} cf" id="onboard-bridge${if (tv) "-get" else ""}">${icon("spark")}${if (tv) w.t("Get a bridge from your phone or computer") else w.t("Set up a bridge")}</button>"""
   val checking = w.t("""{}<h2>Waking up the fox…</h2><p>Getting the VPN token from your Mozilla account.</p>{}""", fox, wait(w.t("One moment")))
   // a TV: signed in from a phone or computer on its network (tvPanel)
   if (tv) when (a.stage) {
@@ -187,19 +190,17 @@ private fun stageHtml(a: Auth, s: State, w: Words, tv: Boolean): String {
         <button class="btn" data-act="removeAccount" data-arg="{}">{}Remove it</button></div>{}""",
       fox, email, icon("user"), esc(a.id), icon("logout"), fromToo + rest,
     )
-    // blocked here with no relay set (guardian.ts mozillaFetch): a relay gets the token through, and set, it's tried at once
+    // blocked here (guardian.ts mozillaFetch): the user's own bridge gets the token through, and set, it's tried at once
     "offline" -> return when {
       a.blocked != null -> w.t(
         """{}<h2>Mozilla's VPN service is blocked here</h2>
           <p>It seems your government or internet provider blocks Mozilla's server for the VPN (<b>{}</b>), so Foxhole can't get the VPN's token for <b>{}</b>.</p>""",
         fox, esc(a.blocked), email,
       ) +
-        // a TV's from a phone or computer; a phone's in the bridge's or Relay's Manage
-        (if (tv) "<p>" + w.t("A relay gets around it: a free script on your own Google account that asks Mozilla for Foxhole, from Google. It's made on a computer, then brought here:") + "</p>" +
-          """<div class="buttons"><button class="btn primary" id="onboard-relay">${icon("relay")}${w.t("Get it from your phone or computer")}</button>"""
-        else "<p>" + w.t("A bridge or a relay gets around it: a free Worker on your own Cloudflare account, or a script on your Google account, reaches Mozilla for Foxhole. It's made on a computer, then brought here.") + "</p>" +
-          """<div class="buttons">""" + (if (waysKept(s)) "" else """<button class="btn primary" id="onboard-bridge">${icon("spark")}${w.t("Set up a bridge")}</button><button class="btn" id="onboard-relay-way">${icon("spark")}${w.t("Set up a relay")}</button>""")) +
-        """<button class="btn" data-act="retrySignIn">${icon("refresh")}${w.t("Try again")}</button></div>
+        // the bridge, alone (the relay's for emergencies, and Mozilla's account server turns it away); one kept that
+        // doesn't get through either: its Manage
+        "<p>" + (if (bridged) w.t("Your bridge didn't get through either: check it in Manage.") else w.t("Your own Cloudflare bridge gets you through: a free Worker on your Cloudflare account that carries Firefox VPN, Mozilla's sign-in and Foxhole's updates past the block. It's made on a computer, then brought here.")) + "</p>" +
+        """<div class="buttons">${if (bridged) """<button class="btn primary cf" id="onboard-bridge">${icon("sliders")}${w.t("Manage")}</button>""" else getBridge(true)}<button class="btn" data-act="retrySignIn">${icon("refresh")}${w.t("Try again")}</button></div>
           ${wait(w.t("Trying again in a moment…"))}$rest"""
       // no internet (controller.js #netOff): it signs in by itself once it's back
       a.net != null -> {
@@ -213,9 +214,11 @@ private fun stageHtml(a: Auth, s: State, w: Words, tv: Boolean): String {
       else -> w.t(
         """{}<h2>Can't reach Mozilla</h2>
         <p>Foxhole couldn't get the VPN's token for <b>{}</b>.</p>{}
-        <div class="buttons"><button class="btn primary" data-act="retrySignIn">{}Try again</button></div>
+        <div class="buttons"><button class="btn primary" data-act="retrySignIn">{}Try again</button>{}</div>
         {}{}{}""",
-        fox, email, err, icon("refresh"), wait(w.t("Trying again in a moment…")), "", rest,
+        // it may be blocked, though it isn't known to be (the relay turned away says so): a bridge, while there's none
+        fox, email, err + if (bridged) "" else "<p>" + w.t("If it's blocked on this network, your own Cloudflare bridge gets you through.") + "</p>",
+        icon("refresh"), if (bridged) "" else getBridge(false), wait(w.t("Trying again in a moment…")), "", rest,
       )
     }
     // checking, and the desktop's stages (Firefox's sign-in), which a phone's core hasn't

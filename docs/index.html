@@ -660,8 +660,8 @@ footer { margin-top: clamp(90px, 12vw, 150px); padding: 50px 0 40px; border-top:
 
   <div class="band" aria-hidden="true">
     <div class="track">
-      <ul><li>SOCKS5 + HTTP on one port</li><li>Whole-system TUN</li><li>DNS over HTTPS</li><li>No IPv6 or QUIC leaks</li><li>Split tunneling</li><li>Shield</li><li>Relay for blocked networks</li><li>Smart DNS for TVs</li><li>Telegram in one tap</li><li>فارسی</li><li>Русский</li></ul>
-      <ul><li>SOCKS5 + HTTP on one port</li><li>Whole-system TUN</li><li>DNS over HTTPS</li><li>No IPv6 or QUIC leaks</li><li>Split tunneling</li><li>Shield</li><li>Relay for blocked networks</li><li>Smart DNS for TVs</li><li>Telegram in one tap</li><li>فارسی</li><li>Русский</li></ul>
+      <ul><li>SOCKS5 + HTTP on one port</li><li>Whole-system TUN</li><li>DNS over HTTPS</li><li>No IPv6 or QUIC leaks</li><li>Split tunneling</li><li>Shield</li><li>A bridge for blocked networks</li><li>Smart DNS for TVs</li><li>Telegram in one tap</li><li>فارسی</li><li>Русский</li></ul>
+      <ul><li>SOCKS5 + HTTP on one port</li><li>Whole-system TUN</li><li>DNS over HTTPS</li><li>No IPv6 or QUIC leaks</li><li>Split tunneling</li><li>Shield</li><li>A bridge for blocked networks</li><li>Smart DNS for TVs</li><li>Telegram in one tap</li><li>فارسی</li><li>Русский</li></ul>
     </div>
   </div>
 
@@ -762,7 +762,7 @@ footer { margin-top: clamp(90px, 12vw, 150px); padding: 50px 0 40px; border-top:
           <li class="reveal" style="--c:var(--amber)"><span class="dot"><svg class="i" aria-hidden="true"><use href="#i-bolt"/></svg></span><div><b>Fastest here</b><span>Connects to the location that answers quickest on this network, and moves on if that one gets blocked.</span></div></li>
           <li class="reveal" style="--c:var(--mint);--d:1"><span class="dot"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg></span><div><b>Which locations work here</b><span>Each server tried the way a connect does, a TLS handshake that counts no data, and the blocked ones marked.</span></div></li>
           <li class="reveal" style="--c:var(--rose);--d:2"><span class="dot"><svg class="i" aria-hidden="true"><use href="#i-swap"/></svg></span><div><b>Blocked while you're on it?</b><span>Foxhole says so, with <b style="display:inline;font-size:inherit">Switch to</b> one that works. On Fastest here, it moves by itself.</span></div></li>
-          <li class="reveal" style="--c:#b76bff;--d:3"><span class="dot"><svg class="i" aria-hidden="true"><use href="#i-relay"/></svg></span><div><b>Relay, where none work</b><span>A free Google Apps Script on your own account gets you to Firefox VPN, set up step by step with screenshots.</span></div></li>
+          <li class="reveal" style="--c:#f38020;--d:3"><span class="dot"><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg></span><div><b>Your own bridge, where none work</b><span>A free Cloudflare Worker on your own account carries Firefox VPN past the block, set up step by step with screenshots.</span></div></li>
           <li class="reveal" style="--c:var(--sky);--d:4"><span class="dot"><svg class="i" aria-hidden="true"><use href="#i-cut"/></svg></span><div><b>When the internet is cut off</b><span>Foxhole says when your country cuts the international internet off, as Iran and Russia do, and reconnects by itself once it's back.</span></div></li>
         </ul>
       </div>
@@ -910,7 +910,7 @@ footer { margin-top: clamp(90px, 12vw, 150px); padding: 50px 0 40px; border-top:
         <details class="reveal" style="--d:2"><summary>Do I need the Firefox browser?<svg class="i" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
           <div class="ans">You need a Mozilla account. Sign in in Foxhole itself, on Mozilla's own page (2FA too), or in the Firefox browser, whose login Foxhole reads. A TV, or a terminal with no screen, can be signed in from another device with a 6-character code.</div></details>
         <details class="reveal" style="--d:3"><summary>Does it work in Iran?<svg class="i" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
-          <div class="ans">Locations shows which of Firefox VPN's servers work on your network, and Fastest here connects to the quickest of them. Where none do, set up a relay, a free Google Apps Script on your own account: <b>Settings → Relay → Manage</b>. Iranian sites can go direct, with Save data for the rest.</div></details>
+          <div class="ans">Locations shows which of Firefox VPN's servers work on your network, and Fastest here connects to the quickest of them. Where none do, set up your own bridge, a free Cloudflare Worker on your own account: <b>Settings → Bridge → Manage</b>. Iranian sites can go direct, with Save data for the rest.</div></details>
         <details class="reveal" style="--d:4"><summary>What doesn't go through?<svg class="i" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
           <div class="ans">The VPN carries UDP only to some ports, so calls work but most games' traffic doesn't, and it may refuse non-web ports like SSH's 22 (git over SSH to GitHub still works, through <code>ssh.github.com:443</code>). More in the <a href="https://github.com/DierCohen/foxhole-vpn#limits" target="_blank" rel="noopener">README</a>.</div></details>
       </div>

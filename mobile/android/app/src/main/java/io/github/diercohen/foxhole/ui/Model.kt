@@ -325,6 +325,7 @@ data class State(
   val countries: List<Country>,
   val servers: Servers?, // which of the countries' servers answer here: the Locations' head
   val listError: String?,
+  val listBlocked: Boolean, // ...as Mozilla's server for the list is blocked here: the Locations offer a bridge
   val selected: String?,
   val active: String?,
   val global: String?,
@@ -436,6 +437,7 @@ data class State(
           Servers(it.optBoolean("checking"), it.optInt("done"), it.optInt("total"), it.optBoolean("looked"), it.optInt("ok"), it.optInt("of"), if (it.isNull("at")) null else it.optLong("at"))
         },
         listError = o.str("listError"),
+        listBlocked = o.optBoolean("listBlocked"),
         selected = o.str("selected"),
         active = o.str("active"),
         global = o.str("global"),

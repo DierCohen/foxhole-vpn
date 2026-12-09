@@ -175,9 +175,9 @@ async function request(method: "GET" | "HEAD", path: string, accessToken: string
       if (signal?.aborted) throw err;
       log(`guardian: ${GUARDIAN_HOST} ${why}, and through the bridge failed (${(err as Error).message})`);
     }
-  if (!relay && failure) throw (await reachable(RELAY_HOST)) ? new GuardianBlocked(failure as Error) : failure;
-  // a 451 with no relay set: one is what gets around it, as where it's blocked (its code is what a failed connect shows)
-  if (!relay) throw new GuardianBlocked(Object.assign(new Error(`${GUARDIAN_HOST} ${why}`), { code: "HTTP 451" }), true);
+  if (!relay && failure) throw (await reachable(RELAY_HOST)) ? new GuardianBlocked(failure as Error, false, GUARDIAN_HOST, !!bridge) : failure;
+  // a 451 with no relay set: a bridge is what gets around it, as where it's blocked (its code is what a failed connect shows)
+  if (!relay) throw new GuardianBlocked(Object.assign(new Error(`${GUARDIAN_HOST} ${why}`), { code: "HTTP 451" }), true, GUARDIAN_HOST, !!bridge);
   log(`guardian: ${GUARDIAN_HOST} ${why}, relaying ${path} via Apps Script`);
   // UrlFetchApp has no HEAD, and here we only read the response's headers, so a HEAD goes through as GET.
   return relayRequest(
@@ -316,7 +316,7 @@ export function useDirect(d: typeof direct): void {
  * VPN's token, sign-ins) and the server list. Connected, through the VPN first, as `request` does: since 2026-11 the
  * account server turns away the relay (HTTP 406 to Google's addresses, whatever the request), but not the VPN's exit,
  * so where it's blocked (Iran) the next token is made that way. Else directly (every address at once: dialFirst), then
- * through the relay when one is set; with none, GuardianBlocked when Google answers, so each UI offers the relay's
+ * through the relay when one is set; with none, GuardianBlocked when Google answers, so each UI offers the bridge's
  * setup. Only a request that gets no answer goes on to the next way: any answer, an error status too, is Mozilla's.
  */
 export async function mozillaFetch(url: string, init: MozillaInit = {}, signal?: AbortSignal): Promise<Response> {
@@ -353,7 +353,7 @@ export async function mozillaFetch(url: string, init: MozillaInit = {}, signal?:
         if (signal?.aborted) throw e;
         log(`${hostname}: through the bridge failed (${(e as Error).message})`);
       }
-    if (!via) throw (await reachable(RELAY_HOST)) ? new GuardianBlocked(err as Error, false, hostname) : err;
+    if (!via) throw (await reachable(RELAY_HOST)) ? new GuardianBlocked(err as Error, false, hostname, !!bridge) : err;
     const cause = (err as Error).cause as { code?: string } | undefined;
     log(`${hostname} unreachable (${cause?.code ?? (err as Error).message}), relaying ${pathname} via Apps Script`);
     // the script sets the body's type from ct
@@ -411,11 +411,17 @@ const RELAY_HOST = "script.google.com";
 /**
  * A Mozilla host (`host`: Guardian's, or mozillaFetch's) won't connect while Google answers: the network is fine and
  * it's blocked on it (Iran), not offline; or (`region`) vpn.mozilla.org answers 451, refusing this network's country.
- * With no relay set, that's what to set up; each UI offers its setup (relaysetup.ts).
+ * The user's own Cloudflare bridge is the way past it: each UI offers its setup (bridgesetup.ts), never the relay's,
+ * which is for emergencies (and which the account server turns away). `bridged`: there's one, and it didn't reach it.
  */
 export class GuardianBlocked extends Error {
-  constructor(cause: Error, readonly region = false, readonly host = GUARDIAN_HOST) {
-    super(region ? "Mozilla doesn't offer Firefox VPN in this region: set up a bridge or a relay (Settings → Bridge, Settings → Relay)" : `${host} seems blocked on this network: set up a bridge or a relay (Settings → Bridge, Settings → Relay)`, { cause });
+  constructor(cause: Error, readonly region = false, readonly host = GUARDIAN_HOST, readonly bridged = false) {
+    super(
+      region
+        ? bridged ? "Mozilla doesn't offer Firefox VPN in this region, nor in your bridge's (Settings → Bridge)" : "Mozilla doesn't offer Firefox VPN in this region: set up a bridge (Settings → Bridge)"
+        : bridged ? `${host} seems blocked on this network, and your bridge didn't get through (Settings → Bridge)` : `${host} seems blocked on this network: set up a bridge (Settings → Bridge)`,
+      { cause },
+    );
   }
 }
 

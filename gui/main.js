@@ -151,7 +151,9 @@ function offerNote(s, a) {
       ? { title: t`${name(a.from)} got blocked on this network`, body: t`Click to switch to ${to}, which works here` }
       : { title: t`${name(a.from)} is blocked on this network`, body: t`Click to connect to ${to}, which works here` };
   }
-  // Fox Knocks Hub picked signed out, with no bridge (controller.js #hubNeeds): the bridge's setup, in the window
+  // Firefox VPN blocked here with no bridge (controller.js #wayAct), or Fox Knocks Hub picked signed out with none
+  // (#hubNeeds): the bridge's setup, in the window
+  if (a.kind === "setupBridge" && a.blocked) return { title: t`Firefox VPN is blocked on this network`, body: t`Click to set up your own Cloudflare bridge, the way past it` };
   if (a.kind === "setupBridge") return { title: t`Fox Knocks Hub needs your bridge`, body: t`Without a Mozilla account it goes through your own Cloudflare bridge: click to set one up` };
   if (a.kind !== "relay" && a.kind !== "setupRelay") return null;
   return { title: t`Firefox VPN is blocked on this network`, body: a.kind === "relay" ? t`Click to use Relay, which goes through Google` : t`Click to set up Relay, which goes through Google` };

@@ -313,11 +313,11 @@ const STATES = {
     countries: heard(false), servers: { checking: false, done: 33, total: 33, looked: true, ok: 4, of: 33, at: LOOKED }, active: "DE", selected: "DE", proxy,
     message: { tone: "warn", id: 9, text: "Germany got blocked on this network", act: { kind: "connect", code: "NL", from: "DE" } },
   },
-  // none of Firefox VPN's answers here: the Locations' note, and a connect's toast, offer the relay (its setup: none yet)
+  // none of Firefox VPN's answers here: the Locations' note, and a connect's toast, offer a bridge (its setup: none yet)
   nonework: {
     countries: COUNTRIES.map((c) => ({ ...c, here: c.available ? { s: "blocked" } : null })),
     servers: { checking: false, done: 33, total: 33, looked: true, ok: 0, of: 33, at: LOOKED },
-    message: { tone: "error", id: 10, text: "connect failed: Firefox VPN is blocked on this network", act: { kind: "setupRelay" } },
+    message: { tone: "error", id: 10, text: "connect failed: Firefox VPN is blocked on this network", act: { kind: "setupBridge", blocked: true } },
   },
   relaynotice: { notice: { title: "Got the VPN relay", text: "Your VPN relay came from Fox's laptop. It's on now.", kind: "relay", id: 4 } },
   relaytest: {

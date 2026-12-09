@@ -557,6 +557,7 @@ body:not([data-phase="off"]) .orb-wrap.has-fox .orb {
 .toast-go:hover { filter: brightness(1.08); transform: translateY(-1px); }
 .toast-go:active { transform: scale(0.97); }
 .toast-go.relay { color: #fff; background: linear-gradient(135deg, #d9a0ff, #9b4dff 55%, #ff5ad8); box-shadow: 0 6px 16px -8px #9b4dff, inset 0 1px 0 rgba(255, 255, 255, 0.3); }
+.toast-go.cf { background: linear-gradient(135deg, #f38020, #faae40); box-shadow: 0 6px 16px -8px #f38020, inset 0 1px 0 rgba(255, 255, 255, 0.3); }
 .toast-go[hidden] { display: none; }
 
 /* ── The Update button's popover (app.js renderUpdateTip) ─────────────────────────────────────────────────────
@@ -1373,15 +1374,15 @@ svg.brand { width: 18px; height: 18px; flex: none; } /* not the title bar's .bra
   .wt-row.add .wt-acct:empty, .wt-row.add .wt-day:empty, .wt-acct:empty { display: none; }
 }
 /* the relay's own buttons, and the data ring counting its requests */
-#trust-modal.relay .btn.primary, #relay-modal .btn.primary, #cert-group .btn.primary, .relay-send .btn.primary, #blocked-modal .btn.primary, #notice-modal.relay .btn.primary, .relay-zone .btn.primary, #wizard.relay .btn.primary { background: linear-gradient(135deg, #b76bff, #ff6bd6); }
-#wizard.bridge .btn.primary, .bridge-zone .btn.primary, .bridge-send .btn.primary, .accounts-zone .btn.primary { background: linear-gradient(135deg, #f38020, #faae40);
+#trust-modal.relay .btn.primary, #relay-modal .btn.primary:not(.cf), #cert-group .btn.primary, .relay-send .btn.primary, #notice-modal.relay .btn.primary, .relay-zone .btn.primary, #wizard.relay .btn.primary { background: linear-gradient(135deg, #b76bff, #ff6bd6); }
+#wizard.bridge .btn.primary, .bridge-zone .btn.primary, .bridge-send .btn.primary, #blocked-modal .btn.primary, .accounts-zone .btn.primary, .btn.primary.cf { background: linear-gradient(135deg, #f38020, #faae40);
   box-shadow: 0 12px 30px -12px #f38020, inset 0 1px 0 rgba(255, 255, 255, 0.35); }
-#wizard.bridge .btn.primary:hover, .bridge-zone .btn.primary:hover, .bridge-send .btn.primary:hover, .accounts-zone .btn.primary:hover { box-shadow: 0 14px 38px -10px #f38020, inset 0 1px 0 rgba(255, 255, 255, 0.35); }
+#wizard.bridge .btn.primary:hover, .bridge-zone .btn.primary:hover, .bridge-send .btn.primary:hover, #blocked-modal .btn.primary:hover, .accounts-zone .btn.primary:hover, .btn.primary.cf:hover { box-shadow: 0 14px 38px -10px #f38020, inset 0 1px 0 rgba(255, 255, 255, 0.35); }
 .accounts-zone .btn.primary { color: #15141a; } /* Add account: the bridge's orange button (above), its words in black */
-#trust-modal.relay .btn.primary:hover, #relay-modal .btn.primary:hover, #blocked-modal .btn.primary:hover, #notice-modal.relay .btn.primary:hover { box-shadow: 0 14px 38px -10px #b76bff, inset 0 1px 0 rgba(255, 255, 255, 0.35); }
-/* Mozilla blocked or refusing the country: the relay's way through, in its purple; and a relay come from another device */
-#blocked-modal .lock-orb, #notice-modal.relay .lock-orb { background: linear-gradient(135deg, #e6b3ff, #b76bff 55%, #ff6bd6); box-shadow: 0 18px 44px -12px #b76bff, inset 0 1px 0 rgba(255, 255, 255, 0.45); }
-#blocked-modal .steps li::before, #wizard.relay .steps li::before { background: linear-gradient(135deg, #b76bff, #ff6bd6); box-shadow: 0 6px 16px -6px #b76bff; }
+#trust-modal.relay .btn.primary:hover, #relay-modal .btn.primary:not(.cf):hover, #notice-modal.relay .btn.primary:hover { box-shadow: 0 14px 38px -10px #b76bff, inset 0 1px 0 rgba(255, 255, 255, 0.35); }
+/* a relay come from another device */
+#notice-modal.relay .lock-orb { background: linear-gradient(135deg, #e6b3ff, #b76bff 55%, #ff6bd6); box-shadow: 0 18px 44px -12px #b76bff, inset 0 1px 0 rgba(255, 255, 255, 0.45); }
+#wizard.relay .steps li::before { background: linear-gradient(135deg, #b76bff, #ff6bd6); box-shadow: 0 6px 16px -6px #b76bff; }
 #wizard.bridge .steps li::before { background: linear-gradient(135deg, #f38020, #faae40); box-shadow: 0 6px 16px -6px #f38020; }
 body[data-relay] #g-ring stop:first-child { stop-color: #b76bff; }
 body[data-relay] #g-ring stop:last-child { stop-color: #ff6bd6; }
@@ -1493,6 +1494,13 @@ kbd { font-family: var(--mono); font-size: 12px; padding: 1px 6px; border-radius
 .loc-invite p { max-width: min(300px, 100% - 2 * (var(--kit) - 12px)); text-wrap: balance; font-size: 12.5px; line-height: 1.5; color: var(--ink-3); }
 .loc-invite p b { font-size: inherit; font-weight: 650; color: var(--ink-2); }
 .loc-invite .btn { margin-top: 8px; }
+/* few or none of the locations answer on this network, with no bridge kept (app.js blockedHere): one offered, in its orange */
+.bridge-invite { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin: 2px 4px 10px; padding: 12px 12px 12px 14px; border-radius: 18px;
+  background: linear-gradient(135deg, rgba(243, 128, 32, 0.16), rgba(250, 174, 64, 0.08)); box-shadow: inset 0 0 0 1px rgba(250, 174, 64, 0.28); }
+.bridge-invite > div { flex: 1 1 150px; display: flex; flex-direction: column; gap: 3px; }
+.bridge-invite b { font-size: 13.5px; font-weight: 700; }
+.bridge-invite span { font-size: 12.5px; line-height: 1.45; color: var(--ink-2); }
+.bridge-invite .btn { flex: 0 1 auto; padding: 0 13px; height: 38px; font-size: 12.5px; }
 /* Relay offered alone, without Firefox VPN: for emergencies, in amber, before the toast's button */
 .sos { display: inline-block; vertical-align: middle; margin-inline-start: 8px; padding: 3px 7px; border-radius: 999px; font-size: 9.5px; font-weight: 800;
   line-height: 1.3; letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; cursor: help;
@@ -1763,9 +1771,9 @@ body[data-signin] :is(#relaytest-modal, #trust-modal) { z-index: 80; }
 /* a relay sent from here: in the relay's purple */
 .relay-send .tv-net > .i { color: #d9a0ff; }
 .relay-send .lock-orb { background: linear-gradient(135deg, #e6b3ff, #b76bff 55%, #ff6bd6); box-shadow: 0 18px 44px -12px #b76bff, inset 0 1px 0 rgba(255, 255, 255, 0.45); }
-/* a bridge sent from here: in Cloudflare's orange */
+/* a bridge sent from here, or the way past Mozilla blocked or refusing the country: in Cloudflare's orange */
 .bridge-send .tv-net > .i { color: #faae40; }
-.bridge-send .lock-orb { background: linear-gradient(135deg, #ffd29a, #f38020 55%, #faae40); box-shadow: 0 18px 44px -12px #f38020, inset 0 1px 0 rgba(255, 255, 255, 0.45); }
+:is(.bridge-send, #blocked-modal) .lock-orb { background: linear-gradient(135deg, #ffd29a, #f38020 55%, #faae40); box-shadow: 0 18px 44px -12px #f38020, inset 0 1px 0 rgba(255, 255, 255, 0.45); }
 #tvsend-relay.on, #relay-on.on { background: linear-gradient(135deg, #b76bff, #ff6bd6); }
 #tvsend-relay-wrap { text-align: start; }
 #tvsend-relay-wrap .label .i { color: #d9a0ff; }

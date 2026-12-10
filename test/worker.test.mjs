@@ -99,7 +99,7 @@ const asked = {};
 const link = {};
 for (const name of Object.keys(answers)) {
   const s = https.createServer(keys, (_, res) => ((asked[name] = (asked[name] ?? 0) + 1), res.writeHead(answers[name][0]).end(answers[name][1])));
-  s.on("upgrade", (_, sock) => ((asked[name] = (asked[name] ?? 0) + 1), sock.end("HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n")));
+  s.on("upgrade", (_, sock) => ((asked[name] = (asked[name] ?? 0) + 1), sock.on("error", () => {}).end("HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n")));
   await new Promise((r) => s.listen(0, "127.0.0.1", r));
   link[name] = `https://127.0.0.1:${s.address().port}/the-key-0123456789`;
 }

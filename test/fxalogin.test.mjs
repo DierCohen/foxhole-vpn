@@ -26,6 +26,7 @@ try {
 assert.deepEqual(desktopApp(), repoElectron && { path: repoElectron, args: [gui] }, "the repo's own desktop app");
 
 // no desktop app, no Firefox: said, and what to get
+if (process.platform === "linux") process.env.DISPLAY ??= ":0"; // no screen here (CI, SSH): said of one below
 await assert.rejects(signInWindow(undefined, undefined, null, null), /isn't available right now: .*desktop app, or a Firefox of its own, and neither is on this computer.*releases/s);
 
 // Linux: no screen (a container, SSH) is said first, whatever's here; Firefox is looked for on the PATH
@@ -174,9 +175,9 @@ assert.equal(asked, 0, "Mozilla wasn't asked");
 // never comes (it failed: its red alert); then it isn't asked any more
 p = page();
 p.login(login(tokens[1], false));
-await sleep(120);
-assert.deepEqual(given, [], "not before its code's in");
+await until(() => asked >= 2);
 assert.ok(asked >= 2, `asked meanwhile (${asked})`);
+assert.deepEqual(given, [], "not before its code's in");
 assert.ok(!p.given);
 confirm(tokens[1]);
 await until(() => given.length);

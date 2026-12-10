@@ -2178,7 +2178,10 @@ export class Controller extends EventEmitter {
     saveSettings(this.#settings);
     this.#changed();
     if (this.#global && !this.#relayOn()) await this.#global.setKillSwitch(!!on);
-    else if (!on && this.#ksBlocking) await this.#ksLift();
+    else if (!on && this.#ksBlocking) {
+      await this.#ksLift();
+      if (!this.#ksBlocking) this.#message = null; // it said the internet's blocked
+    }
     this.#changed();
   }
 

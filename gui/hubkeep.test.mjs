@@ -16,7 +16,7 @@ import tls from "node:tls";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-process.env.HOME = mkdtempSync(join(tmpdir(), "foxhole-gui-hubkeep-")); // userHome()
+process.env.HOME = process.env.USERPROFILE = mkdtempSync(join(tmpdir(), "foxhole-gui-hubkeep-")); // userHome()
 delete process.env.FOXHOLE_BRIDGE;
 delete process.env.FOXHOLE_RELAY_ID;
 setTimeout(() => (console.error("FAIL - test timed out"), process.exit(1)), 90_000).unref();

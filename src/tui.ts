@@ -3739,7 +3739,7 @@ export class Tui {
         `Terminal tools: ${cyan(process.platform === "win32" ? "foxhole env | iex" : 'eval "$(foxhole env)"')}`,
       ],
     }[setRows[Math.min(this.#setSel, setRows.length - 1)].key];
-    return box([...head, ...(help ?? []), ...foot], { title: bold(cyan("⚙ Settings")), width: 66 });
+    return box([...head, ...(help ?? []), ...foot], { title: bold(cyan(`${emoji("⚙ ")}Settings`)), width: 66 });
   }
 
   /**

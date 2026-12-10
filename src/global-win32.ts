@@ -241,7 +241,7 @@ export const winRestoreInstall = (): string[] => {
     `$ra = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ${quote(file)}`,
     `$rt = @((New-ScheduledTaskTrigger -AtStartup), (New-ScheduledTaskTrigger -AtLogOn))`,
     `$rp = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest`,
-    `$rs = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 5)`,
+    `$rs = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 5) -Priority 4`, // as the helper's (helper.ts): not below normal
     `Register-ScheduledTask -TaskName '${RESTORE_TASK}' -Action $ra -Trigger $rt -Principal $rp -Settings $rs -Force | Out-Null`,
   ];
 };

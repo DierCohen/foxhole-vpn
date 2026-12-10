@@ -141,7 +141,7 @@ function restartToUpdate() {
 }
 
 function show() {
-  if (!win) return;
+  if (!win || win.isDestroyed()) return; // gone: a throw here would hold the quit for good
   if (win.isMinimized()) win.restore();
   win.show();
   win.focus();
@@ -433,3 +433,13 @@ app.on("before-quit", (e) => {
   });
 });
 for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(sig, () => app.quit());
+// Linux, logging out: GNOME (systemd) ends Chromium's processes but not this one, whose screen then goes in a fifth of a
+// second. Told by the network service's end, by SIGTERM (never so in a crash), it quits as ever: the kill switch comes off
+// in that time, and the helper's guard puts the rest back. And Chromium, whose GPU process can't be started again, isn't to
+// crash on purpose meanwhile ("GPU process isn't usable": Ubuntu would say Foxhole closed unexpectedly): not a switch from
+// the start, as it's also what falls back to software where the graphics driver keeps crashing
+app.on("child-process-gone", (_e, { reason, exitCode }) => {
+  if (process.platform !== "linux" || reason !== "killed" || exitCode !== 15) return;
+  app.commandLine.appendSwitch("disable-gpu-process-crash-limit");
+  app.quit();
+});

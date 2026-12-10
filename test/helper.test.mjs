@@ -189,6 +189,7 @@ for (const argv of [
 for (const line of [ps(NRPT_ADD), winStale()[0], ps(DNS_FLUSH)]) assert.ok(winScripts().includes(line.at(-1)), `not in the helper: ${line.at(-1)}`);
 const sid = "S-1-5-21-1-2-3-1001";
 const winFull = winInstall(sid, "C:\\Users\\o'brien\\.cache\\foxhole-vpn\\tun2socks.exe");
+assert.equal(winFull.split(" -Priority 4").length, 3, "both tasks run at normal priority, not a task's own below normal");
 assert.ok(!winFull.includes('"foxhole"') && winFull.includes("C:\\Users\\o''brien"), "the install's path quoted for PowerShell");
 assert.ok(winFull.includes(`(A;;GRGX;;;${sid})`), "only this user may start the task");
 const winNet = winScript("foxhole-net-x");
@@ -200,7 +201,7 @@ assert.ok(winFull.endsWith(winRestoreInstall().join("; ")), "the helper's instal
 const restoreInst = winRestoreInstall().join("; ");
 const b64 = restoreInst.match(/FromBase64String\('([^']+)'\)/)[1];
 assert.equal(Buffer.from(b64, "base64").toString(), winRestoreScript(), "the restore task's script, as written");
-for (const part of ["-AtStartup", "-AtLogOn", "-UserId 'SYSTEM'", `-TaskName '${RESTORE_TASK}'`, "-ExecutionTimeLimit (New-TimeSpan -Minutes 5)"]) assert.ok(restoreInst.includes(part), `the restore task: ${part}`);
+for (const part of ["-AtStartup", "-AtLogOn", "-UserId 'SYSTEM'", `-TaskName '${RESTORE_TASK}'`, "-ExecutionTimeLimit (New-TimeSpan -Minutes 5)", "-Priority 4"]) assert.ok(restoreInst.includes(part), `the restore task: ${part}`);
 // its script: foxhole's rules read first, then whether a session's on (its adapter, its forwarder), then only those removed
 const rs = winRestoreScript();
 const at = (s) => (assert.ok(rs.includes(s), `in the restore script: ${s}`), rs.indexOf(s));
@@ -210,7 +211,7 @@ assert.ok(at("Get-NetAdapter -Name 'foxhole0'") < at("ConnectAsync('127.0.0.1', 
 assert.ok(at("ConnectAsync('127.0.0.1', 53)") < at("$rules | Remove-DnsClientNrptRule -Force") && at("$rules | Remove-DnsClientNrptRule -Force") < at("$fw | Remove-NetFirewallRule"));
 assert.ok(!/Remove-DnsClientNrptRule|Remove-NetFirewallRule/.test(rs.slice(0, rs.indexOf("$rules | Remove"))), "nothing's removed before the looks");
 // the helper's uninstall: its own task; the restore task and the folder only once no user's helper is left
-assert.ok(winScript("foxhole-net-x").includes("version 3:"), "the Windows helper's version went up: the next whole-system mode puts the new one in");
+assert.ok(winScript("foxhole-net-x").includes("version 4:"), "the Windows helper's version went up: the next whole-system mode puts the new one in");
 assert.ok(winNet.includes("Unregister-ScheduledTask -TaskName 'foxhole-net-x'"), "uninstall: this user's task");
 const lastOne = winNet.slice(winNet.indexOf("if (-not @(Get-ScheduledTask -TaskName 'foxhole-net-*'"));
 assert.ok(lastOne.indexOf(`Unregister-ScheduledTask -TaskName '${RESTORE_TASK}'`) > 0 && lastOne.indexOf("Remove-Item -Recurse -Force $PSScriptRoot") > 0, "uninstall: the restore task and the folder, the last one's");

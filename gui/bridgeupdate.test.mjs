@@ -80,13 +80,18 @@ await c.checkBridges();
 assert.equal(c.state().bridgeUpdate, null);
 assert.equal(row(0).need, "urgent", "Settings still say so");
 
-// ── on a phone: an alert, where it's updated said too
+// ── on a phone: an alert, how it's updated there said too; on a TV, that it's on the computer it was made on
+const how = (start) => FA[Object.keys(FA).find((k) => k.startsWith(start))];
 const phone = new Controller({ copy: () => {}, updates: { state: () => ({}), on() {} }, words: (lang) => foxholeWords(lang), android: { tv: false } });
 void phone.start();
 await until("the phone's alert", () => phone.state().notice);
 assert.equal(phone.state().bridgeUpdate, null, "no dialog of the window's");
 assert.equal(phone.state().notice.kind, "bridge");
-assert.ok(phone.state().notice.text.startsWith(data.why.fa) && phone.state().notice.text.includes("کامپیوتری"), phone.state().notice.text);
+assert.equal(phone.state().notice.text, `${data.why.fa} ${how("In Settings → Bridge → Manage, copy its code")}`);
+const tv = new Controller({ copy: () => {}, updates: { state: () => ({}), on() {} }, words: (lang) => foxholeWords(lang), android: { tv: true } });
+void tv.start();
+await until("the TV's alert", () => tv.state().notice);
+assert.equal(tv.state().notice.text, `${data.why.fa} ${how("Update it on the computer it was made on")}`);
 
 // ── two of them: each named, on a phone and in the notification
 says[1][1] = `foxhole bridge ${BRIDGE_VERSION}\n`;
@@ -99,7 +104,7 @@ await until("its alert", () => both.state().notice);
 const names = "پل هایی که باید به روز شوند: 127.0.0.1, 127.0.0.1.";
 assert.deepEqual(bothTold, [{ title: FA["Update your bridges"], body: `${data.why.fa} ${names}`, until: 0 }]);
 assert.equal(both.state().notice.title, "Update your bridges", "in English: the screens' own words are its language's");
-assert.ok(both.state().notice.text.startsWith(`${data.why.fa} ${names} هر کدام`), both.state().notice.text);
+assert.equal(both.state().notice.text, `${data.why.fa} ${names} ${how("In Settings → Bridge → Manage, copy each one's code")}`);
 
 console.log("ok - a bridge's Worker to update now: the dialog and its notification, the new code with its own key, updated; a bridge that doesn't work, why; a phone's alert");
 process.exit(0);

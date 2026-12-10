@@ -27,7 +27,7 @@ const WIN_NET = join(WIN_DIR, "net.ps1");
 const WIN_T2S = join(WIN_DIR, "tun2socks.exe");
 const IS_WIN = process.platform === "win32";
 // Each system's script's version, raised when it changes: the next whole-system mode there asks once, to put the new one in
-const VERSIONS: Record<string, string> = { linux: "3", darwin: "5", win32: "3" };
+const VERSIONS: Record<string, string> = { linux: "3", darwin: "5", win32: "4" };
 const VERSION = VERSIONS[process.platform] ?? "1";
 const SUPPORTED = process.platform === "linux" || process.platform === "darwin"; // with sudo
 
@@ -403,7 +403,9 @@ export const winInstall = (sid: string, tun2socks: string) => {
     `Copy-Item -Force ${plain(join(dirname(tun2socks), "wintun.dll"))} (Join-Path $d 'wintun.dll')`,
     `$a = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ${plain(file)}`,
     `$p = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest`,
-    `$s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero)`,
+    // -Priority 4: a task's own default (7) is below normal, tun2socks' too as its child: on a busy computer the helper
+    // got no time at all (seen: not started in 14 minutes, so the admin prompt again), and the VPN's traffic waited
+    `$s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -Priority 4`,
     `Register-ScheduledTask -TaskName ${plain(task)} -Action $a -Principal $p -Settings $s -Force | Out-Null`,
     `$c = New-Object -ComObject Schedule.Service; $c.Connect()`,
     `$t = $c.GetFolder('\').GetTask(${plain(task)})`,

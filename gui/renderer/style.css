@@ -992,20 +992,20 @@ code { padding: 1px 6px; border-radius: 6px; background: rgba(255, 255, 255, 0.0
   background: rgba(255, 255, 255, 0.05); box-shadow: inset 0 0 0 1px var(--line-2); transition: transform 0.2s, background 0.2s; }
 .choice:hover { background: rgba(255, 255, 255, 0.09); transform: translateY(-1px); }
 .choice.primary { background: linear-gradient(135deg, rgba(255, 122, 26, 0.2), rgba(255, 61, 110, 0.14)); box-shadow: inset 0 0 0 1px rgba(255, 122, 26, 0.45); }
-/* the sign-in screen's "Sign in to a Mozilla account": the fox of Firefox's Kit card behind it, as there behind the
-   phone: its head over the top edge at the start (img/kit-head.svg, cut where it goes behind, at 127 of its 160), its
-   tail out of the start side, turned to come out that way (img/kit-tail.svg, its foot cut at 111 of its 159). Small
-   enough to leave the button's own padding: the head's muzzle stays in its top padding, and the tail sits at the top
-   of the side, where the deepest of it (to 109 of its 248, a fifth to three fifths down) is above the icon.
-   --head: the head's width, --tail: the tail's height */
-#onboard .choice.primary { --head: 64px; --tail: 48px; position: relative; margin-top: calc(var(--head) * 127 / 186); }
-#onboard .choice.primary::before, #onboard .choice.primary::after { content: ""; position: absolute; pointer-events: none; background: center / contain no-repeat; }
-#onboard .choice.primary::before { width: var(--head); height: calc(var(--head) * 160 / 186); top: calc(var(--head) * -127 / 186);
+/* "Sign in to a Mozilla account" (the sign-in screen's and Add account's): the fox of Firefox's Kit card behind it, as
+   there behind the phone: its head over the top edge at the start (img/kit-head.svg, cut where it goes behind, at 127
+   of its 160), its tail out of the start side, turned to come out that way (img/kit-tail.svg, its foot cut at 111 of
+   its 159). Small enough to leave the button's own padding: the head's muzzle stays in its top padding, and the tail
+   sits at the top of the side, where the deepest of it (to 109 of its 248, a fifth to three fifths down) is above the
+   icon. --head: the head's width, --tail: the tail's height */
+.choice.primary { --head: 64px; --tail: 48px; position: relative; margin-top: calc(var(--head) * 127 / 186); }
+.choice.primary::before, .choice.primary::after { content: ""; position: absolute; pointer-events: none; background: center / contain no-repeat; }
+.choice.primary::before { width: var(--head); height: calc(var(--head) * 160 / 186); top: calc(var(--head) * -127 / 186);
   inset-inline-start: 44px; background-image: url("img/kit-head.svg"); }
-#onboard .choice.primary::after { width: calc(var(--tail) * 159 / 248); height: var(--tail); top: -8px; /* its tip over the corner, its deepest above the icon whether the words take one line or two */
+.choice.primary::after { width: calc(var(--tail) * 159 / 248); height: var(--tail); top: -8px; /* its tip over the corner, its deepest above the icon whether the words take one line or two */
   inset-inline-start: calc(var(--tail) * -48 / 248); background-image: url("img/kit-tail.svg"); transform: scaleX(-1); }
-[dir="rtl"] #onboard .choice.primary::before { transform: scaleX(-1); } /* at the right, looking in */
-[dir="rtl"] #onboard .choice.primary::after { transform: none; } /* out of the right side, as on the card */
+[dir="rtl"] .choice.primary::before { transform: scaleX(-1); } /* at the right, looking in */
+[dir="rtl"] .choice.primary::after { transform: none; } /* out of the right side, as on the card */
 .choice > .i { width: 22px; height: 22px; flex: none; color: var(--fox); }
 .choice > span { display: flex; flex-direction: column; gap: 3px; }
 .choice b { font-size: 14.5px; font-weight: 700; }
@@ -1037,6 +1037,10 @@ code { padding: 1px 6px; border-radius: 6px; background: rgba(255, 255, 255, 0.0
 .modal input { text-align: center; font-size: 18px; letter-spacing: 0.2em; height: 48px; }
 .modal input:placeholder-shown { font-size: 15px; letter-spacing: normal; }
 .modal .actions { display: flex; gap: 10px; margin-top: 4px; }
+/* Add account on a short window: its ways to sign in scroll, from side to side of the box (Kit's tail is out of them) */
+#add-modal .box { max-height: calc(100dvh - 40px); }
+#add-modal .box > * { flex: none; }
+#add-modal .box .choices { flex: 0 1 auto; min-height: 0; width: auto; margin: 0 -28px; padding: 0 28px; overflow-y: auto; }
 .modal .howto { width: min(240px, 70%); align-self: center; border-radius: 14px; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5); }
 #unentitled-modal p b { color: var(--ink); }
 .modal .actions .btn { flex: 1; }

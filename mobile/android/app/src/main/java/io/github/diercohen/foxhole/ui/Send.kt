@@ -122,13 +122,18 @@ fun ColumnScope.AddAccount(nav: Nav) {
   LinkPill(w.t("Cancel")) { nav.hide(DialogId.ADD) }
 }
 
-/** A way to sign in (style.css .choice): its icon in the fox's color, what it is and how; Foxhole's own, lit. */
+/** Kit's head's width at Add account's way to sign in: the window's (style.css .choice.primary --head). */
+private val KIT_CHOICE = 64.dp
+
+/** A way to sign in (style.css .choice): its icon in the fox's color, what it is and how; Foxhole's own, lit, with Kit looking over it (Onboard.kt kit). */
 @Composable
 private fun Choice(icon: Int, title: String, text: String, primary: Boolean = false, onClick: () -> Unit) {
   val p = LocalPalette.current
   val shape = RoundedCornerShape(16.dp)
   Row(
-    Modifier.fillMaxWidth().tap(16.dp, pressed = 0.98f, label = title, onClick = onClick)
+    Modifier.fillMaxWidth()
+      .then(if (primary) Modifier.padding(top = KIT_CHOICE * KIT_HEAD_OVER).kit(KIT_CHOICE, tail = 48.dp, start = 44.dp) else Modifier)
+      .tap(16.dp, pressed = 0.98f, label = title, onClick = onClick)
       .then(
         if (primary) Modifier.background(linear(135f, Color(0x33FF7A1A), Color(0x24FF3D6E)), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, Color(0x73FF7A1A))
         else Modifier.background(Color.White.copy(alpha = 0.05f), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line2),

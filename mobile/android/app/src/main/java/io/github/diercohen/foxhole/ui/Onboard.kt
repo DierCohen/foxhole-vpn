@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
@@ -234,23 +235,21 @@ private fun Accounts(others: List<Account>) {
   }
 }
 
-/** Kit's head's size (its width), and how much of it is over the button: its flat cut, 127 of its 160 high. */
+/** Kit's head's size (its width) at the sign-in screen's Sign in, and how much of it is over the button: its flat cut, 127 of its 160 high. */
 val KIT_HEAD = 44.dp
 const val KIT_HEAD_OVER = 127f / 186f
 
-/** Kit's tail's size (its height). */
-private val KIT_TAIL = 36.dp
-
 /**
- * Kit, Firefox's fox (Firefox's Kit card; kit_head.xml, kit_tail.xml), at the sign-in screen's Sign in (style.css
- * #onboard .choice.primary): its head looking over the button's top edge near its start, its flat cut on the edge,
- * and its tail curling out of its start side, turned to come out that way, and back over it. Over what the button
- * draws, within its padding; in Persian, from its other side. The room above for the head is the caller's.
+ * Kit, Firefox's fox (Firefox's Kit card; kit_head.xml, kit_tail.xml), at the sign-in screen's Sign in and Add
+ * account's way to sign in (style.css .choice.primary): its head (`head` wide, `start` in) looking over the button's
+ * top edge near its start, its flat cut on the edge, and its tail (`tail` high) curling out of its start side, turned
+ * to come out that way, and back over it. Over what the button draws, within its padding; in Persian, from its other
+ * side. The room above for the head is the caller's.
  */
 @Composable
-fun Modifier.kit(): Modifier {
-  val head = painterResource(R.drawable.kit_head)
-  val tail = painterResource(R.drawable.kit_tail)
+fun Modifier.kit(head: Dp = KIT_HEAD, tail: Dp = 36.dp, start: Dp = 34.dp): Modifier {
+  val headPic = painterResource(R.drawable.kit_head)
+  val tailPic = painterResource(R.drawable.kit_tail)
   val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
   return drawWithContent {
     drawContent()
@@ -261,11 +260,11 @@ fun Modifier.kit(): Modifier {
         scale(if (turned) -1f else 1f, 1f, pivot = Offset(w / 2, h / 2)) { with(p) { draw(Size(w, h)) } }
       }
     }
-    val hw = KIT_HEAD.toPx()
-    put(head, 34.dp.toPx(), -hw * KIT_HEAD_OVER, hw, hw * 160f / 186f, turned = rtl)
-    val th = KIT_TAIL.toPx()
+    val hw = head.toPx()
+    put(headPic, start.toPx(), -hw * KIT_HEAD_OVER, hw, hw * 160f / 186f, turned = rtl)
+    val th = tail.toPx()
     // its foot's cut, 48 of its 159 wide from the side it comes out of, on the button's start
-    put(tail, -th * 48f / 248f, -8.dp.toPx(), th * 159f / 248f, th, turned = !rtl)
+    put(tailPic, -th * 48f / 248f, -8.dp.toPx(), th * 159f / 248f, th, turned = !rtl)
   }
 }
 

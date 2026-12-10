@@ -73,7 +73,7 @@ import io.github.diercohen.foxhole.R
 
 /** What the notice dialog says (#notice-modal): a notice's, or the news's (`news`, said once its OK's pressed). */
 @Immutable
-data class Alert(val kind: String?, val title: String, val text: String, val news: String? = null) {
+data class Alert(val kind: String?, val title: String, val text: String, val news: String? = null, val id: Int? = null) {
   /** Motion reduced by itself (app.js renderMotion): said seen once its OK or Settings is pressed. */
   val motion get() = kind == "motion"
 
@@ -81,10 +81,11 @@ data class Alert(val kind: String?, val title: String, val text: String, val new
   val account get() = news == null && kind != "relay" && !motion
 }
 
-/** The notice's OK, or Back (app.js noticeClose): the news said seen; after an account's, the newest state asked for. */
+/** The notice's OK, or Back (app.js noticeClose): the core's alert and the news said seen; after an account's, the newest state asked for. */
 fun closeNotice(nav: Nav) {
   nav.hide(DialogId.NOTICE)
   val a = nav.alert ?: return
+  a.id?.let { Client.fire("noticeSeen", it) } // not again when the screen's made anew
   a.news?.let { Client.fire("newsShown", it) }
   if (a.motion) Client.fire("motionNoticeSeen")
   if (a.account) Client.scope.launchCatching { Client.refresh() }
@@ -98,7 +99,7 @@ fun AlertsFromState(s: State, nav: Nav) {
   LaunchedEffect(s.notice?.id) {
     val n = s.notice ?: return@LaunchedEffect
     if (nav.alert?.motion == true && DialogId.NOTICE in nav.dialogs) nav.motionSaid = false // in its place: it comes again after
-    nav.alert = Alert(n.kind, n.title, n.text)
+    nav.alert = Alert(n.kind, n.title, n.text, id = n.id)
     nav.show(DialogId.NOTICE)
     nav.hide(DialogId.TV_WAIT)
   }

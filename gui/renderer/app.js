@@ -971,11 +971,13 @@ function reveal() {
 // ── Toast: the last message, once nothing is in progress (the orb's subtitle shows progress) ─
 
 let toastTimer = 0;
+let alertOpen = null; // the id of the core's alert on screen: its OK says it's been seen
 let accountNotice = false; // the alert on screen is an account's (signed in, or already on the list): its OK draws the window anew
 
 function renderNotice() {
   section("notice", [S.notice?.id], () => {
     if (!S.notice) return;
+    alertOpen = S.notice.id;
     accountNotice = S.notice.kind !== "relay";
     const relay = S.notice.kind === "relay"; // a relay that came from another device (controller.js tvAccept)
     $("#notice-modal").classList.toggle("relay", relay);
@@ -1050,6 +1052,8 @@ function renderMotion() {
 function noticeClose() {
   $("#notice-modal").classList.remove("on");
   $("#notice-settings").hidden = true;
+  if (alertOpen !== null) void act("noticeSeen", alertOpen); // not again if the page is loaded anew
+  alertOpen = null;
   if (motionOpen) void act("motionNoticeSeen");
   motionOpen = false;
   if (S) renderRelayTest(); // a relay's test waited behind the alert

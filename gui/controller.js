@@ -177,7 +177,8 @@ export class Controller extends EventEmitter {
   #message = null;
   #viaFastest = false; // connected through "Fastest here": blocked here later, it moves on by itself
   #troubleRun = null; // a look at the server in use, its connections failing (#serverTrouble)
-  #notice = null; // { text, id }: the window shows it as an alert (an account already on the list)
+  #notice = null; // { title, text, kind, id }: the window shows it as an alert (an account already on the list), till its OK (noticeSeen)
+  #notices = 0; // how many there have been: the next one's id
   #auth = { stage: "checking" };
   #email = null;
   #net; // undefined: not read yet
@@ -3208,7 +3209,14 @@ export class Controller extends EventEmitter {
 
   /** A dialog with an OK; `kind` "relay": in the relay's colors, "signedOut": with sign-out's icon (the window's renderNotice). */
   #alert(text, title = "Already signed in", kind = "account") {
-    this.#notice = { title, text, kind, id: (this.#notice?.id ?? 0) + 1 };
+    this.#notice = { title, text, kind, id: ++this.#notices };
+    this.#changed();
+  }
+
+  /** The alert was closed: not shown again by a page loaded anew (a reload, a phone's screen made again), unless a newer one's come. */
+  noticeSeen(id) {
+    if (this.#notice?.id !== id) return;
+    this.#notice = null;
     this.#changed();
   }
 

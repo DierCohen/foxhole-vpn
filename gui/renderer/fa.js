@@ -1369,6 +1369,11 @@ globalThis.FA = {
   "No bridges yet: set one up step by step above, or paste a link you have below.": "هنوز پلی ندارید: بالا یکی را قدم به قدم راه بیندازید، یا پیوندی را که دارید پایین بچسبانید.",
   "No bridges yet: get one from your phone or computer, or paste a link you have below.": "هنوز پلی ندارید: یکی را از گوشی یا کامپیوترتان بگیرید، یا پیوندی را که دارید پایین بچسبانید.",
   "No bridges yet: get one from your computer, or paste a link you have below.": "هنوز پلی ندارید: یکی را از کامپیوترتان بگیرید، یا پیوندی را که دارید پایین بچسبانید.",
+  // the bridges' table's footer (app.js accountsFootHtml): at least two accounts recommended
+  "Recommended for daily use: at least 2 Cloudflare accounts": "پیشنهاد ما برای استفاده روزانه: دست کم 2 حساب Cloudflare",
+  "Add a second one": "افزودن دومی",
+  "{} Cloudflare accounts: good for daily use": "{} حساب Cloudflare: مناسب استفاده روزانه",
+  "Together they give you {} requests a day: when one's run out, Foxhole goes on with the next.": "با هم روزانه {} درخواست به شما می دهند: وقتی یکی تمام شود، Foxhole با بعدی ادامه می دهد.",
   "Another bridge's link": "پیوند پلی دیگر",
   "Paste a bridge's link: https://<worker>.<account>.workers.dev/<key>": "پیوند یک پل را بچسبانید: https://<worker>.<account>.workers.dev/<key>",
   "Relay {}'s Deployment ID": "Deployment ID رله {}",

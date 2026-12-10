@@ -1368,6 +1368,11 @@ globalThis.RU = {
   "No bridges yet: set one up step by step above, or paste a link you have below.": "Мостов пока нет: настройте мост пошагово выше или вставьте имеющуюся ссылку ниже.",
   "No bridges yet: get one from your phone or computer, or paste a link you have below.": "Мостов пока нет: получите мост с телефона или компьютера или вставьте имеющуюся ссылку ниже.",
   "No bridges yet: get one from your computer, or paste a link you have below.": "Мостов пока нет: получите мост с компьютера или вставьте имеющуюся ссылку ниже.",
+  // the bridges' table's footer (app.js accountsFootHtml): at least two accounts recommended
+  "Recommended for daily use: at least 2 Cloudflare accounts": "Для ежедневного использования рекомендуем минимум 2 аккаунта Cloudflare",
+  "Add a second one": "Добавить второй",
+  "{} Cloudflare accounts: good for daily use": "Аккаунтов Cloudflare: {}. Хватит для ежедневного использования",
+  "Together they give you {} requests a day: when one's run out, Foxhole goes on with the next.": "Вместе они дают вам {} запросов в день: когда у одного они кончаются, Foxhole переходит к следующему.",
   "Another bridge's link": "Ссылка ещё одного моста",
   "Paste a bridge's link: https://<worker>.<account>.workers.dev/<key>": "Вставьте ссылку моста: https://<worker>.<account>.workers.dev/<key>",
   "Relay {}'s Deployment ID": "Deployment ID ретранслятора {}",

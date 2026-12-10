@@ -3709,6 +3709,16 @@ export class Tui {
     const note = m.note ? m.note.split("\n") : [];
     const undo = m.undo ? " · u undo" : "";
     const foot = ["", dim(`↑↓ select${undo} · esc back`)];
+    // the bridges' footer (the window's accountsFootHtml): at least two Cloudflare accounts recommended for daily use;
+    // the blank line over it goes first in a short terminal, then it, so the row's own words keep their room
+    if (m.way === "bridge") {
+      const n = new Set(days.bridges.map((b) => bridgeAccount(b.link) ?? bridgeHost(b.link))).size;
+      const tip = n >= 2
+        ? ["", `${green("✓")} ${n} Cloudflare accounts: good for daily use`]
+        : ["", `${orange("▎")}${bold("Recommended for daily use: at least 2 Cloudflare accounts")}`];
+      const fits = [tip, tip.slice(1)].find((t) => frameHeight - 4 - out.length - t.length - 1 - note.length - foot.length >= 5);
+      if (fits) out.push(...fits);
+    }
     const room = frameHeight - 4 - out.length - 1 - note.length - foot.length; // overlay's margin and the border, above and below
     const inRoom = (must: string[], more: string[][], end: string[]): string[] => {
       const kept = [...more];

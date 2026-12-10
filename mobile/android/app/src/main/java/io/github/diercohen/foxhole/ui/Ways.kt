@@ -593,7 +593,38 @@ private fun BridgeTable(s: State, nav: Nav) {
       else CssText(w.t("Not a workers.dev address"), style = baseText().css(11.5f, 500, p.ink4))
     }
     (d.linkWhy ?: liveWhy)?.let { NoteLine(Note("error", it)) }
+    AccountsTip(kept.map { it.account ?: it.host }.toSet().size)
     Hint("${w.t("This device's requests through each today. Cloudflare gives each account 100,000 a day, from midnight UTC: when one's are spent, Foxhole goes on with the next.")} ${w.t("Cloudflare's terms don't allow a VPN or proxy on its services: the account is yours, and so is the call.")}", size = 12f)
+  }
+}
+
+/**
+ * The bridges' table's footer (style.css .wt-info; app.js accountsFootHtml), with `accounts` Cloudflare accounts kept: at least
+ * two recommended for daily use; with two or more, that it's so, in mint, and what they give together.
+ */
+@Composable
+private fun AccountsTip(accounts: Int) {
+  val w = LocalWords.current
+  val p = LocalPalette.current
+  val ok = accounts >= 2
+  val tint = if (ok) p.mint else BridgeOrange.b
+  val shape = RoundedCornerShape(14.dp)
+  Row(
+    Modifier.fillMaxWidth().background(tint.copy(alpha = 0.10f), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, tint.copy(alpha = 0.28f))
+      .padding(horizontal = 14.dp, vertical = 12.dp),
+    horizontalArrangement = Arrangement.spacedBy(10.dp),
+  ) {
+    Ico(if (ok) R.drawable.ic_check else R.drawable.ic_info, Modifier.padding(top = 1.dp), size = 18.dp, tint = tint)
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+      CssText(
+        if (ok) w.t("{} Cloudflare accounts: good for daily use", accounts) else w.t("Recommended for daily use: at least 2 Cloudflare accounts"),
+        style = baseText().css(13f, 700, p.ink),
+      )
+      if (ok) CssText(
+        w.t("Together they give you {} requests a day: when one's run out, Foxhole goes on with the next.", n(accounts * 100_000L)),
+        style = baseText().css(12f, 400, p.ink2, lineHeight = 1.5f),
+      )
+    }
   }
 }
 

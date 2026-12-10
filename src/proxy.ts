@@ -415,12 +415,22 @@ function openUpstream(server: Upstream, passToken: string, target: Target): Prom
   });
 }
 
-/** Opens the upstream, retrying transient failures (not proxy rejections); `open`: how each try opens it. */
+/**
+ * A hub proxy that hasn't looked its login up yet: one just come to refuses some of the first connections (a 407, to 19
+ * of 90 of 30 proxies', 2026-12-10), and takes each of them when it's asked again.
+ */
+const unknownYet = (server: Upstream, err: unknown): boolean => !!server.hub && err instanceof UpstreamStatusError && err.status === 407;
+
+/**
+ * Opens the upstream, retrying transient failures (not proxy rejections); `open`: how each try opens it; `failed`: told
+ * as one gets no answer, some of them seconds apart.
+ */
 async function openUpstreamWithRetry(
   server: Upstream,
   passToken: string,
   target: Target,
   open = openUpstream,
+  failed?: () => void,
 ): Promise<tls.TLSSocket> {
   let lastErr: unknown;
   for (let attempt = 1; attempt <= UPSTREAM_ATTEMPTS; attempt++) {
@@ -429,7 +439,8 @@ async function openUpstreamWithRetry(
     } catch (err) {
       lastErr = err;
       // A 4xx (bad pass, refused target) or a refused port won't change on retry.
-      if (err instanceof UpstreamStatusError && (err.status < 500 || err.prohibited)) break;
+      if (err instanceof UpstreamStatusError && (err.status < 500 || err.prohibited) && !unknownYet(server, err)) break;
+      if (!(err instanceof UpstreamStatusError)) failed?.();
       if (attempt < UPSTREAM_ATTEMPTS) await new Promise((r) => setTimeout(r, 250 * attempt));
     }
   }
@@ -516,6 +527,51 @@ async function askV6(server: Upstream): Promise<boolean> {
   }
 }
 
+// ── A hub proxy gone bad. One may answer still and carry nothing: refuse each connection (its login's taken back), or
+// take them and give nothing back. Neither's the network's failure, as a VPN server's silence is (dialed), and a site
+// that's down looks the same; so it's this many connections in a row, with not a byte through it meanwhile, that have
+// it looked at (onServerTrouble: hubkeep.ts asks it for a page).
+const HUB_BAD = 3;
+// How long a connection through it may give nothing back: an app's first words are answered within a few seconds
+const HUB_MUTE_MS = 10_000;
+let hubBad = 0;
+/** Each connection open through a hub proxy: whether that's still the one in use, and what had been sent as it opened. */
+const hubUps = new WeakMap<net.Socket, { inUse: () => boolean; sent: number }>();
+
+/** A connection through `server`, if it's the hub proxy in use, came to nothing. */
+function hubFailed(conn: Pick<Connection, "server">, server: Upstream): void {
+  if (server.hub && conn.server === server) hubGaveNothing();
+}
+
+function hubGaveNothing(): void {
+  if (++hubBad < HUB_BAD) return;
+  hubBad = 0;
+  dialed(false);
+}
+
+/**
+ * `up`, a connection through a hub proxy, spliced to its client: a byte of its is the proxy's doing well; none in a
+ * while, or its end with none, isn't, once the client's said something (a browser opens some it may not need).
+ */
+function heedHub(client: net.Socket, up: net.Socket): void {
+  const its = hubUps.get(up);
+  if (!its) return;
+  let over = false;
+  const end = (gave: boolean | null) => {
+    if (over) return;
+    over = true;
+    clearTimeout(timer);
+    if (gave === null || !its.inUse()) return;
+    if (gave) hubBad = 0;
+    else if (up.bytesWritten > its.sent) hubGaveNothing();
+  };
+  const timer = setTimeout(() => end(false), HUB_MUTE_MS);
+  timer.unref();
+  up.once("data", () => end(true));
+  client.once("close", () => end(null)); // the client's own doing
+  up.once("close", () => end(false));
+}
+
 /** Opens the VPN tunnel to `target`, or null (with a warning) if it can't. A hub proxy's (hub.ts) needs no pass: its own login. */
 async function dial(conn: Connection, target: Target): Promise<tls.TLSSocket | null> {
   const server = conn.server;
@@ -543,14 +599,16 @@ async function dial(conn: Connection, target: Target): Promise<tls.TLSSocket | n
       }
     }
     try {
-      const up = await openUpstreamWithRetry(server, token, target);
+      const up = await openUpstreamWithRetry(server, token, target, openUpstream, () => hubFailed(conn, server));
       dialed(true);
+      if (server.hub) hubUps.set(up, { inUse: () => conn.server === server, sent: up.bytesWritten });
       return up;
     } catch (err) {
       // the pass refused (passRefused): this connection once more, on the new one currentPass gets, not only the next
       if (again && err instanceof UpstreamStatusError && err.pass) continue;
       warn(`upstream connect failed for ${target.host}:${target.port}: ${describe(err)}`);
       if (!(err instanceof UpstreamStatusError)) dialed(false); // its server answered: the network's fine
+      else hubFailed(conn, server);
       return null;
     }
   }
@@ -651,7 +709,8 @@ export async function checkVpn(conn: Pick<Connection, "currentPass">, server: Up
     const tried = (err as AggregateError).errors as Tried[];
     const refused = tried.find((e) => e instanceof UpstreamStatusError);
     // the pass refused (passRefused): looked again on a new one, once, as the connect would fail on it
-    if (again && (refused as UpstreamStatusError | undefined)?.pass) return checkVpn(conn, server, ms, false);
+    // (a hub proxy's login too: unknownYet)
+    if (again && ((refused as UpstreamStatusError | undefined)?.pass || unknownYet(server, refused))) return checkVpn(conn, server, ms, false);
     const reached = tried.find((e) => e.reached);
     const why = server.hub
       ? refused
@@ -666,6 +725,42 @@ export async function checkVpn(conn: Pick<Connection, "currentPass">, server: Up
           : new VpnCheckError(`Firefox VPN's server doesn't answer on this network (${tried[0].code ?? tried[0].message}): it seems blocked here`, false);
     log(`vpn check: ${server.hostname}${server.ip ?? server.at ? ` (${server.ip ?? server.at})` : ""}:${server.port}: ${why.message}`);
     throw why;
+  }
+}
+
+// Google tells its sites' visitors by their address, and takes some of the hub's proxies' for Iran's, many Iranians
+// having come out there: its sites then refuse them as it does Iran (Google Analytics' 403, seen 2026-12-10 through 5
+// of 60 of them, and from Iran itself), while its search opens. So that's what's asked for.
+const GOOGLE = { host: "analytics.google.com", port: 443, path: "/analytics/web/" };
+const GOOGLE_MS = 10_000;
+
+/** Whether Google takes the address hub proxy `server` comes out at: false, it refuses it as it does Iran's; null, it can't be told. Never throws. */
+export async function googleTakes(server: Upstream, ms = GOOGLE_MS): Promise<boolean | null> {
+  let up: tls.TLSSocket | undefined;
+  const open = async () => {
+    up = (await dialServer(server, ms)).up;
+    up.on("error", () => {});
+    return connectThrough(up, server, "", GOOGLE);
+  };
+  try {
+    const raw = await open().catch((err) => (unknownYet(server, err) ? open() : Promise.reject(err)));
+    const inner = tls.connect({ socket: raw, servername: GOOGLE.host });
+    return await new Promise<boolean | null>((resolve) => {
+      let head = "";
+      const done = (takes: boolean | null) => (clearTimeout(timer), inner.destroy(), resolve(takes));
+      const timer = setTimeout(() => done(null), ms);
+      inner.once("secureConnect", () => inner.write(`GET ${GOOGLE.path} HTTP/1.1\r\nHost: ${GOOGLE.host}\r\nUser-Agent: Mozilla/5.0\r\nAccept: text/html\r\nConnection: close\r\n\r\n`));
+      inner.on("data", (d: Buffer) => {
+        const status = /^HTTP\/1\.[01] (\d{3})/.exec((head += d.toString("latin1")))?.[1];
+        if (status) done(status !== "403");
+      });
+      inner.once("error", () => done(null));
+      inner.once("close", () => done(null));
+    });
+  } catch {
+    return null;
+  } finally {
+    up?.destroy();
   }
 }
 
@@ -1327,6 +1422,9 @@ function youtube(conn: Connection, socket: net.Socket, hello: Buffer, name: stri
   });
 }
 
+/** The clients' connections that go around the VPN (ProxyHandle.reset). */
+const goesDirect = new WeakSet<net.Socket>();
+
 /** Pipes two sockets into each other until either side closes. */
 function splice(a: net.Socket, b: net.Socket): void {
   // The client hung up while the tunnel was opening (tun2socks quitting, a cancelled
@@ -1334,8 +1432,10 @@ function splice(a: net.Socket, b: net.Socket): void {
   if (a.destroyed) return void b.destroy();
   const r = routeOf.get(b);
   if (r) track(a, r.name, r.via);
+  if (r?.via === "direct") goesDirect.add(a);
   a.pipe(b);
   b.pipe(a);
+  heedHub(a, b);
   const close = () => {
     a.destroy();
     b.destroy();
@@ -1527,8 +1627,11 @@ export interface ProxyHandle {
   /** The port Foxhole's own window comes in at (startProxy's `own`); 0: there's none. */
   own: number;
   close(): Promise<void>;
-  /** Drops every client connection, so each reconnects the new way (a switch between Firefox VPN and the relay). */
-  reset(): void;
+  /**
+   * Drops every client connection, so each reconnects the new way (a switch between Firefox VPN and the relay); but
+   * those around the VPN, `keepDirect` (a hub proxy left for another: what's through it hangs).
+   */
+  reset(keepDirect?: boolean): void;
 }
 
 /**
@@ -1586,8 +1689,8 @@ export async function startProxy(
             closeUdp();
             saveTraffic(); // the closed connections' data is in now
           }),
-        reset: () => {
-          for (const s of sockets) s.destroy();
+        reset: (keepDirect = false) => {
+          for (const s of sockets) if (!keepDirect || !goesDirect.has(s)) s.destroy();
         },
       });
     });

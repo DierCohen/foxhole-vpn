@@ -73,9 +73,9 @@ import java.util.Locale
 
 // The Bridge and Relay (index.html #bridge-zone, #relay-zone and #ways-modal; app.js drawWaysSum, dayLeft, renderWays
 // and the tables): a section each in Settings, in short; and each one's Manage: what it does, those kept (a row each,
-// with this device's requests through it today), and Relay's switch and certificate in Relay's. A phone or TV has no
-// setup step by step (the window's wizard, a computer's): it gets them from a computer (DialogId.RELAY_WAIT), or a
-// bridge's link is pasted, a relay's ID and key typed. Then Fox Knocks Hub offered without an account at the sign-in
+// with this device's requests through it today), and Relay's switch and certificate in Relay's. A phone sets one up step
+// by step (Setup.kt), as the window does; it, or a TV, gets one from a computer (DialogId.RELAY_WAIT), or a bridge's
+// link is pasted, a relay's ID and key typed. Then Fox Knocks Hub offered without an account at the sign-in
 // screen's foot (it goes through the bridge then); and the Bridge tag's note: why a location goes through the bridge.
 
 /** A bridge kept (app.js bridgeKept): with none, what's blocked here offers one. */
@@ -103,7 +103,7 @@ fun accountIn(link: String): String? {
 }
 
 /** An auth key as the script has it (app.js keyOk): 16 or more letters, digits, - or _. */
-private fun keyOk(key: String) = Regex("""^[\w-]{16,}$""").matches(key.trim())
+fun keyOk(key: String) = Regex("""^[\w-]{16,}$""").matches(key.trim())
 
 /** Manage's own, as it's typed and said (app.js WT): whose it is, one more bridge or relay, each table's word on its saving, a removal's Undo. */
 @Stable
@@ -148,9 +148,23 @@ fun Nav.waitOpen(kind: String) {
 }
 
 /** A way's Manage over Settings (app.js goSetUp): Settings is there as it closes. */
-fun goSetUp(nav: Nav, kind: String) {
+fun manage(nav: Nav, kind: String) {
   if (nav.sheet != SheetId.SETTINGS) nav.open(SheetId.SETTINGS)
   nav.waysOpen(kind)
+}
+
+/** Getting a way that isn't here: a phone's setup step by step (Setup.kt); a TV's ways to get one, in Manage. */
+fun goSetUp(nav: Nav, kind: String) = if (nav.tv) manage(nav, kind) else nav.setupOpen(kind)
+
+/** A phone's button that sets a way up (app.js #ways-setup): one, another, or the relay whose script's older again. */
+@Composable
+private fun setUpText(s: State, bridge: Boolean): String {
+  val w = LocalWords.current
+  return when {
+    !bridge && s.relayOld -> w.t("Update the script step by step")
+    (if (bridge) s.settings.bridges.size else s.settings.relays.size) > 0 -> w.t("Set up another step by step")
+    else -> w.t("Set up step by step")
+  }
 }
 
 // ── Settings: the Bridge and Relay, in short ─────────────────────────────────────────────────────────
@@ -161,8 +175,8 @@ private fun getIt(): String = if (LocalTv.current) LocalWords.current.t("Get it 
 
 /**
  * Settings' Bridge, in short (index.html #bridge-zone; app.js drawWaysSum), in Cloudflare's orange: how many are kept
- * and what this device has left to send through them today; what needs doing; Manage, Send (to a TV or phone), and Get
- * it (a phone's and a TV's, as it's made on a computer): where Send to a TV or phone says it is, one kept here or not.
+ * and what this device has left to send through them today; what needs doing; a phone's setup, with none; Manage, Send
+ * (to a TV or phone), and Get it (from a computer that has it): where Send to a TV or phone says it is, one kept or not.
  */
 @Composable
 fun ColumnScope.BridgeSum(s: State, nav: Nav) {
@@ -198,7 +212,10 @@ fun ColumnScope.BridgeSum(s: State, nav: Nav) {
   if (warn != null) NoteLine(Note("warn", warn))
   val send = !tv && st.bridges.isNotEmpty()
   RowBtns {
-    Btn(w.t("Manage"), icon = R.drawable.ic_sliders, primary = true, fill = BRIDGE_FILL, glow = BridgeOrange.a) { nav.waysOpen("bridge") }
+    // none yet, on a phone: setting one up first
+    val none = !tv && st.bridges.isEmpty()
+    if (none) Btn(setUpText(s, true), icon = R.drawable.ic_spark, primary = true, fill = BRIDGE_FILL, glow = BridgeOrange.a) { nav.setupOpen("bridge") }
+    Btn(w.t("Manage"), icon = R.drawable.ic_sliders, primary = !none, fill = BRIDGE_FILL, glow = BridgeOrange.a) { nav.waysOpen("bridge") }
     if (send) Btn(w.t("Send to a TV or phone"), icon = R.drawable.ic_share) { nav.sendOpen(null, "bridge") }
     Btn(getIt(), icon = R.drawable.ic_relay) { nav.waitOpen("bridge") }
   }
@@ -234,11 +251,13 @@ fun ColumnScope.RelaySum(s: State, nav: Nav) {
       lit = st.relays.isNotEmpty() && on, days = st.relays.map { it.day }, off = !on, cf = false,
     )
   }
-  // its script to update: on a computer, as it's made there
-  if (s.relayOld) NoteLine(Note("warn", w.t("Update the script on a computer (Settings → Relay → Manage → Update the script step by step), then send the relay here again.")))
+  // its script to update: a TV's on a computer, as it's made there
+  if (s.relayOld) NoteLine(Note("warn", if (tv) w.t("Update the script on a computer (Settings → Relay → Manage → Update the script step by step), then send the relay here again.") else w.t("Your Apps Script has older code: update it in Manage.")))
   val send = !tv && st.relays.isNotEmpty()
   RowBtns {
-    Btn(w.t("Manage"), icon = R.drawable.ic_sliders, primary = true, relay = true) { nav.waysOpen("relay") }
+    val none = !tv && st.relays.isEmpty()
+    if (none) Btn(setUpText(s, false), icon = R.drawable.ic_spark, primary = true, relay = true) { nav.setupOpen("relay") }
+    Btn(w.t("Manage"), icon = R.drawable.ic_sliders, primary = !none, relay = true) { nav.waysOpen("relay") }
     if (send) Btn(w.t("Send to a TV or phone"), icon = R.drawable.ic_share) { nav.sendOpen(null, "relay") }
     Btn(getIt(), icon = R.drawable.ic_relay) { nav.waitOpen("relay") }
   }
@@ -294,7 +313,7 @@ private fun WaySumRow(logo: Int, name: String, line: String, lit: Boolean, days:
 
 /** A way's logo on white (style.css .way-sum .brand): Cloudflare's cloud, Google's G, in their own colors. */
 @Composable
-private fun Logo(res: Int, size: Dp, pad: Dp = 6.dp) {
+fun Logo(res: Int, size: Dp, pad: Dp = 6.dp) {
   Box(Modifier.size(size).background(Color.White, RoundedCornerShape(size * 0.31f)).padding(pad), contentAlignment = Alignment.Center) {
     Image(painterResource(res), null, Modifier.fillMaxSize())
   }
@@ -336,10 +355,10 @@ private fun Donut(left: Left, cf: Boolean, tone: Color?, off: Boolean) {
 
 /**
  * A way's Manage (index.html #ways-modal; app.js renderWays), in the way's colors: the bridge's (Cloudflare's orange) or
- * Relay's (its purple), by nav.ways.kind. Its head, its name and what it does; what it gives, and getting one from a
- * computer (a phone has no setup step by step); those kept, a row each, and one more to add; Relay's switch over the
- * relays, and the certificate, on a phone where Relay can open sites here. `first`: getting one, where a TV's remote
- * goes as it opens, not a link's field.
+ * Relay's (its purple), by nav.ways.kind. Its head, its name and what it does; what it gives, a phone's setup step by
+ * step, and getting one from a computer; those kept, a row each, and one more to add; Relay's switch over the relays,
+ * and the certificate, on a phone where Relay can open sites here. `first`: getting one, where a TV's remote goes as
+ * it opens, not a link's field.
  */
 @Composable
 fun ColumnScope.WaysDialog(s: State, nav: Nav, first: FocusRequester) {
@@ -379,7 +398,10 @@ fun ColumnScope.WaysDialog(s: State, nav: Nav, first: FocusRequester) {
     }
   }
   val get: @Composable () -> Unit = {
-    Btn(getIt(), Modifier.focusRequester(first), icon = R.drawable.ic_relay, primary = true, relay = !bridge, fill = if (bridge) BRIDGE_FILL else null, glow = if (bridge) BridgeOrange.a else null) { nav.waitOpen(nav.ways.kind) }
+    if (!tv) {
+      Btn(setUpText(s, bridge), icon = R.drawable.ic_spark, primary = true, relay = !bridge, fill = if (bridge) BRIDGE_FILL else null, glow = if (bridge) BridgeOrange.a else null) { nav.setupOpen(nav.ways.kind) }
+      Btn(getIt(), icon = R.drawable.ic_relay) { nav.waitOpen(nav.ways.kind) }
+    } else Btn(getIt(), Modifier.focusRequester(first), icon = R.drawable.ic_relay, primary = true, relay = !bridge, fill = if (bridge) BRIDGE_FILL else null, glow = if (bridge) BridgeOrange.a else null) { nav.waitOpen(nav.ways.kind) }
   }
   val intro = RoundedCornerShape(18.dp)
   BoxWithConstraints(
@@ -389,11 +411,11 @@ fun ColumnScope.WaysDialog(s: State, nav: Nav, first: FocusRequester) {
     // its button at the end where there's room (flex-wrap: the window's), under them on a phone
     if (maxWidth >= 520.dp) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
       list(Modifier.weight(1f))
-      get()
+      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { get() }
     }
     else Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
       list(Modifier.fillMaxWidth())
-      get()
+      if (tv) get() else RowBtns { get() } // side by side where they fit
     }
   }
   if (bridge) BridgeTable(s, nav)
@@ -529,6 +551,7 @@ private fun SaidGoes(d: WaysDraft) {
 private fun BridgeTable(s: State, nav: Nav) {
   val w = LocalWords.current
   val p = LocalPalette.current
+  val tv = LocalTv.current
   val d = nav.ways
   val kept = s.settings.bridges
   val links = kept.map { it.link }
@@ -547,7 +570,7 @@ private fun BridgeTable(s: State, nav: Nav) {
       d.bridgeUndo = null
       Client.scope.launch { save(undo.split("\n").filter { it.isNotBlank() }, removing = false) }
     }
-    if (kept.isEmpty()) Hint(if (LocalTv.current) w.t("No bridges yet: get one from your phone or computer, or paste a link you have below.") else w.t("No bridges yet: get one from your computer, or paste a link you have below."))
+    if (kept.isEmpty()) Hint(if (LocalTv.current) w.t("No bridges yet: get one from your phone or computer, or paste a link you have below.") else w.t("No bridges yet: set one up step by step above, or paste a link you have below."))
     kept.forEachIndexed { i, b ->
       KeptRow(
         i, b.day, bridge = true,
@@ -558,11 +581,12 @@ private fun BridgeTable(s: State, nav: Nav) {
           }
           if (b.fault != null) CssText(w.t("It doesn't work: {}.", w.tr(b.fault) ?: ""), style = baseText().css(11.5f, 500, p.rose))
           if (b.now) CssText(
-            (if (b.need == "stop") w.t("Its Worker must be updated before Foxhole uses it again: update it on the computer it was made on (Settings → Bridge there, or <b>foxhole bridge update</b>). The link stays the same.")
+            (if (!tv) (if (b.need == "stop") w.t("Its Worker must be updated before Foxhole uses it again: copy its code, and paste it over the old one at Cloudflare.") else w.t("Its Worker must be updated now: copy its code, and paste it over the old one at Cloudflare."))
+            else if (b.need == "stop") w.t("Its Worker must be updated before Foxhole uses it again: update it on the computer it was made on (Settings → Bridge there, or <b>foxhole bridge update</b>). The link stays the same.")
             else w.t("Its Worker must be updated now: update it on the computer it was made on (Settings → Bridge there, or <b>foxhole bridge update</b>). The link stays the same.")).let(::plain),
             style = baseText().css(11.5f, 600, p.amber),
           )
-          else if (b.old) CssText(w.t("Its Worker is an older one: update it on the computer it was made on (Settings → Bridge there, or <b>foxhole bridge update</b>). The link stays the same.").let(::plain), style = baseText().css(11.5f, 500, p.amber))
+          else if (b.old) CssText(if (!tv) w.t("Its Worker is an older one: copy its code, and paste it over the old one at Cloudflare. The link stays the same.") else w.t("Its Worker is an older one: update it on the computer it was made on (Settings → Bridge there, or <b>foxhole bridge update</b>). The link stays the same.").let(::plain), style = baseText().css(11.5f, 500, p.amber))
           if (b.old || b.fault != null) CheckAgain(b)
         },
         acts = {
@@ -642,7 +666,7 @@ private fun CheckAgain(b: BridgeKept) {
  * two recommended for daily use, or, with two or more, that it's so.
  */
 @Composable
-private fun AccountsTip(accounts: Int) {
+fun AccountsTip(accounts: Int) {
   val w = LocalWords.current
   if (accounts >= 2) return Hint(w.t("{} Cloudflare accounts: good for daily use", accounts), size = 12f)
   Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -653,7 +677,7 @@ private fun AccountsTip(accounts: Int) {
 
 /** A bridge's Cloudflare account (style.css mark.acct): red where another row's on the same one. */
 @Composable
-private fun AccountMark(name: String, dup: Boolean) {
+fun AccountMark(name: String, dup: Boolean) {
   val shape = RoundedCornerShape(6.dp)
   CssText(
     name,
@@ -718,7 +742,7 @@ private fun RelayTable(s: State, nav: Nav) {
       }
       Switch(on, w.t("Relay"), relay = true) { Client.fire("setRelayOn", !on) }
     }
-    if (kept.isEmpty()) Hint(if (tv) w.t("No relays yet: get one from your phone or computer.") else w.t("No relays yet: get one from your computer, or type one you have below."))
+    if (kept.isEmpty()) Hint(if (tv) w.t("No relays yet: get one from your phone or computer.") else w.t("No relays yet: set one up step by step above, or type one you have below."))
     kept.forEachIndexed { i, r ->
       KeptRow(
         i, r.day, bridge = false,
@@ -788,7 +812,7 @@ fun SignInWays(s: State, nav: Nav) {
 /**
  * Fox Knocks Hub without an account, at the sign-in screen's foot (app.js signInHub; signed out: controller.js
  * #guestHub): the hub's proxies through the user's own Cloudflare bridge. With one kept, it connects (controller.js
- * connectHub); else the bridge's Manage, where a bridge's link is pasted.
+ * connectHub); else the bridge's setup.
  */
 @Composable
 private fun SignInHub(s: State, nav: Nav) {
@@ -817,7 +841,7 @@ private fun SignInHub(s: State, nav: Nav) {
     when {
       on -> Btn(w.t("Keep using it"), Modifier.fillMaxWidth()) { Client.fire("hideSignIn") }
       bridge -> Btn(w.t("Connect"), Modifier.fillMaxWidth(), icon = R.drawable.ic_power, primary = true, fill = WAYS_FILL, enabled = !s.busy) { Client.fire("connectHub") }
-      else -> Btn(w.t("Set up a bridge"), Modifier.fillMaxWidth()) { nav.waysOpen("bridge") }
+      else -> Btn(w.t("Set up a bridge"), Modifier.fillMaxWidth()) { nav.setupOpen("bridge") }
     }
   }
 }

@@ -1063,7 +1063,8 @@ code { padding: 1px 6px; border-radius: 6px; background: rgba(255, 255, 255, 0.0
 .wz-stepper span .i { width: 13px; height: 13px; stroke-width: 2.6; }
 .wz-stepper .on { color: var(--ink); background: rgba(255, 122, 26, 0.1); box-shadow: inset 0 0 0 1px rgba(255, 122, 26, 0.4); }
 .wz-stepper .on span { color: #fff; background: linear-gradient(135deg, var(--fox), var(--fox-2)); }
-.wz-stepper .done { color: var(--mint); }
+.wz-stepper .done { color: var(--mint); cursor: pointer; }
+.wz-stepper .done:hover { background: rgba(94, 234, 190, 0.08); }
 .wz-stepper .done span { color: #03150f; background: var(--mint); }
 .wz-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 18px 22px 6px; animation: fadeIn 0.4s var(--out); }
 .wz-top { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; align-items: start; }
@@ -1096,6 +1097,19 @@ code { padding: 1px 6px; border-radius: 6px; background: rgba(255, 255, 255, 0.0
 .wizard .code .c { color: #8a8299; font-style: italic; } .wizard .code .s { color: #b5f5a6; } .wizard .code .kw { color: #d68cff; }
 .wizard .code .fn { color: #7fd7ff; } .wizard .code .n, .wizard .code .re { color: #ffb86b; }
 .wizard .code mark { color: #1d1200; background: var(--amber); border-radius: 4px; padding: 0 2px; }
+/* opened again, where it was left: it says so, and offers the start (app.js openWizard) */
+.wz-resumed { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 8px 8px 15px; border-radius: 14px; font-size: 13px; color: var(--ink-2);
+  background: rgba(255, 255, 255, 0.04); box-shadow: inset 0 0 0 1px var(--line-2); }
+.wz-resumed .btn { flex: none; height: 32px; padding: 0 14px; font-size: 12.5px; }
+/* the bridge's kept (app.js drawKept): a word of it, and what's next, in place of the steps */
+#wizard.kept :is(.wz-stepper, .actions) { display: none; }
+.wz-kept { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 14px 10px 18px; text-align: center; }
+.wz-kept h3 { margin: 4px 0 0; font-size: 21px; }
+.wz-kept p { max-width: 460px; font-size: 13.5px; line-height: 1.6; color: var(--ink-2); }
+.wz-kept code { font: 600 13px var(--mono); color: var(--ink); user-select: text; }
+.wz-kept .buttons { justify-content: center; flex-wrap: wrap; margin-top: 8px; }
+.wz-ok { width: 64px; height: 64px; border-radius: 22px; display: grid; place-items: center; color: #03150f; background: linear-gradient(135deg, #9dffe0, var(--mint) 55%, #4fb8ff); box-shadow: 0 18px 44px -14px var(--mint); }
+.wz-ok .i { width: 30px; height: 30px; stroke-width: 2.6; }
 /* each way's setup in its card's colors (index.html #ways-modal): the relay's in Relay's purple, the bridge's in Cloudflare's orange */
 #wizard.relay .wz-stepper .on { background: rgba(183, 107, 255, 0.1); box-shadow: inset 0 0 0 1px rgba(183, 107, 255, 0.4); }
 #wizard.relay .wz-stepper .on span, #wizard.relay header .badge { background: linear-gradient(135deg, #b76bff, #ff6bd6); box-shadow: 0 10px 26px -10px #b76bff; }

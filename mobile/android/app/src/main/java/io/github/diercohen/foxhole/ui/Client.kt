@@ -235,6 +235,9 @@ object Client {
     icons.value = read
   }
 
+  /** What the app keeps by itself, by name; null before it's started (a test on the computer). */
+  fun prefs(name: String): android.content.SharedPreferences? = if (started) app.getSharedPreferences(name, Context.MODE_PRIVATE) else null
+
   /** A link outside the app (Links). */
   fun open(which: String) = Links.open(app, which)
 

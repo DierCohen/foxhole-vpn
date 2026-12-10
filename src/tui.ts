@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { dirname, join } from "node:path";
 import { hostname } from "node:os";
 import { userHome, findAccount, firefoxSession, openBrowser } from "./profile.js";
-import { bridgeInUse, codeNow, fetchServerList, hubAlone, hubNeeds, useBridge, withBridge, withHub, HUB_CODE, type Country } from "./serverlist.js";
+import { bridgeInUse, codeNow, fetchServerList, hubAlone, hubNeeds, useBridge, withBridge, withHub, HUB_CODE, type Country, type Server } from "./serverlist.js";
 import { askBridge, bridgeAccount, bridgeHost, bridgeKey, bridgeWay, newBridgeKey, parseBridge, spareBridges, BRIDGE_DAY, SPENT } from "./bridge.js";
 import { BridgeWatch } from "./bridgewatch.js";
 import { Connection, RELAY_CODE, CONNECT_LIMIT_MS, timeUp, unlessStopped } from "./connection.js";
@@ -45,6 +45,7 @@ import { deploymentId, keyOk } from "./relaysetup.js";
 import { onUsage, spentUntil, used, usedData } from "./usage.js";
 import { spareOf } from "./balance.js";
 import { bridgeNeeds, bridgeOut, notify } from "./notify.js";
+import { GoogleRefuses, HubKeeper, HubTries, hubNote } from "./hubkeep.js";
 import { RelayWizard, GRAPHICS, CELL_QUERY, cellSize, pictureAt, wrap } from "./relaywizard.js";
 import { BridgeWizard } from "./bridgewizard.js";
 import { bridgeFromAddress } from "./bridgesetup.js";
@@ -1802,7 +1803,7 @@ export class Tui {
    * along, but stopped by d or esc (#cancelConnect), and by itself after CONNECT_LIMIT_MS, whatever it's waiting for: as
    * the window's and the phone's (gui/controller.js connect).
    */
-  async #connect(country = this.#countries[this.#sel], looked = false, look = false): Promise<void> {
+  async #connect(country = this.#countries[this.#sel], looked = false, look = false, from: Server | null = null): Promise<void> {
     if (!country || this.#busy || this.#connectRun) return;
     if (country === RELAY_SETUP) return this.#relaySetupGo();
     // signed out: Firefox VPN's locations need the sign-in (Accounts), made once it's in; Relay needs none, nor
@@ -1821,7 +1822,7 @@ export class Tui {
     this.#busy = true;
     let again = false;
     try {
-      again = await this.#connectSteps(country, relay, looked, look, stop.signal);
+      again = await this.#connectSteps(country, relay, looked, look, stop.signal, from);
     } finally {
       clearTimeout(limit);
       this.#busy = false;
@@ -1842,7 +1843,7 @@ export class Tui {
   }
 
   /** #connect's steps, till `signal` stops them. True: Mozilla refused the VPN's token, a new one's in, so it connects again. */
-  async #connectSteps(country: Country, relay: RelayWay | null, looked: boolean, look: boolean, signal: AbortSignal): Promise<boolean> {
+  async #connectSteps(country: Country, relay: RelayWay | null, looked: boolean, look: boolean, signal: AbortSignal, from: Server | null): Promise<boolean> {
     const since = Date.now();
     const took = () => `${((Date.now() - since) / 1000).toFixed(1)} s`;
     const stopped = () => {
@@ -1886,12 +1887,15 @@ export class Tui {
         // the internet through the server picked, before anything moves to it: a pass is no proof (a network that blocks
         // the VPN's servers), and it would say connected with nothing getting through. Failing, the one in use stays.
         const conn = this.#conn;
+        // of the hub's proxies, free ones, one that carries the internet, and that Google doesn't refuse (hubkeep.ts)
+        const hubs = new HubTries((s) => this.#servers.answers(s), from, country);
         for (const tried: Country[] = []; ; ) {
-          const to: Country = country;
+          const at: Country = country;
+          const to: Country = hubs.next ? { ...at, servers: [hubs.next] } : at;
           try {
             // of its several servers (its doors: serverlist.ts), one that answers here, looked for now where no look has heard one
             if (!signal.aborted) step = `looking for a server of ${to.code}'s that answers here`;
-            await unlessStopped(signal, this.#servers.sure(to, signal));
+            if (!hubs.next) await unlessStopped(signal, this.#servers.sure(to, signal));
             await unlessStopped(
               signal,
               conn.selectServer(
@@ -1900,26 +1904,28 @@ export class Tui {
                   if (!s.hub) {
                     if (!signal.aborted) step = "getting a VPN pass from Mozilla";
                     await unlessStopped(signal, pass);
-                  } else log(`connect: none of Firefox VPN's servers for ${to.code} answer here: the hub's proxy, ${s.hostname}:${s.port}${s.hub.place ? ` (${s.hub.place})` : ""}`);
+                  } else log(`connect: ${hubs.next ? "another of the hub's proxies" : `none of Firefox VPN's servers for ${to.code} answer here: the hub's proxy`}, ${s.hostname}:${s.port}${s.hub.place ? ` (${s.hub.place})` : ""}`);
                   if (!signal.aborted) step = `checking the internet through ${s.at ?? s.hostname}`;
                   await session?.addServer(s);
                   // what it found, the table says too: blocked here, or not
-                  await checkVpn(conn, s).then(
+                  await hubs.check(conn, s).then(
                     () => this.#servers.heard(s, true),
                     (err) => {
                       if (err instanceof VpnCheckError) this.#servers.heard(s, err.answered);
+                      else if (err instanceof GoogleRefuses) this.#servers.heard(s, true);
                       throw err;
                     },
                   );
                   stopped();
                 },
-                (s) => this.#servers.answers(s), // of its servers, one that answers here
+                hubs.answers, // of its servers, one that answers here
               ),
             );
             break;
           } catch (err) {
+            if (hubs.again(err, at)) continue;
             // "Fastest here"'s pick blocked here after all (the network changed its mind since the look): the next quickest
-            if (!fastest || !(err instanceof VpnCheckError) || err.answered || tried.push(to) >= FASTEST_TRIES) throw err;
+            if (!fastest || !(err instanceof VpnCheckError) || err.answered || tried.push(at) >= FASTEST_TRIES) throw err;
             const next = await unlessStopped(signal, this.#servers.quickest(this.#list, tried, signal));
             if (!next) throw err;
             log(`connect: ${to.code} is blocked here; to ${next.code}, the next quickest…`);
@@ -1932,10 +1938,12 @@ export class Tui {
       step = "starting the proxy";
       if (!this.#proxy) this.#proxy = await this.#startProxy();
       else if (switching) this.#proxy.reset();
+      else if (from) this.#proxy.reset(true); // what's open through the one that carries nothing hangs
       stopped();
       this.#active = country;
       this.#viaFastest = fastest;
       if (this.#global) this.#globalCountry = country;
+      this.#hubKeep.reset();
       saveLastCountry(fastest ? FASTEST_CODE : country.code);
       log(`connect: connected in ${took()}`);
       this.#reports.connected(relay ? "relay" : wayOfServer(this.#conn.server), Date.now() - since);
@@ -1948,6 +1956,7 @@ export class Tui {
         // d or esc: a connection there was before (a switch's) carries on
         log(`connect: cancelled after ${took()}, while ${step}`);
         this.#message = dim("cancelled");
+        this.#stopped = true;
       } else {
         log(`connect: failed after ${took()}, while ${step}`);
         // counted, in a report's words (reports.ts Reason); as the network's, where nothing at all gets through
@@ -2039,6 +2048,7 @@ export class Tui {
     this.#proxyStale = false;
     this.#active = null;
     this.#lost = null;
+    this.#hubKeep.reset();
     this.#followNet();
     this.#message = dim("disconnected");
     this.#refreshUsage();
@@ -4765,9 +4775,11 @@ export class Tui {
    * The VPN's connections fail while the network's fine (proxy.ts onServerTrouble): the server in use is looked at, and
    * if it's silent, all of them (servercheck.ts trouble), as the window's and the phone's (controller.js #serverTrouble).
    * Another of the location's servers answers: connected to it. Blocked here now: "Fastest here" moves on by itself,
-   * else the status line says so, n going to the quickest that answers, or to a bridge when none does.
+   * else the status line says so, n going to the quickest that answers, or to a bridge when none does. A hub proxy's
+   * are looked at its own way (hubkeep.ts): it may answer still, and carry nothing.
    */
   async #serverTrouble(): Promise<void> {
+    if (this.#hubKeep.trouble()) return;
     const country = this.#active;
     const server = this.#conn.server;
     if (!country || country === RELAY_ROW || !server || this.#busy || this.#lost || this.#troubleRun) return;
@@ -4800,6 +4812,38 @@ export class Tui {
     }
     log(`${name} got blocked on this network, as all of Firefox VPN's locations are`);
     this.#say(red(`${name} got blocked on this network, as all of Firefox VPN's locations are`), this.#wayAct());
+  }
+
+  /** Fox Knocks Hub on a hub proxy, looked after (hubkeep.ts): left for another once it carries nothing, and said, by a notification too, as the window does. */
+  #hubKeep = new HubKeeper({
+    conn: () => this.#conn,
+    idle: () => !!this.#active && this.#active !== RELAY_ROW && !this.#busy && !this.#connectRun && !this.#lost,
+    move: async (from) => {
+      this.#stopped = false;
+      await this.#connect(this.#viaFastest ? FASTEST_ROW : this.#active!, false, false, from);
+      if (this.#stopped || !this.#active) return "stopped";
+      return this.#conn.server === from ? "failed" : "moved";
+    },
+    moved: () => {
+      const code = this.#conn.server?.hub?.country;
+      this.#reports.trouble("server_blocked");
+      this.#tellHub("moved", code ? countryName(code, code) : null);
+    },
+    lost: () => {
+      this.#reports.trouble("server_blocked");
+      this.#tellHub("lost");
+    },
+    back: () => this.#tellHub("back"),
+    offline: (said) => this.#lose(said === NET_CUT ? "cut" : "offline"),
+  });
+  #stopped = false; // the last connect was: d or esc
+
+  /** The hub's news on the status line, short, and by a notification, as the terminal may be behind other windows. */
+  #tellHub(what: "moved" | "lost" | "back", place: string | null = null): void {
+    const note = hubNote(what, place);
+    log(note.title);
+    this.#say(what === "lost" ? red(`${note.title}: looking for another proxy`) : green(`${note.title}${place ? ` (${place})` : ""}`));
+    notify(note.title, note.body);
   }
 
   /**

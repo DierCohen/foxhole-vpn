@@ -1114,7 +1114,7 @@ private fun actLabel(a: Act?, s: State, w: Words): String? = when (a?.kind) {
 
 /**
  * Does what a message's button offers (app.js doAct): connects there, or to the relay, or opens the relay's setup, or
- * the bridge's (Firefox VPN blocked here, or Fox Knocks Hub signed out: the bridge's Manage, as a phone has no setup step by step).
+ * the bridge's (Firefox VPN blocked here, or Fox Knocks Hub signed out).
  */
 private fun doAct(a: Act?, nav: Nav) {
   when (a?.kind) {

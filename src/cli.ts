@@ -2,7 +2,7 @@
 import net from "node:net";
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { bridgeInUse, codeNow, fetchServerList, hubAlone, hubNeeds, HUB_CODE, type Country } from "./serverlist.js";
+import { bridgeInUse, codeNow, fetchServerList, hubAlone, hubNeeds, HUB_CODE, type Country, type Server } from "./serverlist.js";
 import { findAccount, openBrowser, FULL_DISK_ACCESS, type AccountState, type ProfileAccessError } from "./profile.js";
 import { FirefoxAuth, FxaError, StaticAuth, type Authenticator } from "./auth.js";
 import { FIREFOX, authFor, loadAccounts, peekFirefox, saveAccounts, withFirefox, withOwn, without } from "./accounts.js";
@@ -12,13 +12,14 @@ import { Connection, findCountry } from "./connection.js";
 import { ServerCheck, FASTEST_CODE } from "./servercheck.js";
 import { fetchEntitlement, useRelay, GuardianBlocked } from "./guardian.js";
 import { loadRelay, relayEnabled } from "./httprelay.js";
-import { startProxy } from "./proxy.js";
+import { startProxy, onServerTrouble, VpnCheckError } from "./proxy.js";
 import { setCounting } from "./traffic.js";
 import { firewallHint, lanIp, publicExit } from "./netinfo.js";
 import { countryOf, useSplit, splitSummary, type Split } from "./split.js";
 import { useBlocker, blockerOf, refreshBlocker } from "./blocker.js";
 import { onUsage } from "./usage.js";
 import { bridgeNeeds, bridgeOut, notify } from "./notify.js";
+import { HubKeeper, HubTries, hubNote } from "./hubkeep.js";
 import { useYoutube } from "./youtube.js";
 import { runGlobal, adminPriv, isPrivileged, dialHost, type Priv, staleCleanupScript, parseDefaultRoute } from "./global.js";
 import { bridgesOf, bridgesPatch, loadSettings, saveSettings, proxyHost, loginFor, type Settings } from "./settings.js";
@@ -627,13 +628,51 @@ const here = new ServerCheck(() => {});
  * now where "fastest"'s look hasn't heard one; with none known to, one by chance, as before. Null (no --country):
  * Firefox's recommended, its nearest place, which is the "Fox Knocks Hub" location: the catch-all's own server or another of
  * its addresses, where this network drops that one, or a hub proxy where it drops them all (hub.ts); the catch-all by
- * its name when there's no list.
+ * its name when there's no list. A hub proxy's looked through first, another taken where it carries nothing (hubkeep.ts);
+ * where none does, one by chance all the same, for it may yet. `from`: the one in use, which carries nothing any more
+ * (keepHub): another, looked through, or it throws, staying on it; `pin`: global mode's, of the one picked.
  */
-async function selectHere(conn: Connection, country: Awaited<ReturnType<typeof findCountry>>) {
+async function selectHere(conn: Connection, country: Awaited<ReturnType<typeof findCountry>>, from: Server | null = null, pin?: (s: Server) => Promise<void>) {
   if (!country) await hubFirst();
   const to = country ?? (await fetchServerList().catch(() => [])).find((c) => c.code === HUB_CODE) ?? null;
-  if (to) await here.sure(to);
-  return conn.selectServer(to, undefined, (s) => here.answers(s));
+  const hubs = new HubTries((s) => here.answers(s), from, to);
+  for (;;) {
+    const only = to && hubs.next ? { ...to, servers: [hubs.next] } : to;
+    try {
+      if (to && !hubs.next) await here.sure(to);
+      return await conn.selectServer(only, async (s) => (await pin?.(s), s.hub || from ? hubs.check(conn, s) : undefined), hubs.answers);
+    } catch (err) {
+      if (to && hubs.again(err, to)) continue;
+      if (from || !(err instanceof VpnCheckError)) throw err;
+      return conn.selectServer(to, pin, (s) => here.answers(s));
+    }
+  }
+}
+
+/**
+ * foxhole proxy's and foxhole global's hub proxy in use (hubkeep.ts): left for another of `country`'s (selectHere) once
+ * it carries nothing, and said, by a notification too, as the terminal may be behind other windows. `reset` drops the
+ * connections open through the one left.
+ */
+function keepHub(conn: Connection, country: Awaited<ReturnType<typeof findCountry>>, reset: () => void, pin?: (s: Server) => Promise<void>): void {
+  const tell = (what: "moved" | "lost" | "back", place: string | null = null) => {
+    const note = hubNote(what, place);
+    console.error((what === "lost" ? red : green)(`${note.title}${what === "lost" ? `: ${note.body}` : place ? ` (${place})` : ""}`));
+    notify(note.title, note.body);
+  };
+  const keep = new HubKeeper({
+    conn: () => conn,
+    idle: () => true,
+    move: (from) => selectHere(conn, country, from, pin).then(() => (reset(), "moved" as const), () => "failed" as const),
+    moved: () => {
+      const code = conn.server?.hub?.country;
+      tell("moved", code ? countryName(code, code) : null);
+    },
+    lost: () => tell("lost"),
+    back: () => tell("back"),
+    offline: () => {}, // its connections fail, and say so
+  });
+  onServerTrouble(() => void keep.trouble());
 }
 
 /**
@@ -851,6 +890,7 @@ async function cmdProxy() {
   const host = arg("host") ?? proxyHost(settings);
   const port = Number(arg("port") ?? settings.port);
   const handle = await startProxy(conn, host, port, (address) => loginFor(settings, address));
+  keepHub(conn, country, () => handle.reset(true));
   console.log(green(`\nProxy on ${bold(`${host}:${handle.port}`)} (SOCKS5 and HTTP)  →  ${where}`));
   splitNote(settings.split);
   // a hub proxy: where it is, through the bridge if so, and why it's the one: no account, or Firefox VPN's blocked here
@@ -932,6 +972,7 @@ async function cmdGlobal() {
       force: process.argv.includes("--force"),
       login: (address) => loginFor(settings, address),
       hub: !country || country.code === HUB_CODE, // none given is it too (selectHere)
+      started: (session, proxy) => keepHub(conn, country, () => proxy.reset(true), (s) => session.addServer(s)),
     });
   } catch (err) {
     handleAuthError(err);

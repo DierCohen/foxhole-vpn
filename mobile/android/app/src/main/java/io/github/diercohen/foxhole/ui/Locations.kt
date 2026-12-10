@@ -676,7 +676,7 @@ private fun BridgeInvite(title: String, nav: Nav) {
       CssText(w.t("Your own free Cloudflare bridge gets you through."), style = baseText().css(12.5f, 400, p.ink2, lineHeight = 1.45f))
     }
     Btn(w.t("Set up a bridge"), primary = true, fill = BRIDGE_FILL, glow = BridgeOrange.a, size = 12.5f, height = 38.dp, padX = 13.dp) {
-      nav.close()
+      if (nav.tv) nav.close() // a phone's setup opens over the Locations, back there as it closes
       goSetUp(nav, "bridge")
     }
   }

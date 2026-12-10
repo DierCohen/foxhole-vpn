@@ -6,7 +6,7 @@
 // the code stretched by scrypt, so what's sent can't be read on the network, nor the code guessed from it offline.
 // Its bridge (bridge.ts) and VPN relay (httprelay.ts) can come with it, with Relay's switch as it's there: a TV needs
 // them where Mozilla is blocked or refuses the country, or Firefox VPN's locations are; and a TV or phone can wait the
-// same way for them alone, later (made on a computer: a phone or TV can't make one). An older Foxhole takes the relay
+// same way for them alone, later (made on a computer or phone: a TV can't make one). An older Foxhole takes the relay
 // alone: one that takes a bridge too says so as it's asked (`ways`), and in its answer.
 import { createCipheriv, createDecipheriv, createPublicKey, diffieHellman, generateKeyPairSync, hkdfSync, randomBytes, randomInt, scrypt, type KeyObject } from "node:crypto";
 import http from "node:http";

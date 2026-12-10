@@ -21,11 +21,11 @@ net.setDefaultAutoSelectFamilyAttemptTimeout(3000); // as cli.ts: far VPN server
 useFastlyFallback(); // where the network drops Fastly's addresses Mozilla's hosts get (dns.ts)
 
 // What the screens may ask for: what the desktop window may (gui/main.js), less the desktop's own (relaunch, an update
-// to install by hand, the mode: Android has no Proxy only, see whole(); the bridge's setup step by step, made on a computer)
+// to install by hand, the mode: Android has no Proxy only, see whole())
 const ACTIONS = new Set([
   "update", "restartToUpdate",
   "state", "power", "connect", "disconnect", "retryOffline", "cancelOffline", "connectAnyway",
-  "setShare", "setLang", "setPort", "setLogin", "setRelay", "setRelays", "setRelayOn", "checkRelay", "setBridge", "bridgeCode", "checkBridges", "closeRelayTest", "relaySetup", "openSettings", "openSplit", "appIcons", "traffic", "hideSite", "setCounting", "motionEnv", "setReduceMotion", "motionNoticeSeen", "setReports", "opened", "noticeSeen", "setSplitDefault", "setSmart", "setPush", "checkSite", "shareOpen", "importCheck", "importSettings", "newsShown", "posts", "postImages", "postSeen", "postQr", "badgesSeen", "badgeClicked", "setNetRule", "addRule", "toggleRule", "removeRule",
+  "setShare", "setLang", "setPort", "setLogin", "setRelay", "setRelays", "setRelayOn", "checkRelay", "setBridge", "bridgeCode", "bridgeSetup", "bridgeFinish", "setupStep", "checkBridges", "closeRelayTest", "relaySetup", "openSettings", "openSplit", "appIcons", "traffic", "hideSite", "setCounting", "motionEnv", "setReduceMotion", "motionNoticeSeen", "setReports", "opened", "noticeSeen", "setSplitDefault", "setSmart", "setPush", "checkSite", "shareOpen", "importCheck", "importSettings", "newsShown", "posts", "postImages", "postSeen", "postQr", "badgesSeen", "badgeClicked", "setNetRule", "addRule", "toggleRule", "removeRule",
   "setBlockList", "addBlockRule", "toggleBlockRule", "removeBlockRule", "setYoutubeAds",
   "logs", "copy", "copyLogs", "reloadList", "checkServers", "checkServersAgain", "setSort",
   "addAccount", "useAccount", "removeAccount", "refreshAccounts", "avatars", "dismissLow", "retrySignIn", "hideSignIn", "showSignIn", "connectRelay", "connectHub", "checkEntitled", "tvWait", "tvFind", "tvSend", "showWifiName",
@@ -305,6 +305,8 @@ controller.on("change", () => (timer ??= setTimeout(push, 50)));
 controller.on("bridgeOut", (note) => void ask("bridgeOut", note).catch((err) => log(`notification: ${err.message}`)));
 // and one whose Worker must be updated now (#tellBridges): the same one's, with no time it's over by itself
 controller.on("bridgeNeeds", (note) => void ask("bridgeOut", note).catch((err) => log(`notification: ${err.message}`)));
+// Fox Knocks Hub on another of the hub's proxies now, or on none that works (#tellHub): one of its own too
+controller.on("hubNote", (note) => void ask("hubNote", note).catch((err) => log(`notification: ${err.message}`)));
 setInterval(() => shown && controller.emit("change"), 1000);
 let lines = [];
 controller.on("log", (line) => {

@@ -312,6 +312,9 @@ void STALE_MS;
   assert.deepEqual(await check.trouble(LIST, LIST[0], server("nl")), { kind: "blocked", to: null }, "none answers");
   say.nl = undefined;
   assert.equal(await check.trouble(LIST, LIST[0], server("nl")), null, "can't tell now: null");
+  let knocks = 0;
+  ({ check } = book({ get nl() { return knocks++ ? 120 : null; }, be: 100, us1: null, us2: null }));
+  assert.deepEqual([await check.trouble(LIST, LIST[0], server("nl")), knocks], [{ kind: "fine" }, 2], "one knock lost: knocked again, and it answers");
   ({ check } = book({ nl: null, be: null, us1: null, us2: null }, { online: false }));
   assert.equal(await check.trouble(LIST, LIST[0], server("nl")), null, "the network's gone meanwhile: nothing known, null");
 }

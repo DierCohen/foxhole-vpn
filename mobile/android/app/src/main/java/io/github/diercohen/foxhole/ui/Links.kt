@@ -17,6 +17,7 @@ object Links {
     "firefox" to "https://www.mozilla.org/firefox/new/",
     "relay" to "$REPO#where-vpnmozillaorg-is-blocked-eg-iran",
     "gas" to "https://script.google.com/home",
+    "cloudflare" to "https://dash.cloudflare.com/",
     "telegram" to "https://t.me/FoxKnocks", // Foxhole's channel: its news and new versions
     "privacy" to "https://$PRIVACY", "privacy-fa" to "https://$PRIVACY#fa", "privacy-ru" to "https://$PRIVACY#ru", // what usage reports are
   )
@@ -25,6 +26,21 @@ object Links {
   /** A named link, a page of the repo (the update's notes link its pull requests), or Telegram's; anything else isn't opened. */
   fun open(ctx: Context, which: String) {
     view(ctx, NAMED[which] ?: which.takeIf { it.startsWith("$REPO/") || TELEGRAM.matches(it) } ?: return)
+  }
+
+  /**
+   * Back to the browser a named link's open in, as it was left (a setup's site: Setup.kt): the one this phone opens
+   * links with. Where that isn't known (it asks each time which), the link, again.
+   */
+  fun browser(ctx: Context, which: String) {
+    val pm = ctx.packageManager
+    val at = pm.resolveActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com/")).addCategory(Intent.CATEGORY_BROWSABLE), PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
+    val go = at?.let { pm.getLaunchIntentForPackage(it) } ?: return open(ctx, which)
+    try {
+      ctx.startActivity(go.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    } catch (e: ActivityNotFoundException) {
+      open(ctx, which)
+    }
   }
 
   /**

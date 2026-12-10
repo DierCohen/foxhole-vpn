@@ -588,12 +588,14 @@ export class ServerCheck {
 
   /**
    * The VPN's connections fail through `server`, `country`'s, while the network's fine (proxy.ts onServerTrouble): it's
-   * looked at once more, and if it's silent, every server (a look, now). "fine": it answers, and the trouble's elsewhere;
+   * looked at once more, and again if it's silent (a few packets lost: a location with many servers has its look ended
+   * by others' answers, and this one's not asked), and then every server (a look, now). "fine": it answers, and the trouble's elsewhere;
    * "server": another of `country`'s does; "blocked": none of its do, `to` the quickest location that does, if one does.
    * Null when that can't be told now (global mode's tun going up or down, or the network's gone meanwhile).
    */
   async trouble(countries: Country[], country: Country, server: Server): Promise<Trouble | null> {
-    const ms = await this.#knock(server).catch(() => null);
+    let ms = await this.#knock(server).catch(() => null);
+    if (ms === null) ms = await this.#knock(server).catch(() => null);
     if (ms === undefined) return null;
     if (ms !== null) return this.heard(server, true), { kind: "fine" };
     this.heard(server, false);

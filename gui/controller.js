@@ -26,7 +26,7 @@ import { GuardianError, GuardianBlocked, GUARDIAN_HOST, useRelay } from "./dist/
 import { loadRelay, relayEnabled, relayUrl, relayWay, RELAY_DAY } from "./dist/httprelay.js";
 import { onUsage, spentUntil, used, usedData } from "./dist/usage.js";
 import { spareOf } from "./dist/balance.js";
-import { STEPS, LIMITS, KEY_PLACEHOLDER, relayTemplate, highlightJs, deploymentId, keyOk } from "./dist/relaysetup.js";
+import { STEPS, LIMITS, KEY_PLACEHOLDER, relayTemplate, highlightJs, deploymentId, keyOk, onPhone } from "./dist/relaysetup.js";
 import { BRIDGE_STEPS, BRIDGE_PLACEHOLDER, bridgeFromAddress, bridgeTemplate } from "./dist/bridgesetup.js";
 import { FIREFOX_STEPS } from "./dist/firefoxsetup.js";
 import { network, publicExit, publicIp, lanIp, firewallHint } from "./dist/netinfo.js";
@@ -50,6 +50,7 @@ import { GlobalSession, sudoPriv, adminPriv, isPrivileged, validateSudo, sudoUse
 import { VERSION } from "./dist/update.js";
 import { countryName, gb, shortDate } from "./dist/ui.js";
 import { order, loadLastCountry, saveLastCountry } from "./dist/tui.js";
+import { HubKeeper, HubTries, GoogleRefuses, hubNote } from "./dist/hubkeep.js";
 import { relayCheck, relayTest, relayStats, onRelayNotice, onRelaySplit } from "./dist/relaymode.js";
 import { downloadWays, updateWays } from "./dist/ways.js";
 import { caTrusted, setCaTrust, envLines } from "./dist/catrust.js";
@@ -815,7 +816,7 @@ export class Controller extends EventEmitter {
   /**
    * The TV's sign-in screen (a phone's or computer's "Sign in from another device") shown (on) or put away: meanwhile
    * it waits for a sign-in from a computer, phone or TV that's signed in. With `want` "relay", a TV or phone waits for
-   * a relay alone (made on a computer: one can't be made here).
+   * a relay alone, made on another device.
    */
   async tvWait(on, want = "signin") {
     if (on && this.#tvIn && want !== this.#tvWant) await this.tvWait(false); // the other wait goes first
@@ -1116,17 +1117,17 @@ export class Controller extends EventEmitter {
           const none = {
             bridge: {
               computer: "This computer has no bridge to send: set one up first (Settings → Bridge).",
-              phone: "This phone has no bridge to send. Make one on a computer (Foxhole there: Settings → Bridge), and send it from there.",
+              phone: "This phone has no bridge to send: set one up first (Settings → Bridge).",
               tv: "This TV has no bridge to send. Make one on a computer (Foxhole there: Settings → Bridge), and send it from there.",
             },
             relay: {
               computer: "This computer has no VPN relay to send: set one up first (Settings → Relay).",
-              phone: "This phone has no VPN relay to send. Make one on a computer (Foxhole there: Settings → Relay), and send it from there.",
+              phone: "This phone has no VPN relay to send: set one up first (Settings → Relay).",
               tv: "This TV has no VPN relay to send. Make one on a computer (Foxhole there: Settings → Relay), and send it from there.",
             },
             both: {
               computer: "This computer has no bridge or VPN relay to send: set them up first (Settings → Bridge, Settings → Relay).",
-              phone: "This phone has no bridge or VPN relay to send. Make them on a computer (Foxhole there: Settings → Bridge, Settings → Relay), and send them from there.",
+              phone: "This phone has no bridge or VPN relay to send: set them up first (Settings → Bridge, Settings → Relay).",
               tv: "This TV has no bridge or VPN relay to send. Make them on a computer (Foxhole there: Settings → Bridge, Settings → Relay), and send them from there.",
             },
           };
@@ -1527,7 +1528,8 @@ export class Controller extends EventEmitter {
   /**
    * Connects to `code`. `how.again`: how this connect is asked for once more (pick(), the phone's): with it, a connect
    * while off looks at the network first, and with no internet waits for it (the window says so), then connects by
-   * `again`; `how.quiet`: the window isn't brought up meanwhile (a start at login). Busy all along, but stopped by
+   * `again`; `how.quiet`: the window isn't brought up meanwhile (a start at login). `how.from`: the hub proxy in use,
+   * which carries nothing any more, so another's connected to (#hubKeep). Busy all along, but stopped by
    * cancelConnect (the orb's Cancel, Disconnect), and by itself after connectLimit, whatever it's waiting for.
    */
   async connect(code = this.#selected, how = null) {
@@ -1632,37 +1634,42 @@ export class Controller extends EventEmitter {
         // the internet through the server picked, before anything moves to it: a pass is no proof (a network that blocks
         // the VPN's servers), and the window would say connected with nothing getting through. Failing, the one in use stays.
         const conn = this.#conn;
+        // of the hub's proxies, free ones, one that carries the internet, and that Google doesn't refuse (hubkeep.ts)
+        const hubs = new HubTries((s) => this.#servers.answers(s), how?.from ?? null, country);
         for (const tried = []; ; ) {
+          const to = hubs.next ? { ...country, servers: [hubs.next] } : country;
           try {
             // of its several servers (its doors: serverlist.ts), one that answers here, looked for now where no look has heard one
             if (!signal.aborted) step = `looking for a server of ${country.code}'s that answers here`;
-            await unlessStopped(signal, this.#servers.sure(country, signal));
+            if (!hubs.next) await unlessStopped(signal, this.#servers.sure(country, signal));
             await unlessStopped(
               signal,
               conn.selectServer(
-                country.locked ? country : country.available ? country : null,
+                to.locked ? to : to.available ? to : null,
                 async (s) => {
                   if (!s.hub) {
                     if (!signal.aborted) step = "getting a VPN pass from Mozilla";
                     await unlessStopped(signal, pass);
-                  } else log(`connect: none of Firefox VPN's servers for ${country.code} answer here: the hub's proxy, ${s.hostname}:${s.port}${s.hub.place ? ` (${s.hub.place})` : ""}`);
+                  } else log(`connect: ${hubs.next ? "another of the hub's proxies" : `none of Firefox VPN's servers for ${country.code} answer here: the hub's proxy`}, ${s.hostname}:${s.port}${s.hub.place ? ` (${s.hub.place})` : ""}`);
                   if (!signal.aborted) step = `checking the internet through ${s.at ?? s.hostname}`;
                   await session?.addServer(s);
                   // what it found, the Locations say too: blocked here, or not
-                  await checkVpn(conn, s).then(
+                  await hubs.check(conn, s).then(
                     () => this.#servers.heard(s, true),
                     (err) => {
                       if (err instanceof VpnCheckError) this.#servers.heard(s, err.answered);
+                      else if (err instanceof GoogleRefuses) this.#servers.heard(s, true);
                       throw err;
                     },
                   );
                   stopped();
                 },
-                (s) => this.#servers.answers(s), // of its servers, one that answers here
+                hubs.answers, // of its servers, one that answers here
               ),
             );
             break;
           } catch (err) {
+            if (hubs.again(err, country)) continue;
             // "Fastest here"'s pick blocked here after all (the network changed its mind since the look): the next quickest
             if (!fastest || !(err instanceof VpnCheckError) || err.answered || tried.push(country) >= FASTEST_TRIES) throw err;
             const next = await unlessStopped(signal, this.#servers.quickest(this.#countries, tried, signal));
@@ -1677,12 +1684,14 @@ export class Controller extends EventEmitter {
       step = "starting the proxy";
       if (!this.#proxy) this.#proxy = await this.#startProxy();
       else if (switching) this.#proxy.reset();
+      else if (how?.from) this.#proxy.reset(true); // what's open through the one that carries nothing hangs
       stopped();
       this.#active = country;
       this.#viaFastest = fastest;
       if (this.#global) this.#globalCountry = country;
       saveLastCountry(fastest ? FASTEST_CODE : country.code);
       this.#offline = this.#again = null; // a wait for the internet, made by another way meanwhile (the tray's)
+      this.#hubKeep.reset();
       this.#followNet();
       log(`connect: connected in ${took()}`);
       this.#reports.connected(relay ? "relay" : wayOfServer(this.#conn.server), Date.now() - since);
@@ -1695,6 +1704,7 @@ export class Controller extends EventEmitter {
         // the orb's Cancel, or Disconnect: a connection there was before (a switch's) carries on
         log(`connect: cancelled after ${took()}, while ${step}`);
         this.#say("info", "cancelled");
+        if (how?.from) how.stopped = true;
       } else {
         log(`connect: failed after ${took()}, while ${step}`);
         const err = signal.aborted ? new Error(`no answer within ${this.#connectLimit / 1000} s, while ${step}`) : thrown;
@@ -1866,6 +1876,7 @@ export class Controller extends EventEmitter {
     this.#proxyStale = false;
     this.#active = null;
     this.#lost = null;
+    this.#hubKeep.reset();
     this.#followNet();
     this.#say("info", "disconnected");
     this.#refreshUsage();
@@ -2461,9 +2472,14 @@ export class Controller extends EventEmitter {
     const body = many ? `${said} ${t`Bridges to update: ${hosts}.`}` : said;
     log(`bridge: ${hosts}: the Worker must be updated: ${workerWhy() ?? "worker.json says so"}`);
     this.emit("bridgeNeeds", { title: many ? t`Update your bridges` : t`Update your bridge`, body, until: 0 });
-    // said here in its language: the developer's words have no other, and the rest goes with them
+    // said here in its language: the developer's words have no other, and the rest goes with them; a TV's is updated
+    // on the computer or phone it's from
     if (this.#android) {
-      const how = many
+      const how = !this.#android.tv
+        ? many
+          ? t`In Settings → Bridge → Manage, copy each one's code, and paste it over the old one at Cloudflare. Their links stay the same. If someone else made them for you, ask them to.`
+          : t`In Settings → Bridge → Manage, copy its code, and paste it over the old one at Cloudflare. Its link stays the same. If someone else made it for you, ask them to.`
+        : many
         ? t`Update each on the computer it was made on: in Foxhole there, Settings → Bridge → Manage. Their links stay the same. If someone else made them for you, ask them to.`
         : t`Update it on the computer it was made on: in Foxhole there, Settings → Bridge → Manage. Its link stays the same. If someone else made it for you, ask them to.`;
       this.#alert(`${body} ${how}`, many ? "Update your bridges" : "Update your bridge", "bridge");
@@ -2540,10 +2556,11 @@ export class Controller extends EventEmitter {
   }
   /**
    * The setup wizard's content (relaysetup.ts): its steps, the script as highlighted tokens with the key's placeholder,
-   * and what its first step has ticked before going on (LIMITS: not every site opens through Relay).
+   * and what its first step has ticked before going on (LIMITS: not every site opens through Relay). A phone's has its
+   * own lines (onPhone).
    */
   relaySetup() {
-    return { steps: STEPS, tokens: highlightJs(relayTemplate()), placeholder: KEY_PLACEHOLDER, limits: LIMITS };
+    return { steps: this.#android ? onPhone(STEPS) : STEPS, tokens: highlightJs(relayTemplate()), placeholder: KEY_PLACEHOLDER, limits: LIMITS };
   }
   /**
    * The bridge's setup wizard's content (bridgesetup.ts): its steps, and the Worker's code as highlighted tokens with
@@ -2551,7 +2568,7 @@ export class Controller extends EventEmitter {
    * no LIMITS on its first step: that's the relay's alone.
    */
   bridgeSetup() {
-    return { steps: BRIDGE_STEPS, tokens: highlightJs(bridgeTemplate()), placeholder: BRIDGE_PLACEHOLDER, limits: null };
+    return { steps: this.#android ? onPhone(BRIDGE_STEPS) : BRIDGE_STEPS, tokens: highlightJs(bridgeTemplate()), placeholder: BRIDGE_PLACEHOLDER, limits: null };
   }
   /**
    * The how-to of the window's "Turn on Firefox's VPN" (firefoxsetup.ts), in the same wizard: its steps alone, no code
@@ -3341,9 +3358,11 @@ export class Controller extends EventEmitter {
    * The VPN's connections fail while the network's fine (proxy.ts onServerTrouble): the server in use is looked at, and
    * if it's silent, all of them (servercheck.ts trouble). Another of the location's servers answers: connected to it.
    * The location's blocked here now: "Fastest here" moves on to the quickest that answers by itself, else the toast
-   * says so, its button to that one, or to a bridge when none answers. One look at a time.
+   * says so, its button to that one, or to a bridge when none answers. One look at a time. A hub proxy's are looked at
+   * its own way (hubkeep.ts): it may answer still, and carry nothing.
    */
   async #serverTrouble() {
+    if (this.#hubKeep.trouble()) return;
     const country = this.#active;
     const server = this.#conn?.server;
     if (!country || country === RELAY_ROW || !server || this.#busy || this.#lost || this.#troubleRun) return;
@@ -3370,6 +3389,40 @@ export class Controller extends EventEmitter {
     }
     if (found.to) this.#say("warn", `${name} got blocked on this network`, { kind: "connect", code: found.to.code, from: country.code });
     else this.#say("error", `${name} got blocked on this network, as all of Firefox VPN's locations are`, this.#wayAct());
+  }
+
+  /** Fox Knocks Hub on a hub proxy, looked after (hubkeep.ts): left for another once it carries nothing, and said, by a notification too ("hubNote"). */
+  #hubKeep = new HubKeeper({
+    conn: () => this.#conn,
+    idle: () => !!this.#active && this.#active !== RELAY_ROW && !this.#busy && !this.#connectRun && !this.#lost,
+    move: async (from) => {
+      const how = { from };
+      await this.connect(this.#viaFastest ? FASTEST_CODE : this.#active.code, how);
+      if (how.stopped || !this.#active) return "stopped";
+      return this.#conn.server === from ? "failed" : "moved";
+    },
+    moved: () => {
+      const code = this.#conn.server?.hub?.country;
+      const name = code && (this.#countries.find((c) => c.code === code)?.name ?? countryName(code, code));
+      this.#reports.trouble("server_blocked");
+      this.#say("ok", name ? `Fox Knocks Hub moved to another proxy (${name})` : "Fox Knocks Hub moved to another proxy");
+      this.#tellHub("moved", name && (globalThis.foxholeCountry?.(this.#settings.lang, code) ?? name));
+    },
+    lost: () => {
+      this.#reports.trouble("server_blocked");
+      this.#say("error", "Fox Knocks Hub lost its connection: Foxhole keeps looking for a proxy that works", this.#message?.act); // what the connect that failed offered
+      this.#tellHub("lost");
+    },
+    back: () => {
+      this.#say("ok", "Fox Knocks Hub works again");
+      this.#tellHub("back");
+    },
+    offline: (said) => this.#lose(said === NET_CUT ? "cut" : "offline"),
+  });
+
+  /** The system's own notification of it (main.js, the phone's main.mjs): the window may be in the tray, the app off the screen. */
+  #tellHub(what, place = null) {
+    this.emit("hubNote", hubNote(what, place || null, this.#words() ?? plain));
   }
 
   #note(where, tone, text) {

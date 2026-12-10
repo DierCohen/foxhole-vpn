@@ -2,9 +2,10 @@
 // Deployment ID, and the PNG decoder that draws the step screenshots in the terminal.
 import assert from "node:assert";
 import { deflateSync } from "node:zlib";
-import { relayTemplate, relayScript, KEY_PLACEHOLDER, newAuthKey, keyOk, deploymentId, highlightJs, relayAsset, STEPS, LIMITS } from "../dist/relaysetup.js";
+import { relayTemplate, relayScript, KEY_PLACEHOLDER, newAuthKey, keyOk, deploymentId, highlightJs, relayAsset, STEPS, LIMITS, onPhone } from "../dist/relaysetup.js";
 import { decodePng, halfBlocks, wrap, sixel, RelayWizard, LIMITS_FIRST } from "../dist/relaywizard.js";
 import { BridgeWizard } from "../dist/bridgewizard.js";
+import { BRIDGE_STEPS } from "../dist/bridgesetup.js";
 
 // The script: the placeholder is there once, and the key replaces it
 assert.equal(relayTemplate().split(KEY_PLACEHOLDER).length, 2, "Code.gs has the key placeholder once");
@@ -55,6 +56,15 @@ assert.deepEqual([img.px(0, 0), img.px(1, 0), img.px(0, 1), img.px(1, 1)], [[255
 const rgba = decodePng(png(2, 1, 6, [[1, 10, 20, 30, 255, 5, 5, 5, 1]]));
 assert.deepEqual([rgba.px(0, 0), rgba.px(1, 0)], [[10, 20, 30], [0, 0, 0]]);
 assert.equal(decodePng(Buffer.from("not a png")), null);
+// a phone's lines: as many as the computer's, so each still has its picture, and none of a computer's keys or clicks
+for (const steps of [STEPS, BRIDGE_STEPS]) {
+  onPhone(steps).forEach((st, i) => {
+    assert.equal(st.lines.length, steps[i].lines.length, `${st.short}: a phone's lines, as many`);
+    assert.deepEqual([st.title, st.short, st.shots], [steps[i].title, steps[i].short, steps[i].shots]);
+    assert.ok(!("phone" in st), "only its lines");
+    for (const l of st.lines) assert.ok(!/\bclick\b|Ctrl\+|Cmd\+/i.test(l), `${st.short}: not a phone's: ${l}`);
+  });
+}
 for (const st of STEPS) {
   // a step of several clicks has a screenshot a line
   assert.ok(st.shots.length === 1 || st.shots.length === st.lines.length, `${st.short}: one screenshot, or one a line`);

@@ -138,7 +138,7 @@ enum class Layer {
  * page; and for a TV's remote, what opened each, to go back to as it goes.
  */
 @Stable
-class Nav {
+class Nav(val tv: Boolean = false) {
   /** The sheet open; null: the home screen. */
   var sheet by mutableStateOf<SheetId?>(null)
     private set
@@ -204,6 +204,9 @@ class Nav {
 
   /** The bridge's or Relay's Manage (Ways.kt): whose it is, what's typed in it, each table's word. */
   val ways = WaysDraft()
+
+  /** Their setup step by step (Setup.kt), a phone's: where it is. */
+  val setup = SetupDraft()
 
   /**
    * Opens Sign in a TV or phone (app.js tvSendOpen), or (`mode` "bridge" or "relay") Send your bridge, or your relay; with a QR code's `link`
@@ -384,11 +387,11 @@ fun App() {
   val words by Client.language.collectAsState()
   val palette = phasePalette(state)
   val clock = rememberClock(Motion.still)
-  val nav = remember { Nav() }
   val context = LocalContext.current
   val activity = LocalActivity.current
   // a TV (Android TV): its remote's focus shows, it signs in from another device
   val tv = remember { (context.getSystemService(Context.UI_MODE_SERVICE) as UiModeManager).currentModeType == Configuration.UI_MODE_TYPE_TELEVISION }
+  val nav = remember { Nav(tv) }
   // Reduce Motion (Motion.kt): drawn as the core says; the device told to it once a start
   LaunchedEffect(state?.motion) {
     Motion.follow(state?.motion)
@@ -415,6 +418,7 @@ fun App() {
           TvLink(nav)
           BridgeWanted(nav)
           AskNotify(s, nav)
+          SetupAgain(nav)
         }
         SignInPage(nav)
         // three-button navigation (Android 9's too): its buttons on the status bar's glass, not over the page; a
@@ -425,6 +429,7 @@ fun App() {
           Spacer(Modifier.align(Alignment.CenterStart).fillMaxHeight().windowInsetsStartWidth(bars).background(BAR))
           Spacer(Modifier.align(Alignment.CenterEnd).fillMaxHeight().windowInsetsEndWidth(bars).background(BAR))
         }
+        SetupFloating(nav) // the window as the setup's small one, over the browser
       }
     }
   }
@@ -488,8 +493,14 @@ private fun BridgeWanted(nav: Nav) {
   LaunchedEffect(wanted) {
     if (!wanted) return@LaunchedEffect
     Client.bridgeWanted.value = false
-    goSetUp(nav, "bridge")
+    manage(nav, "bridge")
   }
+}
+
+/** A setup left open, Android having closed Foxhole behind the browser it's done in: it's back as Foxhole is, where it was. */
+@Composable
+private fun SetupAgain(nav: Nav) {
+  LaunchedEffect(Unit) { if (!nav.tv) nav.setup.left()?.let { nav.setupOpen(it, again = true) } }
 }
 
 /** The certificate's question (app.js renderTrust): open while the core asks it, for relay mode or YouTube's ads. */

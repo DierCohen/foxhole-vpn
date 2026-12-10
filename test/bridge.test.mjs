@@ -19,7 +19,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 const home = mkdtempSync(path.join(os.tmpdir(), "foxhole-home-"));
 process.env.HOME = process.env.USERPROFILE = home; // nothing in ~/.config
 delete process.env.FOXHOLE_BRIDGE;
-const { acceptOf, askBridge, bridgeCarries, bridgeHost, bridgeKey, bridgeWorker, checkBridge, dialBridge, frame, newBridgeKey, openBridge, parseBridge, spent, unreachable, BRIDGE_HOSTS, BRIDGE_VERSION, SPENT } = await import("../dist/bridge.js");
+const { acceptOf, askBridge, bridgeCarries, bridgeHost, bridgeKey, bridgeWorker, checkBridge, dialBridge, frame, newBridgeKey, notABridge, openBridge, parseBridge, spent, unreachable, BRIDGE_HOSTS, BRIDGE_VERSION, SPENT } = await import("../dist/bridge.js");
 const { knockServer } = await import("../dist/proxy.js");
 const { pickServer, withBridge, dialled, useBridge, bridgeInUse } = await import("../dist/serverlist.js");
 const { parseSettings } = await import("../dist/settings.js");
@@ -287,7 +287,7 @@ const refused = (host, port, link) => open(host, port, link).then(() => assert.f
 // ── its check, as Settings and `foxhole bridge <link>` ask it
 assert.equal(await checkBridge(LINK), null, "a bridge that answers");
 assert.deepEqual(await askBridge(LINK), { ok: true, version: 1 }, "and its version: this stand-in's is an older Worker's");
-assert.deepEqual(await askBridge(LINK.replace(KEY, "another-key-000")), { ok: false, why: "the Worker doesn't take this key: the link's last part must be the KEY in its code" });
+assert.deepEqual(await askBridge(LINK.replace(KEY, "another-key-000")), { ok: false, why: "the Worker doesn't take this key: the link's last part must be the KEY in its code", fault: "key" });
 assert.match(await checkBridge(LINK.replace(KEY, "another-key-000")), /doesn't take this key/);
 assert.match(await checkBridge(`https://127.0.0.1:${closedPort}/${KEY}`), /can't be reached \(ECONNREFUSED\)/);
 {
@@ -302,7 +302,19 @@ assert.match(await checkBridge(`https://127.0.0.1:${closedPort}/${KEY}`), /can't
   assert.equal(await checkBridge(`https://127.0.0.1:${await listen(done)}/${KEY}`), SPENT);
   done.close();
   assert.ok(spent(429, "") && spent(200, "Error 1027: worker exceeded resource limits") && !spent(200, "foxhole bridge 2"));
+  assert.ok(!spent(503, "Error 1102: Worker exceeded resource limits"), "a Worker that ran too long isn't out of requests");
   assert.match(SPENT, /midnight UTC \(03:30 in Tehran\)/);
+  // not a bridge's answer: the Worker's own 404 is another key's; any other on workers.dev is Cloudflare's, in its place
+  const at = "https://notes.alice.workers.dev/the-key-0123456789";
+  assert.equal(notABridge(at, 404, "Not found").fault, "key");
+  assert.deepEqual(notABridge(at, 404, "<html>There is nothing here yet</html>"), { fault: "worker", why: "Cloudflare has no Worker at its address: it may have been removed, or blocked there" });
+  assert.match(notABridge(at, 500, "error code: 1101").why, /^its Worker fails at Cloudflare \(error 1101\): paste its code there again$/);
+  assert.match(notABridge(at, 403, "error code: 1020").why, /^Cloudflare answers in its Worker's place \(error 1020\)/);
+  assert.match(notABridge(at, 530, "").why, /\(530\): it may be blocked there$/);
+  assert.match(notABridge(at, 200, "<html>").why, /isn't a Foxhole bridge \(it answered 200\)/);
+  assert.match(notABridge("https://example.com/the-key-0123456789", 503, "error code: 1101").why, /isn't a Foxhole bridge \(it answered 503\)/, "a domain of the user's own doesn't say it's Cloudflare's");
+  // one whose day is spent, and one that isn't there, told apart
+  assert.equal((await askBridge(`https://127.0.0.1:${closedPort}/${KEY}`)).fault, "silent");
 }
 
 // ── where Foxhole's own jobs go through the bridge, besides Firefox VPN's servers: Mozilla's hosts and GitHub's, on 443

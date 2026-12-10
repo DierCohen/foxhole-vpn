@@ -183,9 +183,14 @@ fun ColumnScope.BridgeSum(s: State, nav: Nav) {
     )
   }
   // what needs doing: a Worker's code to update (in Manage: Copy its code), the day spent
+  val now = st.bridges.firstOrNull { it.need == "stop" } ?: st.bridges.firstOrNull { it.now }
+  val bad = st.bridges.firstOrNull { it.fault != null }
   val old = st.bridges.firstOrNull { it.old }
   val spent = st.bridges.isNotEmpty() && st.bridges.all { it.day.spent != null }
   val warn = when {
+    now?.need == "stop" -> w.t("{}'s Worker must be updated before Foxhole uses it again: open Manage.", now.host)
+    now != null -> w.t("{}'s Worker must be updated now: open Manage.", now.host)
+    bad != null -> w.t("{} doesn't work: {}.", bad.host, w.tr(bad.fault) ?: "")
     old != null -> w.t("{}'s Worker is an older one: update it in Manage.", old.host)
     spent -> w.t("Your bridges' requests are used up for today: back at {}.", clock(st.bridges.minOf { it.day.spent ?: Long.MAX_VALUE }))
     else -> null
@@ -551,7 +556,13 @@ private fun BridgeTable(s: State, nav: Nav) {
             CssText(b.host, Modifier.weight(1f, fill = false), style = baseText().css(13f, 650).copy(fontFamily = Mono), maxLines = 1, overflow = TextOverflow.Ellipsis)
             b.account?.let { AccountMark(it, dup = false) }
           }
-          if (b.old) CssText(w.t("Its Worker is an older one: update it on the computer it was made on (Settings → Bridge there, or <b>foxhole bridge update</b>). The link stays the same.").let(::plain), style = baseText().css(11.5f, 500, p.amber))
+          if (b.fault != null) CssText(w.t("It doesn't work: {}.", w.tr(b.fault) ?: ""), style = baseText().css(11.5f, 500, p.rose))
+          if (b.now) CssText(
+            if (b.need == "stop") w.t("Its Worker must be updated before Foxhole uses it again: copy its code, and paste it over the old one at Cloudflare.")
+            else w.t("Its Worker must be updated now: copy its code, and paste it over the old one at Cloudflare."),
+            style = baseText().css(11.5f, 600, p.amber),
+          )
+          else if (b.old) CssText(w.t("Its Worker is an older one: update it on the computer it was made on (Settings → Bridge there, or <b>foxhole bridge update</b>). The link stays the same.").let(::plain), style = baseText().css(11.5f, 500, p.amber))
         },
         acts = {
           if (b.old) {

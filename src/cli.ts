@@ -22,7 +22,8 @@ import { bridgeOut, notify } from "./notify.js";
 import { useYoutube } from "./youtube.js";
 import { runGlobal, directPriv, isPrivileged, dialHost, staleCleanupScript, parseDefaultRoute } from "./global.js";
 import { bridgesOf, loadSettings, saveSettings, proxyHost, loginFor, type Settings } from "./settings.js";
-import { askBridge, bridgeHost, bridgeKey, bridgeWorker, newBridgeKey, parseBridge, BRIDGE_VERSION } from "./bridge.js";
+import { askBridge, bridgeHost, bridgeKey, newBridgeKey, parseBridge } from "./bridge.js";
+import { BridgeWatch } from "./bridgewatch.js";
 import { restoreWindows, serveElevated, uacPriv, HELPER_CMD } from "./global-win32.js";
 import { killSwitchOff, killSwitchScript } from "./killswitch.js";
 import { planMacRestore, parseRouteGet, parseServices, dnsBefore, forgetDnsBack, macDnsServers } from "./global-darwin.js";
@@ -36,6 +37,7 @@ import { useFastlyFallback } from "./dns.js";
 import { checkUpdate, updateNotice, versionLines } from "./update.js";
 import { hot, refreshHot } from "./hot.js";
 import { hubProxies, refreshHub } from "./hub.js";
+import { needOf, onWorker, refreshWorker, workerFor, workerWhy } from "./worker.js";
 import { TERMINAL, postUp, refreshNews } from "./news.js";
 import { whereHere } from "./where.js";
 import { startTokenReceiver, loadSavedToken, saveToken, forgetToken, tokenFile, tokenTtl, tokenProblem } from "./tokenserver.js";
@@ -695,7 +697,8 @@ async function cmdBridge() {
   const terms = dim("Cloudflare's terms don't allow a VPN or proxy on its services: the account is yours, and so is the call.");
   if (what === "new") {
     const key = newBridgeKey();
-    process.stdout.write(bridgeWorker(key));
+    await newestWorker();
+    process.stdout.write(workerFor(key));
     console.error(
       [
         "",
@@ -713,7 +716,8 @@ async function cmdBridge() {
       console.error(red("There's no bridge to update") + dim(": foxhole bridge new makes one"));
       process.exit(1);
     }
-    process.stdout.write(bridgeWorker(bridgeKey(settings.bridge)));
+    await newestWorker();
+    process.stdout.write(workerFor(bridgeKey(settings.bridge)));
     console.error(
       [
         "",
@@ -733,12 +737,16 @@ async function cmdBridge() {
   if (!what) {
     if (!settings.bridge) console.log(`${dim("○")} No bridge.`);
     else {
-      const a = await askBridge(settings.bridge);
+      const [a] = await Promise.all([askBridge(settings.bridge), newestWorker()]);
+      const need = a.ok ? needOf(a.version) : null;
       console.log(
         !a.ok ? `${yellow("●")} A bridge is kept: ${bridgeHost(settings.bridge)}${dim(` · but ${a.why}`)}`
-        : a.version < BRIDGE_VERSION ? `${yellow("●")} A bridge is kept, and answers: ${bridgeHost(settings.bridge)}${dim(" · its Worker is an older one: foxhole bridge update")}`
+        : need === "stop" ? `${red("●")} A bridge is kept: ${bridgeHost(settings.bridge)}${dim(" · its Worker is too old to use: foxhole bridge update")}`
+        : need === "urgent" ? `${yellow("●")} A bridge is kept, and answers: ${bridgeHost(settings.bridge)}${dim(" · its Worker needs an update now: foxhole bridge update")}`
+        : need ? `${yellow("●")} A bridge is kept, and answers: ${bridgeHost(settings.bridge)}${dim(" · its Worker is an older one: foxhole bridge update")}`
         : `${green("●")} A bridge is kept, and answers: ${bridgeHost(settings.bridge)}`,
       );
+      if (need === "stop" || need === "urgent") console.log(yellow(workerWhy() ?? "Its Worker needs new code to keep working.") + dim(" Its link stays the same."));
     }
     console.log(
       dim(
@@ -760,18 +768,22 @@ async function cmdBridge() {
     console.error(red("That isn't a bridge's link") + dim(": https://<the worker's name>.<yours>.workers.dev/<its key>"));
     process.exit(1);
   }
-  const a = await askBridge(link);
+  const [a] = await Promise.all([askBridge(link), newestWorker()]);
   if (!a.ok) {
     console.error(red(`Not kept: ${a.why}`));
     process.exit(1);
   }
   saveSettings({ ...settings, bridge: link });
   console.log(green(`The bridge answers, and is kept: ${bridgeHost(link)}`) + dim(" · Foxhole uses it where something this network blocks doesn't answer (restart the app if it's open)"));
-  if (a.version < BRIDGE_VERSION) console.log(yellow("Its Worker is an older one") + dim(": foxhole bridge update gives its new code, and Mozilla's sign-in and Foxhole's updates go through it too"));
+  if (needOf(a.version)) console.log(yellow("Its Worker is an older one") + dim(": foxhole bridge update gives its new code, and Mozilla's sign-in and Foxhole's updates go through it too"));
 }
+
+/** The newest Worker's code there is (worker.ts): looked for, for a few seconds at most; else what's here. */
+const newestWorker = (): Promise<void> => Promise.race([refreshWorker(), new Promise<void>((r) => setTimeout(r, 8000).unref())]);
 
 async function cmdProxy() {
   tellBridgeOut();
+  tellBridgeNeed();
   const portArg = arg("port");
   if (portArg !== undefined && !(/^\d+$/.test(portArg) && Number(portArg) >= 1 && Number(portArg) <= 65535)) {
     console.error(red(`--port must be a number from 1 to 65535, not ${JSON.stringify(portArg ?? "")}`));
@@ -849,6 +861,7 @@ async function cmdTui() {
 
 async function cmdGlobal() {
   tellBridgeOut();
+  tellBridgeNeed();
   if (WIN && !(await isPrivileged())) {
     // Say so before the token steps, not after them.
     console.error(red("Global mode needs Administrator rights.") + ` Open ${bold("Terminal (Admin)")} and run ${bold("foxhole global")} there.`);
@@ -898,6 +911,22 @@ function tellBridgeOut(): void {
     console.error((out.left ? yellow : red)(out.body));
     notify(out.title, out.body);
   });
+}
+
+/** A bridge's Worker that must be updated now (worker.ts), found as it starts or while it runs: said here, and by a notification, once each. */
+function tellBridgeNeed(): void {
+  const links = () => bridgesOf(loadSettings());
+  const watch = new BridgeWatch(links, () => {});
+  const look = () =>
+    watch.look().then(() => {
+      for (const link of watch.news()) {
+        const body = `${workerWhy() ?? `Your bridge ${bridgeHost(link)} needs new code in its Worker to keep working.`} Run foxhole bridge update: its link stays the same.`;
+        console.error((watch.need(link) === "stop" ? red : yellow)(body));
+        notify("Update your bridge", body);
+      }
+    });
+  onWorker(() => void look());
+  void look();
 }
 
 /** Says when split tunneling sends some sites another way, so the CLI's routing isn't a surprise. */
@@ -1030,8 +1059,8 @@ async function main() {
   // the DNS a whole-system session that never stopped left pointing at it: nothing below works without lookups
   if (["tui", "up", "proxy", "global"].includes(cmd) && !(await dnsBack(true))) process.exit(1);
   if (cmd === "status" || cmd === "doctor") await dnsBack();
-  // the network's newest fixes (hot.ts), Foxhole's news (news.ts) and the hub's proxies (hub.ts): a quick command would wait for them
-  if (["tui", "up", "proxy", "global"].includes(cmd)) void refreshHot(), void refreshNews(), void refreshHub();
+  // the network's newest fixes (hot.ts), Foxhole's news (news.ts), the hub's proxies (hub.ts) and a bridge's newest code (worker.ts): a quick command would wait for them
+  if (["tui", "up", "proxy", "global"].includes(cmd)) void refreshHot(), void refreshNews(), void refreshHub(), void refreshWorker();
   switch (cmd) {
     // Long-running commands show the update notice themselves.
     case "tui":
@@ -1065,7 +1094,8 @@ async function main() {
       break;
     case "bridge":
       await cmdBridge();
-      break;
+      await notice();
+      return void process.stdout.write("", () => process.exit()); // a look for a newer Worker's code still under way isn't waited for (newestWorker)
     case "help":
     case "--help":
     case "-h":

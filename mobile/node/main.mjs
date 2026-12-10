@@ -25,7 +25,7 @@ useFastlyFallback(); // where the network drops Fastly's addresses Mozilla's hos
 const ACTIONS = new Set([
   "update", "restartToUpdate",
   "state", "power", "connect", "disconnect", "retryOffline", "cancelOffline", "connectAnyway",
-  "setShare", "setLang", "setPort", "setLogin", "setRelay", "setRelays", "setRelayOn", "checkRelay", "setBridge", "bridgeCode", "closeRelayTest", "relaySetup", "openSettings", "openSplit", "appIcons", "traffic", "hideSite", "setCounting", "motionEnv", "setReduceMotion", "motionNoticeSeen", "noticeSeen", "setSplitDefault", "setSmart", "setPush", "checkSite", "shareOpen", "importCheck", "importSettings", "newsShown", "posts", "postImages", "postSeen", "postQr", "badgesSeen", "badgeClicked", "setNetRule", "addRule", "toggleRule", "removeRule",
+  "setShare", "setLang", "setPort", "setLogin", "setRelay", "setRelays", "setRelayOn", "checkRelay", "setBridge", "bridgeCode", "checkBridges", "closeRelayTest", "relaySetup", "openSettings", "openSplit", "appIcons", "traffic", "hideSite", "setCounting", "motionEnv", "setReduceMotion", "motionNoticeSeen", "noticeSeen", "setSplitDefault", "setSmart", "setPush", "checkSite", "shareOpen", "importCheck", "importSettings", "newsShown", "posts", "postImages", "postSeen", "postQr", "badgesSeen", "badgeClicked", "setNetRule", "addRule", "toggleRule", "removeRule",
   "setBlockList", "addBlockRule", "toggleBlockRule", "removeBlockRule", "setYoutubeAds",
   "logs", "copy", "copyLogs", "reloadList", "checkServers", "checkServersAgain", "setSort",
   "addAccount", "useAccount", "removeAccount", "refreshAccounts", "avatars", "dismissLow", "retrySignIn", "hideSignIn", "showSignIn", "connectRelay", "connectHub", "checkEntitled", "tvWait", "tvFind", "tvSend", "showWifiName",
@@ -299,6 +299,8 @@ async function resume(code) {
 controller.on("change", () => (timer ??= setTimeout(push, 50)));
 // a bridge's requests run out for the day (controller.js #usageSaid): a notification of its own
 controller.on("bridgeOut", (note) => void ask("bridgeOut", note).catch((err) => log(`notification: ${err.message}`)));
+// and one whose Worker must be updated now (#tellBridges): the same one's, with no time it's over by itself
+controller.on("bridgeNeeds", (note) => void ask("bridgeOut", note).catch((err) => log(`notification: ${err.message}`)));
 setInterval(() => shown && controller.emit("change"), 1000);
 let lines = [];
 controller.on("log", (line) => {

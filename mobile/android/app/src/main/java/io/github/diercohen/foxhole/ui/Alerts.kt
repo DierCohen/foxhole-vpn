@@ -673,6 +673,7 @@ fun ColumnScope.NoticeDialog(nav: Nav, first: FocusRequester) {
       relay -> R.drawable.ic_relay
       a.news != null || a.motion -> R.drawable.ic_spark
       a.kind == "signedOut" -> R.drawable.ic_logout
+      a.kind == "bridge" -> R.drawable.ic_up
       else -> R.drawable.ic_user
     },
     relay = relay,

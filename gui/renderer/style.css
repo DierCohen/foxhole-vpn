@@ -1365,7 +1365,10 @@ svg.brand { width: 18px; height: 18px; flex: none; } /* not the title bar's .bra
 .wt .mini-btn:hover { background: color-mix(in oklab, var(--c1) 30%, transparent); }
 .wt .mini-btn .i { width: 13px; height: 13px; }
 .wt-err { grid-column: 2 / -1; display: flex; gap: 6px; font-size: 12px; font-weight: 600; line-height: 1.45; color: var(--rose); }
-.wt-err[hidden] { display: none; }
+.wt-err[hidden], .wt-fault[hidden] { display: none; }
+/* a bridge that doesn't work, or whose Worker must be updated now: why, and Check again */
+.wt-fault { grid-column: 2 / -1; display: flex; align-items: center; gap: 10px; font-size: 12px; font-weight: 600; line-height: 1.45; color: var(--amber); }
+.wt-fault span { flex: 1; min-width: 0; }
 .wt-empty { grid-column: 1 / -1; padding: 14px 12px 12px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--ink-3); }
 /* the bridges' table's footer (app.js accountsFootHtml): at least two accounts recommended, in an info box; mint once there are */
 .wt-foot { grid-column: 1 / -1; padding: 10px; border-top: 1px solid var(--line); }
@@ -1432,6 +1435,28 @@ body[data-relay] #g-ring stop:last-child { stop-color: #ff6bd6; }
 @keyframes relay-pulse { 50% { opacity: 0.45; transform: scale(0.9); } }
 #relaytest-modal .actions { flex-wrap: wrap; }
 #relaytest-from:empty, #relaytest-text:empty { display: none; }
+
+/* A bridge's Worker to update now (app.js renderBridgeUpdate), in Cloudflare's orange; its new code in, in mint */
+.lock-orb.cf { background: linear-gradient(135deg, #ffd9a0, #faae40 40%, #f38020); box-shadow: 0 18px 44px -12px #f38020, inset 0 1px 0 rgba(255, 255, 255, 0.45); }
+#bridgeup-modal .box { width: min(460px, calc(100% - 40px)); max-height: calc(100dvh - 32px); overflow-y: auto; }
+#bridgeup-modal .box > * { flex: none; }
+#bridgeup-modal .actions { flex-wrap: wrap; } /* one under the other where a language's words are long */
+#bridgeup-modal .actions .btn { flex: 1 1 auto; padding-inline: 14px; white-space: nowrap; }
+#bridgeup-note { margin-top: -4px; }
+#bridgeup-modal.done .lock-orb { background: linear-gradient(135deg, #c9ffe9, var(--mint) 55%, #18b98a); box-shadow: 0 18px 44px -12px var(--mint), inset 0 1px 0 rgba(255, 255, 255, 0.5); }
+.bridgeup-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.bridgeup-list li { display: flex; align-items: center; gap: 10px; padding: 9px 10px 9px 12px; border-radius: 12px; background: rgba(243, 128, 32, 0.1); box-shadow: inset 0 0 0 1px rgba(243, 128, 32, 0.28); }
+.bridgeup-list .brand { flex: none; width: 18px; height: 18px; }
+.bridgeup-list .mono { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px var(--mono); text-align: start; }
+.bridgeup-list .mini-btn { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 13px; border: 0; border-radius: 999px; font: inherit; font-size: 12px; font-weight: 700; white-space: nowrap; color: #2a1400; background: linear-gradient(135deg, #f38020, #faae40); cursor: pointer; }
+.bridgeup-list .mini-btn:hover { filter: brightness(1.08); }
+.bridgeup-list .mini-btn .i, .bridgeup-list .ok .i { width: 14px; height: 14px; }
+.bridgeup-list .ok { flex: none; display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 700; color: var(--mint); }
+.bridgeup-steps { margin: 0; padding-inline-start: 20px; display: flex; flex-direction: column; gap: 6px; text-align: start; font-size: 13px; line-height: 1.5; color: var(--ink-2); }
+.bridgeup-steps b { color: var(--ink); }
+.bridgeup-steps li::marker { color: #faae40; font-weight: 700; }
+.bridgeup-said:empty { display: none; }
+.modal .bridgeup-said { color: var(--amber); font-weight: 600; }
 .shake { animation: shake 0.45s; }
 @keyframes shake { 20%, 60% { transform: translateX(-9px); } 40%, 80% { transform: translateX(9px); } }
 

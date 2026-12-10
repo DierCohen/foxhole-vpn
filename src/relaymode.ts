@@ -29,7 +29,7 @@ import { viaOf, currentSplit, type Split } from "./split.js";
 import { shieldBlocks } from "./blocker.js";
 import { YOUTUBE, answerEdited, editedText, readable, youtubeWanted } from "./youtube.js";
 import { log } from "./log.js";
-import { bridgeFor, bridgeSpent, cloudflareSpent, countBridge, openBridge, SPENT, type BridgeError } from "./bridge.js";
+import { bridgeFor, bridgeSpent, bridgeStopped, cloudflareSpent, countBridge, openBridge, SPENT, STOPPED, type BridgeError } from "./bridge.js";
 import { hot } from "./hot.js";
 import { siteOf as wholeSite } from "./smart.js"; // surer than siteOf below of what a site is (x.com)
 import { countData } from "./usage.js";
@@ -848,7 +848,7 @@ const workerAgent = new https.Agent({ keepAlive: true, maxSockets: 32, timeout: 
 /**
  * A request to the Worker's /fetch (worker.js fetchFor) for `url`: to its pinned address in global mode, else by its
  * name. The user's next bridge's, where this one's day is spent (bridge.ts bridgeFor); its answer's counted against
- * that day, unless it's Cloudflare's 429 (workerSpent).
+ * that day, unless it's Cloudflare's 429 (workerSpent). One whose Worker is too old to use isn't asked: it fails, saying so.
  */
 function toWorker(conn: Conn, url: string, method: string, headers: http.OutgoingHttpHeaders): http.ClientRequest & { bridge: string } {
   const at = bridgeFor(conn.relayWorker!);
@@ -863,6 +863,7 @@ function toWorker(conn: Conn, url: string, method: string, headers: http.Outgoin
     agent: workerAgent,
   });
   req.on("response", (r) => r.statusCode !== 429 && countBridge(at));
+  if (bridgeStopped(at)) req.destroy(new Error(STOPPED));
   return Object.assign(req, { bridge: at });
 }
 
@@ -952,6 +953,7 @@ function viaWorker(c: Ctx, req: http.IncomingMessage, res: http.ServerResponse, 
 /** A site's WebSocket, through the Worker's /fetch: its request as the page sent it, then both ways as they come (the Worker's 101 too). */
 function workerUpgrade(c: Ctx, req: http.IncomingMessage, client: net.Socket, head: Buffer): void {
   const at = bridgeFor(c.conn.relayWorker!);
+  if (bridgeStopped(at)) return void client.destroy();
   const link = new URL(at);
   const raw = req.url ?? "/";
   const url = /^https?:\/\//i.test(raw) ? raw : `${c.scheme}://${req.headers.host ?? c.host}${raw}`;

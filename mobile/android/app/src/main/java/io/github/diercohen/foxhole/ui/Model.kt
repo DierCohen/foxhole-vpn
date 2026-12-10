@@ -138,8 +138,14 @@ data class TvWait(
   }
 }
 
-/** A bridge kept (Settings → Bridge → Manage): its link, its Worker's name, its Cloudflare account, whether its code is older; its day. */
-@Immutable data class BridgeKept(val link: String, val host: String, val account: String?, val old: Boolean, val day: Day)
+/**
+ * A bridge kept (Settings → Bridge → Manage): its link, its Worker's name, its Cloudflare account, whether its code is
+ * older; its day; whether its code must be updated now ("urgent", or "stop": not used till then); why it doesn't work.
+ */
+@Immutable data class BridgeKept(val link: String, val host: String, val account: String?, val old: Boolean, val day: Day, val need: String? = null, val fault: String? = null) {
+  /** Its Worker must be updated now (src/worker.ts). */
+  val now get() = need == "urgent" || need == "stop"
+}
 
 /** A relay kept: its Apps Script's deployment ID and auth key; its day. */
 @Immutable data class RelayKept(val deploymentId: String, val authKey: String, val day: Day)
@@ -154,7 +160,7 @@ data class Settings(
   val lang: String?,
   val sort: String = "speed", // how the Locations are listed (controller.js setSort): "speed" (the default), "free" or "name"
   val bridge: String? = null, // the user's bridge in use (src/bridge.ts): its Worker's name, never its link; null: none
-  val bridgeOld: Boolean = false, // its Worker's code older than this Foxhole's (controller.js #askBridge): to update
+  val bridgeOld: Boolean = false, // its Worker's code older than the newest (src/worker.ts): to update
   val relayOn: Boolean = false, // Relay's switch (Settings → Relay → Manage), as it's in force (httprelay.ts relayEnabled)
   val bridges: List<BridgeKept> = emptyList(), // all the bridges kept, the one in use first (controller.js setBridge)
   val relays: List<RelayKept> = emptyList(), // all the relays kept (controller.js setRelays)
@@ -476,7 +482,7 @@ data class State(
           st.obj("bridge")?.optString("host")?.takeIf { it.isNotEmpty() },
           st.obj("bridge")?.optBoolean("old") ?: false,
           st.optBoolean("relayOn"),
-          st.optJSONArray("bridges").map { b -> BridgeKept(b.optString("link"), b.optString("host"), b.str("account")?.ifEmpty { null }, b.optBoolean("old"), Day.of(b)) },
+          st.optJSONArray("bridges").map { b -> BridgeKept(b.optString("link"), b.optString("host"), b.str("account")?.ifEmpty { null }, b.optBoolean("old"), Day.of(b), b.str("need"), b.str("fault")) },
           st.optJSONArray("relays").map { r -> RelayKept(r.optString("deploymentId"), r.optString("authKey"), Day.of(r)) },
         ),
         lanIp = o.str("lanIp"),

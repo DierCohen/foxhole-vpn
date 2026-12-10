@@ -86,14 +86,17 @@ export function useBridges(links: readonly string[]): void {
 /** The user's bridges, as useBridges set them. */
 export const bridgePool = (): readonly string[] => pool;
 
+/** Whether a connection may be asked of `link`: not one found spent today, nor one whose Worker is too old to use. */
+const usable = (link: string): boolean => !isSpent(bridgeWay(link)) && !bridgeStopped(link);
+
 /**
  * The bridge that stands for `link`: itself, unless it's found spent today (Cloudflare's 1027) and another of the user's
- * isn't; then the first of those, in their order. One that's spent, with none other left, is still `link`: its answer
- * says why. It's what a location's server goes by, so it stays the same while the connections are shared (nextBridge).
+ * isn't, nor is its Worker too old to use (bridgeStopped); then the first of those, in their order. One that's spent,
+ * with none other left, is still `link`: its answer says why. It's what a location's server goes by, so it stays the
+ * same while the connections are shared (nextBridge).
  */
 export function bridgeFor(link: string): string {
-  if (!isSpent(bridgeWay(link))) return link;
-  return pool.find((l) => !isSpent(bridgeWay(l))) ?? link;
+  return usable(link) ? link : (pool.find(usable) ?? link);
 }
 
 /** The account a bridge is on, or its Worker's address where that doesn't say (the user's own domain): an account of its own. */
@@ -131,18 +134,18 @@ function answers(link: string): void {
 
 /**
  * The bridge to ask next for a connection `link` stands for, those `tried` already left out; null with none left.
- * `link` one of the user's, theirs share the connections: those not spent today, the least used first, the spare after
+ * `link` one of the user's, theirs share the connections: those that are usable, the least used first, the spare after
  * them (balance.ts). Another (FOXHOLE_BRIDGE's, one no longer kept) is asked itself (bridgeFor).
  */
 function nextBridge(link: string, tried: ReadonlySet<string>): string | null {
-  const left = pool.includes(link) ? pool.filter((l) => !isSpent(bridgeWay(l))) : [];
+  const left = pool.includes(link) ? pool.filter(usable) : [];
   const spares = spareBridges(pool);
   const list = inTurn(left.length ? left : [bridgeFor(link)], (l) => {
     const mine = pool.filter((x) => accountOf(x) === accountOf(l)).map(bridgeWay);
     const keys = mine.length ? mine : [bridgeWay(l)];
     return { keys, soon: keys.reduce((n, k) => n + (asking.get(k) ?? 0), 0), resting: rests(l), spare: spares.includes(l) };
   });
-  return list.find((l) => !tried.has(l)) ?? null;
+  return list.find((l) => !tried.has(l) && !bridgeStopped(l)) ?? null;
 }
 
 /** `link` asked something of: one more of its account's requests today (usage.ts). */
@@ -185,14 +188,19 @@ export const BRIDGE_HOSTS: ReadonlySet<string> = new Set([
 /** Whether Foxhole takes its own job to `host`:`port` through the bridge (BRIDGE_HOSTS): one that isn't Firefox VPN's. Pure. */
 export const bridgeCarries = (host: string, port: number): boolean => port === 443 && BRIDGE_HOSTS.has(host.toLowerCase());
 
+/** Where the key goes in the Worker's code. */
+export const KEY_LINE = 'const KEY = "YOUR_KEY";';
+
+/** The Worker's code this Foxhole came with (assets/bridge/worker.js, copied next to this file by the build). A newer one may be in: worker.ts. */
+export const builtInWorker = (): string => readFileSync(fileURLToPath(new URL("./assets/bridge/worker.js", import.meta.url)), "utf8");
+
 /**
- * The Worker's code to paste (assets/bridge/worker.js, copied next to this file by the build), with `key` as its key.
- * Its link is then the Worker's address with /`key` after it.
+ * The Worker's code to paste, with `key` as its key: `code`'s, or what this Foxhole came with (worker.ts workerFor: the
+ * newest there is). Its link is then the Worker's address with /`key` after it.
  */
-export function bridgeWorker(key: string): string {
-  const code = readFileSync(fileURLToPath(new URL("./assets/bridge/worker.js", import.meta.url)), "utf8");
-  if (!code.includes('const KEY = "YOUR_KEY";')) throw new Error("the Worker's code has no place for its key");
-  return code.replace('const KEY = "YOUR_KEY";', `const KEY = ${JSON.stringify(key)};`);
+export function bridgeWorker(key: string, code = builtInWorker()): string {
+  if (!code.includes(KEY_LINE)) throw new Error("the Worker's code has no place for its key");
+  return code.replace(KEY_LINE, () => `const KEY = ${JSON.stringify(key)};`);
 }
 
 /** What a bridge says of itself, asked as a page (the Worker's check): "foxhole bridge", then its version. */
@@ -211,35 +219,71 @@ export function unreachable(code: string | undefined, said: string, now = new Da
   return `it can't be reached (${code ?? said})`;
 }
 
+/**
+ * Why a bridge doesn't carry: its Worker doesn't take the key ("key"); something answers in its place, as Cloudflare
+ * does for a Worker that fails, or was removed or blocked there ("worker"); its day is spent ("spent"); or nothing
+ * answers here, which may be this network's doing ("silent").
+ */
+export type BridgeFault = "key" | "worker" | "spent" | "silent";
 /** What a bridge says when asked: it answers, as a Worker of `version`; or why not, in words to show. */
-export type BridgeAnswer = { ok: true; version: number } | { ok: false; why: string };
+export type BridgeAnswer = { ok: true; version: number } | { ok: false; why: string; fault: BridgeFault };
+
+// The version each bridge answered with, the last time it was asked (askBridge)
+const versions = new Map<WayKey, number>();
+let stopUnder = 0;
+
+/** Bridges whose Workers are older than version `version` aren't connected through any more (worker.ts: a signed worker.json says so); 0: all are. */
+export function stopWorkers(version: number): void {
+  stopUnder = version;
+}
+
+/** Whether `link`'s Worker is too old to connect through (stopWorkers). One whose version isn't known isn't. */
+export const bridgeStopped = (link: string): boolean => (versions.get(bridgeWay(link)) ?? Infinity) < stopUnder;
+/** The version `link`'s Worker answered with, the last time it was asked; null if it hasn't. */
+export const bridgeVersion = (link: string): number | null => versions.get(bridgeWay(link)) ?? null;
+/** What to say of a connection through one that's stopped. */
+export const STOPPED = "the bridge's Worker is too old to use: update its code at Cloudflare (Settings → Bridge)";
+
+/**
+ * Why what answered `status` and `body`, not a bridge's answer, isn't one, in words to show. A Worker answers 404
+ * "Not found" to another key than its own; any other answer isn't a Worker's: on workers.dev it's Cloudflare's, its
+ * error's number in it where it gives one (1101: the Worker's code fails). Pure.
+ */
+export function notABridge(link: string, status: number | undefined, body: string): { fault: "key" | "worker"; why: string } {
+  if (status === 404 && body.trim() === "Not found") return { fault: "key", why: "the Worker doesn't take this key: the link's last part must be the KEY in its code" };
+  if (status === undefined || status < 400 || bridgeAccount(link) === null) return { fault: "worker", why: `it isn't a Foxhole bridge (it answered ${status})` };
+  if (status === 404) return { fault: "worker", why: "Cloudflare has no Worker at its address: it may have been removed, or blocked there" };
+  const code = /error(?:\s+code)?:?\s*(1\d{3})\b/i.exec(body)?.[1];
+  if (code === "1101" || code === "1102") return { fault: "worker", why: `its Worker fails at Cloudflare (error ${code}): paste its code there again` };
+  return { fault: "worker", why: `Cloudflare answers in its Worker's place (${code ? `error ${code}` : status}): it may be blocked there` };
+}
 
 /**
  * Whether `link` is a bridge that answers here, within `ms`: asked as a page, which the Worker answers with its name
- * and version and nothing more. Its version, or why not, in words to show: no answer (this network may drop it too),
- * not its key (the Worker's 404, or another site's), its day's requests spent (Cloudflare's 1027), or something else.
+ * and version and nothing more. Its version (kept: bridgeStopped), or why not, in words to show: no answer (this
+ * network may drop it too), not its key, its day's requests spent (Cloudflare's 1027), or something else (notABridge).
  */
 export function askBridge(link: string, ms = 10_000): Promise<BridgeAnswer> {
   return new Promise((resolve) => {
     const done = (a: BridgeAnswer) => (clearTimeout(timer), req.destroy(), resolve(a));
-    const no = (why: string) => done({ ok: false, why });
+    const no = (fault: BridgeFault, why: string) => done({ ok: false, why, fault });
     const req = https.get(link, { headers: { "User-Agent": "foxhole" } }, (res) => {
       if (res.statusCode !== 429) countBridge(link);
       let body = "";
-      res.setEncoding("utf8");
-      res.on("data", (d: string) => void ((body += d).length > 4096 && no("it isn't a Foxhole bridge")));
-      res.on("end", () => {
+      const ended = () => {
         const hello = HELLO.exec(body);
-        if (res.statusCode === 200 && hello) return done({ ok: true, version: Number(hello[1]) });
-        no(
-          res.statusCode === 404 ? "the Worker doesn't take this key: the link's last part must be the KEY in its code"
-          : spent(res.statusCode, body) ? (bridgeSpent(link), SPENT)
-          : `it isn't a Foxhole bridge (it answered ${res.statusCode})`,
-        );
-      });
+        if (res.statusCode === 200 && hello) return versions.set(bridgeWay(link), Number(hello[1])), resting.delete(bridgeWay(link)), done({ ok: true, version: Number(hello[1]) });
+        if (spent(res.statusCode, body)) return bridgeSpent(link), no("spent", SPENT);
+        const { fault, why } = notABridge(link, res.statusCode, body);
+        no(fault, why);
+      };
+      res.setEncoding("utf8");
+      // a page goes on: its start says whose it is (Cloudflare's error pages give the error's number in their title)
+      res.on("data", (d: string) => void ((body += d).length > 4096 && ended()));
+      res.on("end", ended);
     });
-    const timer = setTimeout(() => no("it doesn't answer on this network"), ms);
-    req.on("error", (err) => no(unreachable((err as NodeJS.ErrnoException).code, err.message)));
+    const timer = setTimeout(() => no("silent", "it doesn't answer on this network"), ms);
+    req.on("error", (err) => no("silent", unreachable((err as NodeJS.ErrnoException).code, err.message)));
   });
 }
 
@@ -247,7 +291,7 @@ export function askBridge(link: string, ms = 10_000): Promise<BridgeAnswer> {
 export const checkBridge = (link: string, ms = 10_000): Promise<string | null> => askBridge(link, ms).then((a) => (a.ok ? null : a.why));
 
 /** Cloudflare's answer once a Worker's 100,000 requests for the day are spent: its error 1027 (429). Pure. */
-export const spent = (status: number | undefined, body: string): boolean => status === 429 || /\b1027\b|exceeded/i.test(body);
+export const spent = (status: number | undefined, body: string): boolean => status === 429 || /\b1027\b/.test(body); // not 1102's "exceeded resource limits"
 /** What to say then: they're back at midnight UTC, 03:30 in Tehran. */
 export const SPENT = "the Worker's 100,000 requests for today are spent: it works again after midnight UTC (03:30 in Tehran)";
 
@@ -359,6 +403,7 @@ class BridgeSocket extends Duplex {
     this.#link = link;
     this.#tried.add(link);
     this.#in = Buffer.alloc(0);
+    if (bridgeStopped(link)) return void process.nextTick(() => this.destroy(failed(STOPPED))); // and none other left
     this.#asking = true;
     askedOf(link, 1);
     // one that takes no connection, or drops it with no word: not waited for while another of the user's may answer
@@ -507,13 +552,13 @@ class BridgeSocket extends Duplex {
 
   /** Our close frame, once, and the bridge's connection ended after it. */
   #close(done?: () => void): void {
-    if (this.#closing || !this.#out.writable) return void done?.();
+    if (this.#closing || !this.#out?.writable) return void done?.();
     this.#closing = true;
     this.#out.end(frame(8, Buffer.from([0x03, 0xe8])), done);
   }
 
   override _read(): void {
-    this.#out.resume();
+    this.#out?.resume();
   }
 
   override _write(chunk: Buffer, _enc: BufferEncoding, done: (err?: Error | null) => void): void {
@@ -534,7 +579,7 @@ class BridgeSocket extends Duplex {
     clearInterval(this.#ping);
     this.#answered();
     this.#countCarried();
-    this.#out.destroy();
+    this.#out?.destroy(); // none, where it was never asked (bridgeStopped)
     done(err);
   }
 }

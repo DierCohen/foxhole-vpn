@@ -5,7 +5,8 @@ import { dirname, join } from "node:path";
 import { hostname } from "node:os";
 import { userHome, findAccount, firefoxSession, openBrowser } from "./profile.js";
 import { bridgeInUse, codeNow, fetchServerList, hubAlone, hubNeeds, useBridge, withBridge, withHub, HUB_CODE, type Country } from "./serverlist.js";
-import { askBridge, bridgeAccount, bridgeHost, bridgeKey, bridgeWay, bridgeWorker, newBridgeKey, parseBridge, spareBridges, BRIDGE_DAY, BRIDGE_VERSION, SPENT } from "./bridge.js";
+import { askBridge, bridgeAccount, bridgeHost, bridgeKey, bridgeWay, newBridgeKey, parseBridge, spareBridges, BRIDGE_DAY, SPENT } from "./bridge.js";
+import { BridgeWatch } from "./bridgewatch.js";
 import { Connection, RELAY_CODE, CONNECT_LIMIT_MS, timeUp, unlessStopped } from "./connection.js";
 import { GuardianError, GuardianBlocked, GUARDIAN_HOST, useRelay } from "./guardian.js";
 import { network, publicExit, publicIp, lanIp, firewallHint, WIFI_HIDDEN } from "./netinfo.js";
@@ -31,6 +32,7 @@ import { listApps } from "./apps.js";
 import { helperFor, helperInstalled, helperReady } from "./helper.js";
 import { GlobalSession, sudoPriv, adminPriv, isPrivileged, validateSudo, sudoUsesTouchId, touchIdSudo, ensureTun2socks, dialHost, otherVpn, type Priv } from "./global.js";
 import { hot, onHot } from "./hot.js";
+import { onWorker, workerFor, workerWhy, type Need } from "./worker.js";
 import { onHub, refreshHub } from "./hub.js";
 import { TERMINAL, onNews, postList, postSeen, postUp, type PostView } from "./news.js";
 import { checkUpdate, canUpdate, canDownload, downloadUpdate, runUpdate, restart, versionLines, latestVersion, fetchNotes, updateHint, UPDATE_COMMAND, VERSION, type Notes, type Block, type Span } from "./update.js";
@@ -204,14 +206,26 @@ export function waysSum(bridges: readonly WayDay[], relays: readonly WayDay[], r
  * Worker older than Foxhole's code, or every bridge spent for today (and when they're back); an older Apps Script; ""
  * for none. Pure.
  */
-export function waysWarn(bridges: readonly { host: string; old: boolean; spent: number | null }[], relayOld: boolean): { bridge: string; relay: string } {
-  const old = bridges.find((x) => x.old);
+export function waysWarn(bridges: readonly { host: string; need: Need | null; fault: string | null; spent: number | null }[], relayOld: boolean): { bridge: string; relay: string } {
+  const now = bridges.find((x) => x.need === "stop") ?? bridges.find((x) => x.need === "urgent");
+  const bad = bridges.find((x) => x.fault);
+  const old = bridges.find((x) => x.need);
   return {
-    bridge: old ? `${old.host}'s Worker is an older one: update it in Cloudflare Bridge (c copies its code).`
+    bridge: now ? `${now.host}'s Worker must be updated${now.need === "stop" ? " before Foxhole uses it again" : " now"}: in Cloudflare Bridge, c copies its code.`
+      : bad ? `${bad.host} doesn't work: ${bad.fault}.`
+      : old ? `${old.host}'s Worker is an older one: update it in Cloudflare Bridge (c copies its code).`
       : bridges.length && bridges.every((x) => x.spent) ? `Your bridges' requests are used up for today: back at ${clock(Math.min(...bridges.map((x) => x.spent!)))}.`
       : "",
     relay: relayOld ? "Your Apps Script has older code: update it in Google Relay (its setup, step by step)." : "",
   };
+}
+
+/** What a bridge's Worker needs (worker.ts Need), in words for its row's help: the developer's reason, and what to do. */
+function needWords(need: Need | null): string {
+  const first = need === "stop" ? `${workerWhy() ?? "Its Worker is too old to use."} Foxhole doesn't use it till it's updated`
+    : need === "urgent" ? `${workerWhy() ?? "Its Worker needs new code to keep working."} Update it now`
+    : "Its Worker is an older one";
+  return `${first}: c copies its code, to paste over the old one at Cloudflare and Deploy. The link stays the same.`;
 }
 
 /**
@@ -420,7 +434,7 @@ export class Tui {
   #blockedRegion = false; // ...or that Mozilla refuses this country (451)
   #blockedTold = false; // said once already: a background check doesn't say it again, a connect does
   #relayIntro = false; // the popup saying what Relay is (the n offer's, with none set up), with the setup a key away
-  #oldBridges = new Set<string>(); // the bridges whose Workers are older than this Foxhole's code (#askBridgeOld): to update
+  #watch = new BridgeWatch(() => bridgesOf(this.#settings), () => this.#render()); // the bridges: whose Worker needs newer code, which doesn't work
   #bridgeKey: string | null = null; // the key in the Worker's code last copied: the Worker's address alone is then its link
   #wizardKey: string | null = null; // the bridge wizard's key, kept till a bridge is kept with it
   #understood = false; // the relay setup's first step's box (relaywizard.ts limitsLines) ticked, while the TUI runs
@@ -616,6 +630,7 @@ export class Tui {
       this.#look(true);
     });
     onNews(() => this.#render()); // and a new post's line there (news.ts)
+    onWorker(() => void this.#lookBridges()); // newer code for the bridges' Workers (worker.ts; cli.ts gets it)
     setInterval(() => this.#animate(), 100).unref();
     onLog(() => this.#logsOpen && this.#renderSoon());
     onProxyWarning((msg) => {
@@ -639,7 +654,7 @@ export class Tui {
     this.#message = dim("loading…");
     this.#render();
     await this.#loadList();
-    void this.#askBridgeOld();
+    void this.#lookBridges();
     if (this.#startBlocked && !this.#blockedTold) this.#saysBlocked(this.#startBlocked); // as keys work (the loop below)
     this.#refreshUsage();
     setInterval(() => this.#refreshUsage(), 3 * 60_000).unref(); // also after each connect and disconnect
@@ -1421,7 +1436,7 @@ export class Tui {
         await this.#changeSetting({ ...(bridge && bridgesPatch([bridge, ...moreBridges])), ...(relay && { ...relaysPatch([relay, ...moreRelays]), relayOn: relayOn ?? true }) });
         if ((relay && this.#settings.relay !== relay) || (bridge && this.#settings.bridge !== bridge))
           throw new Refused("couldn't save the bridge and relay", "the bridge and relay couldn't be saved on this computer."); // as the desktop app says it
-        if (bridge) void this.#askBridgeOld();
+        if (bridge) void this.#lookBridges();
         if (relay && relayEnabled(this.#settings)) void this.#testRelay("device", from || null); // first, whether it works: its popup, step by step
       }
       if (!account) return void ((d.note = [...came, dim("Still waiting for the sign-in…")]), this.#render());
@@ -2598,12 +2613,12 @@ export class Tui {
       const why = `The bridge isn't kept: ${a.why}.`;
       return say(said(why, red)), why;
     }
-    if (a.ok) this.#oldBridge(link, a.version < BRIDGE_VERSION);
+    this.#watch.heard(link, a);
     const list = kept.some((l) => bridgeHost(l) === host) ? kept.map((l) => (bridgeHost(l) === host ? link : l)) : [...kept, link];
     await this.#changeSetting(bridgesPatch(list));
     if (!bridgesOf(this.#settings).includes(link)) return "Couldn't save the settings file.";
     say(
-      this.#oldBridges.has(link)
+      this.#watch.need(link)
         ? said("The bridge answers, and is kept. Its Worker is an older one: update it (c copies its code), and Mozilla's sign-in and Foxhole's updates go through it too.", yellow)
         : said(list.length > 1 ? "✓ The bridges answer, and are kept: Foxhole shares the work between them." : "✓ The bridge answers, and is kept: the locations this network blocks are tried through it.", green),
     );
@@ -2635,22 +2650,17 @@ export class Tui {
     return true;
   }
 
-  /** A bridge's Worker found older than this Foxhole's code (`old`), or not: Settings says so, with its code to update it. */
-  #oldBridge(link: string, old: boolean): void {
-    if (this.#oldBridges.has(link) === old) return;
-    if (old) this.#oldBridges.add(link);
-    else this.#oldBridges.delete(link);
+  /** The bridges kept asked (bridgewatch.ts), quietly: one whose Worker must be updated now is said, once. */
+  async #lookBridges(): Promise<void> {
+    await this.#watch.look();
+    const [link] = this.#watch.news();
     this.#render();
-  }
-
-  /** Whether the bridges kept are Workers older than this Foxhole's code: each asked once a start (one of its requests), quietly. */
-  async #askBridgeOld(): Promise<void> {
-    await Promise.all(
-      bridgesOf(this.#settings).map(async (link) => {
-        const a = await askBridge(link);
-        if (a.ok && bridgesOf(this.#settings).includes(link)) this.#oldBridge(link, a.version < BRIDGE_VERSION);
-      }),
-    );
+    if (!link) return;
+    const stop = this.#watch.need(link) === "stop";
+    const why = workerWhy() ?? `Your bridge ${bridgeHost(link)} needs new code in its Worker to keep working.`;
+    log(`bridge: ${bridgeHost(link)}'s Worker must be updated${stop ? ", and isn't used till it is" : ""}: ${why}`);
+    notify("Update your bridge", `${why} In foxhole: Settings → Cloudflare Bridge.`); // the terminal may be behind other windows
+    if (!this.#busy) this.#say((stop ? red : yellow)(`update your bridge's code${stop ? ": it isn't used till then" : ""}`), { kind: "setupBridge" });
   }
 
   /** Manage's Enter on a bridge: asked now (one of its requests), its answer in Manage's note. */
@@ -2661,11 +2671,11 @@ export class Tui {
     m.note = said(`Asking ${bridgeHost(link)}…`, dim);
     this.#render();
     const a = await askBridge(link).finally(() => (m.busy = false));
-    if (a.ok) this.#oldBridge(link, a.version < BRIDGE_VERSION);
+    this.#watch.heard(link, a);
     m.note = !a.ok
-      ? said(a.why === SPENT ? `${bridgeHost(link)}: its requests are spent for today. It works again after midnight UTC (03:30 in Tehran).` : `${bridgeHost(link)} doesn't answer: ${a.why}.`, a.why === SPENT ? yellow : red)
-      : a.version < BRIDGE_VERSION
-        ? said(`${bridgeHost(link)} answers. Its Worker is an older one: c copies its code, to paste over the old one at Cloudflare and Deploy. The link stays the same.`, yellow)
+      ? said(a.fault === "spent" ? `${bridgeHost(link)}: its requests are spent for today. It works again after midnight UTC (03:30 in Tehran).` : `${bridgeHost(link)} doesn't work: ${a.why}.`, a.fault === "spent" ? yellow : red)
+      : this.#watch.need(link)
+        ? said(`${bridgeHost(link)} answers. ${needWords(this.#watch.need(link))}`, yellow)
         : said(`✓ ${bridgeHost(link)} answers, and its Worker is up to date.`, green);
     this.#render();
   }
@@ -2693,7 +2703,7 @@ export class Tui {
     const link = host === "new" ? null : bridgesOf(this.#settings).find((l) => bridgeHost(l) === host);
     const kept = link ? bridgeKey(link) : "";
     this.#bridgeKey = kept || (this.#newBridgeKey ??= newBridgeKey());
-    return { code: bridgeWorker(this.#bridgeKey), kept: !!kept };
+    return { code: workerFor(this.#bridgeKey), kept: !!kept };
   }
 
   /**
@@ -2885,7 +2895,7 @@ export class Tui {
     if (plan.split) this.#saveSplit(plan.split);
     const { what: _, split: __, ...ways } = plan;
     if (plan.relay || plan.bridge) await this.#changeSetting(ways);
-    if (plan.bridge && this.#settings.bridge === plan.bridge) void this.#askBridgeOld();
+    if (plan.bridge && this.#settings.bridge === plan.bridge) void this.#lookBridges();
     if (plan.relay && plan.relayOn && this.#settings.relay === plan.relay) void this.#testRelay("import");
     const saved = (!plan.split || this.#settings.split === plan.split) && (!plan.relay || this.#settings.relay === plan.relay) && (!plan.bridge || this.#settings.bridge === plan.bridge);
     this.#settingsNote = saved ? green("✓ Imported: foxhole uses them from now on.") : this.#settingsNote || red("Couldn't save the settings file.");
@@ -3326,7 +3336,7 @@ export class Tui {
     if ("bridge" in patch || "moreBridges" in patch) {
       // at once, no restart: each location's server through it is in the list (or gone from it), and looked at
       useBridge(bridgesOf(next));
-      for (const link of this.#oldBridges) if (!bridgesOf(next).includes(link)) this.#oldBridges.delete(link);
+      this.#watch.forget();
       this.#setList(withBridge(this.#list));
       this.#look(true);
       // what a blocked Mozilla held up may come through it now: the server list, and the VPN's token
@@ -3511,7 +3521,7 @@ export class Tui {
         : [dim("Asked from other devices when sharing is on; apps on"), dim("this computer don't need it. Optional: empty means no login.")];
     const lines = (text: string, paint = dim) => wrap(text, 62).map(paint);
     // what needs doing about each way kept, under its box (the window's sections' warnings): an older Worker, all bridges spent; an older script
-    const warn = waysWarn(days.bridges.map((b) => ({ host: bridgeHost(b.link), old: this.#oldBridges.has(b.link), spent: b.spent })), this.#relayOld);
+    const warn = waysWarn(days.bridges.map((b) => ({ host: bridgeHost(b.link), need: this.#watch.need(b.link), fault: this.#watch.fault(b.link), spent: b.spent })), this.#relayOld);
     // the Bridge's rows in Cloudflare's orange, then Relay's in its purple, each a part of foxhole of its own (as in the
     // desktop app); 62: the popup's 66 less a box's sides. Relay's rows start at its line (always shown)
     const relayAt = setRows.findIndex((it) => it.key === "relays");
@@ -3693,7 +3703,8 @@ export class Tui {
       if (r.kind === "bridge") {
         const d = days.bridges.find((b) => b.link === r.link)!;
         const n = days.bridges.indexOf(d) + 1;
-        const old = (d.spare ? dim(" spare") : "") + (this.#oldBridges.has(r.link) ? yellow(" older") : "");
+        const need = this.#watch.need(r.link);
+        const old = need === "stop" || need === "urgent" ? red(" update") : this.#watch.fault(r.link) ? red(" not working") : need ? yellow(" older") : d.spare ? dim(" spare") : "";
         const host = fit(bridgeHost(r.link), 36 - vw(old));
         out.push(`${pick(i)} ${dim(String(n))} ${name(i, host)}${old}${" ".repeat(Math.max(1, 58 - 3 - vw(host) - vw(old) - vw(day(d))))}${day(d)}`);
       } else if (r.kind === "addBridge") out.push(`${pick(i)} ${cyan("+")} ${typing("bridge") ?? name(i, "Add a bridge's link")}`);
@@ -3739,7 +3750,7 @@ export class Tui {
     const help: string[] =
       r.kind === "bridge"
         ? inRoom(
-            [fit(r.link.replace(/\/[^/]+$/, "/•••"), 62), ...(this.#oldBridges.has(r.link) ? lines("Its Worker is an older one: c copies its code, to paste over the old one at Cloudflare, and Deploy. The link stays the same.", yellow) : [])],
+            [fit(r.link.replace(/\/[^/]+$/, "/•••"), 62), ...(this.#watch.fault(r.link) ? lines(`It doesn't work: ${this.#watch.fault(r.link)}.`, red) : []), ...(this.#watch.need(r.link) ? lines(needWords(this.#watch.need(r.link)), yellow) : [])],
             [lines(`${bridgeAccount(r.link) ? `On the Cloudflare account ${bridgeAccount(r.link)}. ` : ""}This device's requests through it today: ${num(of!.today)} of 100,000, from midnight UTC.${data}${shared}`)],
             [dim("enter check it · c copy its code · x remove")],
           )

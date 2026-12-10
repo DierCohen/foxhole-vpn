@@ -300,7 +300,7 @@ over the Wi-Fi or the phone's hotspot, with no internet (Android asks to let the
 the code or link can use your bridge and relay. Rules for apps stay each device's own.
 -->
 
-**Fixes without an update:** when the filtering changes, foxhole picks up the workaround (other addresses for
+<a id="fixes-without-an-update"></a>**Fixes without an update:** when the filtering changes, foxhole picks up the workaround (other addresses for
 Mozilla's servers and for the VPN's locations, more Google sites for relay mode to reach directly) and a short notice from [`hot.json`](hot.json),
 which it checks against the developer's signing key. It fetches the file at start and every 6 hours from GitHub,
 jsDelivr and githack, through the VPN when connected and through your relay when nothing else answers. A file that
@@ -318,6 +318,15 @@ the provider's list kept outside the repo, tries each proxy (TLS, a CONNECT on i
 exits), then signs and seals it into `hub.json` (`--working`: only the ones that answered); `node sign-hub.mjs` alone
 does it again for the proxies it has, and `--show` prints them. `FOXHOLE_HUB=$PWD/hub.json foxhole` tries a list
 before it's pushed.
+
+**The bridge's Worker** too, from [`worker.json`](worker.json): its newest code, for the day Cloudflare changes
+something or turns the code away. A Worker is on its user's own Cloudflare account, so nothing changes there by itself:
+Foxhole says the code's needed, has it to copy with the bridge's own key in it, and checks again once it's pasted. As
+this is code and the others are data, it has a key of its own
+(`~/.foxhole-release/worker-ed25519.pem`). `npm run build && node sign-worker.mjs` signs
+[`assets/bridge/worker.js`](assets/bridge/worker.js) into it; `--urgent` asks for the update at each start till it's
+done, `--stop` leaves an older Worker unused (for one that's unsafe), and `--why` says why. The steps, and what to do
+the day bridges stop working, are at the top of [`sign-worker.mjs`](sign-worker.mjs).
 
 **News** come the same way: posts written in [`news/`](news/README.md) (a title, a description in Markdown with
 pictures and YouTube or Aparat videos, a button that opens a site or goes to a place in Foxhole, such as Settings or
@@ -383,9 +392,13 @@ bridge made on a computer: its link is the Worker's address, then `/` and the `K
 - **Whole-system mode**: the bridge's address goes around the tunnel, as a server's does. It's one of Cloudflare's
   shared addresses, though, so other sites that live on that same address are then reached directly, not through the
   VPN. The proxy by itself (Global TUN unticked) has no such gap.
-- **An older Worker**: Foxhole asks the bridge's version as it starts, and says so when its code is older (one that
-  carries Firefox VPN's servers alone). `foxhole bridge update`, or **Copy its code** on its row in **Manage**,
-  gives the new code with the bridge's own key: pasted over the old code at Cloudflare, the link stays the same.
+- **An older Worker**: Foxhole asks the bridge's version as it starts, and says so when there's newer code for it,
+  which comes [without an update](#fixes-without-an-update) of Foxhole. `foxhole bridge update`, or **Copy its code** on
+  its row in **Manage**, gives that code with the bridge's own key: pasted over the old code at Cloudflare, the link
+  stays the same. Where a bridge can't go on without it, a notification and a window say so at each start, till it's
+  done: **Copy its code**, **Go to Cloudflare**, then **Check again**.
+- **One that doesn't work**: Settings says which, and why: its key is wrong, its Worker fails at Cloudflare, or
+  Cloudflare has none at its address any more (removed, or blocked there).
 - <a id="several-bridges-or-relays"></a>**Several bridges, or relays**: Foxhole shares the day's work between them,
   evenly. Each new connection goes to the bridge whose account has been used least today, by requests and by data, and
   stays on it; each site goes to the relay used least, and stays on that one, so a sign-in isn't seen moving. One

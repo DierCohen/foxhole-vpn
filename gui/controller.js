@@ -7,7 +7,8 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { findAccount, openBrowser, macApp } from "./dist/profile.js";
 import { fetchServerList, useBridge, withBridge, withHub, hubAlone, hubNeeds, bridgeInUse, HUB_CODE } from "./dist/serverlist.js";
-import { askBridge, bridgeAccount, bridgeHost, bridgeKey, bridgeWay, bridgeWorker, newBridgeKey, parseBridge, sameAccounts, spareBridges, BRIDGE_DAY, BRIDGE_VERSION, SPENT } from "./dist/bridge.js";
+import { askBridge, bridgeAccount, bridgeHost, bridgeKey, bridgeWay, newBridgeKey, parseBridge, sameAccounts, spareBridges, BRIDGE_DAY, SPENT } from "./dist/bridge.js";
+import { BridgeWatch } from "./dist/bridgewatch.js";
 import { Connection, RELAY_CODE, CONNECT_LIMIT_MS, timeUp, unlessStopped } from "./dist/connection.js";
 import { FirefoxAuth, FxaError, StaticAuth, destroyToken, fetchAvatar } from "./dist/auth.js";
 import { askAgain, askTv, findTvs, parseTvLink, sendToTv, waitForSignIn, TV_PORT } from "./dist/tvpair.js";
@@ -15,6 +16,7 @@ import { qrSvgPath } from "./dist/qr.js";
 import { SHARE_PORT, serveShare, shareData, shareLink, parseShared, sharedWhat, importPlan } from "./dist/share.js";
 import { newNotice, noticeShown, onHot, refreshHot } from "./dist/hot.js";
 import { onHub, refreshHub } from "./dist/hub.js";
+import { onWorker, refreshWorker, workerFor, workerWhy } from "./dist/worker.js";
 import { newsLink, newsState, onNews, postImages, postList, postSeen, refreshNews } from "./dist/news.js";
 import { whereHere } from "./dist/where.js";
 import { badgeClicked, badges, badgesSeen } from "./dist/badges.js";
@@ -119,7 +121,8 @@ export class Controller extends EventEmitter {
   #copy; // puts text on the clipboard
   #bridgeKey = null; // the key in the Worker's code last copied (bridgeCode): that Worker's address, typed next, is its link
   #newBridgeKey = null; // the key made for a new Worker, the same this session (bridgeCode)
-  #oldBridges = new Set(); // the bridges whose Workers are older than this Foxhole's code (askBridge): they don't carry all they're asked for
+  #watch = new BridgeWatch(() => bridgesOf(this.#settings), () => this.#changed()); // the bridges: whose Worker needs newer code, which doesn't work
+  #updating = null; // the bridges the window's "Update your bridge" is open for (#tellBridges), by their links; closed: null
   #usageAt = 0; // when Settings' counts were last sent on (#usageSaid)
   #usageTimer = null;
   #settings = loadSettings();
@@ -301,7 +304,9 @@ export class Controller extends EventEmitter {
     await Promise.race([dnsBack, new Promise((r) => setTimeout(r, 5000).unref())]);
     useRelay(this.#relay()); // where vpn.mozilla.org is blocked, relay Guardian's control calls (httprelay.ts)
     useBridge(bridgesOf(this.#settings)); // the locations this network blocks, through the user's bridges (bridge.ts)
-    void this.#askBridge(); // whether their Workers are older ones, to update
+    onWorker(() => void this.#lookBridges()); // newer code for their Workers (worker.ts): which need it
+    void refreshWorker(); // as hot.json comes
+    void this.#lookBridges(); // whether they work, and their Workers are older ones, to update
     onUsage((e) => this.#usageSaid(e)); // each one's day: Settings' counts, and a word as one runs low or is spent
     useSplit(() => this.#settings.split); // live: a change applies to the next connection
     setCounting(this.#settings.countSites !== false); // the Data sheet's Usage monitor, unless it's off for good
@@ -348,7 +353,7 @@ export class Controller extends EventEmitter {
         if (this.#net !== undefined && (n !== this.#net || lan !== was)) (this.#hubExit = null), this.#refreshNet();
         // another network blocks other servers, or none: what was heard of them was the last one's
         const where = `${n} ${lan}`;
-        if (this.#serversWhere !== undefined && where !== this.#serversWhere) this.#servers.forget(), this.checkServers();
+        if (this.#serversWhere !== undefined && where !== this.#serversWhere) this.#servers.forget(), this.checkServers(), void this.#lookBridges();
         this.#serversWhere = where;
         const has = n !== null || lan !== null;
         if (has !== had) this.#netMoved(has);
@@ -840,7 +845,7 @@ export class Controller extends EventEmitter {
   async #tvAccept({ account, relay, relayOn = null, bridge = null, moreRelays = [], moreBridges = [] }, from) {
     const ways = { ...(bridge && bridgesPatch([bridge, ...moreBridges])), ...(relay && { ...relaysPatch([relay, ...moreRelays]), relayOn: relayOn ?? true }) };
     if ((relay || bridge) && (await this.#changeSetting(ways)) !== true) throw new Error(this.#settingsNote?.text ?? "couldn't save the bridge and relay");
-    if (bridge) void this.#askBridge(); // whether its Worker is an older one
+    if (bridge) void this.#lookBridges(); // whether its Worker is an older one
     const who = from || "another device";
     const off = !!relay && ways.relayOn === false; // switched off there: kept so here
     const came = bridge && relay
@@ -996,7 +1001,7 @@ export class Controller extends EventEmitter {
     if (plan.split && !this.#saveSplit(plan.split)) throw new Error(this.#splitNote?.text ?? "Couldn't save.");
     const { what: _, split: __, ...ways } = plan; // the bridges and relays, the first of each and the others
     if ((plan.relay || plan.bridge) && (await this.#changeSetting(ways)) !== true) throw new Error(this.#settingsNote?.text ?? "Couldn't save.");
-    if (plan.bridge) void this.#askBridge();
+    if (plan.bridge) void this.#lookBridges();
     if (plan.relay && plan.relayOn) void this.#testRelay(plan.relay, "import");
     log(`settings imported: ${plan.what.join("; ")}`);
     return plan.what;
@@ -2399,30 +2404,59 @@ export class Controller extends EventEmitter {
     const answers = await Promise.all(got.map((g) => askBridge(g.link)));
     for (const [i, a] of answers.entries()) {
       if (!a.ok && a.why !== SPENT && !kept.includes(got[i].link)) return this.#refuse(got[i].line, many ? `Line ${got[i].line}'s bridge isn't kept: ${a.why}.` : `The bridge isn't kept: ${a.why}.`, `The bridge isn't kept: ${a.why}.`);
-      if (a.ok) this.#oldBridge(got[i].link, a.version < BRIDGE_VERSION);
+      this.#watch.heard(got[i].link, a);
     }
     const ok = await this.#changeSetting(bridgesPatch(got.map((g) => g.link)));
     if (ok !== true) return ok;
-    const old = got.find((g) => this.#oldBridges.has(g.link));
+    const old = got.find((g) => this.#watch.need(g.link));
     if (old) this.#note("settings", "ok", many ? `Kept. Line ${old.line}'s Worker is an older one: update it (Copy its code, below), and Mozilla's sign-in and Foxhole's updates go through it too.` : "The bridge answers, and is kept. Its Worker is an older one: update it, and Mozilla's sign-in and Foxhole's updates go through it too.");
     else this.#note("settings", "ok", many ? "The bridges answer, and are kept: Foxhole shares the work between them." : "The bridge answers, and is kept: the locations this network blocks are tried through it.");
     return ok;
   }
-  /** `link`'s Worker found older than this Foxhole's code (`old`), or not: Settings says so, with its code to update it. */
-  #oldBridge(link, old) {
-    if (this.#oldBridges.has(link) === old) return;
-    if (old) this.#oldBridges.add(link);
-    else this.#oldBridges.delete(link);
+  /** The bridges kept asked how they are (bridgewatch.ts), quietly: those not known to work, or all of them (`again`). */
+  async #lookBridges(again = false) {
+    await this.#watch.look(again);
+    this.#tellBridges();
+  }
+  /** Settings' and the update dialog's Check again: every bridge asked now. */
+  async checkBridges() {
+    await this.#lookBridges(true);
+    return true;
+  }
+  /**
+   * A bridge whose Worker must be updated now (worker.ts), not said yet this run: the window's dialog with its new code
+   * to copy, or a phone's alert (a TV's too), and a notification ("bridgeNeeds", in Settings' language), as the window
+   * may be in the tray.
+   */
+  #tellBridges() {
+    const fresh = this.#watch.news();
+    if (!fresh.length) return this.#changed();
+    this.#updating = [...new Set([...(this.#updating ?? []), ...fresh])];
+    const host = bridgeHost(fresh[0]);
+    const why = workerWhy(this.#settings.lang ?? "en");
+    const t = this.#words() ?? plain;
+    const body = why ?? t`Your bridge ${host} needs new code in its Worker to keep working.`;
+    log(`bridge: ${host}'s Worker must be updated: ${workerWhy() ?? "worker.json says so"}`);
+    this.emit("bridgeNeeds", { title: t`Update your bridge`, body, until: 0 });
+    // said here in its language: the developer's words have no other, and the rest goes with them
+    if (this.#android) this.#alert(`${body} ${t`Update it on the computer it was made on: in Foxhole there, Settings → Bridge → Manage. Its link stays the same. If someone else made it for you, ask them to.`}`, "Update your bridge", "bridge");
     this.#changed();
   }
-  /** Whether the bridges kept are Workers older than this Foxhole's code: each asked once a start (one of its requests), quietly. */
-  async #askBridge() {
-    await Promise.all(
-      bridgesOf(this.#settings).map(async (link) => {
-        const answer = await askBridge(link);
-        if (answer.ok && bridgesOf(this.#settings).includes(link)) this.#oldBridge(link, answer.version < BRIDGE_VERSION);
-      }),
-    );
+  /** The window's "Update your bridge", closed: not again this run, unless another bridge needs it. */
+  bridgeUpdateClosed() {
+    this.#updating = null;
+    this.#changed();
+  }
+  /** That dialog's: the bridges it's open for, which of them are still to be updated, and why; null while it's closed. */
+  #bridgeUpdate() {
+    const links = this.#android ? [] : (this.#updating ?? []).filter((l) => bridgesOf(this.#settings).includes(l));
+    if (!links.length) return null;
+    const needs = links.map((l) => this.#watch.need(l));
+    return {
+      why: workerWhy(this.#settings.lang ?? "en"),
+      stop: needs.includes("stop"),
+      bridges: links.map((l, i) => ({ host: bridgeHost(l), due: needs[i] === "urgent" || needs[i] === "stop" })),
+    };
   }
   /**
    * Copies the Worker's code to paste at Cloudflare, with its key: for `host`, a bridge kept, its own (pasted over its
@@ -2432,7 +2466,7 @@ export class Controller extends EventEmitter {
   bridgeCode(host) {
     const kept = host === "new" ? null : bridgesOf(this.#settings).find((l) => !host || bridgeHost(l) === host);
     this.#bridgeKey = (kept && bridgeKey(kept)) || (this.#newBridgeKey ??= newBridgeKey());
-    this.#copy(bridgeWorker(this.#bridgeKey));
+    this.#copy(workerFor(this.#bridgeKey));
     return true;
   }
   /**
@@ -2547,7 +2581,7 @@ export class Controller extends EventEmitter {
       useBridge(bridgesOf(next));
       this.#countries = withBridge(this.#countries);
       this.checkServers(true);
-      for (const link of this.#oldBridges) if (!bridgesOf(next).includes(link)) this.#oldBridges.delete(link);
+      this.#watch.forget();
       // what a blocked Mozilla held up may come through it now: the sign-in's token, and the server list
       if (next.bridge && this.#auth.stage === "offline") void this.#resignIn();
       if (next.bridge && this.#listError) void this.reloadList();
@@ -3372,6 +3406,7 @@ export class Controller extends EventEmitter {
       // bring up now, in a dialog, till it's closed (postSeen); null while there are none. The rest are asked for (posts)
       posts: this.#news(),
       // Reduce Motion (motion.ts): whether to draw without animations, 3D or blur, why, and the notice to show once
+      bridgeUpdate: this.#bridgeUpdate(), // a bridge's Worker to update now: the window's dialog (#tellBridges)
       motion: motionView(this.#settings.motion, this.#motionSystem ?? systemWas(this.#settings.motion)),
       badges: badges(), // the cards' New and Updated (badges.ts), by card: till clicked 5 times or 2 weeks have gone by
       netRules: this.#settings.networks ?? {},
@@ -3432,11 +3467,11 @@ export class Controller extends EventEmitter {
         ...this.#settings,
         relay: this.#settings.relay ? { deploymentId: this.#settings.relay.deploymentId, set: true } : null,
         relayOn: relayEnabled(this.#settings), // Relay's switch, as it's in force
-        bridge: this.#settings.bridge ? { host: bridgeHost(this.#settings.bridge), set: true, old: this.#oldBridges.has(this.#settings.bridge) } : null,
+        bridge: this.#settings.bridge ? { host: bridgeHost(this.#settings.bridge), set: true, old: !!this.#watch.need(this.#settings.bridge) } : null,
         moreRelays: undefined,
         moreBridges: undefined,
         // the window's boxes, a line each (Settings shows them as typed); and this device's requests through each today
-        bridges: bridgesOf(this.#settings).map((link) => ({ link, host: bridgeHost(link), account: bridgeAccount(link), old: this.#oldBridges.has(link), spare: spareBridges(bridgesOf(this.#settings)).includes(link), ...this.#dayOf(bridgeWay(link)) })),
+        bridges: bridgesOf(this.#settings).map((link) => ({ link, host: bridgeHost(link), account: bridgeAccount(link), old: !!this.#watch.need(link), need: this.#watch.need(link), fault: this.#watch.fault(link), spare: spareBridges(bridgesOf(this.#settings)).includes(link), ...this.#dayOf(bridgeWay(link)) })),
         relays: relaysOf(this.#settings).map((r, _, all) => ({ ...r, spare: spareOf(all.map((x) => x.deploymentId)) === r.deploymentId, ...this.#dayOf(relayWay({ url: relayUrl(r.deploymentId) })) })),
       },
       lanIp: lanIp(),

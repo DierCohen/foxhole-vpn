@@ -4,11 +4,12 @@
 // one), in the code it copies, and after the Worker's address as that's pasted at the end.
 import type readline from "node:readline";
 import { existsSync } from "node:fs";
-import { bridgeWorker, newBridgeKey } from "./bridge.js";
+import { newBridgeKey } from "./bridge.js";
 import { BRIDGE_STEPS, BRIDGE_PLACEHOLDER, bridgeAsset, bridgeTemplate } from "./bridgesetup.js";
 import { highlightJs, keyOk, KEY_CHARS } from "./relaysetup.js";
 import { canDraw, colorLines, halfBlocks, wrap, IMG_H, IMG_W, PIC_H, PIC_W, type Picture } from "./relaywizard.js";
 import { bold, box, cyan, dim, fit, green, magenta, openUrl, pad, red, yellow } from "./ui.js";
+import { workerFor } from "./worker.js";
 
 /** What the wizard says under its step: its words, and their color. */
 type Said = { text: string; paint: (s: string) => string };
@@ -107,7 +108,7 @@ export class BridgeWizard {
     else if (n === "down" || n === "j") this.#scroll += 1;
     else if (n === "pageup") this.#scroll -= page;
     else if (n === "pagedown" || n === "space") this.#scroll += page;
-    else if (n === "c") void this.#copy(bridgeWorker(this.#key)).then(({ ok, text }) => ((this.#note = { text, paint: ok ? green : yellow }), this.#redraw()));
+    else if (n === "c") void this.#copy(workerFor(this.#key)).then(({ ok, text }) => ((this.#note = { text, paint: ok ? green : yellow }), this.#redraw()));
     else if (n === "r") this.#key = newBridgeKey();
     else if (n === "e") this.#editKey = true;
     this.#scroll = Math.max(0, Math.min(this.#scroll, lines - this.#codeRows));

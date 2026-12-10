@@ -1,10 +1,11 @@
 // The bridge's setup wizard's content, shared by the TUI (bridgewizard.ts) and the desktop app (through the Controller):
-// the steps' wording, their screenshots (assets/bridge), and the Worker's code to show (assets/bridge/worker.js), the
+// the steps' wording, their screenshots (assets/bridge), and the Worker's code to show (worker.ts: the newest), the
 // place of its key marked. Each wizard makes its key (bridge.ts newBridgeKey), shows it in the code and puts it in the
 // code it copies, as the relay's does; at the end it goes after the Worker's address (bridgeFromAddress) for the link.
 // Settings' own Copy (controller.js bridgeCode, tui.ts #copyBridgeCode) makes one too. See bridge.ts for the bridge.
-import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { KEY_LINE } from "./bridge.js";
+import { workerCode } from "./worker.js";
 
 /** assets/bridge/<name>, copied next to this file by the build (dist/assets/bridge). */
 export const bridgeAsset = (name: string) => fileURLToPath(new URL(`./assets/bridge/${name}`, import.meta.url));
@@ -12,10 +13,8 @@ export const bridgeAsset = (name: string) => fileURLToPath(new URL(`./assets/bri
 /** Where the key goes in the code as it's shown (the key's own place only: worker.js has YOUR_KEY twice). */
 export const BRIDGE_PLACEHOLDER = "@KEY@";
 
-let template: string | undefined;
-/** worker.js as it's shown, its key's place marked by BRIDGE_PLACEHOLDER. */
-export const bridgeTemplate = () =>
-  (template ??= readFileSync(bridgeAsset("worker.js"), "utf8").replace('const KEY = "YOUR_KEY";', `const KEY = "${BRIDGE_PLACEHOLDER}";`));
+/** The Worker's code as it's shown, its key's place marked by BRIDGE_PLACEHOLDER. */
+export const bridgeTemplate = () => workerCode().replace(KEY_LINE, `const KEY = "${BRIDGE_PLACEHOLDER}";`);
 
 /**
  * The steps. **…** marks what to look for on screen (bold); each UI adds its own buttons and keys. `shots` are the

@@ -53,6 +53,7 @@ export class Controller extends EventEmitter {
     if (hook === "mozilla") return void (mozilla = arg);
     if (hook === "signIn") return void (this.#signIn = arg);
     if (hook === "bridgeOut") return void this.emit("bridgeOut", { title: "Cloudflare bridge ran out", body: arg, until: 5 });
+    if (hook === "bridgeNeeds") return void this.emit("bridgeNeeds", { title: "Update your bridge", body: arg, until: 0 });
     if (hook !== "blocked") return this.#android[hook](arg);
     this.#message = { id: 1, tone: "warn", text: "Germany got blocked on this network", act: { kind: "connect", code: arg, from: this.#active } };
     this.#changed();
@@ -278,6 +279,10 @@ try {
   await settle();
   assert.deepEqual(outs, [{ title: "Cloudflare bridge ran out", body: "it works again after midnight UTC", until: 5 }]);
   assert.equal(notes.at(-1), "off", "the connection's is as it was");
+  // and one whose Worker must be updated now (#tellBridges)
+  await act("checkSite", "bridgeNeeds:its Worker needs new code");
+  await settle();
+  assert.deepEqual(outs.at(-1), { title: "Update your bridge", body: "its Worker needs new code", until: 0 });
 
   // Settings → Look like a calculator: the app is told the code, and the state has it; null, Foxhole again
   assert.equal(await act("disguise", "2580"), true);

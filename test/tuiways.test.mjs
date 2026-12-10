@@ -61,22 +61,31 @@ assert.strictEqual(waysSum([day(0)], [], false).bridge, "Cloudflare Bridge — 1
 
 // ── waysWarn: what needs doing about each, under its box ────────────────────────────────────────────────────────────
 assert.deepStrictEqual(waysWarn([], false), { bridge: "", relay: "" });
-assert.deepStrictEqual(waysWarn([{ host: "a.alice.workers.dev", old: false, spent: null }], false), { bridge: "", relay: "" });
+assert.deepStrictEqual(waysWarn([{ host: "a.alice.workers.dev", need: null, fault: null, spent: null }], false), { bridge: "", relay: "" });
 {
-  const w = waysWarn([{ host: "a.alice.workers.dev", old: false, spent: null }, { host: "b.bob.workers.dev", old: true, spent: null }], true);
+  const w = waysWarn([{ host: "a.alice.workers.dev", need: null, fault: null, spent: null }, { host: "b.bob.workers.dev", need: "old", fault: null, spent: null }], true);
   assert.match(w.bridge, /^b\.bob\.workers\.dev's Worker is an older one: update it/, "an older Worker, under the bridge's box");
   assert.match(w.relay, /^Your Apps Script has older code: update it/, "and the older script under Relay's, each its own");
 }
 assert.deepStrictEqual(waysWarn([], true).bridge, "");
 {
+  // the one that matters most is said: an update needed now, then one that doesn't work, then an older Worker
+  const a = { host: "a.alice.workers.dev", need: "old", fault: null, spent: null };
+  const b = { host: "b.bob.workers.dev", need: null, fault: "it doesn't answer on this network", spent: null };
+  const c = { host: "c.carol.workers.dev", need: "urgent", fault: null, spent: null };
+  assert.strictEqual(waysWarn([a, b], false).bridge, "b.bob.workers.dev doesn't work: it doesn't answer on this network.");
+  assert.strictEqual(waysWarn([a, b, c], false).bridge, "c.carol.workers.dev's Worker must be updated now: in Cloudflare Bridge, c copies its code.");
+  assert.strictEqual(waysWarn([a, c, { ...b, need: "stop" }], false).bridge, "b.bob.workers.dev's Worker must be updated before Foxhole uses it again: in Cloudflare Bridge, c copies its code.");
+}
+{
   const back = new Date(2026, 11, 6, 3, 30).getTime();
   const later = new Date(2026, 11, 6, 9, 5).getTime();
   assert.strictEqual(
-    waysWarn([{ host: "a.alice.workers.dev", old: false, spent: later }, { host: "b.bob.workers.dev", old: false, spent: back }], false).bridge,
+    waysWarn([{ host: "a.alice.workers.dev", need: null, fault: null, spent: later }, { host: "b.bob.workers.dev", need: null, fault: null, spent: back }], false).bridge,
     "Your bridges' requests are used up for today: back at 03:30.",
     "every bridge spent: back with the first that's back",
   );
-  assert.strictEqual(waysWarn([{ host: "a.alice.workers.dev", old: false, spent: back }, { host: "b.bob.workers.dev", old: false, spent: null }], false).bridge, "", "one left: no warning");
+  assert.strictEqual(waysWarn([{ host: "a.alice.workers.dev", need: null, fault: null, spent: back }, { host: "b.bob.workers.dev", need: null, fault: null, spent: null }], false).bridge, "", "one left: no warning");
 }
 
 // ── guestInvite: the Locations' invite while signed out ─────────────────────────────────────────────────────────────

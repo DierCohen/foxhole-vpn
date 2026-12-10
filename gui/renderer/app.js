@@ -95,6 +95,7 @@ function translatePage() {
   const words = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   while (words.nextNode()) {
     const n = words.currentNode;
+    if (n.parentElement.closest("[data-t]")) continue; // said whole above: a button's name in it ("Deploy") stays as the site has it
     const said = WORDS[norm(n.nodeValue)];
     if (said !== undefined) n.nodeValue = n.nodeValue.replace(n.nodeValue.trim(), said);
   }
@@ -289,6 +290,7 @@ function render() {
   renderOffline();
   renderNotice();
   renderRelayTest();
+  renderBridgeUpdate();
   renderNews();
   renderMotion();
   renderEntitled();
@@ -1063,6 +1065,47 @@ function noticeClose() {
   // an account signed in to: the newest state asked for, and all of the window drawn from it
   accountNotice = false;
   void act("state").then((state) => ((S = localize(state)), redraw()), redraw);
+}
+
+// ── A bridge's Worker to update now (controller.js #tellBridges): its new code to copy, till it answers as the new one ──
+
+let bridgeUpCheck = ""; // its Check again: "busy", being asked; "done", asked
+function renderBridgeUpdate() {
+  const u = S.bridgeUpdate;
+  const open = !!u && !$("#notice-modal").classList.contains("on"); // an alert first
+  const bridges = S.settings?.bridges ?? [];
+  section("bridgeup", [u, open, bridgeUpCheck, bridges.map((b) => b.fault)], () => {
+    const modal = $("#bridgeup-modal");
+    const was = modal.classList.contains("on");
+    modal.classList.toggle("on", open);
+    if (!open) return void (bridgeUpCheck = "");
+    const due = u.bridges.filter((b) => b.due);
+    modal.classList.toggle("done", !due.length);
+    $("#bridgeup-modal .lock-orb use").setAttribute("href", due.length ? "#i-up" : "#i-check");
+    $("#bridgeup-title").textContent = due.length ? t`Update your bridge` : t`Your bridge is up to date`;
+    $("#bridgeup-why").textContent = !due.length ? t`Its Worker has the new code: there's nothing more to do.`
+      : [u.why || t`Its Worker needs new code to keep working.`, u.stop && t`Foxhole doesn't use it till it's updated.`].filter(Boolean).join(" ");
+    setHtml($("#bridgeup-list"), u.bridges.map((b) =>
+      `<li><svg class="brand"><use href="#i-cloudflare"/></svg><span class="mono" dir="ltr" title="${esc(b.host)}">${esc(b.host)}</span>`
+      + (b.due ? `<button class="mini-btn" type="button" data-act="bridgeCode" data-arg="${esc(b.host)}" data-copied>${icon("copy")}${t`Copy its code`}</button>`
+        : `<span class="ok">${icon("check")}${t`Updated`}</span>`) + "</li>").join(""));
+    for (const id of ["steps", "note", "check", "open", "later"]) $(`#bridgeup-${id}`).hidden = !due.length;
+    $("#bridgeup-done").hidden = !!due.length;
+    // Check again's answer, for one that's still to be updated
+    const bad = due.map((d) => bridges.find((b) => b.host === d.host)?.fault).find(Boolean);
+    $("#bridgeup-said").textContent = !due.length || bridgeUpCheck !== "done" ? ""
+      : bad ? t`It doesn't work: ${tr(bad)}.` : t`It still has the older code: click Deploy at Cloudflare, then check again.`;
+    $("#bridgeup-check").disabled = bridgeUpCheck === "busy";
+    if (!was) ($("#bridgeup-list button") ?? $("#bridgeup-later")).focus({ preventScroll: true });
+  });
+}
+/** Its Check again: the bridges asked now. */
+async function bridgeUpAgain() {
+  bridgeUpCheck = "busy";
+  renderBridgeUpdate();
+  await act("checkBridges");
+  bridgeUpCheck = "done";
+  if (S) renderBridgeUpdate();
 }
 
 // ── A relay's test (controller.js #testRelay): as it's turned on, a dialog; in Settings, under Check ─────────────────
@@ -3108,6 +3151,9 @@ document.addEventListener("click", async (e) => {
     case "tvsend-relay":
       sendRelay = !sendRelay;
       return drawRelayToo();
+    case "bridgeup-check": return void bridgeUpAgain();
+    case "bridgeup-done":
+    case "bridgeup-later": return act("bridgeUpdateClosed");
     case "relaytest-ok": return act("closeRelayTest");
     case "relaytest-again": return checkRelay(S.relayTest?.of ?? S.settings.relay?.deploymentId ?? "", "", S.relayTest?.via);
     case "relaytest-update":
@@ -3252,9 +3298,14 @@ function drawWaysSum() {
     !bridges.length ? t`Not set up yet` : bridges.length === 1 ? t`1 Worker` : t`${bridges.length} Workers`, bridges.length > 0, dayLeft(bridges));
   $("#ways-sum-relay").innerHTML = row("google", t`Google Relay`,
     !relays.length ? t`Not set up yet` : !on ? t`Kept, and not used while Relay is off` : relays.length === 1 ? t`1 script` : t`${relays.length} scripts`, relays.length > 0 && on, dayLeft(relays, !on));
+  const now = bridges.find((x) => x.need === "stop") ?? bridges.find((x) => x.need === "urgent"); // must be updated now
+  const bad = bridges.find((x) => x.fault);
   const old = bridges.find((x) => x.old);
   const spent = bridges.length > 0 && bridges.every((x) => x.spent);
-  $("#bridge-warn").textContent = old ? t`${old.host}'s Worker is an older one: update it in Manage.`
+  $("#bridge-warn").textContent = now?.need === "stop" ? t`${now.host}'s Worker must be updated before Foxhole uses it again: open Manage.`
+    : now ? t`${now.host}'s Worker must be updated now: open Manage.`
+    : bad ? t`${bad.host} doesn't work: ${tr(bad.fault)}.`
+    : old ? t`${old.host}'s Worker is an older one: update it in Manage.`
     : spent ? t`Your bridges' requests are used up for today: back at ${clock(Math.min(...bridges.map((x) => x.spent)))}.` : "";
   $("#relay-warn").textContent = S.relayOld ? t`Your Apps Script has older code: update it in Manage.` : "";
 }
@@ -3407,7 +3458,7 @@ function bridgeRowsHtml() {
   const rows = (S.settings.bridges ?? []).map((b, i) =>
     `<div class="wt-row" role="row" data-row="${i}" data-was="${esc(b.link)}"><span class="n" role="cell">${i + 1}</span>`
       + `<span class="wt-cell wt-main" role="cell">${field("link", b.link, t`Bridge ${i + 1}'s link`)}</span>`
-      + `<span class="wt-cell wt-acct" role="cell"></span><span class="wt-cell wt-day" role="cell"></span><span class="wt-cell wt-acts" role="cell"></span><div class="wt-err" hidden></div></div>`);
+      + `<span class="wt-cell wt-acct" role="cell"></span><span class="wt-cell wt-day" role="cell"></span><span class="wt-cell wt-acts" role="cell"></span><div class="wt-err" hidden></div><div class="wt-fault" hidden></div></div>`);
   return TH(["#", t`Worker's link`, t`Account`, t`Today`, ""])
     + (rows.length ? rows.join("") : `<div class="wt-empty">${t`No bridges yet: set one up step by step above, or paste a link you have below.`}</div>`)
     + `<div class="wt-row add" role="row" data-row="add"><span class="n" role="cell">${icon("plus")}</span>`
@@ -3487,6 +3538,14 @@ function fillRows(kind) {
       : `<button class="mini-btn" type="button" data-check-relay="${i}">${icon("plug")}${t`Check`}</button>`;
     setHtml(row.querySelector(".wt-acts"), more + delBtn(i));
     row.classList.toggle("old", kind === "bridge" && !!x?.old && !changed);
+    if (kind !== "bridge") continue;
+    // why it doesn't work, where it doesn't; a Worker that must be updated now
+    const bad = changed ? null : x?.fault ? t`It doesn't work: ${tr(x.fault)}.`
+      : x?.need === "stop" ? t`Its Worker must be updated before Foxhole uses it again: copy its code, and paste it over the old one at Cloudflare.`
+      : x?.need === "urgent" ? t`Its Worker must be updated now: copy its code, and paste it over the old one at Cloudflare.` : null;
+    const line = row.querySelector(".wt-fault");
+    line.hidden = !bad;
+    setHtml(line, bad ? `<span>${esc(bad)}</span><button class="mini-btn" type="button" data-act="checkBridges">${icon("refresh")}${t`Check again`}</button>` : "");
   }
 }
 
@@ -3686,6 +3745,7 @@ document.addEventListener("keydown", (e) => {
     if ($("#manual-modal").classList.contains("on")) return $("#manual-modal").classList.remove("on");
     if ($("#notice-modal").classList.contains("on")) return noticeClose();
     if ($("#relaytest-modal").classList.contains("on")) return void act("closeRelayTest");
+    if ($("#bridgeup-modal").classList.contains("on")) return void act("bridgeUpdateClosed");
     if ($("#wifi-modal").classList.contains("on")) return $("#wifi-modal").classList.remove("on");
     if ($("#tvsend-modal").classList.contains("on")) return tvSendClose();
     if ($("#phone-modal").classList.contains("on")) return phoneClose(); // under tvsend-modal, as it's opened from it

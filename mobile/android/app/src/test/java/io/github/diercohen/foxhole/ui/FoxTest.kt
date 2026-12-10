@@ -104,6 +104,49 @@ class FoxTest {
   }
 
   @Test
+  fun slowsToAStopOutOfFocusAndPicksUpAgain() {
+    // how fast the first of the ring's stars goes around (radians a second), frame by frame
+    fun FoxMind.speeds(focused: Boolean, seconds: Double): List<Double> {
+      val at = FoxInput(FoxMood.GLOBAL, orange, violet, false, focused = focused)
+      var was = step(dt, at, 600, 600).points.copyOf(3)
+      return List((seconds / dt).toInt()) {
+        val now = step(dt, at, 600, 600).points.copyOf(3)
+        val moved = kotlin.math.sqrt((0 until 3).sumOf { (now[it] - was[it]).toDouble().let { d -> d * d } }) / 1.4
+        was = now
+        moved / dt
+      }
+    }
+    fun smooth(speeds: List<Double>) = assertTrue(speeds.zipWithNext().all { (a, b) -> kotlin.math.abs(a - b) < 0.02 }) // a jump: 0.62 at once
+    val out = FoxInput(FoxMood.GLOBAL, orange, violet, false, focused = false)
+    val fox = FoxMind(model, Random(1)).also { it.run(FoxMood.GLOBAL, 8.0) }
+    val slowing = fox.speeds(false, 4.0)
+    assertEquals(0.62, slowing.first(), 0.01)
+    assertTrue(slowing[(2.0 / dt).toInt()] > 0.1) // still going after 2 s
+    assertEquals(0.0, slowing.last(), 1e-9)
+    assertTrue("nothing more to draw", (0 until 60).any { fox.settled(out).also { fox.step(dt, out, 600, 600) } })
+    val starting = fox.speeds(true, 3.0)
+    assertTrue(starting.first() < 0.01 && starting[(1.0 / dt).toInt()] < 0.5)
+    assertEquals(0.62, starting.last(), 0.01)
+    assertTrue(!fox.settled(out))
+    // back before it's stopped: it goes on from the speed it has
+    val back = fox.speeds(false, 1.5) + fox.speeds(true, 3.0)
+    assertTrue(back.min() > 0.2)
+    for (speeds in listOf(slowing, starting, back)) smooth(speeds)
+    // off the screen and back: from a stop, smoothly too
+    fox.rest()
+    val again = fox.speeds(true, 3.0)
+    assertTrue(again.first() < 0.01)
+    smooth(again)
+    // out of focus, a change of mood is still drawn, then it stops again
+    fox.speeds(false, 5.0)
+    val off = FoxInput(FoxMood.OFF, orange, violet, false, focused = false)
+    assertTrue(!fox.settled(off))
+    repeat((10 / dt).toInt()) { if (!fox.settled(off)) fox.step(dt, off, 600, 600) }
+    assertTrue(fox.settled(off))
+    assertEquals(FoxMood.OFF.goal[5], fox.frame.sat.toDouble(), 2e-3)
+  }
+
+  @Test
   fun staysInViewWhateverItDoes() {
     val r = Random(7)
     for (mood in FoxMood.entries) {

@@ -3829,10 +3829,35 @@ document.addEventListener("pointermove", (e) => {
   $("#orb-wrap").style.setProperty("--ty", `${(-dy * 14).toFixed(2)}deg`);
 });
 
-// Out of focus, the window holds still (style.css body.idle): from the start, where it opens behind another
-document.body.classList.toggle("idle", !document.hasFocus());
-window.addEventListener("blur", () => document.body.classList.add("idle"));
-window.addEventListener("focus", () => document.body.classList.remove("idle"));
+// Out of focus, the window holds still (style.css body.idle): from the start, where it opens behind another. Not at once:
+// what it holds slows to a stop, and picks up again once the window's back, in as long as the fox does (fox3d.js). It's
+// held all that while, and moved along from here, by some of each frame's time
+{
+  const SLOWS = 3000, STARTS = 2000; // ms
+  let focused = document.hasFocus(), raf = 0, last = 0;
+  let pace = focused ? 1 : 0; // how far along that is: 0 stopped, 1 at full speed
+  function step(now) {
+    if (now - last > 1000) pace = 0; // out of sight till now, with no frames: it picks up from a stop
+    const ms = Math.max(0, Math.min(50, now - last));
+    last = now;
+    pace = Math.max(0, Math.min(1, pace + (focused ? ms / STARTS : -ms / SLOWS)));
+    const on = ms * pace * pace * (3 - 2 * pace);
+    const held = on ? document.getAnimations().filter((a) => a.playState === "paused") : []; // only body.idle pauses any
+    for (const a of held) a.currentTime += on;
+    document.body.classList.toggle("idle", pace < 1);
+    raf = pace !== (focused ? 1 : 0) ? requestAnimationFrame(step) : 0;
+  }
+  const turned = (to) => {
+    focused = to;
+    document.body.classList.add("idle");
+    if (raf) return;
+    last = performance.now();
+    raf = requestAnimationFrame(step);
+  };
+  document.body.classList.toggle("idle", !focused);
+  window.addEventListener("blur", () => turned(false));
+  window.addEventListener("focus", () => turned(true));
+}
 
 // ── Built once: the dial's ticks and the embers ────────────────────────────────────────────
 

@@ -215,12 +215,12 @@
     const twitch = pulse(t - ev.twitch, 0.32) * (0.3 + 0.2 * cur.open);
 
     // the head: searching side to side, or turned to the pointer; asleep, bowed and breathing
-    const search = cur.search * Math.sin(t * 2.1) * 0.52;
-    const yaw = search + cur.watch * look.x * 0.5 + Math.sin(t * 0.6) * 0.05;
-    const pitch = cur.pitch - cur.watch * look.y * 0.3 + Math.sin(t * 0.8) * 0.025 + ev.pop * -0.12;
-    const roll = cur.roll - yaw * 0.18 + cur.search * Math.sin(t * 2.1 + 0.7) * 0.07;
-    const size = (1 + Math.sin(t * 1.25) * 0.016 * cur.breathe) * (1 + ev.pop * 0.07);
-    const head = mul(mul(mul(mul(move(0, 0.03 + cur.lift + Math.sin(t * 1.1) * 0.03, 0), turn([0, 1, 0], yaw)), turn([1, 0, 0], -pitch)), turn([0, 0, 1], roll)), grow(size));
+    const search = cur.search * Math.sin(flow * 2.1) * 0.52;
+    const yaw = search + cur.watch * look.x * 0.5 + Math.sin(flow * 0.6) * 0.05;
+    const pitch = cur.pitch - cur.watch * look.y * 0.3 + Math.sin(flow * 0.8) * 0.025 + ev.pop * -0.12;
+    const roll = cur.roll - yaw * 0.18 + cur.search * Math.sin(flow * 2.1 + 0.7) * 0.07;
+    const size = (1 + Math.sin(flow * 1.25) * 0.016 * cur.breathe) * (1 + ev.pop * 0.07);
+    const head = mul(mul(mul(mul(move(0, 0.03 + cur.lift + Math.sin(flow * 1.1) * 0.03, 0), turn([0, 1, 0], yaw)), turn([1, 0, 0], -pitch)), turn([0, 0, 1], roll)), grow(size));
     // an ear bends at its base: forward for more, back for less (and by cur.droop, out)
     const earTurn = (side) => cur.ear + look.perk * 0.2 * cur.open + (side > 0 === (ev.twitchEar === 1) ? twitch : 0);
     // its eyes go a little ahead of its head, to what it watches
@@ -229,7 +229,7 @@
     // in whole-system mode its eyes sparkle: three stars to each, one after another, 3.2 s each, the right eye's a little
     // after the left's. The glint is the first, a star as it swells; two small ones rise below it, as embers do
     const alight = cur.glow * open;
-    const along = (side, after) => (((t - after - (side > 0 ? 0.14 : 0)) / 3.2) % 1 + 1) % 1; // 0 to 1
+    const along = (side, after) => (((flow - after - (side > 0 ? 0.14 : 0)) / 3.2) % 1 + 1) % 1; // 0 to 1
     const bright = (p) => Math.sin(p * Math.PI) ** 2;
     const stars = (side) => {
       const [a, b, c] = [0, 1.1, 2.2].map((after) => along(side, after)), [l, m, n] = [a, b, c].map(bright);
@@ -252,12 +252,12 @@
     gl.uniform3fv(m.at.uFill, mix(a2, [1, 1, 1], 0.55));
     gl.uniform1f(m.at.uSat, cur.sat);
     gl.uniform1f(m.at.uLight, cur.light);
-    gl.uniform1f(m.at.uRimAmt, cur.rim * (1 + 0.15 * cur.glow * Math.sin(t * 2.4))); // in whole-system mode its light breathes
+    gl.uniform1f(m.at.uRimAmt, cur.rim * (1 + 0.15 * cur.glow * Math.sin(flow * 2.4))); // in whole-system mode its light breathes
     gl.uniform1f(m.at.uGlowAmt, cur.glow);
     gl.uniform1f(m.at.uRed, cur.tears);
     gl.uniform1f(m.at.uScan, cur.scan);
     gl.uniform1f(m.at.uUnder, cur.under);
-    gl.uniform1f(m.at.uScanY, ((t * 0.9) % 1.6) * 2.4 - 1.4);
+    gl.uniform1f(m.at.uScanY, ((flow * 0.9) % 1.6) * 2.4 - 1.4);
     gl.uniform3fv(m.at.uEarAt, MODEL.ear);
     gl.uniform3fv(m.at.uEyeAt, MODEL.eye);
     gl.uniform1f(m.at.uOpen, open);
@@ -290,17 +290,17 @@
     const pts = [];
     const put = (p, c, alpha, size, spark = 0) => alpha > 0.004 && pts.push(...p, ...c, Math.min(alpha, 1), size, spark);
     for (let i = 0; i < 30 && cur.gather > 0.01; i++) {
-      const s = hash(i), p = (t * 0.42 + s) % 1, r = 1.9 * (1 - p) + 0.55, a = s * 19 + p * 3.4;
+      const s = hash(i), p = (flow * 0.42 + s) % 1, r = 1.9 * (1 - p) + 0.55, a = s * 19 + p * 3.4;
       put([r * Math.cos(a), (hash(i + 50) - 0.5) * 1.9 * (1 - p) + 0.1, r * Math.sin(a) * 0.75], a1, Math.sin(p * Math.PI) * cur.gather, 0.07 + 0.06 * (1 - p));
     }
     for (let i = 0; i < 14 && cur.drift > 0.01; i++) {
-      const s = hash(i + 9), p = (t * 0.09 + s) % 1, a = s * 23 + t * 0.22, r = 1.28 + Math.sin(t + i) * 0.12;
+      const s = hash(i + 9), p = (flow * 0.09 + s) % 1, a = s * 23 + flow * 0.22, r = 1.28 + Math.sin(flow + i) * 0.12;
       put([r * Math.cos(a), -1.25 + p * 2.7, r * Math.sin(a) * 0.6], mix(a1, [1, 1, 1], 0.3), Math.sin(p * Math.PI) * 0.75 * cur.drift, 0.06);
     }
     for (let i = 0; i < 32 && cur.stars > 0.01; i++) {
-      const ring = i % 2, th = (i / 32) * Math.PI * 2 * 2 + t * (ring ? -0.5 : 0.62), tilt = ring ? 0.5 : -0.42;
+      const ring = i % 2, th = (i / 32) * Math.PI * 2 * 2 + flow * (ring ? -0.5 : 0.62), tilt = ring ? 0.5 : -0.42;
       const q = apply(turn([1, 0, 0.3 * (ring ? 1 : -1)], tilt), [1.4 * Math.cos(th), 0, 1.4 * Math.sin(th)]);
-      const tw = 0.5 + 0.5 * Math.sin(t * 3.1 + i * 1.7);
+      const tw = 0.5 + 0.5 * Math.sin(flow * 3.1 + i * 1.7);
       put(add(q, [0, 0.12, 0]), i % 3 === 0 ? [1, 1, 1] : i % 3 === 1 ? a1 : a2, (0.35 + 0.65 * tw) * cur.stars, 0.09 + 0.07 * tw, tw * tw);
     }
     // the rays of each eye's glint, out past the eye's edge at its brightest
@@ -310,7 +310,7 @@
     }
     // tears: from each eye's lower corner, welling up, then running down and falling
     for (let i = 0; i < 6 && cur.tears > 0.01; i++) {
-      const side = i % 2, p = (t * 0.32 + hash(i + 70)) % 1, from = apply(head, side ? MODEL.tear : flip(MODEL.tear));
+      const side = i % 2, p = (flow * 0.32 + hash(i + 70)) % 1, from = apply(head, side ? MODEL.tear : flip(MODEL.tear));
       const fall = Math.max(0, p - 0.25) / 0.75;
       put([from[0] + (side ? 1 : -1) * fall * 0.08, from[1] - 0.02 - fall * fall * 1.6, from[2] + 0.06], [0.7, 0.85, 1], cur.tears * Math.min(1, p * 6) * (1 - fall), 0.09 + 0.06 * Math.min(1, p * 4), 0.3);
     }
@@ -339,15 +339,24 @@
 
   // ── Running: every frame while the window has focus (as the backdrop moves), else until the mood settles ────
   let raf = 0, last = 0, t = 0, focused = document.hasFocus();
-  // out of focus it stops once nothing is on its way: the mood reached, the look turned, no blink or twitch midway
-  const settled = () =>
+  // What goes on and on (the stars turning, the points of light, its breath) has a clock of its own, flow: out of focus
+  // it slows to a stop, back in focus it picks up again. pace: how far along that is, 0 stopped to 1 at full speed
+  let flow = 0, pace = 0;
+  const SLOWS = 3, STARTS = 2; // seconds
+  // nothing on its way: the mood reached, the look turned
+  const calm = () =>
     phaseNow() === phase && Object.keys(cur).every((key) => Math.abs(cur[key] - MOODS[phase][key]) < 0.002) &&
     Math.abs(ev.pop) + Math.abs(ev.popV) < 0.002 && Math.abs(look.x - look.tx) + Math.abs(look.y - look.ty) + Math.abs(look.perk - look.tperk) < 0.002 &&
-    t - ev.blink > 0.17 && t - ev.twitch > 0.32 && t - ev.burst > 1.1;
+    t - ev.burst > 1.1;
+  // out of focus it stops once it's calm and slowed down, no blink or twitch midway
+  const settled = () => calm() && pace === 0 && t - ev.blink > 0.17 && t - ev.twitch > 0.32;
   function frame(now) {
+    if (now - last > 1000) pace = 0; // out of sight till now, with no frames: it picks up from a stop
     const dt = Math.min(0.05, (now - last) / 1000 || 0);
     last = now;
     t += dt;
+    pace = Math.max(0, Math.min(1, pace + (focused || !calm() ? dt / STARTS : -dt / SLOWS)));
+    flow += dt * pace * pace * (3 - 2 * pace);
     draw(t, dt);
     raf = focused || !settled() ? requestAnimationFrame(frame) : 0;
   }

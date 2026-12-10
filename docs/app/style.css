@@ -153,7 +153,7 @@ input { user-select: text; }
   100% { transform: translate(var(--dx), -102vh); opacity: 0; }
 }
 [data-phase="off"] .embers { opacity: 0.45; }
-/* The window out of focus holds still (app.js body.idle): whatever only decorates stops where it is and goes on from
+/* The window out of focus holds still (app.js body.idle): whatever only decorates slows to a stop and goes on from
    there once the window's come back to, as each frame of it is the whole window drawn again, the blurred backdrop and
    the glass over it too, 60 times a second, for nobody. What says something's under way (the comet, a spinner, a
    look) goes on, without the dial's sweep. Not with Reduce Motion, where none of these runs. */

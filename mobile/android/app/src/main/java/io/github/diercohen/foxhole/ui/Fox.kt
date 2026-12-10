@@ -34,6 +34,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.min
@@ -169,9 +170,13 @@ enum class FoxMood(vararg val goal: Double) {
 
 /**
  * What the screens tell the fox each frame: its mood, the phase's colors (ARGB), whether animations are off (Android's
- * Remove animations: it holds the mood's pose), and where to look (-1..1 around it) and how much to perk its ears.
+ * Remove animations: it holds the mood's pose), where to look (-1..1 around it) and how much to perk its ears, and
+ * whether the app has the focus (out of it, it slows to a stop).
  */
-class FoxInput(val mood: FoxMood, val a1: Int, val a2: Int, val still: Boolean, val lookX: Double = 0.0, val lookY: Double = 0.0, val perk: Double = 0.0)
+class FoxInput(
+  val mood: FoxMood, val a1: Int, val a2: Int, val still: Boolean, val lookX: Double = 0.0, val lookY: Double = 0.0, val perk: Double = 0.0,
+  val focused: Boolean = true,
+)
 
 /** The most points of light drawn at once: 30 gathering, 14 drifting, 32 stars, 2 glints' rays, 6 tears, 26 of a burst. */
 private const val MAX_POINTS = 110
@@ -217,6 +222,10 @@ private fun rgb(argb: Int) = v(((argb shr 16) and 0xFF) / 255.0, ((argb shr 8) a
 private val RINGS = listOf(turn(v(1.0, 0.0, -0.3), -0.42), turn(v(1.0, 0.0, 0.3), 0.5))
 private val TEAR = v(0.7, 0.85, 1.0)
 
+// how many seconds it takes to slow to a stop out of focus, and to pick up again (fox3d.js's)
+private const val SLOWS = 3.0
+private const val STARTS = 2.0
+
 private fun hash(i: Int) = ((sin(i * 127.1 + 311.7) * 43758.5453) % 1 + 1) % 1
 
 /** The fox's mind: its mood easing toward the phase's, its look, blinks, twitches and the pop on connecting, a frame at a time. */
@@ -224,6 +233,10 @@ internal class FoxMind(private val model: FoxModel, private val random: Random =
   private var mood: FoxMood? = null
   private val cur = DoubleArray(FoxMood.OFF.goal.size)
   private var t = 0.0
+  // what goes on and on (the stars turning, the points of light, its breath) has a clock of its own, flow: out of focus
+  // it slows to a stop, back in focus it picks up again. pace: how far along that is, 0 stopped to 1 at full speed
+  private var flow = 0.0
+  private var pace = 0.0
   // where it looks, easing toward where it's told; perk: its ears up
   private var lookX = 0.0
   private var lookY = 0.0
@@ -239,10 +252,25 @@ internal class FoxMind(private val model: FoxModel, private val random: Random =
   internal var burst = -9.0
   val frame = FoxFrame()
 
+  /** Nothing on its way: the mood reached, the look turned. */
+  private fun calm(input: FoxInput) =
+    mood == input.mood && cur.indices.all { abs(cur[it] - input.mood.goal[it]) < 0.002 } && abs(pop) + abs(popV) < 0.002 &&
+      abs(lookX - input.lookX) + abs(lookY - input.lookY) + abs(perk - input.perk) < 0.002 && t - burst > 1.1
+
+  /** Whether, out of focus, there's nothing more to draw: calm and slowed down, no blink or twitch midway. */
+  fun settled(input: FoxInput) = !input.focused && calm(input) && pace == 0.0 && t - blink > 0.17 && t - twitch > 0.32
+
+  /** Out of sight till now: it picks up from a stop. */
+  fun rest() {
+    pace = 0.0
+  }
+
   fun step(dtIn: Double, input: FoxInput, w: Int, h: Int): FoxFrame {
     val still = input.still
     val dt = if (still) 0.0 else dtIn
     t += dt
+    pace = (pace + if (input.focused || !calm(input)) dt / STARTS else -dt / SLOWS).coerceIn(0.0, 1.0)
+    flow += dt * pace * pace * (3 - 2 * pace)
     val now = input.mood
     val was = mood
     if (was == null) now.goal.copyInto(cur)
@@ -280,12 +308,12 @@ internal class FoxMind(private val model: FoxModel, private val random: Random =
     val twitched = pulse(t - twitch, 0.32) * (0.3 + 0.2 * cur[OPEN])
 
     // the head: searching side to side, or turned to the finger; asleep, bowed and breathing
-    val search = cur[SEARCH] * sin(t * 2.1) * 0.52
-    val yaw = search + cur[WATCH] * lookX * 0.5 + sin(t * 0.6) * 0.05
-    val pitch = cur[PITCH] - cur[WATCH] * lookY * 0.3 + sin(t * 0.8) * 0.025 + pop * -0.12
-    val roll = cur[ROLL] - yaw * 0.18 + cur[SEARCH] * sin(t * 2.1 + 0.7) * 0.07
-    val size = (1 + sin(t * 1.25) * 0.016 * cur[BREATHE]) * (1 + pop * 0.07)
-    val head = mul(mul(mul(mul(move(0.0, 0.03 + cur[LIFT] + sin(t * 1.1) * 0.03, 0.0), turn(Y, yaw)), turn(X, -pitch)), turn(Z, roll)), grow(size))
+    val search = cur[SEARCH] * sin(flow * 2.1) * 0.52
+    val yaw = search + cur[WATCH] * lookX * 0.5 + sin(flow * 0.6) * 0.05
+    val pitch = cur[PITCH] - cur[WATCH] * lookY * 0.3 + sin(flow * 0.8) * 0.025 + pop * -0.12
+    val roll = cur[ROLL] - yaw * 0.18 + cur[SEARCH] * sin(flow * 2.1 + 0.7) * 0.07
+    val size = (1 + sin(flow * 1.25) * 0.016 * cur[BREATHE]) * (1 + pop * 0.07)
+    val head = mul(mul(mul(mul(move(0.0, 0.03 + cur[LIFT] + sin(flow * 1.1) * 0.03, 0.0), turn(Y, yaw)), turn(X, -pitch)), turn(Z, roll)), grow(size))
     // its eyes go a little ahead of its head, to what it watches
     val gaze = mul(head, mul(turn(Y, cur[WATCH] * lookX * 0.07), turn(X, cur[WATCH] * lookY * 0.06)))
 
@@ -293,7 +321,7 @@ internal class FoxMind(private val model: FoxModel, private val random: Random =
     // in whole-system mode its eyes sparkle: three stars to each, one after another, 3.2 s each, the right eye's a little
     // after the left's. The glint is the first, a star as it swells; two small ones rise below it, as embers do
     val alight = cur[GLOW] * open
-    fun along(side: Int, after: Double) = ((t - after - side * 0.14) / 3.2).mod(1.0)
+    fun along(side: Int, after: Double) = ((flow - after - side * 0.14) / 3.2).mod(1.0)
     fun bright(p: Double) = sin(p * PI).pow(2)
     for (side in 0..1) {
       val b = along(side, 1.1)
@@ -319,12 +347,12 @@ internal class FoxMind(private val model: FoxModel, private val random: Random =
     lerp3(a2, WHITE, 0.55).into(f.fill)
     f.sat = cur[SAT].toFloat()
     f.light = cur[LIGHT].toFloat()
-    f.rimAmt = (cur[RIM] * (1 + 0.15 * cur[GLOW] * sin(t * 2.4))).toFloat() // in whole-system mode its light breathes
+    f.rimAmt = (cur[RIM] * (1 + 0.15 * cur[GLOW] * sin(flow * 2.4))).toFloat() // in whole-system mode its light breathes
     f.glowAmt = cur[GLOW].toFloat()
     f.red = cur[TEARS].toFloat()
     f.under = cur[UNDER].toFloat()
     f.scan = cur[SCAN].toFloat()
-    f.scanY = (((t * 0.9) % 1.6) * 2.4 - 1.4).toFloat()
+    f.scanY = (((flow * 0.9) % 1.6) * 2.4 - 1.4).toFloat()
     f.px = (h / (2 * tan(FOV / 2))).toFloat()
 
     // points of light: gathering in while busy, drifting up while connected, orbiting in whole-system mode (made of
@@ -346,7 +374,7 @@ internal class FoxMind(private val model: FoxModel, private val random: Random =
     }
     if (cur[GATHER] > 0.01) for (i in 0 until 30) {
       val s = hash(i)
-      val p = (t * 0.42 + s) % 1
+      val p = (flow * 0.42 + s) % 1
       val r = 1.9 * (1 - p) + 0.55
       val a = s * 19 + p * 3.4
       put(r * cos(a), (hash(i + 50) - 0.5) * 1.9 * (1 - p) + 0.1, r * sin(a) * 0.75, a1, sin(p * PI) * cur[GATHER], 0.07 + 0.06 * (1 - p))
@@ -355,19 +383,19 @@ internal class FoxMind(private val model: FoxModel, private val random: Random =
       val c = lerp3(a1, WHITE, 0.3)
       for (i in 0 until 14) {
         val s = hash(i + 9)
-        val p = (t * 0.09 + s) % 1
-        val a = s * 23 + t * 0.22
-        val r = 1.28 + sin(t + i) * 0.12
+        val p = (flow * 0.09 + s) % 1
+        val a = s * 23 + flow * 0.22
+        val r = 1.28 + sin(flow + i) * 0.12
         put(r * cos(a), -1.25 + p * 2.7, r * sin(a) * 0.6, c, sin(p * PI) * 0.75 * cur[DRIFT], 0.06)
       }
     }
     if (cur[STARS] > 0.01) for (i in 0 until 32) {
       val ring = i % 2
-      val th = (i / 32.0) * PI * 2 * 2 + t * (if (ring == 1) -0.5 else 0.62)
+      val th = (i / 32.0) * PI * 2 * 2 + flow * (if (ring == 1) -0.5 else 0.62)
       val m = RINGS[ring]
       val x = 1.4 * cos(th)
       val z = 1.4 * sin(th)
-      val tw = 0.5 + 0.5 * sin(t * 3.1 + i * 1.7)
+      val tw = 0.5 + 0.5 * sin(flow * 3.1 + i * 1.7)
       put(m[0] * x + m[8] * z, m[1] * x + m[9] * z + 0.12, m[2] * x + m[10] * z, if (i % 3 == 0) WHITE else if (i % 3 == 1) a1 else a2, (0.35 + 0.65 * tw) * cur[STARS], 0.09 + 0.07 * tw, tw * tw)
     }
     // the rays of each eye's glint, out past the eye's edge at its brightest
@@ -380,7 +408,7 @@ internal class FoxMind(private val model: FoxModel, private val random: Random =
     // tears: from each eye's lower corner, welling up, then running down and falling
     if (cur[TEARS] > 0.01) for (i in 0 until 6) {
       val side = i % 2
-      val p = (t * 0.32 + hash(i + 70)) % 1
+      val p = (flow * 0.32 + hash(i + 70)) % 1
       val from = place(head, if (side == 1) model.tear else flip3(model.tear))
       val fall = maxOf(0.0, p - 0.25) / 0.75
       put(
@@ -703,7 +731,7 @@ class FoxView(context: Context, private val failed: () -> Unit) : TextureView(co
   private var last = 0L
   private val model by lazy { FoxModel(resources.openRawResource(R.raw.fox).use { it.readBytes() }) }
   private val mind by lazy { FoxMind(model) }
-  private var drawn: Any? = null // with animations off: what the last frame showed, so it's drawn again only when that changes
+  private var drawn: Any? = null // with animations off, or settled out of focus: what the last frame showed, so it's drawn again only when that changes
 
   init {
     isOpaque = false
@@ -749,8 +777,9 @@ class FoxView(context: Context, private val failed: () -> Unit) : TextureView(co
     if (w <= 0 || h <= 0) return
     val n = nanos
     val dt = if (last == 0L) 0.0 else ((n - last) / 1e9).coerceIn(0.0, 0.05)
+    if (n - last > 1_000_000_000) mind.rest() // off the screen till now, with no frames
     last = n
-    if (i.still) {
+    if (i.still || mind.settled(i)) {
       val shows = listOf(i.mood, i.a1, i.a2, w, h)
       if (shows == drawn) return
       drawn = shows
@@ -867,7 +896,7 @@ fun Fox(mood: FoxMood, modifier: Modifier, failed: () -> Unit) {
         val d = view.width / 1.5f
         if (Gaze.down && kotlin.math.hypot(Gaze.x - cx, Gaze.y - (cy + d * 0.04f)) < d / 2) perk = 1.0
       }
-      view.frame(n, FoxInput(mood, p.a1.toArgb(), p.a2.toArgb(), !ValueAnimator.areAnimatorsEnabled(), lookX, lookY, perk))
+      view.frame(n, FoxInput(mood, p.a1.toArgb(), p.a2.toArgb(), !ValueAnimator.areAnimatorsEnabled(), lookX, lookY, perk, view.hasWindowFocus()))
     }
   }
 }

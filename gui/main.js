@@ -259,6 +259,16 @@ app.whenReady().then(() => {
     outNote.on("click", () => (show(), void win?.webContents.executeJavaScript('goSetUp("bridge")')));
     outNote.show();
   });
+  // Fox Knocks Hub on another of the hub's proxies now, or on none that works (controller.js #tellHub): a notification,
+  // in front or not, as where it comes out has changed; the newest alone, and a click brings the window up
+  let hubNote = null;
+  controller.on("hubNote", ({ title, body }) => {
+    if (!Notification.isSupported()) return;
+    hubNote?.close();
+    hubNote = new Notification({ title, body, icon: here("build/icon.png") });
+    hubNote.on("click", () => show());
+    hubNote.show();
+  });
   // a bridge's Worker that must be updated now (controller.js #tellBridges): the window's dialog says so, and where the
   // window isn't in front, a notification; a click brings it up
   let needNote = null;

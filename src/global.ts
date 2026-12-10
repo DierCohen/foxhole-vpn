@@ -16,7 +16,7 @@ import { createHash } from "node:crypto";
 import { join, dirname, basename } from "node:path";
 import { tmpdir } from "node:os";
 import type { Connection } from "./connection.js";
-import { startProxy, checkVpn, setDirectFrom, holdDirect, directReady, setPinDirect, setLendDirect, setAllowDirect, PROBE, type ProxyLogin } from "./proxy.js";
+import { startProxy, checkVpn, setDirectFrom, holdDirect, directReady, setPinDirect, setLendDirect, setAllowDirect, PROBE, type ProxyLogin, type ProxyHandle } from "./proxy.js";
 import { startDnsForwarder, DOH_HOST, type DnsForwarder } from "./dns.js";
 import { GUARDIAN_HOST, pinGuardian, pinnedGuardian } from "./guardian.js";
 import { KillSwitch, killSwitchOff } from "./killswitch.js";
@@ -1062,6 +1062,7 @@ export interface GlobalOptions {
   force: boolean;
   login?: (address: string | undefined) => ProxyLogin | null; // what a proxy client must sign in with
   hub?: boolean; // through "Fox Knocks Hub": where it comes out is said once it's up (it has no country of its own)
+  started?: (session: GlobalSession, proxy: ProxyHandle) => void; // it's up
 }
 
 /** --verbose: what a helper's children write shown here too, as root's are (through sudo it only goes to the log). */
@@ -1162,6 +1163,7 @@ export async function runGlobal(conn: Connection, opts: GlobalOptions): Promise<
       const out = opts.hub && ((await publicExit(undefined, 1))?.country ?? conn.server?.hub?.country);
       if (out) console.log(green(`  ${hubOut(out)}`));
     }
+    opts.started?.(session, proxy);
     console.log(dim(`  DNS ${dns} · IPv6 ${IS_WIN ? "blocked" : "blackholed"} · Ctrl+C restores.\n`));
     await new Promise(() => {}); // run until signalled
   } catch (err) {

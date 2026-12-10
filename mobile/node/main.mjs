@@ -305,6 +305,8 @@ controller.on("change", () => (timer ??= setTimeout(push, 50)));
 controller.on("bridgeOut", (note) => void ask("bridgeOut", note).catch((err) => log(`notification: ${err.message}`)));
 // and one whose Worker must be updated now (#tellBridges): the same one's, with no time it's over by itself
 controller.on("bridgeNeeds", (note) => void ask("bridgeOut", note).catch((err) => log(`notification: ${err.message}`)));
+// Fox Knocks Hub on another of the hub's proxies now, or on none that works (#tellHub): one of its own too
+controller.on("hubNote", (note) => void ask("hubNote", note).catch((err) => log(`notification: ${err.message}`)));
 setInterval(() => shown && controller.emit("change"), 1000);
 let lines = [];
 controller.on("log", (line) => {

@@ -505,6 +505,8 @@ export class Controller extends EventEmitter {
     if (s.message?.line === true) s.message.line = this.#log(s.message.text);
     // the notification of a bridge's requests run out (gui/controller.js #usageSaid): '{"bridgeOut":{"title":…,"body":…}}'
     if (s.bridgeOut) this.emit("bridgeOut", { until: Date.now() + 3600_000, ...s.bridgeOut });
+    // and of Fox Knocks Hub moved to another proxy (#tellHub): '{"hubNote":{"title":…,"body":…}}'
+    if (s.hubNote) this.emit("hubNote", s.hubNote);
     this.emit("change");
     return `now: ${names.join(" ")}${json >= 0 ? " +json" : ""}`;
   }

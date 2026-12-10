@@ -91,6 +91,7 @@ const sources = {
   "controller.js": tagged(read("controller.js")), // its notification's words, in the tag it's given
   "signinwindow.js": tagged(read("signinwindow.js")), // the sign-in window's own words, over Mozilla's page
   "../mobile/node/main.mjs": tagged(read("../mobile/node/main.mjs")),
+  "../src/hubkeep.ts": tagged(read("../src/hubkeep.ts")), // the hub's notifications, as share.ts's
   "../src/share.ts": tagged(read("../src/share.ts")), // the page a phone opens from a QR code, in the tag controller.js gives it
   "renderer/index.html": pageWords(read("renderer/index.html")),
 };

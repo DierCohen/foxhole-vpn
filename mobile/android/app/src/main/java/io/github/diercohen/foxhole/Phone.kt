@@ -73,6 +73,9 @@ object Phone {
         "bridgeOut" -> main.post { // on the main thread, for a TV's toast
           reply(id) { FoxholeService.bridgeOut(ctx, args.getString("title"), args.getString("body"), args.optLong("until")).let { null } }
         }
+        "hubNote" -> main.post {
+          reply(id) { FoxholeService.hubNote(ctx, args.getString("title"), args.getString("body")).let { null } }
+        }
         "status" -> { // for the tile and the widget
           Status.set(ctx, args)
           Core.answer(id, null)

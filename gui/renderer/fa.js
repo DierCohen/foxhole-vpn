@@ -763,6 +763,16 @@ globalThis.FA = {
   "connecting to {}…": "در حال اتصال به {}…",
   "connected through your relay": "از طریق رلهٔ شما وصل شد",
   "connected through the hub's proxy": "از طریق پراکسی هاب وصل شد",
+  // Fox Knocks Hub's proxy in use stopped working (src/hubkeep.ts)
+  "Fox Knocks Hub moved to another proxy": "Fox Knocks Hub به پراکسی دیگری منتقل شد",
+  "Fox Knocks Hub moved to another proxy ({})": "Fox Knocks Hub به پراکسی دیگری منتقل شد ({})",
+  "The last one stopped working.": "پراکسی قبلی از کار افتاد.",
+  "The last one stopped working. Your new location: {}.": "پراکسی قبلی از کار افتاد. موقعیت جدید شما: {}.",
+  "Fox Knocks Hub lost its connection": "اتصال Fox Knocks Hub قطع شد",
+  "Fox Knocks Hub lost its connection: Foxhole keeps looking for a proxy that works": "اتصال Fox Knocks Hub قطع شد: Foxhole دنبال پراکسی سالم می گردد",
+  "None of its proxies works right now: Foxhole keeps looking for one that does.": "فعلا هیچ کدام از پراکسی هایش کار نمی کند: Foxhole همچنان دنبال یکی می گردد که کار کند.",
+  "Fox Knocks Hub works again": "Fox Knocks Hub دوباره کار می کند",
+  "Its proxy carries the internet again.": "اینترنت دوباره از پراکسی آن رد می شود.",
   // Fox Knocks Hub signed out: through the user's own bridge (controller.js #hubNeeds, app.js signInHub)
   "Without a Mozilla account, Fox Knocks Hub's proxies go through your bridge, your own Cloudflare Worker: the network sees it, not them.": "بدون حساب Mozilla، پراکسی های Fox Knocks Hub از طریق پل شما، یعنی Cloudflare Worker خودتان، می روند: شبکه آن را می بیند، نه آنها را.",
   "This network blocks Firefox VPN's servers and the hub's proxies here. Foxhole reaches the hub's through your bridge, your own Cloudflare Worker, which the network lets through.": "این شبکه سرورهای Firefox VPN و پراکسی های هاب را اینجا مسدود کرده است. Foxhole از طریق پل شما، یعنی Cloudflare Worker خودتان که این شبکه جلویش را نمی گیرد، به پراکسی های هاب می رسد.",

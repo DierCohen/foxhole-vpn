@@ -177,6 +177,7 @@ class FoxholeService : VpnService() {
     private const val ALERTS = "alerts"
     private const val NOTE_ID = 1
     private const val BRIDGE_ID = 2
+    private const val HUB_ID = 3
     private const val VPN_ON = "vpn-on"
     private const val DISCONNECT = "disconnect"
     private const val PAUSE = "pause"
@@ -195,13 +196,25 @@ class FoxholeService : VpnService() {
 
     /**
      * A bridge's requests run out for the day (main.mjs, controller.js #usageSaid): a notification of its own, gone by
-     * itself once they're back (`until`, ms). A tap opens the bridges' Manage. Disguised as a calculator, it's as quiet
-     * as the connection's. A TV shows no notifications over what's on: a toast says it there.
+     * itself once they're back (`until`, ms). A tap opens the bridges' Manage.
      */
-    fun bridgeOut(ctx: Context, title: String, text: String, until: Long) {
+    fun bridgeOut(ctx: Context, title: String, text: String, until: Long) = alert(ctx, BRIDGE_ID, title, text, Uri.parse("foxhole://bridge"), until)
+
+    /**
+     * Fox Knocks Hub on another of the hub's proxies now, or on none that works (main.mjs, controller.js #tellHub): a
+     * notification of its own, the newest in place of the one before. A tap opens Foxhole.
+     */
+    fun hubNote(ctx: Context, title: String, text: String) = alert(ctx, HUB_ID, title, text, null)
+
+    /**
+     * An alert: notification `noteId`, gone by itself at `until` (ms, if given), a tap on it opening Foxhole (at `link`).
+     * Disguised as a calculator, it's as quiet as the connection's. A TV shows no notifications over what's on: a toast
+     * says it there.
+     */
+    private fun alert(ctx: Context, noteId: Int, title: String, text: String, link: Uri?, until: Long = 0) {
       val id = if (Disguise.code(ctx) != null) CHANNEL else ALERTS
       channel(ctx, id)
-      val open = Intent(ctx, FoxholeActivity::class.java).setData(Uri.parse("foxhole://bridge")).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+      val open = Intent(ctx, FoxholeActivity::class.java).setData(link).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
       val note = NotificationCompat.Builder(ctx, id)
         .setSmallIcon(R.drawable.ic_notify)
         .setColor(0xFFFF7A1A.toInt())
@@ -209,10 +222,10 @@ class FoxholeService : VpnService() {
         .setContentText(text)
         .setStyle(NotificationCompat.BigTextStyle().bigText(text)) // whole, opened out
         .setAutoCancel(true)
-        .setContentIntent(PendingIntent.getActivity(ctx, 3, open, PendingIntent.FLAG_IMMUTABLE))
+        .setContentIntent(PendingIntent.getActivity(ctx, if (noteId == BRIDGE_ID) 3 else 4, open, PendingIntent.FLAG_IMMUTABLE))
       val left = until - System.currentTimeMillis()
       if (left > 0) note.setTimeoutAfter(left)
-      ctx.getSystemService(NotificationManager::class.java).notify(BRIDGE_ID, note.build())
+      ctx.getSystemService(NotificationManager::class.java).notify(noteId, note.build())
       if (Phone.isTv(ctx) && FoxholeActivity.shown == null) Toast.makeText(ctx, "$title\n$text", Toast.LENGTH_LONG).show()
     }
 

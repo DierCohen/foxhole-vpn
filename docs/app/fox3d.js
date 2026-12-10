@@ -1,6 +1,6 @@
-// The hero's fox: the app icon's low-poly fox head in 3D (WebGL), lit by the connection's colors (--a1, --a2) and
+// The hero's fox: the logo's, its head in 3D (WebGL; foxmodel.js), lit by the connection's colors (--a1, --a2) and
 // in a mood for each phase (body[data-phase]): asleep when off, searching while busy, awake and watching the pointer
-// when connected, its eyes glowing in a ring of stars in whole-system mode; looking slowly about while connected with
+// when connected, its eyes sparkling in a ring of stars in whole-system mode; looking slowly about while connected with
 // no internet (body[data-lost]); sad, in tears, when the account hasn't turned on Firefox's VPN (body[data-unentitled]).
 // Without WebGL the orb keeps its power icon, and with Reduce Motion (<html data-motion="still">, app.js renderMotion):
 // then it lets go of its WebGL context, so nothing's drawn on the GPU, and takes it again once motion's back. Till the
@@ -10,131 +10,78 @@
   const wrap = canvas.closest(".orb-wrap");
   let gl = null; // once motion's known, and full
 
-  // ── The model: [x, y, z], x right, y up, z toward the viewer; the left half, mirrored for the right ─────────
-  // After the icon (its #fox symbol, 64 units across: x = (sx - 32) / 24, y = (32 - sy) / 24), given depth.
-  const P = {
-    T: [-0.92, 1.22, -0.3], Eo: [-1, 0.46, -0.4], Ei: [-0.3, 0.66, -0.05], Eb: [-0.66, 0.7, -0.68], // the ear: tip, base, back
-    F: [0, 0.74, 0.12], B: [0, 0.12, 0.52], Bo: [-0.56, 0.32, 0.16], Yo: [-0.52, 0.15, 0.27], Yi: [-0.2, 0, 0.47],
-    Cw: [-1.04, 0.16, -0.3], Ce: [-0.6, 0, 0.2], Vl: [-0.25, -0.14, 0.56], Sc: [0, -0.2, 0.68],
-    Nt: [0, -0.58, 0.9], Nl: [-0.13, -0.66, 0.86], N: [0, -0.76, 0.97], Mo: [0, -0.9, 0.74], Ms: [-0.21, -0.62, 0.7],
-    Cm: [-0.24, -0.86, 0.54], Ch: [0, -1.06, 0.4], Jw: [-0.5, -0.74, 0.16], Ck: [-0.86, -0.32, -0.08],
-    Hb: [0, 0.52, -0.7], Hs: [-0.8, 0.08, -0.62], Hl: [-0.44, -0.62, -0.42], Hc: [0, -0.04, -0.98], Th: [0, -0.86, -0.22],
-  };
-  // Faces as "a b c kind": f fur, l the forehead's lighter fur, c cheeks, d dark (the nose)
-  const HEAD = `F Ei B l, Ei Bo B f, Ei Eo Bo f, F Hb Ei f, Ei Hb Eo f, Bo Yo Yi f, Bo Yi B f, B Yi Sc f, Yi Vl Sc f,
-    Bo Eo Cw f, Bo Cw Yo f, Yo Cw Ce f, Yo Ce Yi f, Yi Ce Vl f, Vl Nt Sc f, Cw Ck Ce c, Ce Ck Jw c, Ce Jw Vl c, Vl Jw Ms c,
-    Vl Ms Nt c, Nt Nl N d, Nl Mo N d, Nt Ms Nl c, Ms Cm Nl c, Nl Cm Mo c, Ms Jw Cm c, Jw Ch Cm c, Cm Ch Mo c, Jw Th Ch c,
-    Ck Th Jw c, Eo Hs Cw f, Eo Hb Hs f, Cw Hs Ck f, Ck Hs Hl f, Hb Hc Hs f, Hs Hc Hl f, Hl Hc Th f, Ck Hl Th f`;
-  // The left eye, a slanted slit as on the icon, and the glint in it; shut, the lower lid meets the upper
-  const EYE = [[-0.49, 0.15, 0.33], [-0.21, 0.03, 0.51], [-0.43, -0.03, 0.37]];
-  const LID = [-0.36, 0.085, 0.43];
-  const GLINT = [-0.322, 0.04, 0.455];
-  // sad: the slit tipped the other way, its inner corner raised and its outer one drooping
-  const EYE_SAD = [[-0.5, 0.0, 0.32], [-0.2, 0.25, 0.52], [-0.41, 0.03, 0.38]];
-
-  const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
+  // The model (foxmodel.js): x right, y up, z toward the viewer. A right half, the left its mirror image
+  const MODEL = window.FOX_MODEL;
   const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
-  const sub = (a, b) => a.map((v, i) => v - b[i]);
   const add = (a, b) => a.map((v, i) => v + b[i]);
-  const cross = ([a, b, c], [d, e, f]) => [b * f - c * e, c * d - a * f, a * e - b * d];
-  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-  const unit = (a) => a.map((v) => v / Math.hypot(...a));
   const flip = ([x, y, z]) => [-x, y, z];
-  /** The color at height y on a gradient of [y, color] stops, top first. */
-  const ramp = (stops, y) => {
-    for (let i = 1; i < stops.length; i++)
-      if (y >= stops[i][0]) return mix(stops[i - 1][1], stops[i][1], (stops[i - 1][0] - y) / (stops[i - 1][0] - stops[i][0]));
-    return stops[stops.length - 1][1];
-  };
-  // The icon's colors: its orange gradient (#g-fox), the cheeks' (#g-cheek), its dark plum
-  const FUR = [[1.2, hex("#ffc061")], [0.3, hex("#ff7a1a")], [-1.05, hex("#ff3d5a")]];
-  const CREAM = [[0.3, hex("#fff8ef")], [-1.05, hex("#ffd9c2")]];
-  const DARK = hex("#2a1430");
-  const tint = (kind, y) => (kind === "d" ? DARK : kind === "c" ? ramp(CREAM, y) : kind === "l" ? mix(ramp(FUR, y), [1, 1, 1], 0.3) : ramp(FUR, y));
-
-  // A part: triangles { p: [a, b, c], shut?: [a, b, c], color, kind, out? } turned to face away from `center` (or
-  // toward `out`), as one interleaved buffer: position, shut position and sad one (the eyes), flat normal, color, kind (0 lit, 1 eye, 2 glint).
-  const STRIDE = 16;
-  function part(list, center) {
-    const data = [];
-    for (const { p, shut = p, sad = p, color, kind = 0, out } of list) {
-      let [a, b, c] = p, [sa, sb, sc] = shut, [da, db, dc] = sad;
-      let n = unit(cross(sub(b, a), sub(c, a)));
-      const mid = [0, 1, 2].map((i) => (a[i] + b[i] + c[i]) / 3);
-      if (dot(n, out ?? sub(mid, center)) < 0) ([b, c, sb, sc, db, dc] = [c, b, sc, sb, dc, db]), (n = n.map((v) => -v)); // counter-clockwise from outside
-      for (const [v, s, d] of [[a, sa, da], [b, sb, db], [c, sc, dc]]) data.push(...v, ...s, ...d, ...n, ...color, kind);
-    }
-    return { data: new Float32Array(data), count: data.length / STRIDE };
-  }
-  const faces = (spec, pts) =>
-    spec.split(",").map((f) => {
-      const [a, b, c, k] = f.trim().split(/\s+/);
-      const p = [pts(a), pts(b), pts(c)];
-      return { p, color: tint(k, (p[0][1] + p[1][1] + p[2][1]) / 3) };
-    });
-  const both = (spec) => [...faces(spec, (n) => P[n]), ...faces(spec, (n) => flip(P[n]))];
-
-  /** An ear: its front with the dark inside set in, and its back. side 1: the left, -1: the right. */
-  function ear(side) {
-    const at = side > 0 ? (v) => v : flip;
-    const [t, i, o, b] = [P.T, P.Ei, P.Eo, P.Eb].map(at);
-    const mid = [0, 1, 2].map((k) => (t[k] + i[k] + o[k]) / 3);
-    const front = unit(cross(sub(o, t), sub(i, t))).map((v) => v * side); // toward the viewer
-    const inset = (v) => add(mix(v, mid, 0.34), front.map((f) => f * -0.05)); // set back into the ear
-    const [ti, ii, oi] = [t, i, o].map(inset);
-    const fur = (p, out) => ({ p, out, color: tint("f", (p[0][1] + p[1][1] + p[2][1]) / 3) });
-    // the front's rim, its thin pieces turned to face the viewer (from the ear's middle they're seen edge on), then the back
-    const list = [[t, i, ii], [t, ii, ti], [i, o, oi], [i, oi, ii], [o, t, ti], [o, ti, oi]].map((p) => fur(p, front));
-    list.push(...[[t, o, b], [t, b, i], [i, b, o]].map((p) => fur(p)), { p: [ti, ii, oi], color: DARK, out: front });
-    const inside = [0, 1, 2].map((k) => (t[k] + i[k] + o[k] + b[k]) / 4);
-    return { ...part(list, inside), pivot: i, axis: unit(sub(o, i)), side };
-  }
-
-  function eyes() {
-    const list = [];
-    for (const at of [(v) => v, flip]) {
-      const [a, b, c] = EYE.map(at), lid = at(LID), g = at(GLINT);
-      list.push({ p: [a, b, c], shut: [a, b, lid], sad: EYE_SAD.map(at), color: DARK, kind: 1 });
-      const glint = [[-0.032, 0.012, 0], [0.02, 0.018, 0], [-0.004, -0.026, 0]].map((d) => add(g, at(d)));
-      list.push({ p: glint, shut: [g, g, g], sad: glint.map((v) => add(v, [0, 0.025, 0.004])), color: [1, 1, 1], kind: 2 });
-    }
-    return part(list, [0, 0, -0.3]);
-  }
-
-  const MODEL = { head: part(both(HEAD), [0, -0.05, -0.15]), earL: ear(1), earR: ear(-1), eyes: eyes() };
-  // the eyes' middles, for their glow
-  const EYE_MID = [EYE, EYE.map(flip)].map((e) => [0, 1, 2].map((k) => (e[0][k] + e[1][k] + e[2][k]) / 3 + (k === 2 ? 0.06 : 0)));
 
   // ── WebGL ─────────────────────────────────────────────────────────────────────────────────────────────────
+  // Where its vertices go: an ear bends at its base (uEar: forward; uDroop: out), an eye's lids close (uOpen) and
+  // droop (uRed). The eyes are as if a little nearer (uLift), so the face never comes through them.
   const MESH_VS = `
-    attribute vec3 aPos, aShut, aSad, aNormal, aColor; attribute float aKind;
-    uniform mat4 uModel, uView; uniform mediump float uOpen, uRed; // mediump: the fragment shader's precision, as it uses it too
-    varying vec3 vNormal, vColor, vWorld; varying float vKind;
+    attribute vec4 aPos, aShut, aSad, aNormal, aColor;
+    uniform mat4 uModel, uView; uniform vec3 uEarAt, uEyeAt; uniform float uSide, uEar, uDroop, uEye, uLift;
+    uniform mediump float uOpen, uRed; // mediump: the fragment shader's precision, as it uses it too
+    varying vec3 vNormal, vColor, vWorld; varying vec2 vEye; varying float vKind, vSky;
+    vec2 spin(vec2 p, float a) { float c = cos(a), s = sin(a); return vec2(c * p.x - s * p.y, s * p.x + c * p.y); }
     void main() {
-      vec4 w = uModel * vec4(mix(aShut, mix(aPos, aSad, uRed), uOpen), 1.0);
-      vWorld = w.xyz; vNormal = (uModel * vec4(aNormal, 0.0)).xyz; vColor = aColor; vKind = aKind;
+      vec4 at = mix(aPos, mix(aShut, mix(aPos, aSad, uRed), uOpen), uEye) / ${MODEL?.scale}.0;
+      vec3 p = at.xyz, n = aNormal.xyz;
+      vEye = (p.xy - uEyeAt.xy) * vec2(uSide, 1.0) / vec2(0.113, 0.133); // from an eye's middle: -1 to 1 across, and up
+      float ear = at.w * uEar, droop = at.w * -uDroop;
+      p -= uEarAt;
+      p.yz = spin(p.yz, ear); n.yz = spin(n.yz, ear);
+      p.xy = spin(p.xy, droop); n.xy = spin(n.xy, droop);
+      p += uEarAt;
+      p.x *= uSide; n.x *= uSide;
+      vec4 w = uModel * vec4(p, 1.0), near = uView * (w + vec4(0.0, 0.0, uLift, 0.0));
+      vWorld = w.xyz; vNormal = (uModel * vec4(n, 0.0)).xyz; vColor = aColor.rgb; vSky = aColor.a;
+      vKind = floor(aNormal.w * 127.5);
       gl_Position = uView * w;
+      gl_Position.z = near.z / near.w * gl_Position.w;
     }`;
-  // Flat facets: a warm key light from the top left, the phase's second color filling from the right, a rim of
-  // its first color, a glint of specular; asleep, the colors drain away (uSat).
+  // Soft, as a toy's: a warm light from the top left, its shadows as warm, deeper where little of the sky's seen
+  // (vSky); the phase's second color filling from the right, a rim of its first, a sheen; the eyes and nose glossy.
+  // Asleep, the colors drain away to a moonlit grey (uSat). In whole-system mode the eyes are alight (uGlowAmt) and sparkle
+  // (uStars: where in an eye each star is, how big and how bright).
   const MESH_FS = `
     precision mediump float;
-    varying vec3 vNormal, vColor, vWorld; varying float vKind;
-    uniform vec3 uRim, uFill, uGlow;
-    uniform float uSat, uLight, uRimAmt, uGlowAmt, uScan, uScanY, uOpen, uRed;
+    varying vec3 vNormal, vColor, vWorld; varying vec2 vEye; varying float vKind, vSky;
+    uniform vec3 uRim, uFill; uniform vec4 uStars[3];
+    uniform float uSat, uLight, uRimAmt, uGlowAmt, uScan, uScanY, uOpen, uRed, uUnder;
+    float star(vec2 p) { // four-pointed, in a little light of its own
+      p = abs(p);
+      return smoothstep(-0.02, 0.3, 1.0 - sqrt(p.x + 0.002) - sqrt(p.y + 0.002)) + 0.2 * exp(-6.0 * dot(p, p));
+    }
     void main() {
       vec3 n = normalize(vNormal), v = normalize(vec3(0.0, 0.0, 7.0) - vWorld);
-      vec3 key = normalize(vec3(-0.55, 0.8, 0.9)), fill = normalize(vec3(0.9, -0.15, 0.5));
-      float d1 = max(dot(n, key), 0.0), d2 = max(dot(n, fill), 0.0);
-      float spec = pow(max(dot(n, normalize(key + v)), 0.0), 36.0);
-      float rim = pow(1.0 - max(dot(n, v), 0.0), 2.2);
-      vec3 base = mix(vec3(dot(vColor, vec3(0.3, 0.59, 0.11))), vColor, uSat);
-      base = mix(base, dot(base, vec3(0.5, 0.35, 0.15)) * vec3(0.78, 0.1, 0.14), uRed); // sad: its fur gone dark red
-      vec3 c = base * (0.3 + 0.8 * d1 * vec3(1.0, 0.95, 0.88) + 0.45 * d2 * uFill) * uLight;
-      c += spec * 0.22 * uLight + rim * uRim * uRimAmt;
+      vec3 key = normalize(vec3(-0.42, 0.65, 0.7)), fill = normalize(vec3(0.9, -0.1, 0.35));
+      float lit = smoothstep(0.0, 0.92, dot(n, key) * 0.5 + 0.5) * mix(0.5, 1.0, vSky);
+      float shine = max(dot(n, normalize(key + v)), 0.0), graze = clamp(1.0 - dot(n, v), 0.0, 1.0);
+      vec3 base = mix(dot(vColor, vec3(0.3, 0.59, 0.11)) * vec3(0.9, 0.93, 1.16), vColor, uSat);
+      base = mix(base, pow(dot(base, vec3(0.5, 0.35, 0.15)), 2.0) * vec3(1.05, 0.13, 0.18), uRed); // sad: its fur gone dark red
+      vec3 c = base * mix(mix(vec3(0.4, 0.4, 0.56), vec3(0.7, 0.36, 0.34), uSat), vec3(1.04), lit) * uLight;
+      c += base * uFill * max(dot(n, fill), 0.0) * 0.1 * uLight;
+      c += (pow(shine, 24.0) * 0.16 + pow(shine, 5.0) * 0.02) * uLight;
+      c += uRim * uRimAmt * pow(graze, 4.0) * 0.5 * mix(0.35, 1.0, vSky);
+      if (vKind > 0.5) c += pow(shine, 60.0) * uLight * (vKind < 1.5 ? 0.45 * uOpen : 0.75);
+      // the orb's light on it from below: what faces down, and brightest along the edge of its jaw
+      float low = (1.0 - smoothstep(-0.6, 0.3, vWorld.y)) * uUnder;
+      vec3 lamp = uRim * mix(vec3(1.0), uRim, 0.75);
+      c = mix(c, lamp * (0.5 + 0.65 * max(c.r, c.g)), min(low * 0.95 * pow(clamp(0.35 - 0.65 * n.y, 0.0, 1.0), 2.4), 0.92));
+      c = mix(c, mix(lamp, uRim, 0.4) * 1.25, min(low * 0.6 * pow(graze, 2.0) * smoothstep(-0.1, 0.5, -n.y), 1.0));
       c += uRim * uScan * smoothstep(0.22, 0.0, abs(vWorld.y - uScanY)) * 0.55;
-      if (vKind > 1.5) c = vec3(uOpen);
-      else if (vKind > 0.5) c = mix(c, uGlow, uGlowAmt);
+      if (vKind > 1.5 && vKind < 2.5) c = vec3(1.0); // a glint
+      else if (vKind > 0.5 && vKind < 1.5) { // an eye: alight, a crescent of the orb's light low in it, gold (Relay's: lilac), then stars
+        float moon = (1.0 - smoothstep(0.72, 1.04, length((vEye + vec2(0.0, 0.07)) / vec2(0.76, 0.78)))) *
+          smoothstep(0.7, 1.22, length((vEye - vec2(0.0, 0.26)) / vec2(0.74, 0.7))) * (0.23 + 0.67 * uRimAmt);
+        float relay = smoothstep(0.4, 0.9, uRim.b);
+        vec3 deep = mix(vec3(0.76, 0.29, 0.03), vec3(0.45, 0.16, 0.76), relay), gold = mix(vec3(1.0, 0.76, 0.27), vec3(0.87, 0.66, 1.0), relay);
+        vec3 glow = mix(mix(deep, gold, smoothstep(0.12, 0.6, moon)), vec3(1.0, 0.97, 0.88), 0.65 * smoothstep(0.6, 1.0, moon));
+        c = mix(c, glow, smoothstep(0.0, 0.4, moon) * uGlowAmt * uOpen);
+        for (int i = 0; i < 3; i++) c = mix(c, vec3(1.0), min(star((vEye * vec2(0.85, 1.0) - uStars[i].xy) / uStars[i].z) * uStars[i].w, 1.0));
+      }
       gl_FragColor = vec4(c, 1.0);
     }`;
   // Points of light: a bright core in a soft halo, and for a star (aSpark), four rays
@@ -155,9 +102,13 @@
       gl_FragColor = vec4(vColor.rgb * a, a * 0.75);
     }`;
 
-  let mesh, dots, buffers, dotBuf;
+  // A vertex: where it is and how much an ear's (16-bit numbers; an eye's also where it is shut, and sad), then bytes:
+  // which way it faces and its kind (0 fur, 1 eye, 2 glint, 3 nose), its color and how much of the sky it sees
+  const PLACE = ["aPos", "aShut", "aSad"];
+  let mesh, dots, parts, dotBuf;
   function program(vs, fs) {
     const p = gl.createProgram();
+    gl.bindAttribLocation(p, 0, "aPos"); // always an array's, as the first should be
     for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
       const s = gl.createShader(type);
       gl.shaderSource(s, src);
@@ -173,11 +124,17 @@
   function init() {
     mesh = program(MESH_VS, MESH_FS);
     dots = program(DOT_VS, DOT_FS);
-    buffers = {};
-    for (const [name, m] of Object.entries(MODEL)) {
-      buffers[name] = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, buffers[name]);
-      gl.bufferData(gl.ARRAY_BUFFER, m.data, gl.STATIC_DRAW);
+    parts = {};
+    for (const name of ["head", "eyes", "glints"]) {
+      const bytes = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+      const load = (kind, data) => {
+        const b = gl.createBuffer();
+        gl.bindBuffer(kind, b);
+        gl.bufferData(kind, data, gl.STATIC_DRAW);
+        return b;
+      };
+      const { count, verts, faces } = MODEL[name];
+      parts[name] = { count, places: name === "head" ? 1 : 3, verts: load(gl.ARRAY_BUFFER, bytes(verts)), faces: load(gl.ELEMENT_ARRAY_BUFFER, bytes(faces)) };
     }
     dotBuf = gl.createBuffer();
     gl.enable(gl.DEPTH_TEST);
@@ -197,23 +154,24 @@
     return new Float32Array([t * x * x + c, t * x * y + s * z, t * x * z - s * y, 0, t * x * y - s * z, t * y * y + c, t * y * z + s * x, 0,
       t * x * z + s * y, t * y * z - s * x, t * z * z + c, 0, 0, 0, 0, 1]);
   };
+  const toward = (p, d) => p.map((v, i) => v + ((i === 2 ? CAM : 0) - v) * (d / (CAM - p[2]))); // a point d nearer the viewer, seen where it was
   const apply = (m, [x, y, z]) => [0, 1, 2].map((r) => m[r] * x + m[4 + r] * y + m[8 + r] * z + m[12 + r]);
   const FOV = 0.46, CAM = 7; // ≈ 26°, from 7 units away
   const perspective = (aspect) => {
-    const f = 1 / Math.tan(FOV / 2), near = 0.1, far = 30;
+    const f = 1 / Math.tan(FOV / 2), near = 2, far = 12;
     return new Float32Array([f / aspect, 0, 0, 0, 0, f, 0, 0, 0, 0, (far + near) / (near - far), -1, 0, 0, (2 * far * near) / (near - far), 0]);
   };
 
   // ── Moods: where each phase takes the fox; what's drawn eases toward it ───────────────────────────────────
   const MOODS = {
-    off: { pitch: -0.34, roll: 0.13, ear: -0.55, open: 0, sat: 0.14, light: 0.72, rim: 0.55, glow: 0, scan: 0, search: 0, watch: 0, gather: 0, drift: 0, stars: 0, breathe: 1, lift: 0.06, tears: 0 },
-    busy: { pitch: 0.03, roll: 0, ear: 0.35, open: 1, sat: 1, light: 1, rim: 0.9, glow: 0.15, scan: 1, search: 1, watch: 0.2, gather: 1, drift: 0, stars: 0, breathe: 0.3, lift: 0.02, tears: 0 },
-    on: { pitch: 0, roll: 0, ear: 0.12, open: 1, sat: 1, light: 1, rim: 0.8, glow: 0, scan: 0, search: 0, watch: 1, gather: 0, drift: 1, stars: 0, breathe: 0.5, lift: 0, tears: 0 },
-    global: { pitch: 0.07, roll: 0, ear: 0.2, open: 1, sat: 1.08, light: 1.06, rim: 1.15, glow: 1, scan: 0, search: 0, watch: 1, gather: 0, drift: 0, stars: 1, breathe: 0.5, lift: 0.03, tears: 0 },
-    // bowed, its ears flat back, its eyes half shut, sighing, in tears
-    sad: { pitch: -0.6, roll: -0.12, ear: -1.6, open: 1, sat: 0.85, light: 0.8, rim: 0.85, glow: 0, scan: 0, search: 0, watch: 0.12, gather: 0, drift: 0, stars: 0, breathe: 1.8, lift: -0.05, tears: 1 },
+    off: { pitch: -0.34, roll: 0.13, ear: -0.3, droop: 0.3, open: 0, sat: 0.14, light: 0.72, rim: 0.55, glow: 0, under: 0.6, scan: 0, search: 0, watch: 0, gather: 0, drift: 0, stars: 0, breathe: 1, lift: 0.06, tears: 0 },
+    busy: { pitch: 0.03, roll: 0, ear: 0.22, droop: 0, open: 1, sat: 1, light: 1, rim: 0.9, glow: 0, under: 0.85, scan: 1, search: 1, watch: 0.2, gather: 1, drift: 0, stars: 0, breathe: 0.3, lift: 0.02, tears: 0 },
+    on: { pitch: 0, roll: 0, ear: 0.08, droop: 0, open: 1, sat: 1, light: 1, rim: 0.8, glow: 0, under: 1, scan: 0, search: 0, watch: 1, gather: 0, drift: 1, stars: 0, breathe: 0.5, lift: 0, tears: 0 },
+    global: { pitch: 0.07, roll: 0, ear: 0.12, droop: 0, open: 1, sat: 1.04, light: 1, rim: 1, glow: 1, under: 1.4, scan: 0, search: 0, watch: 1, gather: 0, drift: 0, stars: 1, breathe: 0.5, lift: 0.03, tears: 0 },
+    // bowed, its ears hanging, its eyes half shut, sighing, in tears
+    sad: { pitch: -0.6, roll: -0.12, ear: -0.4, droop: 0.95, open: 1, sat: 0.85, light: 0.8, rim: 0.85, glow: 0, under: 0.6, scan: 0, search: 0, watch: 0.12, gather: 0, drift: 0, stars: 0, breathe: 1.8, lift: 0.06, tears: 1 },
     // connected, with no internet (body[data-lost]): its ears up, looking slowly about for it
-    lost: { pitch: 0.02, roll: 0, ear: 0.5, open: 1, sat: 0.9, light: 0.94, rim: 0.85, glow: 0, scan: 0.45, search: 0.55, watch: 0.25, gather: 0, drift: 0, stars: 0, breathe: 0.7, lift: 0.02, tears: 0 },
+    lost: { pitch: 0.02, roll: 0, ear: 0.3, droop: 0, open: 1, sat: 0.9, light: 0.94, rim: 0.85, glow: 0, under: 0.85, scan: 0.45, search: 0.55, watch: 0.25, gather: 0, drift: 0, stars: 0, breathe: 0.7, lift: 0.02, tears: 0 },
   };
   const phaseNow = () => {
     const p = document.body.dataset.phase;
@@ -262,43 +220,71 @@
     const pitch = cur.pitch - cur.watch * look.y * 0.3 + Math.sin(t * 0.8) * 0.025 + ev.pop * -0.12;
     const roll = cur.roll - yaw * 0.18 + cur.search * Math.sin(t * 2.1 + 0.7) * 0.07;
     const size = (1 + Math.sin(t * 1.25) * 0.016 * cur.breathe) * (1 + ev.pop * 0.07);
-    const head = mul(mul(mul(mul(move(0, 0.14 + cur.lift + Math.sin(t * 1.1) * 0.03, 0), turn([0, 1, 0], yaw)), turn([1, 0, 0], -pitch)), turn([0, 0, 1], roll)), grow(size * 0.92));
-    // an ear turns on its base: up and forward for more, back for less
-    const earM = (e, extra) => mul(head, mul(mul(move(...e.pivot), turn(e.axis, (cur.ear + look.perk * 0.3 * cur.open + extra) * -e.side)), move(...e.pivot.map((v) => -v))));
+    const head = mul(mul(mul(mul(move(0, 0.03 + cur.lift + Math.sin(t * 1.1) * 0.03, 0), turn([0, 1, 0], yaw)), turn([1, 0, 0], -pitch)), turn([0, 0, 1], roll)), grow(size));
+    // an ear bends at its base: forward for more, back for less (and by cur.droop, out)
+    const earTurn = (side) => cur.ear + look.perk * 0.2 * cur.open + (side > 0 === (ev.twitchEar === 1) ? twitch : 0);
+    // its eyes go a little ahead of its head, to what it watches
+    const gaze = mul(head, mul(turn([0, 1, 0], cur.watch * look.x * 0.07), turn([1, 0, 0], cur.watch * look.y * 0.06)));
+
+    // in whole-system mode its eyes sparkle: three stars to each, one after another, 3.2 s each, the right eye's a little
+    // after the left's. The glint is the first, a star as it swells; two small ones rise below it, as embers do
+    const alight = cur.glow * open;
+    const along = (side, after) => (((t - after - (side > 0 ? 0.14 : 0)) / 3.2) % 1 + 1) % 1; // 0 to 1
+    const bright = (p) => Math.sin(p * Math.PI) ** 2;
+    const stars = (side) => {
+      const [a, b, c] = [0, 1.1, 2.2].map((after) => along(side, after)), [l, m, n] = [a, b, c].map(bright);
+      return [0.255, 0.19, 0.32 + 0.6 * l, l * alight, -0.3, -0.36 + 0.16 * b, 0.2 + 0.34 * m, m * alight, 0.2, -0.58 + 0.16 * c, 0.18 + 0.3 * n, n * alight];
+    };
 
     const w = canvas.width, h = canvas.height;
     const view = mul(perspective(w / h), move(0, 0, -CAM));
     const [a1, a2] = [color("--a1"), color("--a2")];
     gl.viewport(0, 0, w, h);
     gl.clearColor(0, 0, 0, 0);
+    gl.depthMask(true); // or the depth isn't cleared
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
     const m = mesh;
     gl.useProgram(m.p);
     gl.disable(gl.BLEND);
-    gl.depthMask(true);
     gl.uniformMatrix4fv(m.at.uView, false, view);
     gl.uniform3fv(m.at.uRim, a1);
     gl.uniform3fv(m.at.uFill, mix(a2, [1, 1, 1], 0.55));
-    gl.uniform3fv(m.at.uGlow, mix(a2, [1, 0.85, 0.9], 0.45));
     gl.uniform1f(m.at.uSat, cur.sat);
     gl.uniform1f(m.at.uLight, cur.light);
     gl.uniform1f(m.at.uRimAmt, cur.rim * (1 + 0.15 * cur.glow * Math.sin(t * 2.4))); // in whole-system mode its light breathes
     gl.uniform1f(m.at.uGlowAmt, cur.glow);
     gl.uniform1f(m.at.uRed, cur.tears);
     gl.uniform1f(m.at.uScan, cur.scan);
+    gl.uniform1f(m.at.uUnder, cur.under);
     gl.uniform1f(m.at.uScanY, ((t * 0.9) % 1.6) * 2.4 - 1.4);
-    for (const [name, model, o] of [["head", head, 1], ["earL", earM(MODEL.earL, ev.twitchEar === 0 ? twitch : 0), 1], ["earR", earM(MODEL.earR, ev.twitchEar === 1 ? twitch : 0), 1], ["eyes", head, open]]) {
-      gl.bindBuffer(gl.ARRAY_BUFFER, buffers[name]);
-      for (const [attr, size, off] of [["aPos", 3, 0], ["aShut", 3, 3], ["aSad", 3, 6], ["aNormal", 3, 9], ["aColor", 3, 12], ["aKind", 1, 15]]) {
-        gl.enableVertexAttribArray(m.at[attr]);
-        gl.vertexAttribPointer(m.at[attr], size, gl.FLOAT, false, STRIDE * 4, off * 4);
-      }
+    gl.uniform3fv(m.at.uEarAt, MODEL.ear);
+    gl.uniform3fv(m.at.uEyeAt, MODEL.eye);
+    gl.uniform1f(m.at.uOpen, open);
+    gl.uniform1f(m.at.uDroop, cur.droop);
+    for (const [name, sides, model, lift] of [["head", [1, -1], head, 0], ["eyes", [1, -1], gaze, 0.03], ["glints", [1], gaze, 0.04]]) {
+      const { places, count, verts, faces } = parts[name], size = places * 8 + 8;
+      gl.bindBuffer(gl.ARRAY_BUFFER, verts);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, faces);
+      const attr = (name, type, off) => {
+        gl.enableVertexAttribArray(m.at[name]);
+        gl.vertexAttribPointer(m.at[name], 4, type, type !== gl.SHORT, size, off);
+      };
+      for (let i = 0; i < places; i++) attr(PLACE[i], gl.SHORT, i * 8);
+      attr("aNormal", gl.BYTE, places * 8);
+      attr("aColor", gl.UNSIGNED_BYTE, places * 8 + 4);
       gl.uniformMatrix4fv(m.at.uModel, false, model);
-      gl.uniform1f(m.at.uOpen, o);
-      gl.drawArrays(gl.TRIANGLES, 0, MODEL[name].count);
+      gl.uniform1f(m.at.uEye, places > 1 ? 1 : 0);
+      gl.uniform1f(m.at.uLift, lift);
+      for (const side of sides) {
+        gl.uniform1f(m.at.uSide, side);
+        gl.uniform1f(m.at.uEar, earTurn(side));
+        if (name === "eyes") gl.uniform4fv(m.at.uStars, stars(side));
+        gl.frontFace(side > 0 ? gl.CCW : gl.CW); // mirrored, what went around one way goes around the other
+        gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_SHORT, 0);
+      }
     }
-    for (const attr of ["aPos", "aShut", "aSad", "aNormal", "aColor", "aKind"]) gl.disableVertexAttribArray(m.at[attr]);
+    for (const attr of [...PLACE, "aNormal", "aColor"]) gl.disableVertexAttribArray(m.at[attr]);
 
     // points of light: gathering in while busy, drifting up while connected, orbiting in whole-system mode
     const pts = [];
@@ -317,10 +303,14 @@
       const tw = 0.5 + 0.5 * Math.sin(t * 3.1 + i * 1.7);
       put(add(q, [0, 0.12, 0]), i % 3 === 0 ? [1, 1, 1] : i % 3 === 1 ? a1 : a2, (0.35 + 0.65 * tw) * cur.stars, 0.09 + 0.07 * tw, tw * tw);
     }
-    for (const e of EYE_MID) put(apply(head, e), mix(a2, [1, 1, 1], 0.4), cur.glow * open * 0.85, 0.55);
+    // the rays of each eye's glint, out past the eye's edge at its brightest
+    for (const side of [-1, 1]) {
+      const l = bright(along(side, 0)), [x, y, z] = MODEL.eye;
+      put(toward(apply(gaze, [side * x + 0.034, y + 0.025, z + 0.08]), 0.5), [1, 1, 1], alight * l ** 3 * 0.45, 0.17 + 0.17 * l, 1);
+    }
     // tears: from each eye's lower corner, welling up, then running down and falling
     for (let i = 0; i < 6 && cur.tears > 0.01; i++) {
-      const side = i % 2, p = (t * 0.32 + hash(i + 70)) % 1, from = apply(head, side ? flip(EYE[2]) : EYE[2]);
+      const side = i % 2, p = (t * 0.32 + hash(i + 70)) % 1, from = apply(head, side ? MODEL.tear : flip(MODEL.tear));
       const fall = Math.max(0, p - 0.25) / 0.75;
       put([from[0] + (side ? 1 : -1) * fall * 0.08, from[1] - 0.02 - fall * fall * 1.6, from[2] + 0.06], [0.7, 0.85, 1], cur.tears * Math.min(1, p * 6) * (1 - fall), 0.09 + 0.06 * Math.min(1, p * 4), 0.3);
     }
@@ -377,7 +367,7 @@
       if (gl && !lost) lose?.loseContext(); // its GPU memory back; webglcontextlost follows
       return;
     }
-    if (gl === false) return; // no WebGL here
+    if (gl === false || !MODEL) return; // no WebGL here
     if (!gl) return start();
     if (lost) return lose?.restoreContext(); // webglcontextrestored follows
     wrap.classList.add("has-fox");

@@ -61,6 +61,19 @@ const STATES = {
 };
 const states = {};
 for (const [name, [line, wantGlobal]] of Object.entries(STATES)) states[name] = { ...(await stateOf(line)), ...common, wantGlobal };
+// What the desktop core's state has over the stand-in's, a phone's: the kill switch (on, guarding whole-system mode) and
+// "Fox Knocks Hub", under Fastest here (controller.js #shownRows). And a bridge kept, as the window offers one where so few
+// locations answer: those this network blocks answer through it ("via Bridge")
+for (const s of Object.values(states)) {
+  s.settings = { ...s.settings, killSwitch: true, bridges: [{ link: "https://foxhole.example.workers.dev/key", host: "foxhole.example.workers.dev", account: "example", today: 1204, day: 100_000, old: false, spent: null }], bridge: { host: "foxhole.example.workers.dev", set: true, old: false } };
+  s.killSwitch = { armed: s.globalOn, blocking: false, error: null };
+  const hub = { code: "HUB", name: "Fox Knocks Hub", locked: false, available: true, here: { s: "ok", ms: 131 }, exit: null };
+  let at = 0;
+  const rows = s.countries.map((c) => (c.here?.s === "blocked" ? { ...c, here: { s: "ok", ms: 141 + 9 * at++, bridge: true } } : c));
+  s.countries = [...rows.slice(0, 1), hub, ...rows.slice(1).sort((a, b) => (a.here?.ms ?? 1e6) - (b.here?.ms ?? 1e6))];
+  const looked = s.countries.filter((c) => c.code !== "FASTEST" && c.here);
+  s.servers = { ...s.servers, done: looked.length, total: looked.length, ok: looked.length, of: looked.length };
+}
 // Shield's Recently blocked: how long ago each was, which site-core.js makes a time again as it's shown
 const built = Date.now();
 for (const s of Object.values(states)) if (s.shield?.recent) s.shield.recent = s.shield.recent.map(({ at, ...r }) => ({ ...r, ago: built - at }));
@@ -95,8 +108,9 @@ fs.writeFileSync(
       current = name;
       listener?.(fresh(name));
     },
+    /** The latest release's, unless the window is of a later one still to come: it has what that hasn't. */
     setVersion(v) {
-      version = v;
+      version = v.localeCompare(STATES.off.version, "en", { numeric: true }) > 0 ? v : null;
       listener?.(fresh(current));
     },
   };

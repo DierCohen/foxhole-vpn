@@ -1,6 +1,6 @@
 // The website's window (docs/app/, made by gui/site-demo.mjs) in use, by itself: a pointer that isn't the visitor's goes
-// about it, looks at the Locations, connects in whole-system mode, goes to Proxy only, disconnects, and starts over. The
-// window answers as it does, from the stand-in core's states (site-core.js): the fox follows the pointer, and what it's
+// about it, looks at the Locations, connects in whole-system mode, reads the kill switch's note, goes to Proxy only,
+// disconnects, and starts over. The window answers as it does, from the stand-in core's states (site-core.js): the fox follows the pointer, and what it's
 // over lights up as on a hover. Visitors can't touch it: the page (docs/index.html) makes it inert.
 // The page says when it's on screen ("play", "pause"), how small it's drawn ("scale"), and the latest release ("version").
 (() => {
@@ -62,6 +62,7 @@
     if (over) for (const e of chain(over)) e.classList.remove("site-hover");
     over?.dispatchEvent(new PointerEvent("pointerleave", { pointerType: "mouse" }));
     over = el;
+    (el ?? document.body).dispatchEvent(new PointerEvent("pointerover", { pointerType: "mouse", bubbles: true })); // a note's mark opens it, and off it closes it
     if (el) for (const e of chain(el)) e.classList.add("site-hover");
     el?.dispatchEvent(new PointerEvent("pointerenter", { pointerType: "mouse" }));
   }
@@ -127,7 +128,8 @@
   // ── The tour, over and over ──
   const STEPS = [
     async () => wait(900),
-    async () => (await to('#list .row[data-code="NL"]', [0.35, 0.5])) && wait(800), // one that works here
+    async () => (await to('#list .row[data-code="HUB"]', [0.35, 0.5])) && wait(700),
+    async () => (await to('#list .row[data-code="NL"]', [0.35, 0.5])) && wait(700), // one that works here
     async () => (await to('#list .row[data-code="FASTEST"]', [0.35, 0.5])) && wait(700),
     async () => {
       if (!(await to("#orb", [0.5, 0.62]))) return;
@@ -138,6 +140,7 @@
       core.show("global");
       await wait(2300);
     },
+    async () => (await to("#ks-info")) && wait(2600), // the kill switch's note: what it's doing now
     async () => (await to("#data-chip")) && wait(1100),
     async () => (await to("#c-split", [0.4, 0.5])) && wait(1000),
     async () => {

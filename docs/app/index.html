@@ -11,6 +11,7 @@
 <script src="fa.js" defer></script>
 <script src="ru.js" defer></script>
 <script src="app.js" defer></script>
+<script src="foxmodel.js" defer></script>
 <script src="fox3d.js" defer></script>
 <script src="../tour.js" defer></script>
 </head>
@@ -538,7 +539,6 @@
   </div>
 </div>
 
-<!-- vpn.mozilla.org doesn't connect while Google does: blocked here; a relay gets around it -->
 <!-- One of Foxhole's news (news.ts; app.js showPost): its words, pictures and videos, with its own buttons. It comes up
      by itself once, with nothing else on screen, and from Settings → News; any other dialog is over it -->
 <div class="modal backdrop" id="post-modal" role="dialog" aria-modal="true" aria-labelledby="post-title">
@@ -553,32 +553,34 @@
   </div>
 </div>
 
+<!-- vpn.mozilla.org doesn't connect while Google does: blocked here; a bridge gets around it -->
 <div class="modal backdrop" id="blocked-modal">
   <div class="box glass">
     <div class="lock-orb"><svg class="i"><use href="#i-shield"/></svg></div>
     <h2 id="blocked-title">Mozilla's VPN service is blocked here</h2>
     <p id="blocked-why">It seems your government or internet provider blocks Firefox's VPN service (vpn.mozilla.org) in your country.</p>
-    <p id="blocked-how">A bridge or a relay gets around it: a free Worker on your own Cloudflare account, or a script on your Google account, reaches Mozilla for Foxhole. Setting one up takes a few minutes, and Foxhole shows you each click.</p>
+    <p id="blocked-how">Your own Cloudflare bridge gets you through: a free Worker on your Cloudflare account that carries Firefox VPN, Mozilla's sign-in and Foxhole's updates past the block. Setting it up takes a few minutes, and Foxhole shows you each click.</p>
     <div class="actions">
       <button class="btn" type="button" id="blocked-later">Not now</button>
-      <button class="btn" type="button" id="blocked-bridge"><svg class="i"><use href="#i-spark"/></svg><span>Set up a bridge</span></button>
-      <button class="btn primary" type="button" id="blocked-setup"><svg class="i"><use href="#i-spark"/></svg><span>Set up a relay</span></button>
+      <button class="btn primary" type="button" id="blocked-bridge"><svg class="i"><use href="#i-spark"/></svg><span>Set up a bridge</span></button>
     </div>
     <button class="link fine" type="button" data-logs>See logs</button>
   </div>
 </div>
 
-<!-- Relay in Locations, not set up yet: what it is, and its setup -->
+<!-- Relay in Locations, not set up yet: what it is, for emergencies, and its setup; with no bridge kept, a bridge's first (app.js relayIntro) -->
 <div class="modal backdrop" id="relay-modal">
   <div class="box glass">
     <div class="lock-orb relay"><svg class="i"><use href="#i-relay"/></svg></div>
-    <h2>Relay: your own way through</h2>
-    <p>A free script on your own Google account fetches the web for you. Your internet provider sees only a visit to Google, so Relay gets through where Firefox VPN is blocked (e.g. Iran), and lets Foxhole reach Firefox VPN there too.</p>
-    <p id="relay-intro-how">It carries web pages only, and sites can still see your IP. Setting it up takes a few minutes, and Foxhole shows you each click.</p>
+    <h2>Relay: for emergencies</h2>
+    <p>For when Firefox VPN can't be used at all: a free script on your own Google account fetches web pages for you. It's slow, opens web pages only, sites still see your IP, and heavy use puts your Google account at risk.</p>
+    <p id="relay-instead">Where Firefox VPN is blocked, set up your own Cloudflare bridge instead: it carries Firefox VPN itself, for every app.</p>
+    <p>Setting either up takes a few minutes, and Foxhole shows you each click.</p>
     <div class="actions">
-      <button class="btn" type="button" id="relay-later">Not now</button>
-      <button class="btn primary" type="button" id="relay-setup"><svg class="i"><use href="#i-spark"/></svg><span>Set up step by step</span></button>
+      <button class="btn" type="button" id="relay-setup"><svg class="i"><use href="#i-spark"/></svg><span>Relay anyway</span></button>
+      <button class="btn primary cf" type="button" id="relay-bridge"><svg class="i"><use href="#i-shield"/></svg><span>Set up a bridge</span></button>
     </div>
+    <button class="link fine" type="button" id="relay-later">Not now</button>
   </div>
 </div>
 

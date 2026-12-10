@@ -154,7 +154,7 @@ private fun stageHtml(a: Auth, s: State, w: Words, tv: Boolean): String {
   val from = """<button class="btn" type="button" data-from>${icon("monitor")}${w.t("Sign in from another device")}</button>"""
   val fromToo = if (tv) "" else w.t("""<p class="fine">Or <span class="link" data-from>get the sign-in from another device</span> with Foxhole, signed in to it.</p>""")
   val email = esc(a.email ?: w.t("your account"))
-  // the user's own bridge, the way past a block: a TV's from a phone or computer; a phone's in the bridge's Manage
+  // the user's own bridge, the way past a block: a TV's from a phone or computer; a phone's set up here, step by step
   val bridged = s.settings.bridges.isNotEmpty()
   fun getBridge(primary: Boolean) = """<button class="btn${if (primary) " primary" else ""} cf" id="onboard-bridge${if (tv) "-get" else ""}">${icon("spark")}${if (tv) w.t("Get a bridge from your phone or computer") else w.t("Set up a bridge")}</button>"""
   val checking = w.t("""{}<h2>Waking up the fox…</h2><p>Getting the VPN token from your Mozilla account.</p>{}""", fox, wait(w.t("One moment")))
@@ -200,7 +200,7 @@ private fun stageHtml(a: Auth, s: State, w: Words, tv: Boolean): String {
       ) +
         // the bridge, alone (the relay's for emergencies, and Mozilla's account server turns it away); one kept that
         // doesn't get through either: its Manage
-        "<p>" + (if (bridged) w.t("Your bridge didn't get through either: check it in Manage.") else w.t("Your own Cloudflare bridge gets you through: a free Worker on your Cloudflare account that carries Firefox VPN, Mozilla's sign-in and Foxhole's updates past the block. It's made on a computer, then brought here.")) + "</p>" +
+        "<p>" + (if (bridged) w.t("Your bridge didn't get through either: check it in Manage.") else if (tv) w.t("Your own Cloudflare bridge gets you through: a free Worker on your Cloudflare account that carries Firefox VPN, Mozilla's sign-in and Foxhole's updates past the block. It's made on a computer, then brought here.") else w.t("Your own Cloudflare bridge gets you through: a free Worker on your Cloudflare account that carries Firefox VPN, Mozilla's sign-in and Foxhole's updates past the block. Setting it up takes a few minutes, and Foxhole shows you each click.")) + "</p>" +
         """<div class="buttons">${if (bridged) """<button class="btn primary cf" id="onboard-bridge">${icon("sliders")}${w.t("Manage")}</button>""" else getBridge(true)}<button class="btn" data-act="retrySignIn">${icon("refresh")}${w.t("Try again")}</button></div>
           ${wait(w.t("Trying again in a moment…"))}$rest"""
       // no internet (controller.js #netOff): it signs in by itself once it's back

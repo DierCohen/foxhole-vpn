@@ -238,10 +238,10 @@ set up before there was a switch, and turns on as one is set up or comes from an
 
 In the desktop and Android apps, Settings has a section for each: **Bridge**, in Cloudflare's orange, and **Relay**,
 in its purple. Each shows its own in short (how many, and this device's requests through them today), with its own
-**Manage** and **Send to a TV or phone**. A section's **Manage** is that way's alone: its setup step by step (on
-Android, getting one from your computer: below), then your bridges, or your relays, in a table: a row for each, with
-this device's requests through it today, to change or remove (with Undo), saved as you type, and one more pasted in
-its last row. You can keep several of each, and Foxhole [shares the work between them](#several-bridges-or-relays).
+**Manage** and **Send to a TV or phone**. A section's **Manage** is that way's alone: its setup step by step (a TV
+gets one from your phone or computer instead: below), then your bridges, or your relays, in a table: a row for each,
+with this device's requests through it today, to change or remove (with Undo), saved as you type, and one more pasted
+in its last row. You can keep several of each, and Foxhole [shares the work between them](#several-bridges-or-relays).
 Each bridge needs its own Cloudflare account, as an account's Workers share its 100,000 requests a day: two on one
 account are refused on their rows, as you type them. In the TUI, `s` has the same two boxes, orange and purple, and
 Enter on a way's line opens its **Manage**, with the same list and setup.
@@ -250,9 +250,15 @@ The relay's setup starts by saying what Relay can't do: without Firefox VPN it o
 services, but some that check for bots won't open through it. You tick that you understand (in the TUI, `space`)
 before going on, once while the app runs.
 
-**On an Android phone or TV**, make the bridge and relay on a computer (Cloudflare's and Apps Script's setups need
-one), then bring each over on the same Wi-Fi (the relay with its switch as it is there): on the phone or TV,
-**Settings → Bridge → Manage → Get it from your computer** (or Relay's) shows a QR code and a 6-character code; on
+**On an Android phone**, the same setup runs on the phone itself: **Settings → Bridge → Set up step by step** (or
+Relay's). It opens Cloudflare or Apps Script in your browser, and a small Foxhole window over the browser says what to
+tap next, with buttons to go on, go back and copy the code; tap it to come back to Foxhole. Close the setup and it's
+where you left it next time, with the same key. If a page looks cut off, or its code editor won't take the paste, turn
+on **Desktop site** in the browser's menu, or make it on a computer and bring it over.
+
+**On an Android TV**, or on a phone if you'd rather, make the bridge and relay on a computer (or, for a TV, on your
+phone), then bring each over on the same Wi-Fi (the relay with its switch as it is there): on the phone or TV,
+**Settings → Bridge → Manage → Get it from your computer** (or Relay's; a TV's says phone or computer) shows a QR code and a 6-character code; on
 the computer, or a phone that has it, **Settings → Bridge → Send to a TV or phone** (or Relay's) scans the QR code or
 takes the code. Each sends its own alone, and leaves the other there as it is.
 A TV signed in from a phone or computer (**Settings → Sign in a TV or phone**) gets the bridge and relay with the

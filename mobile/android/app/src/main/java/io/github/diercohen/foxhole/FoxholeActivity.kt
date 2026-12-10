@@ -9,6 +9,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.ui.platform.createLifecycleAwareWindowRecomposer
 import io.github.diercohen.foxhole.ui.App
 import io.github.diercohen.foxhole.ui.Client
+import io.github.diercohen.foxhole.ui.Floating
 import io.github.diercohen.foxhole.ui.Motion
 import io.github.diercohen.foxhole.ui.MotionScale
 
@@ -25,6 +26,8 @@ class FoxholeActivity : ComponentActivity() {
     Client.start(this)
     Motion.init(this)
     opened(intent)
+    Floating.on = isInPictureInPictureMode
+    addOnPictureInPictureModeChangedListener { Floating.on = it.isInPictureInPictureMode } // a setup's small window (ui/Floating.kt)
     // the screens' recomposer, as Compose's own for a window but with Reduce Motion's duration scale (ui/Motion.kt)
     @Suppress("DEPRECATION")
     val recomposer = window.decorView.createLifecycleAwareWindowRecomposer(MotionScale, lifecycle)

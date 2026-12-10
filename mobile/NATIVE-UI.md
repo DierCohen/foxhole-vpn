@@ -115,7 +115,7 @@ through `FoxholeModule.kt` today, straight to the Kotlin client after this.
 | Settings | `#sheet-settings` (`renderSettings`, `renderNet`, `renderDisguise`, `renderTrust`, `renderAccounts`), `#wifi-modal` (`askWifi`), `#trust-modal`, `#relaywait-modal` (`relayPanel`, `relayWait`), `#tvsend-modal` (`tvSendOpen`), `#add-modal`, `#logout-modal` |
 | Data, Logs | `#sheet-data`, `#sheet-logs` |
 | News | `#news-group` (`renderPosts`: Settings' card, and the post that comes up by itself), `#sheet-news` (`loadPosts`, `drawPosts`), `#post-modal` (`showPost`, `postBlock`, `fillPics`, `closePost`) |
-| Other dialogs | `#notes-modal` (`showNotes`, `noteBlock`), `#update-modal` (`startUpdate`), `#offline-modal` (`renderOffline`), `#unentitled-modal` (`renderEntitled`) and its how-to (`#wizard`, `openWizard("firefox")`), `#low-modal`, `#notice-modal` (`renderNotice`), `#relaytest-modal` (`renderRelayTest`), `renderNews`, `renderSwitched` |
+| Other dialogs | `#notes-modal` (`showNotes`, `noteBlock`), `#update-modal` (`startUpdate`), `#offline-modal` (`renderOffline`), `#unentitled-modal` (`renderEntitled`) and its how-to (`#wizard`, `openWizard("firefox")`), the bridge's and the relay's setups on a phone (`#wizard`, `openWizard`: `Setup.kt`, and over the browser `Floating.kt`, which the window has no need of), `#low-modal`, `#notice-modal` (`renderNotice`), `#relaytest-modal` (`renderRelayTest`), `renderNews`, `renderSwitched` |
 
 Where phones and TVs differ:
 - In `app.js`, the `PHONE` and `TV` branches. They hold the update dialog's `PHONE_UPDATE`, the blocked dialog's steps,
@@ -123,7 +123,8 @@ Where phones and TVs differ:
 - In `index.html`, the `.android-only`, `.not-tv` and `.tv-only` parts.
 
 Not built, since Android doesn't show them:
-- **Computers only:** the relay setup wizard, the administrator password, install by hand, start at login, restoring
+- **Not on a TV:** the bridge's and the relay's setups (a phone's and a computer's): a TV gets either from one of them.
+- **Computers only:** the administrator password, install by hand, start at login, restoring
   networking, and Smart DNS.
 - **Hidden everywhere** (`SHARE_FOXHOLE = false`): Share Foxhole and Import settings, with the `foxhole://settings` link.
   They get built when they're turned on.

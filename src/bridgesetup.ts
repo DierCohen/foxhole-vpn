@@ -1,4 +1,4 @@
-// The bridge's setup wizard's content, shared by the TUI (bridgewizard.ts) and the desktop app (through the Controller):
+// The bridge's setup wizard's content, shared by the TUI (bridgewizard.ts), the desktop app and phones (through the Controller):
 // the steps' wording, their screenshots (assets/bridge), and the Worker's code to show (worker.ts: the newest), the
 // place of its key marked. Each wizard makes its key (bridge.ts newBridgeKey), shows it in the code and puts it in the
 // code it copies, as the relay's does; at the end it goes after the Worker's address (bridgeFromAddress) for the link.
@@ -20,7 +20,8 @@ export const bridgeTemplate = () => workerCode().replace(KEY_LINE, `const KEY = 
  * The steps. **…** marks what to look for on screen (bold); each UI adds its own buttons and keys. `shots` are the
  * step's screenshots in assets/bridge (a missing one is simply not shown): one for the step, or one a line for a step
  * of several clicks, shown in turn as Next goes through its lines. Each is named here for what it shows: the user
- * takes them at dash.cloudflare.com (the files there now are placeholders that say the same).
+ * takes them at dash.cloudflare.com (the files there now are placeholders that say the same). `phone`: its lines as a
+ * phone has them, as many (relaysetup.ts onPhone): taps, a site's menu folded away, no Ctrl+A.
  */
 export const BRIDGE_STEPS = [
   {
@@ -41,6 +42,11 @@ export const BRIDGE_STEPS = [
       "Click **Create application**, then **Start with Hello World!**.",
       "Give it a plain name, as the network sees it (e.g. **photo-notes**, not one with “vpn” in it), and click **Deploy**.",
     ],
+    phone: [
+      "Open the menu at the top (**☰**), then **Compute** and **Workers & Pages**.",
+      "Tap **Create application**, then **Start with Hello World!**.",
+      "Give it a plain name, as the network sees it (e.g. **photo-notes**, not one with “vpn” in it), and tap **Deploy**.",
+    ],
     shots: [
       "step-2-1.png", // the dashboard, Workers & Pages in its menu
       "step-2-2.png", // Create application, and Start with Hello World!
@@ -54,6 +60,11 @@ export const BRIDGE_STEPS = [
       "Click **Edit code**.",
       "In the editor, select all of the code (**Ctrl+A**, on a Mac **Cmd+A**) and delete it. Then copy the code below and paste it in. Your secret key is already in it.",
       "Click **Deploy** at the top right.",
+    ],
+    phone: [
+      "Tap **Edit code**.",
+      "**Copy the code**. In the editor, delete all of the code there, then press and hold and tap **Paste**. Your secret key is already in it.",
+      "Tap **Deploy** at the top right.",
     ],
     shots: [
       "step-3-1.png", // the Worker deployed, and Edit code

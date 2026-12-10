@@ -137,6 +137,9 @@ enum class DialogId(val high: Boolean) {
    * waits under it (style.css body[data-signin] #ways-modal), as its "Set up a bridge" or "Set up a relay" opens it there.
    */
   WAYS(true),
+
+  /** The bridge's or Relay's setup step by step, a phone's (index.html #wizard; Setup.kt): over Manage, or the sign-in screen. */
+  SETUP(true),
   ;
 
   /** Back: closed, as its Cancel (the certificate's question, as its Not now: the core stops asking it). */
@@ -146,6 +149,7 @@ enum class DialogId(val high: Boolean) {
       NOTICE -> return closeNotice(nav)
       POST -> return closePost(nav)
       REPORTS -> return reportsAnswer(nav, false)
+      SETUP -> return nav.setupBack()
       // these go as the core says: they're open while it asks
       OFFLINE -> return Client.fire("cancelOffline")
       RELAY_TEST -> return Client.fire("closeRelayTest")
@@ -194,6 +198,8 @@ fun Dialogs(s: State, nav: Nav, high: Boolean) {
       DialogId.WAYS -> remember { FocusRequester() }.let { f ->
         Frame(d, nav, width = 920.dp, side = 16.dp, pad = PaddingValues(start = 18.dp, end = 18.dp, top = 20.dp, bottom = 20.dp), gap = 14.dp, first = f) { WaysDialog(s, nav, f) }
       }
+      // as tall as the screen lets it: its head and buttons in place, the step scrolling between them
+      DialogId.SETUP -> Frame(d, nav, width = 920.dp, look = if (nav.setup.bridge) FrameLook.BRIDGE else FrameLook.RELAY, side = 16.dp, tall = 1100.dp, pad = PaddingValues(0.dp), gap = 0.dp) { SetupDialog(s, nav) }
       DialogId.APPS -> Frame(d, nav, width = 460.dp, side = 32.dp, tall = 640.dp, pad = PaddingValues(start = 18.dp, end = 18.dp, top = 22.dp, bottom = 16.dp), gap = 10.dp) { Picker(s, nav) }
     }
   }
@@ -265,6 +271,7 @@ fun Frame(
           else if (look == FrameLook.BRIDGE) Modifier.boxShadow(shape, 30.dp, 80.dp, (-30).dp, Color(0xB3F38020))
           else Modifier.boxShadow(shape, 40.dp, 90.dp, (-40).dp, Color.Black.copy(alpha = 0.85f)),
         )
+        .then(if (id == DialogId.SETUP) Modifier.background(Color(0xFF0B0813), shape) else Modifier) // the ways' grounds are a little clear: not over a whole screen of words
         .background(bg, shape)
         .then(
           if (look == FrameLook.RELAY) Modifier.insetShadow(shape, 0.dp, 0.dp, 1.dp, Color(0x47C996FF))
@@ -510,7 +517,8 @@ fun signInTap(t: Tap, nav: Nav, tv: Boolean) {
     t["data-from"] != null -> nav.show(DialogId.TV_WAIT) // Sign in from another device
     t["data-wifi"] != null -> nav.show(DialogId.WIFI)
     t["id"] == "onboard-bridge-get" -> nav.waitOpen("bridge") // a TV's: the bridge from a phone or computer
-    t["id"] == "onboard-bridge" -> nav.waysOpen("bridge") // the bridge's Manage over the sign-in screen, which waits under it
+    // a phone's, over the sign-in screen, which waits under it: the bridge's setup, or its Manage, with one kept
+    t["id"] == "onboard-bridge" -> if (Client.state.value?.settings?.bridges.isNullOrEmpty()) nav.setupOpen("bridge") else nav.waysOpen("bridge")
     t.act != null -> {
       if (t.act == "addAccount" && tv) nav.hide(DialogId.TV_WAIT)
       val act = t.act!!
@@ -626,13 +634,9 @@ fun LockOrb(res: Int, relay: Boolean = false, colors: List<Color>? = null, glow:
 
 // ── The relay's way through Mozilla's block (app.js sayBlocked, the phone's texts in setPlatform) ───────────
 
-/** A phone's or TV's relay is made on a computer, then brought here (Nav.waitOpen): its button's words. */
-@Composable
-private fun getRelay(): String = if (LocalTv.current) LocalWords.current.t("Get it from your phone or computer") else LocalWords.current.t("Get it from your computer")
-
 /**
  * Mozilla's VPN service blocked here (#blocked-modal), or not offered in the country, as a connect found: why, and the
- * user's own Cloudflare bridge, which gets around it, in its orange; its Manage has the ways to get one.
+ * user's own Cloudflare bridge, which gets around it, in its orange: its setup, or a TV's ways to get one, in Manage.
  */
 @Composable
 private fun ColumnScope.Blocked(s: State, nav: Nav) {
@@ -648,7 +652,11 @@ private fun ColumnScope.Blocked(s: State, nav: Nav) {
     },
     style = text,
   )
-  CssText(w.t("Your own Cloudflare bridge gets you through: a free Worker on your Cloudflare account that carries Firefox VPN, Mozilla's sign-in and Foxhole's updates past the block. It's made on a computer, then brought here."), style = text)
+  CssText(
+    if (LocalTv.current) w.t("Your own Cloudflare bridge gets you through: a free Worker on your Cloudflare account that carries Firefox VPN, Mozilla's sign-in and Foxhole's updates past the block. It's made on a computer, then brought here.")
+    else w.t("Your own Cloudflare bridge gets you through: a free Worker on your Cloudflare account that carries Firefox VPN, Mozilla's sign-in and Foxhole's updates past the block. Setting it up takes a few minutes, and Foxhole shows you each click."),
+    style = text,
+  )
   WrapActions(
     { Btn(w.t("Not now"), it) { nav.hide(DialogId.BLOCKED) } },
     {
@@ -685,8 +693,8 @@ private fun ColumnScope.Trust(s: State, nav: Nav) {
 }
 
 /**
- * The Locations' Relay, not set up (#relay-modal): what it is, for emergencies, and getting one made on a computer;
- * where no bridge is kept, the bridge first, the way to Firefox VPN itself.
+ * The Locations' Relay, not set up (#relay-modal), a phone's: what it is, for emergencies, and its setup; where no
+ * bridge is kept, the bridge first, the way to Firefox VPN itself.
  */
 @Composable
 private fun ColumnScope.RelayIntro(s: State, nav: Nav) {
@@ -697,11 +705,11 @@ private fun ColumnScope.RelayIntro(s: State, nav: Nav) {
   CssText(w.t("For when Firefox VPN can't be used at all: a free script on your own Google account fetches web pages for you. It's slow, opens web pages only, sites still see your IP, and heavy use puts your Google account at risk."), style = text)
   val bridged = bridgeKept(s)
   if (!bridged) CssText(w.t("Where Firefox VPN is blocked, set up your own Cloudflare bridge instead: it carries Firefox VPN itself, for every app."), style = text)
-  CssText(w.t("Either is made on a computer, where Foxhole shows each click, then sent to this phone."), style = text)
+  CssText(w.t("Setting either up takes a few minutes, and Foxhole shows you each click."), style = text)
   val relayBtn: @Composable (Modifier) -> Unit = {
-    Btn(if (bridged) getRelay() else w.t("Relay anyway"), it, icon = if (bridged) R.drawable.ic_spark else null, primary = bridged, relay = bridged) {
+    Btn(if (bridged) w.t("Set up Relay") else w.t("Relay anyway"), it, icon = if (bridged) R.drawable.ic_spark else null, primary = bridged, relay = bridged) {
       nav.hide(DialogId.RELAY_INTRO)
-      nav.waitOpen("relay")
+      nav.setupOpen("relay")
     }
   }
   if (bridged) WrapActions({ Btn(w.t("Not now"), it) { nav.hide(DialogId.RELAY_INTRO) } }, relayBtn)

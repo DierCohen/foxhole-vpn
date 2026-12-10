@@ -26,7 +26,7 @@ import { GuardianError, GuardianBlocked, GUARDIAN_HOST, useRelay } from "./dist/
 import { loadRelay, relayEnabled, relayUrl, relayWay, RELAY_DAY } from "./dist/httprelay.js";
 import { onUsage, spentUntil, used, usedData } from "./dist/usage.js";
 import { spareOf } from "./dist/balance.js";
-import { STEPS, LIMITS, KEY_PLACEHOLDER, relayTemplate, highlightJs, deploymentId, keyOk } from "./dist/relaysetup.js";
+import { STEPS, LIMITS, KEY_PLACEHOLDER, relayTemplate, highlightJs, deploymentId, keyOk, onPhone } from "./dist/relaysetup.js";
 import { BRIDGE_STEPS, BRIDGE_PLACEHOLDER, bridgeFromAddress, bridgeTemplate } from "./dist/bridgesetup.js";
 import { FIREFOX_STEPS } from "./dist/firefoxsetup.js";
 import { network, publicExit, publicIp, lanIp, firewallHint } from "./dist/netinfo.js";
@@ -816,7 +816,7 @@ export class Controller extends EventEmitter {
   /**
    * The TV's sign-in screen (a phone's or computer's "Sign in from another device") shown (on) or put away: meanwhile
    * it waits for a sign-in from a computer, phone or TV that's signed in. With `want` "relay", a TV or phone waits for
-   * a relay alone (made on a computer: one can't be made here).
+   * a relay alone, made on another device.
    */
   async tvWait(on, want = "signin") {
     if (on && this.#tvIn && want !== this.#tvWant) await this.tvWait(false); // the other wait goes first
@@ -1117,17 +1117,17 @@ export class Controller extends EventEmitter {
           const none = {
             bridge: {
               computer: "This computer has no bridge to send: set one up first (Settings → Bridge).",
-              phone: "This phone has no bridge to send. Make one on a computer (Foxhole there: Settings → Bridge), and send it from there.",
+              phone: "This phone has no bridge to send: set one up first (Settings → Bridge).",
               tv: "This TV has no bridge to send. Make one on a computer (Foxhole there: Settings → Bridge), and send it from there.",
             },
             relay: {
               computer: "This computer has no VPN relay to send: set one up first (Settings → Relay).",
-              phone: "This phone has no VPN relay to send. Make one on a computer (Foxhole there: Settings → Relay), and send it from there.",
+              phone: "This phone has no VPN relay to send: set one up first (Settings → Relay).",
               tv: "This TV has no VPN relay to send. Make one on a computer (Foxhole there: Settings → Relay), and send it from there.",
             },
             both: {
               computer: "This computer has no bridge or VPN relay to send: set them up first (Settings → Bridge, Settings → Relay).",
-              phone: "This phone has no bridge or VPN relay to send. Make them on a computer (Foxhole there: Settings → Bridge, Settings → Relay), and send them from there.",
+              phone: "This phone has no bridge or VPN relay to send: set them up first (Settings → Bridge, Settings → Relay).",
               tv: "This TV has no bridge or VPN relay to send. Make them on a computer (Foxhole there: Settings → Bridge, Settings → Relay), and send them from there.",
             },
           };
@@ -2472,9 +2472,14 @@ export class Controller extends EventEmitter {
     const body = many ? `${said} ${t`Bridges to update: ${hosts}.`}` : said;
     log(`bridge: ${hosts}: the Worker must be updated: ${workerWhy() ?? "worker.json says so"}`);
     this.emit("bridgeNeeds", { title: many ? t`Update your bridges` : t`Update your bridge`, body, until: 0 });
-    // said here in its language: the developer's words have no other, and the rest goes with them
+    // said here in its language: the developer's words have no other, and the rest goes with them; a TV's is updated
+    // on the computer or phone it's from
     if (this.#android) {
-      const how = many
+      const how = !this.#android.tv
+        ? many
+          ? t`In Settings → Bridge → Manage, copy each one's code, and paste it over the old one at Cloudflare. Their links stay the same. If someone else made them for you, ask them to.`
+          : t`In Settings → Bridge → Manage, copy its code, and paste it over the old one at Cloudflare. Its link stays the same. If someone else made it for you, ask them to.`
+        : many
         ? t`Update each on the computer it was made on: in Foxhole there, Settings → Bridge → Manage. Their links stay the same. If someone else made them for you, ask them to.`
         : t`Update it on the computer it was made on: in Foxhole there, Settings → Bridge → Manage. Its link stays the same. If someone else made it for you, ask them to.`;
       this.#alert(`${body} ${how}`, many ? "Update your bridges" : "Update your bridge", "bridge");
@@ -2551,10 +2556,11 @@ export class Controller extends EventEmitter {
   }
   /**
    * The setup wizard's content (relaysetup.ts): its steps, the script as highlighted tokens with the key's placeholder,
-   * and what its first step has ticked before going on (LIMITS: not every site opens through Relay).
+   * and what its first step has ticked before going on (LIMITS: not every site opens through Relay). A phone's has its
+   * own lines (onPhone).
    */
   relaySetup() {
-    return { steps: STEPS, tokens: highlightJs(relayTemplate()), placeholder: KEY_PLACEHOLDER, limits: LIMITS };
+    return { steps: this.#android ? onPhone(STEPS) : STEPS, tokens: highlightJs(relayTemplate()), placeholder: KEY_PLACEHOLDER, limits: LIMITS };
   }
   /**
    * The bridge's setup wizard's content (bridgesetup.ts): its steps, and the Worker's code as highlighted tokens with
@@ -2562,7 +2568,7 @@ export class Controller extends EventEmitter {
    * no LIMITS on its first step: that's the relay's alone.
    */
   bridgeSetup() {
-    return { steps: BRIDGE_STEPS, tokens: highlightJs(bridgeTemplate()), placeholder: BRIDGE_PLACEHOLDER, limits: null };
+    return { steps: this.#android ? onPhone(BRIDGE_STEPS) : BRIDGE_STEPS, tokens: highlightJs(bridgeTemplate()), placeholder: BRIDGE_PLACEHOLDER, limits: null };
   }
   /**
    * The how-to of the window's "Turn on Firefox's VPN" (firefoxsetup.ts), in the same wizard: its steps alone, no code

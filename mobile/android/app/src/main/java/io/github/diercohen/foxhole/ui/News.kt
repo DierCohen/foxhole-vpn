@@ -203,13 +203,15 @@ private fun InPost(post: Post, content: @Composable () -> Unit) = CompositionLoc
 
 /**
  * A post's button that goes to a place in the app (its foxhole://, news.ts PLACES; app.js goPlace), the post closed
- * before: a sheet, over the one open (the News, where it was picked); or the bridge's or Relay's Manage over Settings:
- * a phone or TV has no setup step by step, Manage is where it gets either ("bridge/setup" goes there too). A place this version doesn't have (the core gives none such) goes nowhere.
+ * before: a sheet, over the one open (the News, where it was picked); the bridge's or Relay's Manage over Settings; or
+ * its setup step by step ("bridge/setup"), a TV's Manage, where it gets either. A place this version doesn't have (the core gives none such) goes nowhere.
  */
 fun goPlace(nav: Nav, place: String) {
   when (place) {
-    "bridge", "bridge/setup" -> goSetUp(nav, "bridge")
-    "relay", "relay/setup" -> goSetUp(nav, "relay")
+    "bridge" -> manage(nav, "bridge")
+    "relay" -> manage(nav, "relay")
+    "bridge/setup" -> goSetUp(nav, "bridge")
+    "relay/setup" -> goSetUp(nav, "relay")
     else -> PLACES[place]?.let { nav.open(it) }
   }
 }

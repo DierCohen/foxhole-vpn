@@ -1151,10 +1151,13 @@ function renderRelayTest() {
     $("#relaytest-update").hidden = !r.old;
     $("#relaytest-logs").hidden = !r.tone || r.tone === "ok"; // it didn't work, or not well: what the test found, logged
     const update = r.old;
+    // just set up here, and it doesn't work: the setup as it was, its key and all
+    const back = !update && r.tone === "error" && r.via === "wizard" && !!wz.left.relay;
+    $("#relaytest-back").hidden = !back;
     $("#relaytest-update").classList.toggle("primary", update);
-    $("#relaytest-ok").classList.toggle("primary", !update);
+    $("#relaytest-ok").classList.toggle("primary", !update && !back);
     $("#relaytest-ok").textContent = r.tone ? t`Done` : t`Close`;
-    if (!was || update) (update ? $("#relaytest-update") : $("#relaytest-ok")).focus(); // the keyboard: on its button
+    if (!was || update || back) (update ? $("#relaytest-update") : back ? $("#relaytest-back") : $("#relaytest-ok")).focus(); // the keyboard: on its button
   });
 }
 
@@ -2777,23 +2780,27 @@ function reportsAnswer(on) {
 
 // kind: "relay", "bridge" or "firefox" (turning on Firefox's VPN: steps alone); setup: the steps and the code's tokens
 // (controller.js relaySetup, bridgeSetup, firefoxSetup), each kept once asked; shot: a step of several clicks' line shown; id: the last step's input (the Deployment ID, the Worker's address);
-// understood: the relay's first step's box ticked (limitsBox), kept while the window's open
-const wz = { kind: "relay", step: 0, shot: 0, key: "", id: "", setup: null, setups: {}, bridgeKey: null, understood: false }; // bridgeKey: the bridge wizard's, kept till a bridge is kept with it
+// understood: the relay's first step's box ticked (limitsBox), kept while the window's open; left: where each way's
+// was left and its key, till a bridge or relay is kept with it; resumed: opened there again; kept: the bridge just kept, its Worker's name
+const wz = { kind: "relay", step: 0, shot: 0, key: "", id: "", setup: null, setups: {}, left: {}, understood: false, resumed: false, kept: null };
 
 /** A strong random key: 32 URL-safe characters, as relaysetup.ts newAuthKey(). */
 const newKey = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(24)))).replace(/\+/g, "-").replace(/\//g, "_");
 
 /**
  * The setup step by step: the relay's (Google Apps Script), or with `kind` "bridge" the bridge's (a Cloudflare Worker).
- * Each has a key made here, shown in its code and copied with it. The bridge's stays till a bridge is kept with it, so
- * closed and opened again, the wizard still fits a Worker already deployed with its code. With "firefox", how to turn
- * on Firefox's VPN for the account in use (its dialog's "How to turn it on"): its steps alone, Finish its Check again.
+ * Each has a key made here, shown in its code and copied with it. The key stays till a bridge or relay is kept with
+ * it, and so does the step: closed and opened again, the wizard is where it was left, and still fits what's already
+ * deployed with its code. `again`: come back to from a relay's failed test, as it was. With "firefox", how to turn on
+ * Firefox's VPN for the account in use (its dialog's "How to turn it on"): its steps alone, Finish its Check again.
  */
-async function openWizard(kind = "relay") {
+async function openWizard(kind = "relay", again = false) {
   wz.kind = kind === "bridge" || kind === "firefox" ? kind : "relay";
   wz.setup = wz.setups[wz.kind] ??= await act(`${wz.kind}Setup`);
-  const key = wz.kind === "bridge" ? (wz.bridgeKey ??= newKey()) : newKey();
-  Object.assign(wz, { step: 0, shot: 0, key, id: "", update: wz.kind === "relay" && !!S.relayOld }); // update: in place of the relay whose script's older
+  const left = wz.left[wz.kind]; // tried: a relay was kept with it, its test under way or failed
+  const was = left && (again || !left.tried) ? left : { step: 0, shot: 0, key: newKey(), id: "" };
+  Object.assign(wz, was, { kept: null, resumed: !again && was.step + was.shot > 0, update: wz.kind === "relay" && !!S.relayOld }); // update: in place of the relay whose script's older
+  keepWizard();
   const bridge = wz.kind === "bridge";
   // in its card's colors (Manage): Cloudflare's orange, or Relay's purple; Firefox's, in its dialog's dark red
   for (const k of ["relay", "bridge", "firefox"]) $("#wizard").classList.toggle(k, wz.kind === k);
@@ -2811,6 +2818,14 @@ async function openWizard(kind = "relay") {
 /** The step reached, for the usage reports. */
 const wizardAt = () => void (S?.reports?.on && wz.kind !== "firefox" && act("setupStep", wz.kind, wz.step + 1));
 const closeWizard = () => $("#wizard").classList.remove("on");
+/** Where it is, kept for its next opening (not Firefox's VPN's: a few steps to read). */
+const keepWizard = (tried = false) => void (wz.kind !== "firefox" && (wz.left[wz.kind] = { step: wz.step, shot: wz.shot, key: wz.key, id: wz.id, tried }));
+/** The wizard's at a step, or a line of it: drawn, and kept. */
+function wizardTo(step, shot = 0) {
+  Object.assign(wz, { step, shot, resumed: false });
+  keepWizard();
+  drawWizard();
+}
 
 /** The script, highlighted, a line to a row (numbered by CSS), the key marked where it goes. */
 function codeHtml() {
@@ -2848,12 +2863,14 @@ const keyAndCode = () => t`<div class="label">Your secret key</div>
      <div class="code"><pre id="wz-code">${codeHtml()}</pre><button class="btn" type="button" id="wz-copy">${icon("copy")}Copy code</button></div>`;
 
 function drawWizard() {
+  $("#wizard").classList.toggle("kept", !!wz.kept);
+  if (wz.kept) return drawKept();
   const { steps } = wz.setup;
   const st = steps[wz.step];
   const last = wz.step === steps.length - 1;
   const many = st.shots.length > 1; // a screenshot a line: Next goes through them
   $("#wz-stepper").innerHTML = steps.map((s, i) =>
-    `<li class="${i < wz.step ? "done" : i === wz.step ? "on" : ""}"><span>${i < wz.step ? icon("check") : i + 1}</span>${esc(tr(s.short))}</li>`).join("");
+    `<li class="${i < wz.step ? "done" : i === wz.step ? "on" : ""}"${i < wz.step ? ` data-step="${i}" role="button" tabindex="0"` : i === wz.step ? ` aria-current="step"` : ""}><span>${i < wz.step ? icon("check") : i + 1}</span>${esc(tr(s.short))}</li>`).join("");
   const widget = wz.kind === "firefox" ? "" : wz.kind === "bridge" ? [
     t`<div class="buttons"><button class="btn primary" data-open="cloudflare">${icon("external")}Open dash.cloudflare.com</button></div>` +
       `<div class="hint">${t`Each connection is one of the Worker's 100,000 free requests a day. Cloudflare's terms don't allow a VPN or proxy on its services: the account is yours, and so is the call.`}</div>`,
@@ -2869,7 +2886,8 @@ function drawWizard() {
     "",
     `<input id="wz-id" class="mono" placeholder="${t`Paste the Deployment ID or web app URL`}" value="${esc(wz.id)}" spellcheck="false" autocomplete="off" aria-label="Deployment ID">`,
   ][wz.step];
-  $("#wz-body").innerHTML = `<div class="wz-top">
+  const resumed = wz.resumed ? `<div class="wz-resumed"><span>${t`You're where you left off.`}</span><button class="btn" type="button" id="wz-over">${t`Start over`}</button></div>` : "";
+  $("#wz-body").innerHTML = `${resumed}<div class="wz-top">
       <div><h3>${wz.step + 1}. ${esc(tr(st.title))}</h3><ol class="steps${many ? " clicks" : ""}">${st.lines.map((l, i) =>
         `<li${many ? ` data-shot="${i}" class="${i === wz.shot ? "on" : i < wz.shot ? "done" : ""}"` : ""}><span>${esc(tr(l)).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>")}</span></li>`).join("")}</ol></div>
       <figure class="wz-shot" title="${t`Click to enlarge`}"><img src="../dist/assets/${wz.kind}/${st.shots[wz.shot]}" alt="${t`Step ${wz.step + 1}`}">${many ? t`<figcaption>${wz.shot + 1} of ${st.shots.length}</figcaption>` : ""}</figure>
@@ -2881,15 +2899,34 @@ function drawWizard() {
   $("#wz-key")?.addEventListener("input", (e) => {
     e.target.value = e.target.value.replace(/[^\w-]/g, "").slice(0, 128); // a plain JS string in the code: nothing to escape; a bridge's link takes 128
     wz.key = e.target.value;
-    if (wz.kind === "bridge") wz.bridgeKey = wz.key;
+    keepWizard();
     showKey();
   });
-  $("#wz-id")?.addEventListener("input", (e) => ((wz.id = e.target.value), wzAccount()));
+  $("#wz-id")?.addEventListener("input", (e) => ((wz.id = e.target.value), keepWizard(), wzAccount()));
   $("#wz-ack")?.addEventListener("change", (e) => ((wz.understood = e.target.checked), ($("#wz-note").textContent = ""), heldBack()));
   $("#wz-next").disabled = false;
   heldBack();
   wzAccount();
   $("#wz-id")?.focus();
+}
+
+/** The bridge is kept: that it works, what it does, and what's next (Done; another, on another account; send it to a TV or phone). */
+function drawKept() {
+  const n = new Set((S.settings.bridges ?? []).map((b) => b.account ?? b.host)).size;
+  $("#wz-body").innerHTML = `<div class="wz-kept">
+      <span class="wz-ok">${icon("check")}</span>
+      <h3>${t`Your bridge is ready`}</h3>
+      <code>${esc(wz.kept)}</code>
+      <p>${t`Foxhole checked it: it answers. The locations this network blocks go through it by themselves from now on.`}</p>
+      ${n < 2 ? `<p class="hint">${t`Recommended for daily use: at least 2 Cloudflare accounts`}</p>` : ""}
+      <div class="buttons">
+        <button class="btn" type="button" id="wz-send">${icon("share")}${t`Send to a TV or phone`}</button>
+        <button class="btn" type="button" id="wz-another">${icon("spark")}${t`Set up another step by step`}</button>
+        <button class="btn primary" type="button" id="wz-done">${icon("check")}${t`Done`}</button>
+      </div>
+    </div>`;
+  $("#wz-note").textContent = "";
+  $("#wz-done").focus();
 }
 
 /**
@@ -2923,13 +2960,13 @@ async function wizardNext() {
   const keyStep = wz.kind === "bridge" ? 2 : 1; // the step with the key and the code
   if (unticked()) return void (note(t`Tick the box above to go on.`), replay($("#wz-limits"), "shake"), $("#wz-ack").focus());
   if (wz.step === keyStep && !keyOk(wz.key)) return note(t`The key needs at least 16 letters, digits, - or _. Press ↻ for a new one.`);
-  if (wz.shot < wz.setup.steps[wz.step].shots.length - 1) return void (wz.shot++, drawWizard());
-  if (wz.step < wz.setup.steps.length - 1) return void (wz.step++, (wz.shot = 0), drawWizard(), wizardAt());
+  if (wz.shot < wz.setup.steps[wz.step].shots.length - 1) return wizardTo(wz.step, wz.shot + 1);
+  if (wz.step < wz.setup.steps.length - 1) return wizardTo(wz.step + 1), wizardAt();
   if (wz.kind === "bridge") return bridgeFinish(note);
   if (wz.kind === "firefox") return firefoxFinish(note);
   const id = deploymentId(wz.id);
   if (!id) return note(wz.id.trim() ? t`That isn't a Deployment ID or web app URL: copy it again from Google.` : t`Paste the Deployment ID first.`);
-  if (await act("setRelay", id, wz.key, wz.update ? "update" : "wizard")) closeWizard(); // the controller tests it at once: its dialog says how it went
+  if (await act("setRelay", id, wz.key, wz.update ? "update" : "wizard")) keepWizard(true), closeWizard(); // the controller tests it at once: its dialog says how it went
   else note(t`Couldn't save it: see the note in Settings.`);
 }
 
@@ -2944,8 +2981,10 @@ async function bridgeFinish(note) {
   const r = await act("bridgeFinish", wz.id, wz.key).catch((err) => ({ why: why(err) }));
   next.disabled = false;
   $("#wz-note").dataset.tone = "error";
-  if (r === true) return void ((wz.bridgeKey = null), closeWizard()); // Settings says it's kept; another bridge, another key
-  note(tr(r.why));
+  if (r !== true) return note(tr(r.why));
+  delete wz.left.bridge; // another bridge, another key
+  wz.kept = /^\s*(?:https?:\/\/)?([^/\s:?#]+)/i.exec(wz.id)?.[1] ?? "";
+  drawWizard();
 }
 
 /**
@@ -2967,17 +3006,23 @@ async function firefoxFinish(note) {
 
 /** Previous: the line before in a step of several clicks, else the step before (on its last line). */
 function wizardPrev() {
-  if (wz.shot > 0) wz.shot--;
-  else if (wz.step > 0) wz.shot = wz.setup.steps[--wz.step].shots.length - 1;
-  drawWizard();
+  if (wz.shot > 0) wizardTo(wz.step, wz.shot - 1);
+  else if (wz.step > 0) wizardTo(wz.step - 1, wz.setup.steps[wz.step - 1].shots.length - 1);
 }
 
 $("#wz-body").addEventListener("click", (e) => {
   const line = e.target.closest("[data-shot]");
-  if (line) return void ((wz.shot = +line.dataset.shot), drawWizard());
+  if (line) return wizardTo(wz.step, +line.dataset.shot);
   e.target.closest(".wz-shot")?.classList.toggle("zoom");
 });
 $("#wz-body").addEventListener("keydown", (e) => e.key === "Enter" && e.target.id === "wz-id" && wizardNext());
+// a step done, above: back to it
+const wizardBackTo = (e) => {
+  const li = e.target.closest("[data-step]");
+  if (li && !$("#wz-next").disabled) e.preventDefault(), wizardTo(+li.dataset.step);
+};
+$("#wz-stepper").addEventListener("click", wizardBackTo);
+$("#wz-stepper").addEventListener("keydown", (e) => (e.key === "Enter" || e.key === " ") && wizardBackTo(e));
 
 // ── Logs ───────────────────────────────────────────────────────────────────────────────────
 
@@ -3193,13 +3238,22 @@ document.addEventListener("click", async (e) => {
     case "relaytest-update":
       void act("closeRelayTest");
       return openWizard();
+    case "relaytest-back":
+      void act("closeRelayTest");
+      return openWizard("relay", true);
     case "wz-close": return closeWizard();
     case "wz-prev": return wizardPrev();
     case "wz-next": return wizardNext();
     case "wz-newkey":
       $("#wz-key").value = wz.key = newKey();
-      if (wz.kind === "bridge") wz.bridgeKey = wz.key;
+      keepWizard();
       return showKey();
+    case "wz-over": return wizardTo(0);
+    case "wz-done": return closeWizard();
+    case "wz-another": return openWizard("bridge");
+    case "wz-send":
+      closeWizard();
+      return tvSendOpen("bridge");
     case "wz-copy":
       act("copy", wz.setup.tokens.map((tk) => tk[1]).join("").replace(wz.setup.placeholder, wz.key)); // the code, its key in it
       return flash(btn, t`${icon("check")}Copied`);
@@ -3769,7 +3823,10 @@ document.addEventListener("keydown", (e) => {
     if (logsFrom) return closeSheet(); // the Logs over a dialog: back to it, which stays as it was (the offline one waiting on)
     if (S?.trustAsk) return void act("dismissTrust");
     if (S?.offline) return void act("cancelOffline");
-    if ($("#wizard").classList.contains("on")) return closeWizard();
+    if ($("#wizard").classList.contains("on")) {
+      const zoom = $("#wizard .wz-shot.zoom"); // its picture over it, first
+      return zoom ? void zoom.classList.remove("zoom") : closeWizard();
+    }
     // the sign-in screen, closed (Foxhole's window behind it), unless a dialog's over it (style.css body[data-signin])
     if (S?.signInOpen && !OVER_SIGNIN.some((m) => $(m).classList.contains("on"))) return void act("hideSignIn");
     if ($("#update-modal").classList.contains("on")) return $("#update-modal").classList.remove("on");

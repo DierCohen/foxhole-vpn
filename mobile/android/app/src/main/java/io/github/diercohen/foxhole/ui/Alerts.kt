@@ -773,7 +773,8 @@ private fun WhatSent(icon: Int, color: Color, name: String, text: String) {
 
 /**
  * A relay's test as it's brought here (#relaytest-modal): where it came from, its steps as they go, and what it found;
- * Check again, and Done. A phone or TV can't update an old script: that's done on a computer, and sent here again.
+ * Check again, and Done. An old script's update is a phone's setup again (Setup.kt); a TV can't: that's done on a
+ * computer, and sent here again. One just set up here that doesn't work goes back to its setup.
  */
 @Composable
 fun ColumnScope.RelayTestDialog(s: State, nav: Nav, first: FocusRequester) {
@@ -808,17 +809,29 @@ fun ColumnScope.RelayTestDialog(s: State, nav: Nav, first: FocusRequester) {
   )
   val text = when {
     r.tone == null -> ""
-    r.old -> w.t("Update the script on a computer (Settings → Relay → Manage → Update the script step by step), then send the relay here again.")
+    r.old && nav.tv -> w.t("Update the script on a computer (Settings → Relay → Manage → Update the script step by step), then send the relay here again.")
     else -> w.tr(r.text) ?: ""
   }
   if (text.isNotEmpty()) Para(text)
+  // just set up here, and it doesn't work: the setup as it was, its key and all, is the way on
+  val back = r.tone == "error" && r.via == "wizard" && !r.old && !nav.tv
   Actions { m ->
     // an old script: its update's the way on (a check again would find it as old)
     if (r.tone != null && r.tone != "ok" && !r.old) Btn(w.t("Check again"), m, icon = R.drawable.ic_refresh) {
       Client.fire("checkRelay", s.settings.relay?.deploymentId ?: "", "", r.via)
     }
-    Btn(if (r.tone != null) w.t("Done") else w.t("Close"), m.focusRequester(first), primary = true) { Client.fire("closeRelayTest") }
+    if (r.old && !nav.tv) {
+      Btn(w.t("Done"), m) { Client.fire("closeRelayTest") }
+      Btn(w.t("Update the script"), m, icon = R.drawable.ic_spark, primary = true, relay = true) {
+        Client.fire("closeRelayTest")
+        nav.setupOpen("relay")
+      }
+    } else if (back) Btn(w.t("Back to the setup"), m, primary = true, relay = true) {
+      Client.fire("closeRelayTest")
+      nav.setupOpen("relay", again = true)
+    } else Btn(if (r.tone != null) w.t("Done") else w.t("Close"), m.focusRequester(first), primary = true) { Client.fire("closeRelayTest") }
   }
+  if (back) LinkPill(w.t("Done")) { Client.fire("closeRelayTest") }
   // it didn't work, or not well: what the test found, logged (app.js #relaytest-logs)
   if (r.tone != null && r.tone != "ok") LinkPill(w.t("See logs")) { nav.seeLogs() }
 }

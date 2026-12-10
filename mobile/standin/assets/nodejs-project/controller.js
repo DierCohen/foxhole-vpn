@@ -9,6 +9,8 @@
 // connects (main.mjs then turns whole-system mode on) and disconnects, a location's picked.
 import { EventEmitter } from "node:events";
 import net from "node:net";
+import { BRIDGE_PLACEHOLDER, BRIDGE_STEPS, bridgeTemplate } from "./dist/bridgesetup.js";
+import { KEY_PLACEHOLDER, LIMITS, STEPS, highlightJs, onPhone, relayTemplate } from "./dist/relaysetup.js";
 
 const PORT = 7787;
 const COUNTRIES = [
@@ -720,6 +722,26 @@ export class Controller extends EventEmitter {
     if (added) void this.#testRelay("settings", false);
     return true;
   }
+  // the setups step by step, the core's own steps and code (controller.js bridgeSetup, relaySetup); the bridge's last
+  // step keeps its address as the core does ("bad" in it: it doesn't answer)
+  bridgeSetup() {
+    return { steps: onPhone(BRIDGE_STEPS), tokens: highlightJs(bridgeTemplate()), placeholder: BRIDGE_PLACEHOLDER, limits: null };
+  }
+  relaySetup() {
+    return { steps: onPhone(STEPS), tokens: highlightJs(relayTemplate()), placeholder: KEY_PLACEHOLDER, limits: LIMITS };
+  }
+  async bridgeFinish(address, key) {
+    this.#log(`stand-in: bridgeFinish ${address}`);
+    const host = /^\s*(?:https?:\/\/)?([^/\s]+\.workers\.dev)/.exec(String(address ?? ""))?.[1];
+    if (!host) return { why: "That isn't the Worker's address: copy it again from Cloudflare (it ends in .workers.dev)." };
+    await new Promise((r) => setTimeout(r, 1500));
+    if (host.startsWith("bad")) return { why: "The bridge didn't answer." };
+    return (await this.setBridge([...(this.#s.settings.bridges ?? []).map((b) => b.link), `https://${host}/${key}`].join("\n"))) === true || { why: "Couldn't keep the bridge." };
+  }
+  setupStep(what, step) {
+    this.#log(`stand-in: setupStep ${what} ${step}`);
+  }
+
   // a bridge's Worker code, copied (controller.js bridgeCode)
   async bridgeCode(host) {
     this.#log(`stand-in: bridgeCode ${host ?? ""}`);
@@ -871,15 +893,17 @@ export class Controller extends EventEmitter {
   async removeBlockRule(match) {
     return this.#blockRules(this.#s.shield.rules.filter((r) => r.match !== match));
   }
-  // Settings → Bridge & Relay, as controller.js setRelay and checkRelay: its test ticks off a step at a time
+  // Settings → Bridge & Relay, as controller.js setRelay and checkRelay: its test ticks off a step at a time; a setup's
+  // (`via` "wizard") works, or with "bad" in its ID doesn't
   #relayTests = 0;
-  async setRelay(id, key) {
+  async setRelay(id, key, via = "settings") {
     const text = String(id ?? "").trim();
     const was = this.#s.settings.relay;
     if (text && !(String(key ?? "").trim() || was)) return this.#set({ settingsNote: { tone: "error", text: "Enter both the deployment ID and the auth key, or clear both to turn the relay off." } });
     if (text && !/^[\w-]{20,}$/.test(text)) return this.#set({ settingsNote: { tone: "error", text: "That isn't a Deployment ID or web app URL: copy it again from Google." } });
-    this.#set({ settings: { relay: text ? { deploymentId: text, set: true } : null, ...(text && { relayOn: true }) }, settingsNote: null, ...(text ? {} : { relayTest: null }) });
-    if (text && text !== was?.deploymentId) void this.#testRelay("settings", false);
+    const wizard = via === "wizard" || via === "update";
+    this.#set({ settings: { relay: text ? { deploymentId: text, set: true } : null, ...(text && { relayOn: true }), ...(wizard && { relays: [...(this.#s.settings.relays ?? []), relayOf(text, key)] }) }, settingsNote: null, ...(text ? {} : { relayTest: null }) });
+    if (text && (wizard || text !== was?.deploymentId)) void this.#testRelay(wizard ? "wizard" : "settings", false, !wizard ? "warn" : text.includes("bad") ? "error" : "ok");
     return true;
   }
   // Relay's switch, as controller.js setRelayOn: off, the relay's kept but not used, nor in Locations
@@ -893,7 +917,7 @@ export class Controller extends EventEmitter {
     if (!String(key ?? "").trim() && !this.#s.settings.relay) return { tone: "error", text: "Type the auth key first." };
     return this.#testRelay("check", text !== this.#s.settings.relay?.deploymentId);
   }
-  async #testRelay(via, unsaved) {
+  async #testRelay(via, unsaved, ends = "warn") {
     const id = ++this.#relayTests;
     const texts = ["Google answers with your deployment ID and auth key", "Steady and fast enough: 4 of 4 tries, 620 ms on average", "It reaches Mozilla for Firefox VPN", "Its script is current"];
     const steps = texts.map((text) => ({ text, tone: null }));
@@ -901,9 +925,11 @@ export class Controller extends EventEmitter {
     put({});
     for (let i = 0; i < steps.length; i++) {
       await new Promise((r) => setTimeout(r, 700));
-      steps[i].tone = i === 3 ? "warn" : "ok";
+      steps[i].tone = ends === "error" ? "error" : i === 3 ? ends : "ok";
       put({});
+      if (ends === "error") return put({ tone: "error", title: "The relay doesn't work", text: "Google says there's no web app with that deployment ID: copy it again from Google." });
     }
+    if (ends === "ok") return put({ tone: "ok", title: "It works", text: "" });
     put({ tone: "warn", title: "It works, with a problem", text: "Its script is old: update it on a computer, then send the relay here again.", old: true });
     return this.#s.relayTest;
   }

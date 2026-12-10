@@ -1,4 +1,4 @@
-// The relay setup wizard's content, shared by the TUI (relaywizard.ts) and the desktop app (through the Controller):
+// The relay setup wizard's content, shared by the TUI (relaywizard.ts), the desktop app and phones (through the Controller):
 // the steps' wording, the Apps Script to paste (assets/relay/Code.gs, with the user's key put in), its highlighting,
 // and reading a Deployment ID out of what the user pastes. See httprelay.ts for what the relay does.
 import { randomBytes } from "node:crypto";
@@ -45,7 +45,7 @@ export const LIMITS = {
 /**
  * The steps. **…** marks what to look for on screen (bold); each UI adds its own buttons and keys. `shots` are the
  * step's screenshots in assets/relay (a missing one is simply not shown): one for the step, or one a line for a step
- * of several clicks, shown in turn as Next goes through its lines.
+ * of several clicks, shown in turn as Next goes through its lines. `phone`: its lines as a phone has them (onPhone).
  */
 export const STEPS = [
   {
@@ -55,6 +55,11 @@ export const STEPS = [
       "Google Apps Script runs small scripts for free on your own Google account. Your relay will run there.",
       "Open **script.google.com** and sign in with your Google account.",
       "Click **New project** at the top left.",
+    ],
+    phone: [
+      "Google Apps Script runs small scripts for free on your own Google account. Your relay will run there.",
+      "Open **script.google.com** and sign in with your Google account.",
+      "Tap **New project** at the top.",
     ],
     shots: ["step-1.png"],
   },
@@ -66,6 +71,11 @@ export const STEPS = [
       "Copy the code below and paste it in. Your secret key is already in it.",
       "Click the **Save** icon above the code.",
     ],
+    phone: [
+      "In the editor, delete **all of the sample code**.",
+      "**Copy the code**, then press and hold in the empty editor and tap **Paste**. Your secret key is already in it.",
+      "Tap the **Save** icon above the code.",
+    ],
     shots: ["step-2.png"],
   },
   {
@@ -75,6 +85,11 @@ export const STEPS = [
       "Click **Deploy** → **New deployment** at the top right.",
       "Click the gear next to Select type and pick **Web app**.",
       "Set Execute as to **Me** and Who has access to **Anyone**, then click **Deploy**.",
+    ],
+    phone: [
+      "Tap **Deploy** → **New deployment** at the top right.",
+      "Tap the gear next to Select type and pick **Web app**.",
+      "Set Execute as to **Me** and Who has access to **Anyone**, then tap **Deploy**.",
     ],
     shots: ["step-3.png"],
   },
@@ -87,6 +102,12 @@ export const STEPS = [
       "Then click **Go to Untitled project (unsafe)**.",
       "Click **Continue**.",
     ],
+    phone: [
+      "Google asks for access the first time: tap **Authorize access**.",
+      "Google warns that it hasn't checked this app. It's your own script, so it's safe: tap **Advanced**.",
+      "Then tap **Go to Untitled project (unsafe)**.",
+      "Tap **Continue**.",
+    ],
     shots: ["step-4-1.png", "step-4-2.png", "step-4-3.png", "step-4-4.png"],
   },
   {
@@ -94,11 +115,21 @@ export const STEPS = [
     short: "Finish",
     lines: [
       "Google now shows a **Deployment ID** and a web app URL. Click **Copy** under either one.",
-      "Paste it below. foxhole keeps it and your key, and uses the relay only when Mozilla can't be reached directly.",
+      "Paste it below. Foxhole keeps it and your key, and uses the relay only when Mozilla can't be reached directly.",
+    ],
+    phone: [
+      "Google now shows a **Deployment ID** and a web app URL. Tap **Copy** under either one.",
+      "Paste it below. Foxhole keeps it and your key, and uses the relay only when Mozilla can't be reached directly.",
     ],
     shots: ["step-5.png"],
   },
 ];
+
+/** A setup's step, the relay's or the bridge's. */
+export interface SetupStep { title: string; short: string; lines: string[]; phone?: string[]; shots: string[] }
+
+/** A setup's steps as a phone shows them: its own lines where it has them. */
+export const onPhone = (steps: SetupStep[]): SetupStep[] => steps.map(({ phone, ...st }) => ({ ...st, lines: phone ?? st.lines }));
 
 // ── Highlighting ─────────────────────────────────────────────────────────────────────────────
 

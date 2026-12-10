@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const home = (process.env.HOME = mkdtempSync(join(tmpdir(), "foxhole-gui-motion-"))); // userHome()
+const home = (process.env.HOME = process.env.USERPROFILE = mkdtempSync(join(tmpdir(), "foxhole-gui-motion-"))); // userHome()
 const { Controller } = await import("./controller.js");
 const make = () => new Controller({ copy: () => {}, updates: { state: () => ({}), on() {} } });
 const settingsFile = join(home, ".config", "foxhole-vpn", "settings.json");
@@ -39,7 +39,7 @@ assert.equal(await c.setReduceMotion(true), true);
 assert.equal(c.state().motion.reduced, true);
 
 // a strong computer whose system asks for less motion after a while
-const home2 = (process.env.HOME = mkdtempSync(join(tmpdir(), "foxhole-gui-motion2-")));
+const home2 = (process.env.HOME = process.env.USERPROFILE = mkdtempSync(join(tmpdir(), "foxhole-gui-motion2-")));
 const settings2 = () => JSON.parse(readFileSync(join(home2, ".config", "foxhole-vpn", "settings.json"), "utf8"));
 c = make();
 await c.motionEnv({ facts: { type: "desktop", gpu: "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)", cores: 8, memGb: 8 }, system: false });

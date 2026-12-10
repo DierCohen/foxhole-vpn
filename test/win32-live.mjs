@@ -23,6 +23,10 @@ console.log(admin ? "elevated: no helper" : "not elevated: allow PowerShell in W
 const uplinkIp = await psOut("(Find-NetRoute -RemoteIPAddress 1.1.1.1 | Where-Object { $_.IPAddress } | Select-Object -First 1).IPAddress");
 console.log(`uplink address ${uplinkIp}`);
 
+// The DoH server's address, looked up before the session: the VPN server looks it up for foxhole's proxy, but this stand-in
+// would ask this computer, whose lookups then wait on the DoH connection it's for.
+const doh = (await lookup("cloudflare-dns.com", { family: 4 })).address;
+
 // Minimal SOCKS5 (no auth, CONNECT; IPv4/domain/IPv6) dialling out from the uplink address.
 const seen = [];
 const socks = net.createServer((c) => {
@@ -36,7 +40,7 @@ const socks = net.createServer((c) => {
       else return c.end(Buffer.from([5, 8, 0, 1, 0, 0, 0, 0, 0, 0]));
       const port = req.readUInt16BE(at);
       seen.push(`${host}:${port}`);
-      const up = net.connect({ host, port, localAddress: uplinkIp, family: 4 }, () => {
+      const up = net.connect({ host: host === "cloudflare-dns.com" ? doh : host, port, localAddress: uplinkIp, family: 4 }, () => {
         c.write(Buffer.from([5, 0, 0, 1, 0, 0, 0, 0, 0, 0]));
         c.pipe(up).pipe(c);
       });

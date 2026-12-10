@@ -38,7 +38,7 @@ import { onHub, refreshHub } from "./hub.js";
 import { TERMINAL, onNews, postList, postSeen, postUp, type PostView } from "./news.js";
 import { checkUpdate, canUpdate, canDownload, downloadUpdate, runUpdate, restart, versionLines, latestVersion, fetchNotes, updateHint, UPDATE_COMMAND, VERSION, type Notes, type Block, type Span } from "./update.js";
 import { downloadWays, updateWays, wayName, triedText, type Way, type WayState } from "./ways.js";
-import { bold, dim, under, italic, strike, green, red, yellow, cyan, lit, purple, litPurple, orange, sosTag, flag, EMOJI, emoji, countryName, gb, shortDate, vw, fit, box, grid, centerIn, draw, overlay, repoLink, channelLink, REPO_URL, PRIVACY_URL, linkAt, linked, openUrl, copyText } from "./ui.js";
+import { bold, dim, under, italic, strike, green, red, yellow, cyan, lit, purple, litPurple, orange, sosTag, flagged, emoji, countryName, gb, shortDate, vw, fit, box, grid, centerIn, draw, overlay, repoLink, channelLink, REPO_URL, PRIVACY_URL, linkAt, linked, openUrl, copyText } from "./ui.js";
 import { fox, FOX_W, FOX_H, type Mood } from "./fox.js";
 import { loadRelay, relayEnabled, relayUrl, relayWay, RELAY_DAY, type RelayConfig } from "./httprelay.js";
 import { deploymentId, keyOk } from "./relaysetup.js";
@@ -55,6 +55,7 @@ import { TV_PORT, findTvs, normalizeCode, sendToTv, waitForSignIn, type TvAccoun
 import { FxaError, SessionAuth, destroyToken, type Authenticator } from "./auth.js";
 
 const ESC = "\x1b[";
+const ESC1 = "\x1b"; // the Esc key's own byte
 // alternate screen + hidden cursor + mouse reports (SGR): clicks and the wheel, see #mouse()
 // ?7l: no autowrap, so a window narrower than the frame cuts its lines at the edge instead of wrapping them into a mess
 const ALT_ON = `${ESC}?1049h${ESC}?25l${ESC}?7l${ESC}?1000h${ESC}?1006h`;
@@ -73,9 +74,10 @@ const flip = (v: Via): Via => (v === "vpn" ? "direct" : "vpn");
 
 // Side by side, the fox and the details are in a panel this wide inside its border (its title fits
 // " GLOBAL TUN ON  🇬🇧 United Kingdom"), beside the table of countries; the window needs SIDE_W columns
-// for it (one spare: Terminal.app draws a flag's line a cell longer). Narrower, the table goes below.
+// for it (one spare: Terminal.app draws a flag's line a cell longer). Narrower, the table goes below. The table is
+// TABLE_W wide at least, which holds what its caption and rows say, so the screen doesn't move as they change.
 const LEFT_W = 53;
-const TABLE_W = 44;
+const TABLE_W = 55;
 const SIDE_W = LEFT_W + 4 + 1 + TABLE_W + 1;
 /** The Locations' sorts, in F's turn (servercheck.ts LocSort; the window's #loc-sort). */
 const SORTS: LocSort[] = ["free", "name", "speed"];
@@ -263,8 +265,6 @@ const LIST_NAMES: Record<ListId, string> = {
 /** What Shield's stopping a site with: its list's name, or the user's own rule. */
 const blockedBy = (by: ListId | "rule") => (by === "rule" ? "your own rule" : LIST_NAMES[by]);
 
-/** A country's name with its flag in front, where the TUI shows flags (EMOJI). */
-const flagged = (code: string, name: string) => (EMOJI ? `${flag(code)} ${name}` : name);
 
 /**
  * Accounts' "Sign in from another device", while it's open: this computer waiting as a TV does (tvpair.ts), `handle`
@@ -653,13 +653,22 @@ export class Tui {
     // puts global mode's routes back (it comes as SIGHUP, with nothing left to draw on).
     process.stdout.on("error", () => {});
     process.stdin.on("error", () => {});
+    // The keys from the start, as the list can be long in coming (a slow or cut-off network): q quits meanwhile. And
+    // before the screen: Windows' console lets its terminal know the mouse is wanted only while the keys are read raw.
+    const ended = this.#loop();
     screenOn = true;
     process.stdout.write(ALT_ON);
     this.#message = dim("loading…");
     this.#render();
+    void this.#start();
+    return (await ended) === "logout" ? "logout" : undefined;
+  }
+
+  /** What run() starts with the screen up: the list, and what follows the network from then on. */
+  async #start(): Promise<void> {
     await this.#loadList();
     void this.#lookBridges();
-    if (this.#startBlocked && !this.#blockedTold) this.#saysBlocked(this.#startBlocked); // as keys work (the loop below)
+    if (this.#startBlocked && !this.#blockedTold) this.#saysBlocked(this.#startBlocked);
     this.#refreshUsage();
     setInterval(() => this.#refreshUsage(), 3 * 60_000).unref(); // also after each connect and disconnect
     this.#refreshNet();
@@ -688,7 +697,6 @@ export class Tui {
     }, 5000).unref();
     void checkUpdate(this.#updateWays()).then(() => this.#render()); // show the update notice once npm answers (by another way if not directly)
     this.#render();
-    return (await this.#loop()) === "logout" ? "logout" : undefined;
   }
 
   /** The server list into Locations; failing, why: blocked here (no relay set), the popup with a bridge's setup. */
@@ -947,11 +955,12 @@ export class Tui {
    * while it's connected, else " · last time 🇳🇱 Netherlands" (`now`: only the first, as while connected); "" where
    * it isn't known.
    */
-  #hubExitText(now = false): string {
+  #hubExitText(now = false, room = Infinity): string {
     const exit = this.#hubExit;
     if (!exit || (now && !exit.now)) return "";
     const place = flagged(exit.code, countryName(exit.code, this.#list.find((c) => c.code === exit.code)?.name ?? exit.code));
-    return exit.now ? `: ${place}, for now!` : ` · last time ${place}`;
+    const said = exit.now ? [`: ${place}, for now!`, `: ${place}`] : [` · last time ${place}`, ` · ${place}`];
+    return said.find((t) => vw(t) <= room) ?? "";
   }
 
   /** Re-reads the data used, quietly: a failed check keeps what's shown. None while signed out: there's no account's. */
@@ -1529,8 +1538,14 @@ export class Tui {
       // ponytail: assumes a report never straddles two reads, true for terminals in practice
       const input = new PassThrough();
       readline.emitKeypressEvents(input);
+      // Esc alone is a key at once: readline waits half a second for the rest of a sequence, and takes the next key pressed
+      // meanwhile as Alt with it, so the popup Esc was for stayed open. A sequence cut in two has 50 ms to come together.
+      let esc: NodeJS.Timeout | undefined;
       const onData = (buf: Buffer) => {
-        const rest = buf.toString().replace(/\x1b\[<(\d+);(\d+);(\d+)([Mm])/g, (_, b: string, x: string, y: string, kind: string) => {
+        let typed = buf.toString();
+        if (esc) clearTimeout(esc), (esc = undefined), (typed = ESC1 + typed);
+        if (typed === ESC1) return void (esc = setTimeout(() => ((esc = undefined), input.emit("keypress", undefined, { name: "escape", sequence: ESC1, ctrl: false, meta: false, shift: false })), 50));
+        const rest = typed.replace(/\x1b\[<(\d+);(\d+);(\d+)([Mm])/g, (_, b: string, x: string, y: string, kind: string) => {
           // as a keypress, so it goes where a key would (and nowhere once quitting)
           if (kind === "M") this.#mouse(Number(b), Number(x) - 1, Number(y) - 1, (name) => input.emit("keypress", undefined, { name }));
           return "";
@@ -1582,13 +1597,13 @@ export class Tui {
         this.#deviceClose();
         process.stdin.removeListener("data", onData);
         process.stdout.removeListener("resize", onResize);
+        leaveScreen(); // the keys still raw: else Windows' console keeps the mouse's end from its terminal (run)
         try {
           if (process.stdin.isTTY) process.stdin.setRawMode(false);
         } catch {
           /* the terminal is gone */
         }
         process.stdin.pause();
-        leaveScreen();
         if (action === "update") {
           // runs npm in this terminal on the package downloaded (asks for sudo if needed), then the new version in its place
           if (runUpdate(file) === 0) restart();
@@ -1663,11 +1678,13 @@ export class Tui {
         switch (key.name) {
           case "up":
           case "k":
+            if (!this.#countries.length) break; // still loading
             this.#sel = (this.#sel - 1 + this.#countries.length) % this.#countries.length;
             this.#selTop = false;
             break;
           case "down":
           case "j":
+            if (!this.#countries.length) break;
             this.#sel = (this.#sel + 1) % this.#countries.length;
             this.#selTop = false;
             break;
@@ -4020,7 +4037,16 @@ export class Tui {
           (runsOut(u.max, u.remaining, u.reset) ? yellow(` · runs out ~${shortDate(runsOut(u.max, u.remaining, u.reset)!)}`) : u.reset ? dim(` · resets ${shortDate(u.reset)}`) : "");
     const gc = this.#globalCountry;
     // Fox Knocks Hub: where it comes out, once that's known
-    const place = (c: Country) => (c === RELAY_ROW ? RELAY_NAME : flagged(c.code, countryName(c.code, c.name)) + (c.code === HUB_CODE ? this.#hubExitText(true) : ""));
+    const cols = process.stdout.columns || 80, rows = process.stdout.rows || 24;
+    const wide = cols >= SIDE_W;
+    const title = bold(cyan(emoji("🦊 ") + "foxhole-vpn"));
+    // beside the table, its panel and the table are as wide as the window lets them, not as what they say: the table's edge would go
+    const stateRoom = wide ? LEFT_W - vw(title) - 6 : Infinity;
+    const place = (c: Country) => {
+      if (c === RELAY_ROW) return RELAY_NAME;
+      const name = flagged(c.code, countryName(c.code, c.name));
+      return name + (c.code === HUB_CODE ? this.#hubExitText(true, stateRoom - vw(name) - vw(" GLOBAL TUN ON  ")) : "");
+    };
     const state = this.#lost // connected, with no internet: it carries on once it's back
       ? yellow(`◌ waiting for the internet · ${place(this.#global ? gc! : this.#active!)}`)
       : this.#global
@@ -4045,8 +4071,6 @@ export class Tui {
       : this.#guest === "expired"
         ? `${this.#email ?? dim("unknown")} ${yellow("· signed out")}  ${dim("A sign in")}`
         : `${this.#email ?? dim("unknown")}  ${dim("A accounts")}`;
-    const cols = process.stdout.columns || 80, rows = process.stdout.rows || 24;
-    const wide = cols >= SIDE_W;
     // A long value (e.g. a --verbose proxy error) would widen the box past the terminal, or its panel, and wrap.
     const room4value = (wide ? LEFT_W : cols - 6) - 9; // border 4, slack 2; label and gap 9
     const offer = this.#offerLine(); // what n does, on a line of its own under the status: one more line meanwhile
@@ -4077,6 +4101,7 @@ export class Tui {
     const by = this.#settings.sort ?? "speed";
     const { start, slice } = window(this.#sel, this.#countries.length, room - 1); // a line goes under the relay
     const label = (c: Country) => flagged(c.code, countryName(c.code, c.name));
+    const nameRoom = wide ? cols - (LEFT_W + 5) - 1 - (by === "speed" ? 27 : 29) : Infinity; // the last column's, past the others and the lines between
     const body: (string[] | null)[] = slice.map((i) => {
       const c = this.#countries[i];
       const here = i === this.#sel;
@@ -4097,7 +4122,7 @@ export class Tui {
         const lit = this.#viaFastest && !!this.#active;
         const name = emoji("⚡ ") + "Fastest here" + (to ? ` · ${countryName(to.code, to.name)}` : "");
         const speed = heard?.s === "ok" ? green(heard.ms ? `${heard.ms} ms` : "ok") : sv?.checking ? dim("…") : sv?.looked ? red("none") : dim("—");
-        return [`${here ? cyan("❯") : " "} ${lit ? green("●") : to ? green("○") : dim("○")}`, "", speed, here ? bold(cyan(name)) : name];
+        return [`${here ? cyan("❯") : " "} ${lit ? green("●") : to ? green("○") : dim("○")}`, "", speed, fit(here ? bold(cyan(name)) : name, nameRoom)];
       }
       // whether its servers answer on this network (servercheck.ts): blocked here, it's dimmed and says so in place of its tier
       const heard = this.#servers.of(c);
@@ -4110,14 +4135,14 @@ export class Tui {
         : blocked ? red("blocked") : heard?.s === "checking" ? dim("…") : dim("—");
       const code = c.code; // "Fox Knocks Hub"'s HUB too, in the column's width ("Code")
       // Fox Knocks Hub: where it comes out now, or came out last time
-      const exit = c.code === HUB_CODE ? this.#hubExitText() : "";
+      const exit = c.code === HUB_CODE ? this.#hubExitText(false, nameRoom - vw(label(c))) : "";
       return [
         `${here ? cyan("❯") : " "} ${mark}`,
         here ? bold(code) : dim(code),
         by === "speed" ? speed : blocked ? red("blocked") : c.locked ? `${dim(strike("paid"))} ${green("free")}` : green("free"),
         // only through the user's bridge (bridge.ts), or only a hub proxy (hub.ts)
-        (here ? bold(cyan(label(c))) : blocked ? dim(label(c)) : label(c)) + (exit && (this.#hubExit?.now ? exit : dim(exit))) +
-          (heard?.s === "ok" && heard.bridge ? dim(" · bridge") : heard?.s === "ok" && heard.hub ? dim(" · hub proxy") : ""),
+        fit((here ? bold(cyan(label(c))) : blocked ? dim(label(c)) : label(c)) + (exit && (this.#hubExit?.now ? exit : dim(exit))) +
+          (heard?.s === "ok" && heard.bridge ? dim(" · bridge") : heard?.s === "ok" && heard.hub ? dim(" · hub proxy") : ""), nameRoom),
       ];
     });
     if (!this.#list.length && !this.#guest) body.push(["   ", "", "", dim("loading…")]);
@@ -4147,7 +4172,6 @@ export class Tui {
       ? `${heard ? `${at}/${this.#countries.length} · ${heard}` : `${at} of ${this.#countries.length}`}  ${check}`
       : this.#list.length ? `${heard ? heard + age : `${this.#list.length} countries`}  ${check}` : ""; // none yet: the list says loading…
 
-    const title = bold(cyan(emoji("🦊 ") + "foxhole-vpn"));
     const key = (k: string, rest: string) => `[${under(k)}${rest}]`;
     // Lit while on, each part on its own: the underline's reset would end an outer style
     // The checkbox: what's on while connected, what connecting will do while off
@@ -4184,7 +4208,7 @@ export class Tui {
       const group = [...foxLines.map((l) => centerIn(l, LEFT_W)), ...(foxOn ? [""] : []), ...headLines];
       const gap = Math.floor((height - 2 - group.length) / 2);
       const side = box([...Array<string>(gap).fill(""), ...group, ...Array<string>(height - 2 - gap - group.length).fill("")], {
-        title, right: state, width: LEFT_W,
+        title, right: fit(state, stateRoom), width: LEFT_W,
       });
       const t = table(TABLE_W);
       panels = side.map((l, i) => `${l} ${t[i]}`);
@@ -4277,7 +4301,7 @@ export class Tui {
    * without an account.
    */
   #inviteRows(): string[] {
-    const W = 30; // the Location column's room, the table as wide as ever
+    const W = 28; // the Location column's room, the table as wide as ever
     const inv = guestInvite(this.#guest === "expired" ? "expired" : "choose", this.#list.length, this.#email);
     return ["", bold(inv.title), ...wrap(inv.line, W).map(dim), cyan(this.#guest === "expired" ? "A: sign in again" : "A: sign in")];
   }

@@ -79,6 +79,21 @@ if (process.platform === "darwin") {
   rmSync(dir, { recursive: true });
 }
 
+if (process.platform === "win32") {
+  // Windows: netsh's rules, through whatever runs them
+  const ran = [];
+  const w = new KillSwitch({ run: async (argv) => void ran.push(argv) });
+  await w.on(["8.8.8.8", "151.101.1.1", "8.8.8.8", "not-an-address", "::1"]);
+  const first = ran.length;
+  assert.deepEqual(ran, winKillSwitchPlan(["151.101.1.1", "8.8.8.8"], "a", { dns53: true }), "IPv4 only, each once");
+  await w.on(["151.101.1.1", "8.8.8.8"]);
+  assert.equal(ran.length, first, "not again for the same");
+  await w.on(["9.9.9.9"]);
+  assert.deepEqual(ran.slice(first), winKillSwitchPlan(["9.9.9.9"], "b", null), "new pins: the other name's rules in, then the first's out");
+  console.log("ok - kill switch (Windows)");
+  process.exit(0);
+}
+
 // KillSwitch: through the network helper where there's one, else a root shell's script; the same pins aren't sent again
 const calls = [];
 const helper = { run: async (argv) => void calls.push(argv), killSwitch: async (ips) => void calls.push(["KS", ...(ips ?? ["off"])]) };

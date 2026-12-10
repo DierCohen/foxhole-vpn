@@ -22,6 +22,7 @@ function profileRoots(): string[] {
     join(home, ".config", "mozilla", "firefox"), // some Linux/Omarchy builds
     join(home, "Library", "Application Support", "Firefox"), // macOS
     join(process.env.APPDATA ?? join(home, "AppData", "Roaming"), "Mozilla", "Firefox"), // Windows
+    join(process.env.LOCALAPPDATA ?? join(home, "AppData", "Local"), "Packages", "Mozilla.Firefox_n80bbvh6b1yt2", "LocalCache", "Roaming", "Mozilla", "Firefox"), // the Microsoft Store's
   ].filter(existsSync);
 }
 
@@ -196,7 +197,8 @@ export function firefoxCommand(): string[] | null {
     return p ? [p] : null;
   };
   if (process.platform === "darwin") return first(["/Applications", join(userHome(), "Applications")].map((dir) => join(dir, "Firefox.app/Contents/MacOS/firefox")));
-  if (process.platform === "win32") return first([process.env.ProgramFiles, process.env["ProgramFiles(x86)"]].map((dir) => dir && `${dir}\\Mozilla Firefox\\firefox.exe`));
+  // LOCALAPPDATA: installed by one who isn't an administrator
+  if (process.platform === "win32") return first([process.env.ProgramFiles, process.env["ProgramFiles(x86)"], process.env.LOCALAPPDATA].map((dir) => dir && `${dir}\\Mozilla Firefox\\firefox.exe`));
   const onPath = (cmd: string) => (process.env.PATH ?? "").split(":").some((dir) => dir && existsSync(join(dir, cmd)));
   const flatpak = ["/var/lib/flatpak", join(userHome(), ".local/share/flatpak")].some((d) => existsSync(join(d, "app/org.mozilla.firefox")));
   if (existsSync("/opt/firefox-official/firefox")) return ["/opt/firefox-official/firefox"];

@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { isFoxhole, lockHolder, takeOver } from "./takeover.js";
+if (process.platform !== "linux") console.log("ok - a development copy taking the running Foxhole's place # SKIP: Linux only (/proc)"), process.exit(0);
 
 const root = mkdtempSync(join(tmpdir(), "takeover-"));
 const userData = join(root, "config/Foxhole");

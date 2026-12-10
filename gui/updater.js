@@ -95,9 +95,13 @@ export function afterExit(argv) {
     // until it's gone it holds its own files, and the installer would close it without putting the network back
     const [file, ...args] = argv;
     const list = args.map((a) => `'${a}'`).join(","); // ours: no quotes in them
-    spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", `Wait-Process -Id $env:FOXHOLE_PID -ErrorAction SilentlyContinue; Start-Process -FilePath $env:FOXHOLE_RUN${list && ` -ArgumentList ${list}`}`], {
-      detached: true, stdio: "ignore", windowsHide: true, env: { ...process.env, FOXHOLE_PID: String(process.pid), FOXHOLE_RUN: file },
-    }).unref();
+    const script = `Wait-Process -Id $env:FOXHOLE_PID -ErrorAction SilentlyContinue; Start-Process -FilePath $env:FOXHOLE_RUN${list && ` -ArgumentList ${list}`}`;
+    // Through cmd's start, gone at once: a PowerShell with no console at all (spawn's `detached`) ends without running a
+    // thing, so no update ever went in, and one of this app's own ends with it. Waited for, as the app exits next
+    const { status, error } = spawnSync("cmd.exe", ["/d", "/c", `start "" /b powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -Command "${script}"`], {
+      stdio: "ignore", windowsHide: true, windowsVerbatimArguments: true, timeout: 10_000, env: { ...process.env, FOXHOLE_PID: String(process.pid), FOXHOLE_RUN: file },
+    });
+    if (status !== 0) log(`update: couldn't set up what runs once Foxhole has quit: ${error?.message ?? `exit ${status}`}`);
   } else {
     const wait = ["sh", "-c", 'while kill -0 "$0" 2>/dev/null; do sleep 0.3; done; exec "$@"', String(process.pid), ...argv];
     // Started at login (XDG autostart), it's a systemd service, and systemd 249's (Ubuntu 22.04) kills what's left of

@@ -127,7 +127,9 @@ assert.ok(!/"(username|password|addresses|protocol|proxies|data|sig)"/.test(repo
 if (HUB_KEY) {
   const repoHub = parseHub(repo, undefined, keyOf(HUB_KEY));
   assert.ok(repoHub && repoHub.proxies.length >= 1, "it opens with this build's key, and the key src/hot.ts trusts signed it as the hub's");
-  assert.equal(repoHub.proxies.length, JSON.parse(openHub(repo, keyOf(HUB_KEY))).data.proxies.flatMap((e) => e.addresses).length, "each address of each entry read");
+  // one proxy per host and port (parseHub): the list can name one twice, with two logins
+  const listed = JSON.parse(openHub(repo, keyOf(HUB_KEY))).data.proxies.flatMap((e) => e.addresses.map((a) => `${a}:${e.port}`));
+  assert.equal(repoHub.proxies.length, new Set(listed).size, "each address of each entry read, once");
 } else console.log("# SKIP the repo's hub.json opened: this build has no hub key (hub-key.mjs)");
 
 // ── from a mirror to ~/.config, as it came (sealed); told of; none in a build without the key

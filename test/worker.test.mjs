@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const home = mkdtempSync(join(tmpdir(), "foxhole-worker-"));
-process.env.HOME = home; // userHome(): what's kept, and the day's counts, go here, not in ~/.config
+process.env.HOME = process.env.USERPROFILE = home; // userHome(): what's kept, and the day's counts, go here, not in ~/.config
 for (const v of ["FOXHOLE_WORKER", "FOXHOLE_BRIDGE", "FOXHOLE_WORKER_KEY", "FOXHOLE_WORKER_PASS"]) delete process.env[v];
 setTimeout(() => (console.error("FAIL - test timed out"), process.exit(1)), 60_000).unref();
 const { KEY_LINE, BRIDGE_VERSION, STOPPED, askBridge, bridgeFor, bridgeStopped, bridgeVersion, builtInWorker, openBridge, stopWorkers, useBridges } = await import("../dist/bridge.js");

@@ -11,7 +11,7 @@ import net from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-process.env.HOME = mkdtempSync(join(tmpdir(), "foxhole-gui-bridge-")); // userHome()
+process.env.HOME = process.env.USERPROFILE = mkdtempSync(join(tmpdir(), "foxhole-gui-bridge-")); // userHome()
 delete process.env.FOXHOLE_BRIDGE;
 setTimeout(() => (console.error("FAIL - test timed out"), process.exit(1)), 60_000).unref();
 globalThis.fetch = async () => new Response("not here", { status: 503 }); // Mozilla: nothing needed of it here

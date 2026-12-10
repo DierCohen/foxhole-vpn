@@ -12,7 +12,7 @@ import { EventEmitter } from "node:events";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-process.env.HOME = mkdtempSync(join(tmpdir(), "foxhole-gui-blocked-")); // userHome()
+process.env.HOME = process.env.USERPROFILE = mkdtempSync(join(tmpdir(), "foxhole-gui-blocked-")); // userHome()
 delete process.env.FOXHOLE_BRIDGE;
 delete process.env.FOXHOLE_RELAY_ID;
 setTimeout(() => (console.error("FAIL - test timed out"), process.exit(1)), 60_000).unref();

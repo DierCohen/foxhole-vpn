@@ -300,6 +300,7 @@ export async function udpAssociate(client: net.Socket, conn: Conn, pastTun: Past
     if (flows.size >= MAX_FLOWS && !flow) return;
     const ip = net.isIP(d.host) ? d.host : undefined;
     const name = ip ? nameOf(ip) : d.host;
+    if (ip && /^198\.1[89]\./.test(ip)) return; // the tun's own range: Windows' NetBIOS broadcasts on it, with no one there
     if (shieldBlocks(name, ip)) return; // Shield: dropped (QUIC's browser then asks over TCP, refused there too)
     const via = route(name, ip);
     if (via === "direct") {

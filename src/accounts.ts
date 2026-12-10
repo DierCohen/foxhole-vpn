@@ -81,6 +81,14 @@ export function loadAccounts(): Accounts {
   }
   const a = migrate();
   if (a.current) saveAccounts(a); // once: from now on the file says
+  else if (!PHONE && !(process.env.SUDO_USER && process.getuid?.() === 0)) {
+    // None, too: what a first start keeps before there's an account (a setting, Fox Knocks Hub as the last location)
+    // would be taken for an earlier version's at the next one, which would open Firefox's sign-in. Not under sudo: the
+    // file would be root's own.
+    try {
+      saveAccounts(a);
+    } catch {}
+  }
   return a;
 }
 

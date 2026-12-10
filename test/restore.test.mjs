@@ -79,8 +79,8 @@ assert.deepEqual(parseDnsBefore(JSON.stringify({ "Wi-Fi": ["Empty"], USB: ["192.
 assert.deepEqual(parseDnsBefore("not json"), {});
 assert.deepEqual(parseDnsBefore("[1]"), {});
 const home = mkdtempSync(join(tmpdir(), "foxhole-dnsbefore-"));
-const realHome = process.env.HOME;
-process.env.HOME = home;
+const real = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+process.env.HOME = process.env.USERPROFILE = home;
 const file = join(home, ".config", "foxhole-vpn", "dns-before.json");
 try {
   assert.deepEqual(dnsBefore(), {}, "none kept");
@@ -96,7 +96,7 @@ try {
   writeFileSync(join(home, ".config", "foxhole-vpn", "dns-before.json"), "{");
   assert.deepEqual(dnsBefore(), {}, "a broken file counts as none");
 } finally {
-  process.env.HOME = realHome;
+  for (const [k, v] of Object.entries(real)) v === undefined ? delete process.env[k] : (process.env[k] = v);
   rmSync(home, { recursive: true });
 }
 

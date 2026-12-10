@@ -102,8 +102,16 @@ const startHidden = process.argv.includes(AUTOSTART_FLAG);
 // a restart (an update, Full Disk Access) is one the user asked for: with the window
 const restartArgs = () => process.argv.slice(1).filter((a) => a !== AUTOSTART_FLAG && a !== "--whole-system" && a !== "--reconnect" && a !== "--updated");
 
+// Windows has none to name while its Downloads is on a drive that's gone, and Electron throws: the app wouldn't start
+function downloadsFolder() {
+  try {
+    return app.getPath("downloads");
+  } catch {
+    return join(homedir(), "Downloads"); // the updater makes it if it's to download
+  }
+}
 // the Update button's download by a proxy first, Firefox VPN turned on for it while it's off (controller.js downloadWays)
-const updater = new Updater({ dir: join(app.getPath("userData"), "update"), downloads: app.getPath("downloads"), target: updateTarget(), ways: () => controller.updateWays(), downloadWays: () => controller.downloadWays(), changed: () => controller.emit("change") });
+const updater = new Updater({ dir: join(app.getPath("userData"), "update"), downloads: downloadsFolder(), target: updateTarget(), ways: () => controller.updateWays(), downloadWays: () => controller.downloadWays(), changed: () => controller.emit("change") });
 // Foxhole for Android, for a phone on this computer's Wi-Fi ("Foxhole on your phone"): by the same ways as updates
 const phoneApk = new PhoneApk({ dir: join(app.getPath("userData"), "phone"), ways: () => controller.updateWays(), changed: () => controller.emit("change") });
 const controller = new Controller({

@@ -9,7 +9,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-process.env.HOME = mkdtempSync(join(tmpdir(), "foxhole-gui-accounts-")); // userHome()
+process.env.HOME = process.env.USERPROFILE = mkdtempSync(join(tmpdir(), "foxhole-gui-accounts-")); // userHome()
 const { Controller } = await import("./controller.js");
 const { loadAccounts } = await import("./dist/accounts.js");
 const c = new Controller({ copy: () => {}, updates: { state: () => ({}), on() {} } });

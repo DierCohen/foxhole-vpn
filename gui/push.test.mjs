@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-process.env.HOME = mkdtempSync(join(tmpdir(), "foxhole-gui-push-")); // userHome()
+process.env.HOME = process.env.USERPROFILE = mkdtempSync(join(tmpdir(), "foxhole-gui-push-")); // userHome()
 const { Controller } = await import("./controller.js");
 const { pushOn, currentSplit } = await import("./dist/split.js");
 const c = new Controller({ copy: () => {}, updates: { state: () => ({}), on() {} } });

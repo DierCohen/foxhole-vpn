@@ -1,24 +1,29 @@
 // Accounts: the file (and an earlier version's user carried over), adding, using and removing one.
 import assert from "node:assert";
-import { mkdirSync, mkdtempSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const home = mkdtempSync(join(tmpdir(), "foxhole-accounts-"));
-process.env.HOME = home; // userHome()
+process.env.HOME = process.env.USERPROFILE = home; // userHome()
 const { loadAccounts, saveAccounts, parseAccounts, withOwn, without, withFirefox, takeSent, withSent, authFor, AlreadySignedIn, FIREFOX } = await import("../dist/accounts.js");
 const { RefreshAuth, sessionCredentials } = await import("../dist/auth.js");
 (await import("../dist/guardian.js")).useDirect((url, init) => fetch(url, init)); // Mozilla, directly: the fetch() stood in for below
 const config = join(home, ".config", "foxhole-vpn");
 const tok = (c) => c.repeat(64);
 
-// A first start: none, and nothing written until there's one
-assert.deepEqual(loadAccounts(), { current: null, firefox: false, own: [], lowSeen: {} });
+// A first start: none, and it stays so once there's something kept (a setting, Fox Knocks Hub used with no account)
+const NONE = { current: null, firefox: false, own: [], lowSeen: {} };
+assert.deepEqual(loadAccounts(), NONE);
+writeFileSync(join(config, "settings.json"), "{}");
+writeFileSync(join(config, "country"), "HUB");
+assert.deepEqual(loadAccounts(), NONE, "not taken for an earlier version's user, whose Firefox's sign-in it is");
+rmSync(config, { recursive: true });
 // An earlier version's user (it saved the last country): Firefox's sign-in, in use, as before
 mkdirSync(config, { recursive: true });
 writeFileSync(join(config, "country"), "DE");
 assert.deepEqual(loadAccounts(), { current: FIREFOX, firefox: true, own: [], lowSeen: {} });
-assert.equal(statSync(join(config, "accounts.json")).mode & 0o777, 0o600, "kept private: it holds sessions");
+if (process.platform !== "win32") assert.equal(statSync(join(config, "accounts.json")).mode & 0o777, 0o600, "kept private: it holds sessions"); // Windows keeps no such bits
 
 let a = withOwn(loadAccounts(), { uid: "u1", email: "one@example.com", sessionToken: tok("a") });
 a = withOwn(a, { uid: "u2", email: "two@example.com", sessionToken: tok("b") });

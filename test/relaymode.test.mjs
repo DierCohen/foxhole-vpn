@@ -348,7 +348,8 @@ assert.match(calls[0].u, /dns-query$/);
     env[k] = v;
   }
   const run = (cmd, args) => promisify(execFile)(cmd, args, { env }).then((r) => r.stdout, (e) => (e.code === "ENOENT" ? null : Promise.reject(e)));
-  const curl = await run("curl", ["-sS", "https://cli.example/hello"]);
+  // Windows' curl goes by Windows' own certificates, not the file named here
+  const curl = process.platform === "win32" ? null : await run("curl", ["-sS", "https://cli.example/hello"]);
   if (curl !== null) assert.match(curl, /hello from cli\.example/, "curl trusts it");
   const py = await run("python3", ["-c", 'import urllib.request; print(urllib.request.urlopen("https://py.example/hello").read().decode())']);
   if (py !== null) assert.match(py, /hello from py\.example/, "Python too");

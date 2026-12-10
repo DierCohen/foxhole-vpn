@@ -35,22 +35,33 @@ export const ps = (script: string): string[] => [
   "powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script,
 ];
 
+/**
+ * Before a script whose answer is read: its output in UTF-8, as it's read here. Else it's in the console's own code
+ * page, where a name of other letters (an adapter's, "Беспроводная сеть") comes as "????". Not in ps(): the network
+ * helper (helper.ts) knows its commands by their every letter.
+ */
+export const UTF8_OUT = "try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch {}; ";
+
 async function psOut(script: string): Promise<string> {
-  const [cmd, ...args] = ps(script);
+  const [cmd, ...args] = ps(UTF8_OUT + script);
   return (await exec(cmd, args, { windowsHide: true })).stdout.trim();
 }
 
-/** True if this process runs elevated (as Administrator). */
-export async function isWindowsAdmin(): Promise<boolean> {
-  try {
-    const out = await psOut(
-      "([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)",
-    );
-    return out === "True";
-  } catch {
-    return false;
-  }
+/** psOut of what stays so while this process runs: asked once (each PowerShell start takes a second, or five emulated on Arm), and again after a failure. */
+function psOnce(script: string): () => Promise<string> {
+  let asked: Promise<string> | null = null;
+  return () =>
+    (asked ??= psOut(script).catch((err) => {
+      asked = null;
+      throw err;
+    }));
 }
+
+const winAdmin = psOnce(
+  "([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)",
+);
+/** True if this process runs elevated (as Administrator). */
+export const isWindowsAdmin = (): Promise<boolean> => winAdmin().then((out) => out === "True", () => false);
 
 export interface WinRoute {
   ifIndex: number;
@@ -135,6 +146,30 @@ export function planStaleCleanup(): string[][] {
     ps(`Get-DnsClientNrptRule | Where-Object { $_.Comment -eq '${TAG}' } | Remove-DnsClientNrptRule -Force; Clear-DnsClientCache`),
     ["netsh", "advfirewall", "firewall", "delete", "rule", `name=${TAG}`],
   ];
+}
+
+/** The hidden command that runs the guard (cli.ts). */
+export const GUARD_CMD = "session-guard";
+
+/**
+ * Foxhole again, with no window, at the rights it runs with, as Linux's guard (global.ts): should Foxhole go without
+ * stopping its session (killed, or its terminal's window closed, for which Windows gives it a few seconds), it takes the
+ * DNS rule and the firewall rules away, as the admin prompt's helper does. A DNS rule left has every lookup sent to a
+ * Foxhole that's gone: no internet. Its stdin ends as Foxhole does. Node, as a PowerShell with no console runs nothing.
+ */
+function winGuard(): ChildProcess {
+  const cli = fileURLToPath(new URL("./cli.js", import.meta.url));
+  const p = spawn(process.execPath, [cli, GUARD_CMD], { detached: true, stdio: ["pipe", "ignore", "ignore"], windowsHide: true, env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" } });
+  p.on("error", () => {}); // none, then: the restore task's there as Windows starts
+  p.stdin!.on("error", () => {});
+  p.unref();
+  return p;
+}
+
+/** The guard, run by cli.ts: waits till Foxhole's gone, however it went (a session that stopped has ended this first). */
+export async function serveGuard(): Promise<void> {
+  await new Promise((resolve) => process.stdin.on("error", resolve).on("close", resolve).resume());
+  for (const argv of planStaleCleanup()) await directPriv().run(argv, true);
 }
 
 async function waitFor(what: string, probe: () => Promise<unknown>, ms = 10000): Promise<void> {
@@ -284,7 +319,7 @@ export async function taskPriv(task: string): Promise<Priv> {
 }
 
 /** This user's SID: what names the helper's task and pipe. */
-export const windowsSid = (): Promise<string> => psOut("[Security.Principal.WindowsIdentity]::GetCurrent().User.Value");
+export const windowsSid = psOnce("[Security.Principal.WindowsIdentity]::GetCurrent().User.Value");
 
 /** Whether `task` is there for this user to start. */
 export const taskExists = (task: string): Promise<boolean> =>
@@ -374,6 +409,7 @@ export class WindowsRouting implements Rerouter<WinWatch> {
   #undo: string[][] = []; // privileged commands reversing what start() did
   #pinUndo: string[][] = []; // the same for the routes tied to the uplink, redone on a network change
   #directDns = false; // DNS not tunnelled: the resolvers are pinned too
+  #guard: ChildProcess | null = null; // winGuard
   #orig: WinRoute | null = null;
   #pinnedIps: string[] = []; // VPN server + Guardian, kept across re-pins
   #resolvers: string[] = []; // direct DNS's, pinned too
@@ -423,6 +459,8 @@ export class WindowsRouting implements Rerouter<WinWatch> {
     await priv.run(["netsh", "interface", "ipv4", "set", "address", `name=${TUN}`, "source=static", `address=${TUN_ADDR}`, `mask=${TUN_MASK}`]);
     await priv.run(["netsh", "interface", "ipv4", "set", "interface", `interface=${TUN}`, "metric=1"], true);
 
+    // Administrator already, so no helper (which would outlive Foxhole) to undo what follows
+    if (!priv.close) this.#guard = winGuard();
     let dns: string;
     try {
       await this.#tunnelDns();
@@ -554,6 +592,8 @@ export class WindowsRouting implements Rerouter<WinWatch> {
     for (const argv of [...this.#undo.reverse(), ...this.#pinUndo.reverse()]) await priv.run(argv, true);
     this.#undo = [];
     this.#pinUndo = [];
+    this.#guard?.kill(); // it's all undone
+    this.#guard = null;
     await this.#dns?.close();
     this.#dns = null;
     // Stopping tun2socks removes the adapter (and any route still on it).

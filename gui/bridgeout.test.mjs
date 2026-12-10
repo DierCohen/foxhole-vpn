@@ -10,7 +10,7 @@ import https from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-process.env.HOME = mkdtempSync(join(tmpdir(), "foxhole-gui-bridgeout-")); // userHome()
+process.env.HOME = process.env.USERPROFILE = mkdtempSync(join(tmpdir(), "foxhole-gui-bridgeout-")); // userHome()
 delete process.env.FOXHOLE_BRIDGE;
 setTimeout(() => (console.error("FAIL - test timed out"), process.exit(1)), 60_000).unref();
 globalThis.fetch = async () => new Response("not here", { status: 503 }); // Mozilla and GitHub: nothing needed of them here
@@ -23,7 +23,7 @@ const links = [];
 for (const i of [0, 1]) {
   const s = https.createServer({ key: readFileSync(join(pem, "k.pem")), cert: readFileSync(join(pem, "c.pem")) }, (_, res) => res.end("foxhole bridge 2\n"));
   // a connection through it: refused as Cloudflare does once the day's spent, else by the server it's for
-  s.on("upgrade", (_, sock) => sock.end(spent[i] ? "HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\n\r\nerror code: 1027" : "HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n"));
+  s.on("upgrade", (_, sock) => sock.on("error", () => {}).end(spent[i] ? "HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\n\r\nerror code: 1027" : "HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n"));
   await new Promise((r) => s.listen(0, "127.0.0.1", r));
   links.push(`https://127.0.0.1:${s.address().port}/${KEY}`);
 }

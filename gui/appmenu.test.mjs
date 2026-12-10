@@ -4,8 +4,10 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
+if (process.platform === "win32") console.log("ok - Linux's apps menu # SKIP: an AppImage's"), process.exit(0);
+
 const root = mkdtempSync(join(tmpdir(), "foxhole-appmenu-"));
-process.env.HOME = join(root, "home");
+process.env.HOME = process.env.USERPROFILE = join(root, "home");
 const { DESKTOP_FILE, menuEntry, program, syncAppMenu } = await import("./appmenu.js");
 
 const data = join(root, "data"); // XDG_DATA_HOME

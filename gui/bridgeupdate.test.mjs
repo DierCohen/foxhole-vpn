@@ -10,7 +10,7 @@ import https from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-process.env.HOME = mkdtempSync(join(tmpdir(), "foxhole-gui-bridgeupdate-")); // userHome()
+process.env.HOME = process.env.USERPROFILE = mkdtempSync(join(tmpdir(), "foxhole-gui-bridgeupdate-")); // userHome()
 for (const v of ["FOXHOLE_BRIDGE", "FOXHOLE_WORKER"]) delete process.env[v];
 setTimeout(() => (console.error("FAIL - test timed out"), process.exit(1)), 60_000).unref();
 globalThis.fetch = async () => new Response("not here", { status: 503 }); // Mozilla and GitHub: nothing needed of them here

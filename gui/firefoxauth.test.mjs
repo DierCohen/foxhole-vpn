@@ -9,8 +9,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import net from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+if (process.platform !== "linux") console.log("ok - signed in with Firefox's account # SKIP: Linux only: elsewhere the real Firefox is found before PATH's stand-in, and opened"), process.exit(0);
 
-process.env.HOME = mkdtempSync(join(tmpdir(), "foxhole-gui-firefoxauth-")); // userHome()
+process.env.HOME = process.env.USERPROFILE = mkdtempSync(join(tmpdir(), "foxhole-gui-firefoxauth-")); // userHome()
 setTimeout(() => (console.error("FAIL - test timed out"), process.exit(1)), 60_000).unref();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (ok, ms = 8000) => {

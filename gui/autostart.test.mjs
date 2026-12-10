@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const home = mkdtempSync(join(tmpdir(), "foxhole-autostart-"));
-process.env.HOME = home;
+process.env.HOME = process.env.USERPROFILE = home;
 delete process.env.XDG_CONFIG_HOME;
 const { loginItem, AUTOSTART_FLAG } = await import("./autostart.js");
 

@@ -15,7 +15,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const home = mkdtempSync(join(tmpdir(), "foxhole-news-"));
-process.env.HOME = home; // userHome(): what's kept goes here, not in ~/.config
+process.env.HOME = process.env.USERPROFILE = home; // userHome(): what's kept goes here, not in ~/.config
 process.env.TZ = "UTC"; // where.ts goes by the time zone: this computer's, in Iran or Russia, would put the terminal there
 delete process.env.FOXHOLE_NEWS;
 const { GAP_MS, LIMITS, NEWS_MIRRORS, PLACES, SIGNED_AS, TERMINAL, withKept, placeOf, countryKey, countryLook, feedOf, firstOf, firstLook, readerKey, shownTo, linksOf, news, newsLink, newsState, onNews, parseFeed, parseSeen, popupOf, postImages, postList, postOf, postSeen, postUp, postsFor, refreshNews, textIn, trustForTest, viewOf, withSeen } =
@@ -407,15 +407,15 @@ const t0 = Date.now();
 postSeen("telegram", reader);
 const kept = JSON.parse(readFileSync(join(config, "news-seen.json"), "utf8"));
 assert.deepEqual(kept.ids, ["telegram"]);
-assert.deepEqual(kept.first, { "desktop+linux": ["hello"], tv: ["telegram", "hello"], "terminal+linux": ["hello"], terminal: ["hello"] }, "each reader's first look its own (in a test they're all on one device)");
+assert.deepEqual(kept.first, { "desktop+linux": ["hello"], tv: ["telegram", "hello"], [TERMINAL.on.join("+")]: ["hello"], terminal: ["hello"] }, "each reader's first look its own (in a test they're all on one device)");
 assert.ok(kept.at >= t0 && kept.at <= Date.now());
 assert.ok(!readdirSync(config).some((f) => f.endsWith(".new")), "written beside it, then put in its place");
 assert.deepEqual(newsState(reader), { at: data.issued, count: 2, fresh: 0, latest, popup: null });
 assert.equal(postUp(TERMINAL), null, "closed in the app: the terminal doesn't tell of it either");
 // another Foxhole here kept one of its own meanwhile: it's still in the file as this one keeps another
-writeFileSync(join(config, "news-seen.json"), JSON.stringify({ ids: [...kept.ids, "theirs"], at: kept.at + 5, first: { ...kept.first, "terminal+mac": ["theirs"] } }));
+writeFileSync(join(config, "news-seen.json"), JSON.stringify({ ids: [...kept.ids, "theirs"], at: kept.at + 5, first: { ...kept.first, "desktop+windows": ["theirs"] } }));
 postSeen("hello", reader);
-assert.deepEqual(JSON.parse(readFileSync(join(config, "news-seen.json"), "utf8")), { ids: [...kept.ids, "theirs", "hello"], at: kept.at + 5, first: { ...kept.first, "terminal+mac": ["theirs"] } });
+assert.deepEqual(JSON.parse(readFileSync(join(config, "news-seen.json"), "utf8")), { ids: [...kept.ids, "theirs", "hello"], at: kept.at + 5, first: { ...kept.first, "desktop+windows": ["theirs"] } });
 assert.deepEqual(newsState({ lang: "fa", on: ["tv"] }).latest, { id: "tv-remote", date: "2026-11-25", lang: "en", title: "On your TV" }, "the newest for them, in the language they read it in");
 assert.deepEqual(postList(reader).map((p) => p.fresh), [false, false]);
 
@@ -485,7 +485,7 @@ const child = `
   console.log("ok");
 `;
 /** A script in a Node of its own, while the stand-in mirror here goes on answering: what it printed. */
-const run = (script, env) => new Promise((resolve, reject) => execFile(process.execPath, ["--input-type=module", "-e", script], { env: { ...process.env, ...env }, encoding: "utf8" }, (err, out, errOut) => (err ? reject(new Error(errOut)) : resolve(out.trim()))));
+const run = (script, env) => new Promise((resolve, reject) => execFile(process.execPath, ["--input-type=module", "-e", script], { env: { ...process.env, ...env, ...(env?.HOME && { USERPROFILE: env.HOME }) }, encoding: "utf8" }, (err, out, errOut) => (err ? reject(new Error(errOut)) : resolve(out.trim()))));
 assert.equal(await run(child, { HOME: home }), "ok");
 
 // before the first post there's no feed.json: the mirrors say so, and that's an answer (the next look is in 6 hours, not 10 minutes, and no relay is asked)

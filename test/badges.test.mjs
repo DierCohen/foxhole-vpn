@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const home = mkdtempSync(join(tmpdir(), "foxhole-badges-"));
-process.env.HOME = home; // userHome(): the file goes here, not in ~/.config
+process.env.HOME = process.env.USERPROFILE = home; // userHome(): the file goes here, not in ~/.config
 const { BADGES, BADGE_CLICKS, BADGE_CUTOFF_DAYS, BADGE_DAYS, badgeClicked, cutoffOf, badges, badgesSeen, parseSeen, shownBadges, withClick, withSeen } = await import("../dist/badges.js");
 
 const DAY = 86_400_000;

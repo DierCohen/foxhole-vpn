@@ -12,7 +12,7 @@ import { useDirect, useRelay } from "../dist/guardian.js";
 
 useDirect((url, init) => fetch(url, init)); // Mozilla, directly: the fetch() stood in for below
 
-process.env.HOME = mkdtempSync(join(tmpdir(), "foxhole-auth-")); // userHome(): the tokens kept (tokens.json)
+process.env.HOME = process.env.USERPROFILE = mkdtempSync(join(tmpdir(), "foxhole-auth-")); // userHome(): the tokens kept (tokens.json)
 
 // https://github.com/mozilla/fxa-auth-server/wiki/onepw-protocol#test-vectors
 const sessionToken = Buffer.from(Array.from({ length: 32 }, (_, i) => 0xa0 + i)).toString("hex");
@@ -167,7 +167,7 @@ assert.equal(await new RefreshAuth(sentTok, handed.access).getAccessToken(), "fi
 assert.equal(made, 0, "Mozilla not asked");
 assert.equal(await new RefreshAuth(sentTok).getAccessToken(), "first", "kept: the next start has it");
 const tokensFile = join(process.env.HOME, ".config", "foxhole-vpn", "tokens.json");
-assert.equal(statSync(tokensFile).mode & 0o777, 0o600, "readable only by the user");
+if (process.platform !== "win32") assert.equal(statSync(tokensFile).mode & 0o777, 0o600, "readable only by the user"); // Windows keeps no such bits
 assert.ok(!readFileSync(tokensFile, "utf8").includes(sentTok), "under a hash of its sign-in, not the sign-in itself");
 new RefreshAuth(sentTok).forget();
 assert.equal(await new RefreshAuth(sentTok).getAccessToken(), "made1", "forgotten: the next is made");

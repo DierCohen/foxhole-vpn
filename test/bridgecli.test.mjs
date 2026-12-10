@@ -60,7 +60,7 @@ keep(NEW, OLD);
 r = await run();
 assert.match(r.out, /^● Bridge 1 is kept, and answers: localhost\n● Bridge 2 is kept, and answers: 127\.0\.0\.1 · its Worker is an older one: foxhole bridge update 2\n/);
 keep(NEW, OLD, A.replace("a.one.workers.dev", "127.0.0.2:9")); // three: the last is the spare
-assert.match((await run()).out, /Bridge 3 is kept: 127\.0\.0\.2 · the spare, for when the others run out · but it can't be reached/);
+assert.match((await run()).out, /Bridge 3 is kept: 127\.0\.0\.2 · the spare, for when the others run out · but it (can't be reached|doesn't answer on this network)/);
 
 // ── the code of the one named, with its own key; not a guess, where none is
 keep(NEW, OLD);

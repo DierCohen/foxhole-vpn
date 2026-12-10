@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const home = mkdtempSync(join(tmpdir(), "foxhole-fxalogin-"));
-process.env.HOME = home; // where desktop-app.json goes (userHome)
+process.env.HOME = process.env.USERPROFILE = home; // where desktop-app.json goes (userHome)
 const { desktopApp, firefox, saveDesktopApp, signInWindow } = await import("../dist/fxalogin.js");
 (await import("../dist/guardian.js")).useDirect((url, init) => fetch(url, init)); // Mozilla, directly: the fetch() stood in for below
 

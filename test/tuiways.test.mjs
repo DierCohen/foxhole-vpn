@@ -6,7 +6,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-process.env.HOME = mkdtempSync(join(tmpdir(), "foxhole-tuiways-")); // nothing read from, or kept in, the real ~/.config
+process.env.HOME = process.env.USERPROFILE = mkdtempSync(join(tmpdir(), "foxhole-tuiways-")); // nothing read from, or kept in, the real ~/.config
 const { dayLeft, waysSum, waysWarn, guestInvite, NO_ACCOUNT } = await import("../dist/tui.js");
 
 const day = (today, max = 100_000, spent = null) => ({ today, day: max, spent });

@@ -5,7 +5,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 
-process.env.HOME = mkdtempSync(join(tmpdir(), "foxhole-notify-")); // userHome()
+process.env.HOME = process.env.USERPROFILE = mkdtempSync(join(tmpdir(), "foxhole-notify-")); // userHome()
 for (const k of ["FOXHOLE_BRIDGE", "SSH_CONNECTION"]) delete process.env[k];
 const { bridgeNeeds, bridgeOut, notify, notifyCommand } = await import("../dist/notify.js");
 const { bridgeSpent, bridgeWay } = await import("../dist/bridge.js");

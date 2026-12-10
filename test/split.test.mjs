@@ -126,8 +126,10 @@ Active Connections
   TCP    0.0.0.0:1080           0.0.0.0:0              LISTENING       500
   TCP    127.0.0.1:52344        127.0.0.1:1080         ESTABLISHED     1234
   TCP    [::1]:52345            [::1]:1080             ESTABLISHED     77
+  TCP    [::]:1080              [::]:0                 ABHÖREN         500
+  TCP    127.0.0.1:52346        127.0.0.1:1080         TIME_WAIT       0
 `;
-assert.deepEqual(parseWin(winNet, '"Telegram.exe","1234","Console","1","123,456 K"\r\n"chrome.exe","77","Console","1","1 K"\r\n'), [
+assert.deepEqual(parseWin(winNet, '"Telegram.exe","1234","Console","1","123,456 K"\r\n"chrome.exe","77","Console","1","1 K"\r\n"System Idle Process","0","Services","0","8 K"\r\n'), [
   { local: "127.0.0.1:52344", remote: "127.0.0.1:1080", pid: 1234, app: "Telegram" },
   { local: "::1:52345", remote: "::1:1080", pid: 77, app: "chrome" },
 ]);

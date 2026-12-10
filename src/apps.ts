@@ -8,6 +8,7 @@ import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { promisify } from "node:util";
 import net from "node:net";
+import { UTF8_OUT } from "./global-win32.js";
 
 const exec = promisify(execFile);
 
@@ -71,8 +72,8 @@ export function parseWin(netstat: string, tasklist: string): TcpConn[] {
   const at = (a: string) => addr(a.slice(0, a.lastIndexOf(":")), a.slice(a.lastIndexOf(":") + 1));
   const out: TcpConn[] = [];
   for (const m of netstat.matchAll(/^\s*TCP\s+(\S+)\s+(\S+)\s+(\S+)\s+(\d+)\s*$/gm)) {
-    if (m[3] === "LISTENING") continue;
     const pid = Number(m[4]);
+    if (m[3] === "LISTENING" || m[2].endsWith(":0") || !pid) continue; // listening, in Windows' language; or closed, and no app's (pid 0)
     out.push({ local: at(m[1]), remote: at(m[2]), pid, app: names.get(pid) ?? "" });
   }
   return out;
@@ -163,7 +164,7 @@ export async function listApps(): Promise<AppInfo[]> {
 
 /** Windows: each process's executable (tasklist doesn't say), for its icon. */
 async function winExes(): Promise<Map<number, string>> {
-  const out = await run("powershell", ["-NoProfile", "-NonInteractive", "-Command", "Get-Process | Where-Object Path | ForEach-Object { \"$($_.Id)|$($_.Path)\" }"]);
+  const out = await run("powershell", ["-NoProfile", "-NonInteractive", "-Command", UTF8_OUT + "Get-Process | Where-Object Path | ForEach-Object { \"$($_.Id)|$($_.Path)\" }"]);
   return new Map([...out.matchAll(/^(\d+)\|(.+?)\r?$/gm)].map((m) => [Number(m[1]), m[2]]));
 }
 

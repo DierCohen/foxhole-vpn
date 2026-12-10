@@ -387,7 +387,8 @@ async function fetchZip(url: string, via: DownloadVia, sha256?: string): Promise
   const zip = join(tmp, name);
   writeFileSync(zip, body);
   // Windows 10+ ships bsdtar, which unpacks zips; it has no unzip.
-  if (IS_WIN) await exec("tar", ["-xf", zip, "-C", tmp]);
+  // Windows' own: Git's tar, first in Git Bash's PATH, is GNU's, which doesn't
+  if (IS_WIN) await exec(join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe"), ["-xf", zip, "-C", tmp]);
   // no unzip on Ubuntu Server and minimal installs; Python is always there
   else await exec("unzip", ["-oq", zip, "-d", tmp]).catch(() => exec("python3", ["-m", "zipfile", "-e", zip, tmp]));
   return tmp;
@@ -984,6 +985,7 @@ export class GlobalSession {
     if (this.#mac instanceof DarwinRouting) return;
     const dev = this.#mac ? this.#mac.device() : this.#orig?.dev;
     const from = dev ? ipv4Of(dev) : null;
+    if (IS_WIN && !from) return void (setDirectFrom(null), holdDirect()); // no address to leave from: they'd go into the tun, and back here
     if (!this.#mac && this.#orig) {
       for (const step of planDirectTeardown()) await this.#o.priv.run(step, true);
       if (from) for (const step of planDirect(from, this.#orig)) await this.#o.priv.run(step, true);

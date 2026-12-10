@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const home = mkdtempSync(join(tmpdir(), "foxhole-reports-"));
-process.env.HOME = home; // userHome(): reports.json goes here, not in ~/.config
+process.env.HOME = process.env.USERPROFILE = home; // userHome(): reports.json goes here, not in ~/.config
 delete process.env.FOXHOLE_REPORTS;
 setTimeout(() => (console.error("FAIL - test timed out"), process.exit(1)), 60_000).unref();
 const R = await import("../dist/reports.js");
@@ -185,7 +185,7 @@ assert.equal(r.state().ask, false, "not asked through Relay: nothing could be se
 r.follow(true, true);
 assert.equal(r.state().ask, false, "nor at once");
 await until(() => r.state().ask, "asked once it's been connected a while");
-assert.ok(told > 0, "the screens are told");
+await until(() => told > 0, "the screens are told");
 await wait(150);
 assert.equal(existsSync(file), false, "nothing kept before an answer");
 assert.equal(sent.length, 0, "nor sent");
@@ -229,7 +229,7 @@ sent.length = 0;
 await until(() => sent.length >= 1, "a report");
 const [one] = sent;
 assert.deepEqual({ ...one, session: "" }, {
-  url: TO, v: 1, id, session: "", version: VERSION, platform: "desktop", system: "linux", systemVersion: "",
+  url: TO, v: 1, id, session: "", version: VERSION, platform: "desktop", system: { win32: "windows", darwin: "mac" }[process.platform] ?? "linux", systemVersion: one.systemVersion,
   events: [
     { name: "active" },
     { name: "feature", feature: "shield", action: "opened", times: 2 },

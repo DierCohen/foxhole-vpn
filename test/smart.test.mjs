@@ -296,6 +296,7 @@ try {
   console.log("ok - save data through the proxy # SKIP: can't listen on port 443 here");
   process.exit(0);
 }
+rules = { default: "vpn", rules: [], smart: true, probe: true }; // save data on: the parts above end with it off
 let tunnels = 0;
 const upstream = tls.createServer({ key: readFileSync(path.join(dir, "k.pem")), cert: readFileSync(path.join(dir, "c.pem")) }, (sock) => {
   sock.on("error", () => {});
@@ -352,6 +353,7 @@ assert.ok(JSON.parse(readFileSync(path.join(home, ".config", "foxhole-vpn", "tra
 
 // ── the network itself, when the VPN's server doesn't answer: the country's own sites (Russia's, picked here) and the
 // world's, redirected here
+rules = { default: "vpn", rules: [], smart: "ru", probe: true }; // Russia's picked, save data on: a site learned blocked goes through the VPN
 const door = net.createServer((sock) => sock.destroy());
 const doorPort = await listen(door);
 const realConnect = net.connect;

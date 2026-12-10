@@ -9,6 +9,10 @@ import { join } from "node:path";
 import dgram from "node:dgram";
 import { macGuardPlan } from "../dist/global-darwin.js";
 
+if (process.platform === "win32") {
+  console.log("skip - macOS's DNS relay"); // Windows has no SIGTERM for it to take
+  process.exit(0);
+}
 const dir = mkdtempSync(join(tmpdir(), "foxhole-relayguard-"));
 const relayJs = JSON.stringify(new URL("../dist/relay.js", import.meta.url).href);
 // the network helper's stand-in: each command a JSON line in $REC

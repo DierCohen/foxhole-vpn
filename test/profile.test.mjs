@@ -5,8 +5,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { findAccount, startApart } from "../dist/profile.js";
 
+if (process.platform === "win32") {
+  console.log("skip - Linux's Firefox profiles"); // Windows' is %APPDATA%'s
+  process.exit(0);
+}
+
 const home = mkdtempSync(join(tmpdir(), "foxhole-profile-"));
-process.env.HOME = home; // userHome() reads it on each call
+process.env.HOME = process.env.USERPROFILE = home; // userHome() reads it on each call
 const DEB = join(home, ".mozilla", "firefox");
 const SNAP = join(home, "snap", "firefox", "common", ".mozilla", "firefox"); // Ubuntu's own Firefox
 

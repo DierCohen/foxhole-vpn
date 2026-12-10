@@ -20,11 +20,11 @@ import { useBlocker, blockerOf, refreshBlocker } from "./blocker.js";
 import { onUsage } from "./usage.js";
 import { bridgeNeeds, bridgeOut, notify } from "./notify.js";
 import { useYoutube } from "./youtube.js";
-import { runGlobal, directPriv, isPrivileged, dialHost, staleCleanupScript, parseDefaultRoute } from "./global.js";
+import { runGlobal, adminPriv, isPrivileged, dialHost, type Priv, staleCleanupScript, parseDefaultRoute } from "./global.js";
 import { bridgesOf, bridgesPatch, loadSettings, saveSettings, proxyHost, loginFor, type Settings } from "./settings.js";
 import { askBridge, bridgeAccount, bridgeHost, bridgeKey, bridgeNamed, newBridgeKey, parseBridge, spareBridges } from "./bridge.js";
 import { BridgeWatch } from "./bridgewatch.js";
-import { restoreWindows, serveElevated, uacPriv, HELPER_CMD } from "./global-win32.js";
+import { restoreWindows, serveElevated, serveGuard, uacPriv, GUARD_CMD, HELPER_CMD } from "./global-win32.js";
 import { killSwitchOff, killSwitchScript } from "./killswitch.js";
 import { planMacRestore, parseRouteGet, parseServices, dnsBefore, forgetDnsBack, macDnsServers } from "./global-darwin.js";
 import { UNINSTALL_CMD, winUninstall } from "./helper.js";
@@ -41,7 +41,7 @@ import { needOf, onWorker, refreshWorker, workerFor, workerWhy } from "./worker.
 import { TERMINAL, postUp, refreshNews } from "./news.js";
 import { whereHere } from "./where.js";
 import { startTokenReceiver, loadSavedToken, saveToken, forgetToken, tokenFile, tokenTtl, tokenProblem } from "./tokenserver.js";
-import { bold, dim, green, red, yellow, cyan, under, code, flag, countryName, gb, shortDate, box, vw, centerIn, copyText, openUrl, hubOut } from "./ui.js";
+import { bold, dim, green, red, yellow, cyan, under, code, emoji, flag, flagged, countryName, gb, shortDate, box, vw, centerIn, copyText, openUrl, hubOut } from "./ui.js";
 
 // Node gives each server address only 250 ms before moving on; far VPN servers
 // take 600-900 ms to answer, so every attempt failed with a blank AggregateError.
@@ -295,7 +295,7 @@ async function captureToken(error: string): Promise<string | null> {
     dim("The token comes back over localhost only and is saved to"),
     dim(`${tokenFile()} (readable only by you) for next time.`),
   ];
-  const title = cyan("🦊 foxhole-vpn");
+  const title = cyan(emoji("🦊 ") + "foxhole-vpn");
   // centered in the box's inner width (row width minus "│ " and " │")
   const inner = vw(box(steps, { title })[0]) - 4;
   steps[0] = centerIn(status, inner);
@@ -388,7 +388,7 @@ async function cmdCountries() {
     const name = countryName(c.code, c.name);
     const tier = c.locked ? dim("paid") : green("free");
     const status = c.available ? "" : red(" (no servers)");
-    console.log(`  ${flag(c.code)}  ${c.code.padEnd(wide)}  ${name.padEnd(22)} ${tier}${status}`);
+    console.log(`  ${emoji(`${flag(c.code)}  `)}${c.code.padEnd(wide)}  ${name.padEnd(22)} ${tier}${status}`);
   }
   console.log();
 }
@@ -483,7 +483,7 @@ async function cmdLogin(): Promise<boolean> {
           `turn off everything on the ${bold("Choose what to sync")} screen.`,
           ...(process.stdin.isTTY ? ["", `Or press ${bold(cyan("e"))} to sign in in a window of its own instead (not this Firefox),`, `or ${bold(cyan("d"))} from another device where Foxhole is signed in.`] : []),
         ],
-        { title: cyan("🦊 foxhole login") },
+        { title: cyan(emoji("🦊 ") + "foxhole login") },
       ).join("\n") +
       "\n",
   );
@@ -552,7 +552,7 @@ async function firstSignIn(ways = false): Promise<"signed" | "firefox" | "guest"
               ]
             : []),
         ],
-        { title: cyan("🦊 foxhole login") },
+        { title: cyan(emoji("🦊 ") + "foxhole login") },
       ).join("\n"),
   );
   for (;;) {
@@ -844,7 +844,7 @@ async function cmdProxy() {
   }
   const server = await selectHere(conn, country);
   if (auth instanceof StaticAuth) noteTokenTtl();
-  const where = country ? `${flag(country.code)} ${countryName(country.code, country.name)}` : "recommended";
+  const where = country ? flagged(country.code, countryName(country.code, country.name)) : "recommended";
   const settings = loadSettings();
   useSplit(() => settings.split); // the rules set in the TUI's Split tunneling popup
   useShield(settings);
@@ -995,16 +995,24 @@ function splitNote(split: Split): void {
  */
 async function cmdRestore() {
   const port = Number(arg("port") ?? loadSettings().port);
-  // the port first: a Foxhole asked to quit puts its own whole-system mode back as it goes
-  const portFree = await freePort(port, (line) => console.log(line));
-  let ok: boolean;
-  if (process.platform === "win32") {
-    if (!(await isPrivileged())) {
-      console.error(red("Restoring the network needs Administrator rights.") + ` Run foxhole restore in ${bold("Terminal (Admin)")}.`);
+  // Windows asks first, before anything's stopped: a no leaves all as it is
+  let priv: Priv | null = null;
+  if (WIN) {
+    if (!(await isPrivileged())) console.log(dim("Windows asks for Administrator: restoring the network needs it."));
+    try {
+      priv = await adminPriv();
+    } catch (err) {
+      console.error(red(`Network not restored: ${(err as Error).message}.`) + ` Or run foxhole restore in ${bold("Terminal (Admin)")}.`);
       process.exit(1);
     }
-    await restoreWindows(directPriv());
-    await killSwitchOff(directPriv());
+  }
+  // the port next: a Foxhole asked to quit puts its own whole-system mode back as it goes
+  const portFree = await freePort(port, (line) => console.log(line));
+  let ok: boolean;
+  if (priv) {
+    await restoreWindows(priv);
+    await killSwitchOff(priv);
+    priv.close?.();
     ok = true;
   } else {
     // What a killed global session leaves, removed in one shell so sudo asks for the password once, here;
@@ -1056,7 +1064,7 @@ ${bold("Commands:")}
                        its code to paste (new, or over the old), keep its link, forget it
   restore [--port N]   Put the network back as before Foxhole (routes, DNS, tun2socks)
                        and free the proxy's port, stopping a Foxhole that holds it
-                       (${WIN ? "Administrator" : "asks for your password"})
+                       (${WIN ? "Windows asks for Administrator" : "asks for your password"})
   env                  Print settings that make terminal tools trust relay mode's
                        certificate and use the proxy: ${WIN ? "foxhole env | iex" : 'eval "$(foxhole env)"'}
   -v, --version        Show the version and whether an update is available
@@ -1091,6 +1099,8 @@ async function notice() {
 async function main() {
   // Windows: global mode's helper, started as Administrator through Windows' admin prompt (global-win32.ts's uacPriv)
   if (process.argv[2] === HELPER_CMD) return serveElevated(process.argv[3]);
+  // Windows: what undoes a whole-system session that never stopped, where Foxhole runs as Administrator itself (winGuard)
+  if (process.argv[2] === GUARD_CMD) return process.platform === "win32" ? serveGuard() : undefined;
   // Windows: Foxhole's uninstaller (gui/build/installer.nsh), for what whole-system mode left and the network helper
   if (process.argv[2] === UNINSTALL_CMD) {
     setTimeout(() => process.exit(0), 150_000).unref(); // the uninstaller waits for this: never for good
@@ -1115,6 +1125,7 @@ async function main() {
   if (cmd === "status" || cmd === "doctor") await dnsBack();
   // the network's newest fixes (hot.ts), Foxhole's news (news.ts), the hub's proxies (hub.ts) and a bridge's newest code (worker.ts): a quick command would wait for them
   if (["tui", "up", "proxy", "global"].includes(cmd)) void refreshHot(), void refreshNews(), void refreshHub(), void refreshWorker();
+  loadAccounts(); // a first start's known as one before anything's kept (a bridge's link, the last location)
   switch (cmd) {
     // Long-running commands show the update notice themselves.
     case "tui":
@@ -1166,6 +1177,6 @@ async function main() {
 main().catch(async (err) => {
   console.error(red(`Error: ${(err as Error).message}`));
   offlineHint();
-  if (process.argv[2] !== HELPER_CMD && process.argv[2] !== UNINSTALL_CMD) await dnsBack().catch(() => {}); // a quick command's lookups failed for it, maybe
+  if (![HELPER_CMD, GUARD_CMD, UNINSTALL_CMD].includes(process.argv[2])) await dnsBack().catch(() => {}); // a quick command's lookups failed for it, maybe
   process.exit(1);
 });

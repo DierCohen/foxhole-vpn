@@ -14,9 +14,9 @@ export interface Holder {
   cmd: string; // its command line, "" when unknown
 }
 
-/** The pids listening on TCP `port` in Windows' `netstat -ano -p TCP` (and TCPv6). Pure. */
+/** The pids listening on TCP `port` in Windows' `netstat -ano -p TCP` (and TCPv6), whose LISTENING is in Windows' language: by its far end's port 0. Pure. */
 export function parseWinListen(netstat: string, port: number): number[] {
-  const pids = [...netstat.matchAll(/^\s*TCP\s+\S*:(\d+)\s+\S+\s+LISTENING\s+(\d+)\s*$/gm)].filter((m) => Number(m[1]) === port).map((m) => Number(m[2]));
+  const pids = [...netstat.matchAll(/^\s*TCP\s+\S*:(\d+)\s+\S+:0\s+\D+?\s+(\d+)\s*$/gm)].filter((m) => Number(m[1]) === port).map((m) => Number(m[2]));
   return [...new Set(pids)];
 }
 
@@ -57,6 +57,8 @@ export async function portHolders(port: number): Promise<Holder[]> {
 /** One of Foxhole's: the desktop app, or the TUI or CLI (node …/foxhole-vpn/dist/cli.js, the `foxhole` command). Pure. */
 export const isFoxhole = (cmd: string): boolean => /foxhole/i.test(cmd);
 
+const AS_ADMIN = process.platform === "win32" ? "in Terminal (Admin)" : "as root (sudo)";
+
 /** True when something accepts connections on 127.0.0.1:port. */
 export function answers(port: number): Promise<boolean> {
   return new Promise((done) => {
@@ -76,14 +78,15 @@ export async function freePort(port: number, say: (line: string) => void): Promi
   if (!holders.length) return say(`Port ${port} is free.`), true;
   let free = true;
   for (const h of holders) {
-    if (!h.pid) {
-      say(`Port ${port} is held by another user's program: run foxhole restore as root (sudo) to see whose.`);
+    // Windows gives an Administrator's program's command line to no one else
+    if (!h.pid || (!h.cmd && process.platform === "win32")) {
+      say(`Port ${port} is held by another user's program${h.pid ? ", or an Administrator's" : ""}: run foxhole restore ${AS_ADMIN} to see whose.`);
       free = false;
     } else if (!isFoxhole(h.cmd)) {
       say(`Port ${port} is held by ${h.cmd || "a program"} (pid ${h.pid}), not a Foxhole: left running. Quit it, or pick another port in Settings.`);
       free = false;
     } else if (!(await stop(h.pid, port))) {
-      say(`Couldn't stop the Foxhole on port ${port} (pid ${h.pid}): another user's? Run foxhole restore as root (sudo).`);
+      say(`Couldn't stop the Foxhole on port ${port} (pid ${h.pid}): another user's? Run foxhole restore ${AS_ADMIN}.`);
       free = false;
     } else say(`Stopped the Foxhole that held port ${port} (pid ${h.pid}).`);
   }

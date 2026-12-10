@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { clearDeadMounts, foxholeMounts } from "./appimage.js";
+if (process.platform !== "linux") console.log("ok - the AppImage's mount # SKIP: Linux only (/proc)"), process.exit(0);
 
 const root = mkdtempSync(join(tmpdir(), "appimage-"));
 const appDir = join(root, ".mount_FoxholTest01");

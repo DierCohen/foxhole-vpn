@@ -6,7 +6,7 @@ import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const home = (process.env.HOME = mkdtempSync(join(tmpdir(), "foxhole-gui-counting-"))); // userHome()
+const home = (process.env.HOME = process.env.USERPROFILE = mkdtempSync(join(tmpdir(), "foxhole-gui-counting-"))); // userHome()
 const { Controller } = await import("./controller.js");
 const { count, counting, save } = await import("./dist/traffic.js");
 const make = () => new Controller({ copy: () => {}, updates: { state: () => ({}), on() {} } });

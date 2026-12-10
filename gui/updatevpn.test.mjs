@@ -15,7 +15,7 @@ import { EventEmitter } from "node:events";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-process.env.HOME = mkdtempSync(join(tmpdir(), "foxhole-gui-updatevpn-")); // userHome()
+process.env.HOME = process.env.USERPROFILE = mkdtempSync(join(tmpdir(), "foxhole-gui-updatevpn-")); // userHome()
 delete process.env.FOXHOLE_BRIDGE;
 delete process.env.FOXHOLE_RELAY_ID;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

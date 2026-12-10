@@ -12,7 +12,7 @@ import { MIRRORS, hot, later, newNotice, newestHot, onHot, parseHot, refreshHot 
 import { alternatives } from "../dist/dns.js";
 
 const home = mkdtempSync(join(tmpdir(), "foxhole-hot-"));
-process.env.HOME = home; // userHome(): the kept file goes here, not in ~/.config
+process.env.HOME = process.env.USERPROFILE = home; // userHome(): the kept file goes here, not in ~/.config
 
 const { publicKey, privateKey } = generateKeyPairSync("ed25519");
 const signed = (data, key = privateKey) => JSON.stringify({ data, sig: sign(null, Buffer.from(JSON.stringify(data)), key).toString("base64") });

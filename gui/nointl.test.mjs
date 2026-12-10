@@ -21,7 +21,7 @@ for (const file of phones)
     assert.ok(!/\\p\{/i.test(code) || code.includes("new RegExp("), `${file}:${i + 1} asks a regex for Unicode's data (\\p{…}): Android's Node can't load that`);
   });
 
-process.env.HOME = mkdtempSync(join(tmpdir(), "foxhole-gui-nointl-")); // userHome()
+process.env.HOME = process.env.USERPROFILE = mkdtempSync(join(tmpdir(), "foxhole-gui-nointl-")); // userHome()
 delete globalThis.Intl;
 const { Controller } = await import("./controller.js");
 const c = new Controller({ copy: () => {}, updates: { state: () => ({}), on() {} } });

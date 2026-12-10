@@ -15,7 +15,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import dns from "node:dns";
 import { dialFirst, fetchPass, fetchUsage, mozillaFetch, pinGuardian, useBridgeTo, useDial, useDirect, useRelay, useTunnel, GuardianBlocked, GuardianError } from "../dist/guardian.js";
 import { fetchServerList } from "../dist/serverlist.js";
-process.env.HOME = mkdtempSync(path.join(os.tmpdir(), "foxhole-vpn-home-")); // the relay's day counts (usage.ts) not in the user's home
+process.env.HOME = process.env.USERPROFILE = mkdtempSync(path.join(os.tmpdir(), "foxhole-vpn-home-")); // the relay's day counts (usage.ts) not in the user's home
 
 useBridgeTo(async () => null); // the bridge this computer's own settings may have: these tests set theirs
 setTimeout(() => {
@@ -212,7 +212,7 @@ await assert.rejects(
   (err) => err instanceof GuardianBlocked && err.host === "firefox.settings.services.mozilla.com" && !err.region && err.message.startsWith("firefox.settings.services.mozilla.com seems blocked"),
 );
 // The server list (serverlist.ts): kept once fetched, for when it can't be, as here; the doctor's asks for the fetch's own
-process.env.HOME = mkdtempSync(path.join(os.tmpdir(), "foxhole-vpn-home-")); // userHome(): where it's kept
+process.env.HOME = process.env.USERPROFILE = mkdtempSync(path.join(os.tmpdir(), "foxhole-vpn-home-")); // userHome(): where it's kept
 const listBlocked = (err) => err instanceof GuardianBlocked && err.host === "firefox.settings.services.mozilla.com";
 await assert.rejects(fetchServerList(), listBlocked, "none kept yet: why");
 const blockedFetch = globalThis.fetch;

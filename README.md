@@ -82,6 +82,8 @@ npm install -g foxhole-vpn && foxhole
 
 Ubuntu 24.04: `sudo apt install nodejs npm && sudo npm install -g foxhole-vpn`.
 Ubuntu 22.04's Node is too old: `sudo snap install node --classic` first.
+Windows: run that in **Command Prompt**. Windows PowerShell has no `&&`, and by default blocks the scripts npm installs
+("running scripts is disabled on this system"): there, `npm.cmd install -g foxhole-vpn`, then `foxhole.cmd`.
 
 **Before you start:** sign in to the **Firefox browser** with a Mozilla account
 (Sync can stay off). foxhole reads that login to get the VPN token; if you're

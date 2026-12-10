@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const home = (process.env.HOME = mkdtempSync(join(tmpdir(), "foxhole-gui-news-"))); // userHome()
+const home = (process.env.HOME = process.env.USERPROFILE = mkdtempSync(join(tmpdir(), "foxhole-gui-news-"))); // userHome()
 const folder = (process.env.FOXHOLE_NEWS = mkdtempSync(join(tmpdir(), "foxhole-gui-news-folder-")));
 const { publicKey, privateKey } = generateKeyPairSync("ed25519");
 // a picture, as small as one comes: a PNG's first bytes

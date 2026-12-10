@@ -37,7 +37,8 @@ class FoxholeActivity : ComponentActivity() {
     return super.dispatchTouchEvent(ev)
   }
 
-  // a QR code scanned with the camera app: a TV's page opens Foxhole with foxhole://tv?l=…
+  // a QR code scanned with the camera app: a TV's page opens Foxhole with foxhole://tv?l=…; or a tap on the bridge's
+  // notification, with foxhole://bridge (FoxholeService.bridgeOut)
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     opened(intent)
@@ -45,6 +46,7 @@ class FoxholeActivity : ComponentActivity() {
 
   private fun opened(intent: Intent?) {
     val url = intent?.data ?: return
+    if (url.scheme == "foxhole" && url.host == "bridge") Client.bridgeWanted.value = true
     if (url.scheme == "foxhole" && url.host == "tv") url.getQueryParameter("l")?.let { Client.tvLink.value = it }
   }
 

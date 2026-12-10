@@ -374,9 +374,9 @@ bridge made on a computer: its link is the Worker's address, then `/` and the `K
   Cloudflare, which a Worker can't open as a connection (its `/fetch`: that request it sees whole, as the relay's
   script does). Anyone with the link can browse through your Worker, on your account and its daily requests.
 - **100,000 requests a day**, on Cloudflare's free plan: each connection an app opens through a bridged location is
-  one. When they're spent, Foxhole goes on with your next bridge, if you have one; else those locations stop answering
-  until midnight UTC. Every device you send the bridge to
-  (Bridge & Relay too) uses the same Worker, so they all share those 100,000 requests.
+  one. When they're spent, a notification says so (on your computer, your phone and in the terminal), and Foxhole goes
+  on with your next bridge, if you have one; else those locations stop answering until midnight UTC. Every device you
+  send the bridge to (Bridge & Relay too) uses the same Worker, so they all share those 100,000 requests.
 - **Cloudflare's terms**: its Self-Serve Subscription Agreement (2.2.1 (j)) doesn't allow using its services "to
   provide a virtual private network or other similar proxy services", and it can suspend an account that does. The
   account is yours, and so is the call.

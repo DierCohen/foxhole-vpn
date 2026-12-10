@@ -297,6 +297,8 @@ async function resume(code) {
   await whole();
 }
 controller.on("change", () => (timer ??= setTimeout(push, 50)));
+// a bridge's requests run out for the day (controller.js #usageSaid): a notification of its own
+controller.on("bridgeOut", (note) => void ask("bridgeOut", note).catch((err) => log(`notification: ${err.message}`)));
 setInterval(() => shown && controller.emit("change"), 1000);
 let lines = [];
 controller.on("log", (line) => {

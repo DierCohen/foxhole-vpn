@@ -112,6 +112,8 @@ const boxLines = (text) =>
     .map((l, i) => ({ text: l.trim(), n: i + 1 }))
     .filter((l) => l.text);
 
+const plain = (strings, ...vals) => String.raw({ raw: strings }, ...vals); // a t`…` in English, as it's written
+
 export class Controller extends EventEmitter {
   #copy; // puts text on the clipboard
   #bridgeKey = null; // the key in the Worker's code last copied (bridgeCode): that Worker's address, typed next, is its link
@@ -3296,7 +3298,8 @@ export class Controller extends EventEmitter {
 
   /**
    * One of the user's bridges or relays counted (usage.ts): Settings' counts sent on, every few seconds at most; or
-   * running low (a word, once a day) or found spent (a word, and what's used now).
+   * running low (a word, once a day) or found spent (a word, and what's used now; a bridge's, a notification too:
+   * "bridgeOut", in Settings' language, `until` it's back).
    */
   #usageSaid({ key, kind }) {
     if (kind === "count") {
@@ -3324,17 +3327,24 @@ export class Controller extends EventEmitter {
       return;
     }
     // spent: the next that isn't, if there's one
-    const next = bridge ? bridgeInUse() : null;
-    const left = bridge ? (next && bridgeWay(next).slice(3) !== name ? bridgeWay(next).slice(3) : null) : (relaysOf(this.#settings).find((r) => !spentUntil(relayWay({ url: relayUrl(r.deploymentId) })))?.deploymentId ?? null);
+    const left = bridge ? (mine.find((m) => !spentUntil(`cf:${m}`)) ?? null) : (relaysOf(this.#settings).find((r) => !spentUntil(relayWay({ url: relayUrl(r.deploymentId) })))?.deploymentId ?? null);
     const nextShort = left && (bridge ? left : `${left.slice(0, 8)}…${left.slice(-4)}`);
     log(`${bridge ? "bridge" : "relay"}: ${name}'s day is spent${left ? `: on through ${left}` : ", and no other is left"}`);
+    if (bridge) {
+      const said = (t) =>
+        left ? t`Your bridge ${short} has spent its 100,000 requests for today: Foxhole goes on through ${nextShort}.`
+          : mine.length > 1 ? t`Your bridges have spent their requests for today: they work again after midnight UTC (03:30 in Tehran).`
+          : t`Your bridge ${short} has spent its 100,000 requests for today: it works again after midnight UTC (03:30 in Tehran).`;
+      this.#say(left ? "warn" : "error", said(plain));
+      // and the system's own notification (main.js, the phone's main.mjs): the window may be in the tray, the app off the
+      // screen, and the toast is soon another's (the connect that found it out fails next)
+      const t = this.#words() ?? plain;
+      return void this.emit("bridgeOut", { title: t`Cloudflare bridge ran out`, body: said(t), until: spentUntil(key) });
+    }
     this.#say(
       left ? "warn" : "error",
-      bridge
-        ? left ? `Your bridge ${short} has spent its 100,000 requests for today: Foxhole goes on through ${nextShort}.`
-          : mine.length > 1 ? "Your bridges have spent their requests for today: they work again after midnight UTC (03:30 in Tehran)." : `Your bridge ${short} has spent its 100,000 requests for today: it works again after midnight UTC (03:30 in Tehran).`
-        : left ? `Your relay ${short} has used up its Google quota for today: Foxhole goes on through ${nextShort}.`
-          : mine.length > 1 ? "Your relays have used up their Google quota for today: each comes back within 24 hours." : `Your relay ${short} has used up its Google quota for today: it comes back within 24 hours.`,
+      left ? `Your relay ${short} has used up its Google quota for today: Foxhole goes on through ${nextShort}.`
+        : mine.length > 1 ? "Your relays have used up their Google quota for today: each comes back within 24 hours." : `Your relay ${short} has used up its Google quota for today: it comes back within 24 hours.`,
     );
   }
 

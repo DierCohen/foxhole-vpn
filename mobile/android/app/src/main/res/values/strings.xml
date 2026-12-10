@@ -14,6 +14,8 @@
     <string name="widget_description">The month\'s VPN data left, and whether Foxhole is on</string>
     <!-- the notification's channel, as Android's settings name it -->
     <string name="channel">Connection</string>
+    <!-- and its alerts' (a bridge's requests run out for the day) -->
+    <string name="alerts">Alerts</string>
     <!-- over Android's settings, for an update: Foxhole is to be allowed to install apps there (Phone.kt apkInstall) -->
     <string name="allow_installs">Turn on Foxhole here, then come back</string>
 </resources>

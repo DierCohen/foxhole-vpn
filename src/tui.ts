@@ -40,6 +40,7 @@ import { fox, FOX_W, FOX_H, type Mood } from "./fox.js";
 import { loadRelay, relayEnabled, relayUrl, relayWay, RELAY_DAY, type RelayConfig } from "./httprelay.js";
 import { deploymentId, keyOk } from "./relaysetup.js";
 import { onUsage, spentUntil, used } from "./usage.js";
+import { bridgeOut, notify } from "./notify.js";
 import { RelayWizard, GRAPHICS, CELL_QUERY, cellSize, pictureAt, wrap } from "./relaywizard.js";
 import { BridgeWizard } from "./bridgewizard.js";
 import { bridgeFromAddress } from "./bridgesetup.js";
@@ -754,6 +755,8 @@ export class Tui {
     const left = keys.find((k) => k !== key && !spentUntil(k))?.slice(3) ?? null;
     const nextShort = left && (bridge ? left.replace(/\.workers\.dev$/, "") : shortId(left));
     log(`${bridge ? "bridge" : "relay"}: ${name}'s day is spent${left ? `: on through ${left}` : ", and no other is left"}`);
+    const out = bridgeOut(key);
+    if (out) notify(out.title, out.body); // a bridge's: a notification too, as the terminal may be behind other windows
     this.#say(
       left
         ? yellow(bridge ? `bridge ${short} is spent for today · on through ${nextShort}` : `relay ${short} is used up for today · on through ${nextShort}`)

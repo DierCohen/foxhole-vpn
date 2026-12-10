@@ -95,6 +95,8 @@ const autostart = autostartItem();
 if (app.isPackaged && process.platform === "linux") {
   appMenu({ appImage: process.env.APPIMAGE ?? null, appDir: process.env.APPDIR ?? null, args: process.argv.filter((a) => a === "--no-sandbox"), state: join(app.getPath("userData"), "app-menu.json") });
 }
+// Windows shows a notification only from an app its Start menu shortcut names: the installer's has package.json's appId
+if (app.isPackaged && process.platform === "win32") app.setAppUserModelId("io.github.diercohen.foxhole");
 const startHidden = process.argv.includes(AUTOSTART_FLAG);
 // a restart (an update, Full Disk Access) is one the user asked for: with the window
 const restartArgs = () => process.argv.slice(1).filter((a) => a !== AUTOSTART_FLAG && a !== "--whole-system" && a !== "--reconnect" && a !== "--updated");
@@ -247,6 +249,15 @@ app.whenReady().then(() => {
   let signInAsked = 0; // the connects that needed a sign-in, as last seen (controller.js #askSignIn)
   let offered = 0; // the last message with a button (blocked here) a notification was shown for: once each
   let offeredNote = null; // and that notification, held: one collected as garbage loses its click (Windows)
+  // a bridge's requests run out for the day (controller.js #usageSaid): a notification, once a day for each, in front or
+  // not; a click opens the bridges' Manage, to add one on another account
+  let outNote = null; // held, as offeredNote is
+  controller.on("bridgeOut", ({ title, body }) => {
+    if (!Notification.isSupported()) return;
+    outNote = new Notification({ title, body, icon: here("build/icon.png") });
+    outNote.on("click", () => (show(), void win?.webContents.executeJavaScript('goSetUp("bridge")')));
+    outNote.show();
+  });
   // a post's video comes through the VPN while it's on (videoframes.js), at the proxy's port for the window, where
   // YouTube isn't taken over (Shield's YouTube switch). Not through the relay: its proxy opens HTTPS with Foxhole's
   // own certificate, which the window needn't trust, and a video is more than it carries

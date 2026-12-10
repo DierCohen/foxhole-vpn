@@ -12,5 +12,6 @@
     <string name="disconnect">Отключить</string>
     <string name="starting">Запуск…</string>
     <string name="channel">Подключение</string>
+    <string name="alerts">Оповещения</string>
     <string name="allow_installs">Включите здесь Foxhole, затем вернитесь</string>
 </resources>

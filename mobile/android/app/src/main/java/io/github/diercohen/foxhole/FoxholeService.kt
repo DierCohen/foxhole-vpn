@@ -8,10 +8,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.net.Uri
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.util.Log
+import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -147,9 +149,7 @@ class FoxholeService : VpnService() {
 
   private fun notification(): Notification {
     val w = Status.words(this)
-    // its name in Android's settings, in Foxhole's language (made again, it's renamed)
-    getSystemService(NotificationManager::class.java)
-      .createNotificationChannel(NotificationChannel(CHANNEL, w.getString(R.string.channel), NotificationManager.IMPORTANCE_LOW))
+    channel(this, CHANNEL)
     val n = note ?: Shade("Foxhole", w.getString(R.string.starting), false)
     val button = { action: String -> PendingIntent.getService(this, 1, Intent(this, FoxholeService::class.java).setAction(action), PendingIntent.FLAG_IMMUTABLE) }
     // the location in use got blocked here: a button to the one that works (its own request code, as its intent has the code)
@@ -174,7 +174,9 @@ class FoxholeService : VpnService() {
 
   companion object {
     private const val CHANNEL = "connection"
+    private const val ALERTS = "alerts"
     private const val NOTE_ID = 1
+    private const val BRIDGE_ID = 2
     private const val VPN_ON = "vpn-on"
     private const val DISCONNECT = "disconnect"
     private const val PAUSE = "pause"
@@ -184,6 +186,35 @@ class FoxholeService : VpnService() {
     @Volatile private var running: FoxholeService? = null
     /** The notification's title, text and whether it's paused (Resume in place of Pause); null when not connected or paused. */
     @Volatile private var note: Shade? = null
+
+    /** A channel, `id`, its name in Android's settings in Foxhole's language (made again, it's renamed): the connection's, quiet; or the alerts', heard. */
+    private fun channel(ctx: Context, id: String) {
+      val (name, importance) = if (id == ALERTS) R.string.alerts to NotificationManager.IMPORTANCE_DEFAULT else R.string.channel to NotificationManager.IMPORTANCE_LOW
+      ctx.getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(id, Status.words(ctx).getString(name), importance))
+    }
+
+    /**
+     * A bridge's requests run out for the day (main.mjs, controller.js #usageSaid): a notification of its own, gone by
+     * itself once they're back (`until`, ms). A tap opens the bridges' Manage. Disguised as a calculator, it's as quiet
+     * as the connection's. A TV shows no notifications over what's on: a toast says it there.
+     */
+    fun bridgeOut(ctx: Context, title: String, text: String, until: Long) {
+      val id = if (Disguise.code(ctx) != null) CHANNEL else ALERTS
+      channel(ctx, id)
+      val open = Intent(ctx, FoxholeActivity::class.java).setData(Uri.parse("foxhole://bridge")).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+      val note = NotificationCompat.Builder(ctx, id)
+        .setSmallIcon(R.drawable.ic_notify)
+        .setColor(0xFFFF7A1A.toInt())
+        .setContentTitle(title)
+        .setContentText(text)
+        .setStyle(NotificationCompat.BigTextStyle().bigText(text)) // whole, opened out
+        .setAutoCancel(true)
+        .setContentIntent(PendingIntent.getActivity(ctx, 3, open, PendingIntent.FLAG_IMMUTABLE))
+      val left = until - System.currentTimeMillis()
+      if (left > 0) note.setTimeoutAfter(left)
+      ctx.getSystemService(NotificationManager::class.java).notify(BRIDGE_ID, note.build())
+      if (Phone.isTv(ctx) && FoxholeActivity.shown == null) Toast.makeText(ctx, "$title\n$text", Toast.LENGTH_LONG).show()
+    }
 
     /** Connected or paused (`what`: the notification, Shade), or neither. */
     fun keep(ctx: Context, what: Shade?) {

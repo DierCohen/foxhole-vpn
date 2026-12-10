@@ -66,6 +66,9 @@ object Phone {
           )
           Core.answer(id, null)
         }
+        "bridgeOut" -> main.post { // on the main thread, for a TV's toast
+          reply(id) { FoxholeService.bridgeOut(ctx, args.getString("title"), args.getString("body"), args.optLong("until")).let { null } }
+        }
         "status" -> { // for the tile and the widget
           Status.set(ctx, args)
           Core.answer(id, null)

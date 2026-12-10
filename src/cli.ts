@@ -17,6 +17,8 @@ import { setCounting } from "./traffic.js";
 import { firewallHint, lanIp, publicExit } from "./netinfo.js";
 import { countryOf, useSplit, splitSummary, type Split } from "./split.js";
 import { useBlocker, blockerOf, refreshBlocker } from "./blocker.js";
+import { onUsage } from "./usage.js";
+import { bridgeOut, notify } from "./notify.js";
 import { useYoutube } from "./youtube.js";
 import { runGlobal, directPriv, isPrivileged, dialHost, staleCleanupScript, parseDefaultRoute } from "./global.js";
 import { bridgesOf, loadSettings, saveSettings, proxyHost, loginFor, type Settings } from "./settings.js";
@@ -769,6 +771,7 @@ async function cmdBridge() {
 }
 
 async function cmdProxy() {
+  tellBridgeOut();
   const portArg = arg("port");
   if (portArg !== undefined && !(/^\d+$/.test(portArg) && Number(portArg) >= 1 && Number(portArg) <= 65535)) {
     console.error(red(`--port must be a number from 1 to 65535, not ${JSON.stringify(portArg ?? "")}`));
@@ -845,6 +848,7 @@ async function cmdTui() {
 }
 
 async function cmdGlobal() {
+  tellBridgeOut();
   if (WIN && !(await isPrivileged())) {
     // Say so before the token steps, not after them.
     console.error(red("Global mode needs Administrator rights.") + ` Open ${bold("Terminal (Admin)")} and run ${bold("foxhole global")} there.`);
@@ -884,6 +888,16 @@ function useShield(settings: Settings): void {
   setInterval(() => void refreshBlocker(), 6 * 3600_000).unref();
   // YouTube's ads, where this computer trusts foxhole's certificate (checked once)
   void caTrusted().then((ok) => useYoutube(() => !!blockerOf(settings.blocker).youtube, () => ok), () => {});
+}
+
+/** A bridge's requests run out for the day, while it runs: said here, and by a notification, as the terminal may be behind other windows. */
+function tellBridgeOut(): void {
+  onUsage(({ key, kind }) => {
+    const out = kind === "spent" ? bridgeOut(key) : null;
+    if (!out) return;
+    console.error((out.left ? yellow : red)(out.body));
+    notify(out.title, out.body);
+  });
 }
 
 /** Says when split tunneling sends some sites another way, so the CLI's routing isn't a surprise. */

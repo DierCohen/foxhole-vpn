@@ -12,5 +12,6 @@
     <string name="disconnect">قطع اتصال</string>
     <string name="starting">در حال شروع…</string>
     <string name="channel">اتصال</string>
+    <string name="alerts">هشدارها</string>
     <string name="allow_installs">اینجا Foxhole را روشن کنید، بعد برگردید</string>
 </resources>

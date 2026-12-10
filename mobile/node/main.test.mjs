@@ -52,6 +52,7 @@ export class Controller extends EventEmitter {
     const [hook, arg] = what.split(":");
     if (hook === "mozilla") return void (mozilla = arg);
     if (hook === "signIn") return void (this.#signIn = arg);
+    if (hook === "bridgeOut") return void this.emit("bridgeOut", { title: "Cloudflare bridge ran out", body: arg, until: 5 });
     if (hook !== "blocked") return this.#android[hook](arg);
     this.#message = { id: 1, tone: "warn", text: "Germany got blocked on this network", act: { kind: "connect", code: arg, from: this.#active } };
     this.#changed();
@@ -109,6 +110,7 @@ const switches = []; // and its Switch to…'s location and words, or null for n
 const vpn = []; // Android's VPN asked up and down
 const allowed = []; // Android's question asked (vpnAllow), each before a start
 let vpnHangs = false; // vpnStart unanswered: Android's VPN never coming up (Phone.kt)
+const outs = []; // the notification of a bridge's requests run out (FoxholeService.bridgeOut)
 const disguises = []; // disguise mode's codes, as the app was told them (Disguise.kt)
 const pages = []; // the sign-in page (ui/SignIn.kt), as the app was told to show it (true) or put it away (false)
 const covers = []; // and what Foxhole's part in it was told to show over Mozilla's page: "done", or "none <the question it answers>"
@@ -128,6 +130,7 @@ app.on("data", (chunk) => {
     if (m.cmd === "vpnStart" || m.cmd === "vpnStop") vpn.push(m.cmd);
     if (m.cmd === "vpnAllow") allowed.push(vpn.length);
     if (m.cmd === "vpnStart" && vpnHangs) continue;
+    if (m.cmd === "bridgeOut") outs.push(m.args);
     if (m.cmd === "disguise") disguises.push(m.args.code);
     out({ t: "answer", id: m.id, v: null });
   }
@@ -269,6 +272,12 @@ try {
   out({ t: "disconnect" });
   await settle();
   assert.equal(notes.at(-1), "off");
+
+  // a bridge's requests run out for the day (controller.js #usageSaid): a notification of its own, as the core words it
+  await act("checkSite", "bridgeOut:it works again after midnight UTC");
+  await settle();
+  assert.deepEqual(outs, [{ title: "Cloudflare bridge ran out", body: "it works again after midnight UTC", until: 5 }]);
+  assert.equal(notes.at(-1), "off", "the connection's is as it was");
 
   // Settings → Look like a calculator: the app is told the code, and the state has it; null, Foxhole again
   assert.equal(await act("disguise", "2580"), true);

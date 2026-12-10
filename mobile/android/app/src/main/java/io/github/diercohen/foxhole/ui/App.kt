@@ -405,6 +405,7 @@ fun App() {
           AlertsFromState(s, nav)
           Switched(s, nav)
           TvLink(nav)
+          BridgeWanted(nav)
           AskNotify(s)
         }
         SignInPage(nav)
@@ -463,6 +464,17 @@ private fun TvLink(nav: Nav) {
     val l = link ?: return@LaunchedEffect
     Client.tvLink.value = null
     nav.sendOpen(l)
+  }
+}
+
+/** The notification of a bridge's requests run out, tapped (main.js's click): the bridges' Manage, to add one on another account. */
+@Composable
+private fun BridgeWanted(nav: Nav) {
+  val wanted by Client.bridgeWanted.collectAsState()
+  LaunchedEffect(wanted) {
+    if (!wanted) return@LaunchedEffect
+    Client.bridgeWanted.value = false
+    goSetUp(nav, "bridge")
   }
 }
 

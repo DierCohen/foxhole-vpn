@@ -3731,9 +3731,7 @@ export class Tui {
     // the blank line over it goes first in a short terminal, then it, so the row's own words keep their room
     if (m.way === "bridge") {
       const n = new Set(days.bridges.map((b) => bridgeAccount(b.link) ?? bridgeHost(b.link))).size;
-      const tip = n >= 2
-        ? ["", `${green("✓")} ${n} Cloudflare accounts: good for daily use`]
-        : ["", `${orange("▎")}${bold("Recommended for daily use: at least 2 Cloudflare accounts")}`];
+      const tip = ["", n >= 2 ? `${n} Cloudflare accounts: good for daily use` : "Recommended for daily use: at least 2 Cloudflare accounts"];
       const fits = [tip, tip.slice(1)].find((t) => frameHeight - 4 - out.length - t.length - 1 - note.length - foot.length >= 5);
       if (fits) out.push(...fits);
     }

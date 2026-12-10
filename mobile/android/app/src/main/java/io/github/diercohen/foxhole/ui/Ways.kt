@@ -638,26 +638,16 @@ private fun CheckAgain(b: BridgeKept) {
 }
 
 /**
- * The bridges' table's footer (style.css .wt-info; app.js accountsFootHtml), with `accounts` Cloudflare accounts kept: at least
- * two recommended for daily use; with two or more, that it's so, in mint.
+ * The bridges' table's footer (style.css .wt-foot; app.js accountsFootHtml), with `accounts` Cloudflare accounts kept: at least
+ * two recommended for daily use, or, with two or more, that it's so.
  */
 @Composable
 private fun AccountsTip(accounts: Int) {
   val w = LocalWords.current
-  val p = LocalPalette.current
-  val ok = accounts >= 2
-  val tint = if (ok) p.mint else BridgeOrange.b
-  val shape = RoundedCornerShape(14.dp)
-  Row(
-    Modifier.fillMaxWidth().background(tint.copy(alpha = 0.10f), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, tint.copy(alpha = 0.28f))
-      .padding(horizontal = 14.dp, vertical = 12.dp),
-    horizontalArrangement = Arrangement.spacedBy(10.dp),
-  ) {
-    Ico(if (ok) R.drawable.ic_check else R.drawable.ic_info, Modifier.padding(top = 1.dp), size = 18.dp, tint = tint)
-    CssText(
-      if (ok) w.t("{} Cloudflare accounts: good for daily use", accounts) else w.t("Recommended for daily use: at least 2 Cloudflare accounts"),
-      Modifier.weight(1f), style = baseText().css(13f, 700, p.ink),
-    )
+  if (accounts >= 2) return Hint(w.t("{} Cloudflare accounts: good for daily use", accounts), size = 12f)
+  Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Ico(R.drawable.ic_info, Modifier.padding(top = 1.dp), size = 15.dp, tint = LocalPalette.current.ink3)
+    Hint(w.t("Recommended for daily use: at least 2 Cloudflare accounts"), Modifier.weight(1f), size = 12f)
   }
 }
 

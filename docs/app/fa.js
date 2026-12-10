@@ -1399,7 +1399,6 @@ globalThis.FA = {
   "No bridges yet: get one from your computer, or paste a link you have below.": "هنوز پلی ندارید: یکی را از کامپیوترتان بگیرید، یا پیوندی را که دارید پایین بچسبانید.",
   // the bridges' table's footer (app.js accountsFootHtml): at least two accounts recommended
   "Recommended for daily use: at least 2 Cloudflare accounts": "پیشنهاد ما برای استفاده روزانه: دست کم 2 حساب Cloudflare",
-  "Add a second one": "افزودن دومی",
   "{} Cloudflare accounts: good for daily use": "{} حساب Cloudflare: مناسب استفاده روزانه",
   "Spare": "ذخیره",
   "Kept for when the others run out": "برای وقتی که بقیه تمام شوند نگه داشته شده",

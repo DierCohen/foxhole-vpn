@@ -3145,7 +3145,6 @@ document.addEventListener("click", async (e) => {
     case "relay-manage": return waysOpen("relay");
     case "ways-close": return waysClose();
     case "ways-setup": return openWizard(waysKind === "bridge" ? "bridge" : undefined);
-    case "bridge-second": return openWizard("bridge"); // the bridges' table's footer, one kept
     case "bridge-send": return tvSendOpen("bridge");
     case "relay-send": return tvSendOpen("relay");
     case "tvsend-relay":
@@ -3468,17 +3467,14 @@ function bridgeRowsHtml() {
 }
 
 /**
- * The bridges' table's footer: at least two Cloudflare accounts recommended for daily use; with one kept, a button to
- * the setup of another. With two or more, that it's so.
+ * The bridges' table's footer: at least two Cloudflare accounts recommended for daily use, or, with two or more, that
+ * it's so.
  */
 function accountsFootHtml() {
   const kept = S.settings.bridges ?? [];
   const n = new Set(kept.map((b) => b.account ?? b.host)).size; // a bridge on the user's own domain doesn't say its account: one of its own
-  const ok = n >= 2;
-  const title = ok ? t`${n} Cloudflare accounts: good for daily use` : t`Recommended for daily use: at least 2 Cloudflare accounts`;
-  return `<div class="wt-foot" role="row"><div class="wt-info${ok ? " ok" : ""}" role="cell" aria-colspan="5">${icon(ok ? "check" : "info")}<div><b>${title}</b></div>`
-    + (n === 1 ? `<button class="mini-btn" type="button" id="bridge-second">${icon("plus")}${t`Add a second one`}</button>` : "")
-    + "</div></div>";
+  const said = n >= 2 ? t`${n} Cloudflare accounts: good for daily use` : icon("info") + t`Recommended for daily use: at least 2 Cloudflare accounts`;
+  return `<div class="wt-foot" role="row"><div role="cell" aria-colspan="5">${said}</div></div>`;
 }
 
 /** The relays: a Deployment ID and its auth key a row (its day beside them), then a row for one more. */

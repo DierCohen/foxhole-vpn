@@ -1398,7 +1398,6 @@ globalThis.RU = {
   "No bridges yet: get one from your computer, or paste a link you have below.": "Мостов пока нет: получите мост с компьютера или вставьте имеющуюся ссылку ниже.",
   // the bridges' table's footer (app.js accountsFootHtml): at least two accounts recommended
   "Recommended for daily use: at least 2 Cloudflare accounts": "Для ежедневного использования рекомендуем минимум 2 аккаунта Cloudflare",
-  "Add a second one": "Добавить второй",
   "{} Cloudflare accounts: good for daily use": "Аккаунтов Cloudflare: {}. Хватит для ежедневного использования",
   "Spare": "Запасной",
   "Kept for when the others run out": "В запасе, на случай, если остальные исчерпаются",

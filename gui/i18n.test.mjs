@@ -109,7 +109,7 @@ assert.deepEqual([...missing(RU)], [], "every text has its Russian in renderer/r
 assert.deepEqual(Object.keys(FA).filter((k) => !(k in RU)), [], "ru.js has all fa.js has");
 assert.deepEqual(Object.keys(RU).filter((k) => !(k in FA)), [], "fa.js has all ru.js has");
 // Russian that's all names
-const KEPT_RU = new Set(["Wi-Fi", "Wi-Fi · {}", "Android's VPN"]);
+const KEPT_RU = new Set(["Wi-Fi", "Wi-Fi · {}", "Android's VPN", "Fox Knocks Hub {}/{}…"]);
 
 // each translation has its English's values: {} as many, in order, or {0}, {1}… each one there is (some may go)
 const tags = (s) => (s.match(/<[^>]+>/g) ?? []).map((m) => m.replace(/\s(title|aria-label)="[^"]*"/g, "")).sort(); // those two are read, so translated

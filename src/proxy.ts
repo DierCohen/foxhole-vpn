@@ -216,11 +216,14 @@ async function dialServer(server: Upstream, ms: number, local: SocketOpts = {}, 
     let hurry = false; // the one under way has had HELLO_MS: the next connected begins its own at once
     let settled = false;
     let stall: NodeJS.Timeout | undefined;
+    // a look at one that takes no connection needn't wait as long as one that takes it and says nothing
+    const taken = timed && !via ? setTimeout(() => routes.every((r) => r.tcp === undefined) && end(null, new Error("timed out")), KNOCK_CONNECT_MS) : undefined;
     const end = (win: Route | null, err?: Error) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       clearTimeout(stall);
+      clearTimeout(taken);
       signal?.removeEventListener("abort", stop);
       for (const r of routes) if (r !== win) (r.up ?? r.raw).destroy();
       if (!win?.up) return reject(err ?? new Error("connection failed"));
@@ -669,7 +672,12 @@ export async function checkVpn(conn: Pick<Connection, "currentPass">, server: Up
 // ── Which servers answer here (servercheck.ts): each one's TLS handshake, made as a connect makes it (dialServer), with
 // no pass and nothing sent through it. On this network's own internet, as a relay check goes (wayAround): through the
 // tun, every server would answer through the one in use.
-const KNOCK_MS = 8000;
+// How long one's silence is waited out: three round trips (TCP's, TLS's, the certificate's; 0.7 s each at Iran's slowest),
+// or a hello lost and the next route's after it (HELLO_MS). Through a bridge, a Worker's start and its own way there too.
+const KNOCK_MS = 5000;
+// And one no route to which has connected within this: each has tried twice by then (TCP's second try is a second in)
+const KNOCK_CONNECT_MS = 3000;
+const BRIDGE_KNOCK_MS = 8000;
 
 /**
  * How many ms `server` takes to answer here: its TLS hello's round trip, which only the server itself can answer (a
@@ -679,7 +687,7 @@ const KNOCK_MS = 8000;
  * tun going up or down, or no way around it). `signal`: the look's stopped (servercheck.ts again): its connections
  * closed at once, and null.
  */
-export async function knockServer(server: Upstream, ms = KNOCK_MS, signal?: AbortSignal): Promise<number | null | undefined> {
+export async function knockServer(server: Upstream, ms = server.via ? BRIDGE_KNOCK_MS : KNOCK_MS, signal?: AbortSignal): Promise<number | null | undefined> {
   let target = server;
   let around: AroundTun = { local: {}, done: async () => {} };
   if (tunUp()) {

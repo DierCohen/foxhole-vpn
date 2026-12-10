@@ -300,6 +300,9 @@ const STATES = {
   // the Locations once their servers are looked at, and while a look is under way (its head's count, and each row)
   here: { countries: heard(false), servers: { checking: false, done: 33, total: 33, looked: true, ok: 4, of: 33, at: LOOKED } },
   herechecking: { countries: heard(true), servers: { checking: true, done: 12, total: 33, looked: false, ok: 4, of: 33, at: null } },
+  // the same, its locations tried through the user's bridge; and only "Fox Knocks Hub" left (servercheck.ts LookStep)
+  herebridge: { countries: heard(true), servers: { checking: true, done: 12, total: 33, step: "bridge", looked: false, ok: 4, of: 33, at: null } },
+  herehub: { countries: heard(false), servers: { checking: true, done: 32, total: 33, step: "hub", looked: false, ok: 4, of: 33, at: null } },
   // a connect to a blocked one, as the core says it (controller.js: its button goes to the quickest that answers)
   hereblocked: {
     countries: heard(false), servers: { checking: false, done: 33, total: 33, looked: true, ok: 4, of: 33, at: LOOKED },

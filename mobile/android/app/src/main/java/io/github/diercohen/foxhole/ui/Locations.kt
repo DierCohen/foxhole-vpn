@@ -124,13 +124,17 @@ fun ColumnScope.Locations(s: State, nav: Nav) {
     // .loc-head: the title, the count at the end, the close button
     Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
       CssText(w.t("Locations"), style = baseText().css(18f, 750, spacing = if (LocalType.current.rtl) 0f else -0.015f), maxLines = 1)
-      Spacer(Modifier.weight(1f).padding(horizontal = 5.dp))
-      if (count > 0) {
+      if (count == 0) Spacer(Modifier.weight(1f))
+      else {
         // once their servers are looked at (servercheck.ts), how many answer here (app.js locCount)
         val sv = s.servers
         val none = sv != null && sv.looked && !sv.checking && sv.ok == 0
         val said = when {
-          sv?.checking == true -> w.t("Checking {}/{}…", sv.done, sv.total)
+          sv?.checking == true -> when (sv.step) { // app.js lookDone
+            "bridge" -> w.t("Trying with bridge {}/{}…", sv.done, sv.total)
+            "hub" -> w.t("Fox Knocks Hub {}/{}…", sv.done, sv.total)
+            else -> w.t("Checking {}/{}…", sv.done, sv.total)
+          }
           sv?.looked == true -> when (sv.ok) {
             sv.of -> w.t("All {} work here", sv.of)
             0 -> w.t("None work here")
@@ -138,7 +142,19 @@ fun ColumnScope.Locations(s: State, nav: Nav) {
           }
           else -> w.t("{} countries", count)
         }
-        CssText(said, style = baseText().css(12f, color = if (none) BlockedText else p.ink3), maxLines = 1)
+        // while it tries the user's bridge, how far it's got, its first number, in the bridge's orange (style.css #loc-count span)
+        val done = if (sv?.checking == true && sv.step == "bridge") sv.done.toString() else null
+        val line = buildAnnotatedString {
+          append(said)
+          val at = if (done != null) said.indexOf(done) else -1
+          if (done != null && at >= 0) addStyle(SpanStyle(color = BridgeText), at, at + done.length)
+        }
+        // the room left by the buttons after it, which keep their size; where that's little, a look's count keeps its
+        // numbers, at its end, and loses its start
+        val cut = if (sv?.checking == true) TextOverflow.StartEllipsis else TextOverflow.Ellipsis
+        Box(Modifier.weight(1f).padding(start = 10.dp), contentAlignment = Alignment.CenterEnd) {
+          CssText(line, style = baseText().css(12f, color = if (none) BlockedText else p.ink3), overflow = cut, maxLines = 1)
+        }
         Spacer(Modifier.width(6.dp)) // .loc-here's gap, then .loc-head's
         CheckBtn(sv?.checking == true)
         Spacer(Modifier.width(10.dp))

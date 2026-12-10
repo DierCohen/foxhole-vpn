@@ -690,24 +690,24 @@ function renderList() {
     for (const b of $("#loc-sort").querySelectorAll("button")) b.setAttribute("aria-checked", String(b.dataset.sort === by));
   });
   const age = ago(S.servers?.at); // "Fastest here"'s line says it: drawn again as the minutes go by
-  section("list", [S.countries, S.active, S.connecting, S.selected, S.listError, q, S.auth.stage, S.servers, age, !!S.settings?.relay, !!S.settings?.relayOn, S.guest, S.email, S.listBlocked, bridgeKept()], () => {
+  // the count by itself: a look changes it several times a second, and the rows drawn again each time would lose a click
+  const count = S.guest ? 0 : S.countries.filter((c) => c.code !== RELAY && c.code !== FASTEST).length;
+  section("loc-count", [count, S.servers, age], () => locCount(count));
+  section("list", [S.countries, S.active, S.connecting, S.selected, S.listError, q, S.auth.stage, blockedHere(), age, !!S.settings?.relay, !!S.settings?.relayOn, S.guest, S.email, S.listBlocked, bridgeKept()], () => {
     const list = $("#list");
     // "Fastest here" first; Relay, where its switch is on (Settings → Relay's Manage), after it and "Fox Knocks Hub", set up
     // or not (then dimmed: a click says what it is): Firefox VPN's own ways first. A line between them and the countries
     const relay = S.countries.find((c) => c.code === RELAY) ?? (S.settings?.relayOn ? { code: RELAY, name: t`Relay`, en: "Relay", locked: false, available: false, intro: true } : null);
     const heads = [...S.countries.filter((c) => c.code === FASTEST), ...(relay ? [...S.countries.filter((c) => c.code === HUB), relay] : [])];
-    const count = S.countries.filter((c) => c.code !== RELAY && c.code !== FASTEST).length;
     const shown = [...heads, ...S.countries.filter((c) => !heads.includes(c))].filter((c) => c && (!q || c.name.toLowerCase().includes(q) || c.en?.toLowerCase().includes(q) || c.code.toLowerCase() === q));
     $("#sheet-locations").classList.toggle("guest", !!S.guest); // nothing to search or sort (style.css)
     if (S.guest) {
       // signed out: Fox Knocks Hub (the hub's proxies through the user's bridge: controller.js #guestHub; without one, a
       // pick says it needs one) and Relay, then Firefox VPN's locations held back, an invite to sign in for them
-      locCount(0);
       const hub = S.countries.find((c) => c.code === HUB);
       list.innerHTML = (hub ? rowHtml(hub, 0, false) : "") + (relay ? rowHtml(relay, 1, false) : "") + guestInvite();
       return;
     }
-    locCount(count);
     if (S.listError) {
       // Mozilla's list blocked here: a bridge, while there's none. The relay still goes: it's for emergencies
       const invite = S.listBlocked && !bridgeKept() ? bridgeInvite(t`Mozilla's blocked here`) : "";
@@ -801,6 +801,15 @@ function hubLine(c) {
 }
 
 /**
+ * A look's progress (HTML): how many have their result, good or bad, of how many, of the step it's at (servercheck.ts
+ * LookStep): the locations with the network's own internet; those it didn't reach, tried through the user's bridge, the
+ * number in the bridge's orange; or "Fox Knocks Hub"'s addresses.
+ */
+const lookDone = (sv) => sv.step === "bridge" ? t`Trying with bridge ${`<span>${sv.done}</span>`}/${sv.total}…`
+  : sv.step === "hub" ? t`Fox Knocks Hub ${sv.done}/${sv.total}…`
+  : t`Checking ${sv.done}/${sv.total}…`;
+
+/**
  * The Locations' count, and once their servers are looked at (servercheck.ts), how many answer here; the look's button
  * beside it turns, the Update button's wave running through it, while it runs; a click on it then starts it again from
  * the start (checkServersAgain).
@@ -808,8 +817,8 @@ function hubLine(c) {
 function locCount(count) {
   const sv = S.servers;
   const el = $("#loc-count");
-  el.textContent = !count ? ""
-    : sv?.checking ? t`Checking ${sv.done}/${sv.total}…`
+  el.innerHTML = !count ? ""
+    : sv?.checking ? lookDone(sv)
     : sv?.looked ? (sv.ok === sv.of ? t`All ${sv.of} work here` : !sv.ok ? t`None work here` : t`${sv.ok} of ${sv.of} work here`)
     : t`${count} countries`;
   el.classList.toggle("none", !!sv?.looked && !sv.checking && !sv.ok && !!count);

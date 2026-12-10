@@ -3254,7 +3254,7 @@ export class Controller extends EventEmitter {
     const country = this.#active;
     const server = this.#conn?.server;
     if (!country || country === RELAY_ROW || !server || this.#busy || this.#lost || this.#troubleRun) return;
-    this.#troubleRun = this.#servers.trouble(this.#countries, country, server);
+    this.#troubleRun = this.#servers.trouble(this.#looked() ?? [country], country, server);
     let found;
     try {
       found = await this.#troubleRun;

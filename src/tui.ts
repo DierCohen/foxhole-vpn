@@ -4047,7 +4047,9 @@ export class Tui {
     // once their servers are looked at, how many answer here; c looks again, from the start
     const sv = this.#guest ? null : this.#servers.summary(this.#list);
     const heard = !sv ? ""
-      : sv.checking ? `checking ${sv.done}/${sv.total}…`
+      // what the look's at (servercheck.ts LookStep): the user's bridge, how far it's got in its orange; or "Fox
+      // Knocks Hub", the last one. Each word as long as the others: the table doesn't widen, and the screen move, from one to the next
+      : sv.checking ? (sv.step === "bridge" ? `bridging ${orange(`${sv.done}`)}${dim(`/${sv.total}…`)}` : `${sv.step === "hub" ? "last one" : "checking"} ${sv.done}/${sv.total}…`)
       : !sv.looked ? ""
       : sv.ok === sv.of ? green(`all ${sv.of} work here`) : !sv.ok ? red("none work here") : `${sv.ok} of ${sv.of} work here`;
     // and when that was, once it's a minute or more ago (not scrolled: the range takes its room)
@@ -4659,7 +4661,7 @@ export class Tui {
     this.#troubleRun = true;
     let found;
     try {
-      found = await this.#servers.trouble(this.#list, country, server);
+      found = await this.#servers.trouble(this.#looked() ?? [country], country, server);
     } finally {
       this.#troubleRun = false;
     }

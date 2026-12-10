@@ -90,6 +90,8 @@ globalThis.RU = {
   "everything through the {}": "всё через {}",
   "{} countries": "Стран: {}",
   "Checking {}/{}…": "Проверка {}/{}…",
+  "Trying with bridge {}/{}…": "Пробуем мост {}/{}…",
+  "Fox Knocks Hub {}/{}…": "Fox Knocks Hub {}/{}…",
   "All {} work here": "Здесь работают все {}",
   "None work here": "Здесь не работает ни одна",
   "{} of {} work here": "Здесь работают {} из {}",

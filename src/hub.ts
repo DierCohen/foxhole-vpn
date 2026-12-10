@@ -1,7 +1,7 @@
 // The hub: HTTPS proxies the developer lists in hub.json, in the repo, for networks where none of Firefox VPN's gateways
-// answer. The "Fox Knocks Hub" location (serverlist.ts HUB_CODE) has them as its last servers, after Firefox's own and
-// the user's bridge's: they're looked at only once none of those answers (servercheck.ts), and picked only then
-// (serverlist.ts pickServer). Each is a proxy as Firefox VPN's servers are, TLS to it and a CONNECT for each connection,
+// answer. The "Fox Knocks Hub" location (serverlist.ts HUB_CODE) has them after Firefox's own: they're looked at only
+// once none of those answers (servercheck.ts), and picked only then (serverlist.ts pickServer), and through the user's
+// bridge last of all. Each is a proxy as Firefox VPN's servers are, TLS to it and a CONNECT for each connection,
 // but signed in with its own login (HTTP Basic) in place of Mozilla's pass, so Mozilla has no part in it; it carries TCP,
 // not UDP (proxy.ts). Free proxies come and go, so the list is published again now and then: signed with hot.json's key
 // (sign-hub.mjs) as the hub's (SIGNED_AS), and got as hot.json is (hot.ts signedFile: from the mirrors at each start and

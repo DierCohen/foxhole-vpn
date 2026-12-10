@@ -243,8 +243,8 @@ export function withBridge(list: Country[], link: string | null = bridgeInUse())
 }
 
 // ── The hub (hub.ts): the developer's HTTPS proxies, for where none of Firefox VPN's gateways answer. The "Fox Knocks
-// Hub" location has them as its last servers, after its own and the bridge's: looked at only once none of those
-// answers (servercheck.ts), and picked only then (pickServer).
+// Hub" location has them after its own servers: looked at only once none of those answers (servercheck.ts), and picked
+// only then (pickServer). Through the user's bridge, they come last of all (tierOf).
 
 /** `p` as a server of the location's. Pure. */
 const hubServer = (p: HubProxy): Server => ({ hostname: p.host, port: p.port, quarantined: false, hub: { username: p.username, password: p.password, ...(p.place && { place: p.place }), ...(p.country && { country: p.country }) } });
@@ -347,17 +347,18 @@ export async function fetchServerList(signal?: AbortSignal, orKept = true): Prom
 }
 
 /**
- * How far down a server comes, of a location's: Firefox VPN's own (0), reached as it is; through the user's bridge
- * (1), whose connections are counted, and a step longer; a hub proxy (2), no server of Firefox's, for when neither
- * answers; and a hub proxy through the bridge (3), for when it's blocked too. Pure.
+ * How far down a server comes, of a location's: Firefox VPN's own (0), reached as it is; a hub proxy (1), no server of
+ * Firefox's, for when none of those answers; then, for when this network blocks them all, through the user's bridge,
+ * whose connections are counted, and a step longer: Firefox VPN's own (2), and a hub proxy (3). A country has no hub
+ * proxies: its own, then through the bridge. Pure.
  */
-export const tierOf = (s: Pick<Server, "via" | "hub">): number => (s.hub ? 2 : 0) + (s.via ? 1 : 0);
+export const tierOf = (s: Pick<Server, "via" | "hub">): number => (s.via ? 2 : 0) + (s.hub ? 1 : 0);
 
 /**
  * Picks a random non-quarantined server for a country, or null if none: by `answers` (servercheck.ts: whether it
  * answers on this network, undefined when not known), one that does, else one not known not to, else any. Of those,
- * one of the first tier there is (tierOf): Firefox VPN's own, else through the bridge, else a hub proxy, else one
- * through the bridge.
+ * one of the first tier there is (tierOf): Firefox VPN's own, else a hub proxy, else Firefox VPN's through the bridge,
+ * else a hub proxy through it.
  */
 export function pickServer(country: Country, answers?: (s: Server) => boolean | undefined): Server | null {
   const usable = country.servers.filter((s) => !s.quarantined);

@@ -598,8 +598,10 @@ body:not([data-phase="off"]) .orb-wrap.has-fox .orb {
 .locations { display: flex; flex-direction: column; min-height: 0; padding: 22px 14px 14px; }
 .loc-head { display: flex; align-items: baseline; justify-content: space-between; padding: 0 10px; }
 .loc-head h2 { font-size: 18px; font-weight: 750; letter-spacing: -0.015em; }
-#loc-count { font-size: 12px; color: var(--ink-3); }
+#loc-count { font-size: 12px; color: var(--ink-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.loc-head:has(#loc-check.checking) h2 .tier.new { display: none; } /* a look's progress has its room meanwhile */
 #loc-count.none { color: #ff8a99; } /* no location answers on this network */
+#loc-count span { color: #f38020; } /* how far it's got, while it tries the user's bridge: in the bridge's orange */
 /* the count, and the look's button beside it (servercheck.ts): which locations answer here, its icon turning while it looks */
 .loc-here { display: inline-flex; align-items: center; gap: 6px; }
 /* styled as the close button beside it (.icon-btn): only its spin and the Update button's wave while looking are its own */

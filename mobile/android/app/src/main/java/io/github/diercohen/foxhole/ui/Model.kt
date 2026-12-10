@@ -74,10 +74,10 @@ data class Usage(
 }
 
 /**
- * The Locations' head (src/servercheck.ts HereSummary): a look under way, `done` of its `total` servers heard so far;
- * once one's ended (`looked`), how many of the `of` locations answer (`ok`), and when it ended (`at`, ms since 1970).
+ * The Locations' head (src/servercheck.ts HereSummary): a look under way, `done` of its `total` locations heard so far,
+ * and what it's at where that's slow (`step`: "bridge", the user's bridge; "hub", only "Fox Knocks Hub" is left); once one's ended (`looked`), how many of the `of` locations answer (`ok`), and when it ended (`at`, ms since 1970).
  */
-@Immutable data class Servers(val checking: Boolean, val done: Int, val total: Int, val looked: Boolean, val ok: Int, val of: Int, val at: Long?)
+@Immutable data class Servers(val checking: Boolean, val done: Int, val total: Int, val looked: Boolean, val ok: Int, val of: Int, val at: Long?, val step: String? = null)
 
 @Immutable
 data class Auth(
@@ -434,7 +434,7 @@ data class State(
           )
         },
         servers = o.obj("servers")?.let {
-          Servers(it.optBoolean("checking"), it.optInt("done"), it.optInt("total"), it.optBoolean("looked"), it.optInt("ok"), it.optInt("of"), if (it.isNull("at")) null else it.optLong("at"))
+          Servers(it.optBoolean("checking"), it.optInt("done"), it.optInt("total"), it.optBoolean("looked"), it.optInt("ok"), it.optInt("of"), if (it.isNull("at")) null else it.optLong("at"), it.str("step"))
         },
         listError = o.str("listError"),
         listBlocked = o.optBoolean("listBlocked"),

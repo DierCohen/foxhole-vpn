@@ -106,20 +106,20 @@ for (const as of ["HUB", "US", "FASTEST", "RELAY", ""]) assert.equal(codeNow(as)
   const made = withHub(LIST, [proxy("a.example")]);
   assert.deepEqual(made[0], { code: "HUB", name: "Fox Knocks Hub", locked: false, available: true, servers: [{ hostname: "a.example", port: 49120, quarantined: false, hub: { username: "u", password: "p" } }] }, "a list without it (a hot config's doors without it): it's first, of them alone");
   assert.deepEqual(withHub([], [proxy("a.example")]), [], "no list: none");
-  // the pick: Firefox VPN's own, then through the bridge, then a hub proxy (tierOf)
+  // the pick: Firefox VPN's own, then a hub proxy, then through the bridge (tierOf)
   const B = "https://fox.me.workers.dev/abcdefgh";
   const own = server("p.m1.fastly-masque.net"), across = { ...server("p.m1.fastly-masque.net"), via: B };
   const h1 = { hostname: "a.example", port: 49120, quarantined: false, hub: { username: "u", password: "p" } };
   const c = { code: "HUB", name: "Fox Knocks Hub", locked: false, available: true, servers: [own, across, h1] };
-  assert.deepEqual([own, across, h1].map(tierOf), [0, 1, 2]);
+  assert.deepEqual([own, h1, across].map(tierOf), [0, 1, 2]);
   const by = (m) => (s) => m[tierOf(s)];
   for (let i = 0; i < 10; i++) {
     assert.equal(pickServer(c), own, "nothing heard: Firefox VPN's own");
     assert.equal(pickServer(c, by([true, true, true])), own, "all answer: its own");
-    assert.equal(pickServer(c, by([false, true, true])), across, "its own blocked: through the bridge");
-    assert.equal(pickServer(c, by([false, false, true])), h1, "neither: the hub's proxy");
-    assert.equal(pickServer(c, by([false, undefined, undefined])), across, "its own blocked, the rest not known: the bridge first");
-    assert.equal(pickServer(c, by([false, false, undefined])), h1, "Firefox VPN's blocked, the hub not known yet: the hub's proxy");
+    assert.equal(pickServer(c, by([false, true, true])), h1, "its own blocked: the hub's proxy");
+    assert.equal(pickServer(c, by([false, false, true])), across, "neither: through the bridge");
+    assert.equal(pickServer(c, by([false, undefined, undefined])), h1, "its own blocked, the rest not known: the hub's proxy first");
+    assert.equal(pickServer(c, by([false, false, undefined])), across, "both blocked, the bridge not known yet: through it");
     assert.equal(pickServer(c, by([false, false, false])), own, "all blocked: by chance, as before, of Firefox VPN's own");
   }
   // a hub proxy through the bridge (3): after every other, for where it's blocked as Firefox VPN's servers are
@@ -127,7 +127,8 @@ for (const as of ["HUB", "US", "FASTEST", "RELAY", ""]) assert.equal(codeNow(as)
   assert.equal(tierOf(h1via), 3);
   const cv = { ...c, servers: [own, across, h1, h1via] };
   for (let i = 0; i < 10; i++) {
-    assert.equal(pickServer(cv, by([false, false, true, true])), h1, "the hub's proxy as it is, before through the bridge");
+    assert.equal(pickServer(cv, by([false, true, false, true])), h1, "the hub's proxy as it is, before through the bridge");
+    assert.equal(pickServer(cv, by([false, false, true, true])), across, "Firefox VPN's through the bridge, before the hub's through it");
     assert.equal(pickServer(cv, by([false, false, false, true])), h1via, "blocked too: through the bridge");
     assert.equal(pickServer(cv, by([false, false, false, undefined])), h1via, "blocked too, through the bridge not known yet: that");
   }

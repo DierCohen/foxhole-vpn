@@ -311,6 +311,8 @@ data class Update(
   val waiting: Boolean = false, // downloading, nothing come yet by its way (the bridge asked, Firefox VPN turning on): the button's wave
 )
 
+@Immutable data class ReportsState(val ask: Boolean, val on: Boolean)
+
 @Immutable data class Paused(val code: String?, val net: String?)
 
 @Immutable data class Guest(val locations: Int)
@@ -323,6 +325,8 @@ data class State(
   val posts: Posts?,
   /** Reduce Motion (motion.ts MotionView): null from a core without it. */
   val motion: MotionState?,
+  /** Usage reports (reports.ts): sent or not, and whether to ask now; null where there are none (a core built without them). */
+  val reports: ReportsState?,
   /** The cards' badges (src/badges.ts), by card ("shield", "split"): "new" or "updated", till clicked 5 times or 2 weeks have gone by. */
   val badges: Map<String, String>,
   val netRules: Map<String, String>,
@@ -419,6 +423,7 @@ data class State(
         motion = o.obj("motion")?.let { m ->
           MotionState(m.optBoolean("reduced"), if (m.has("chosen") && !m.isNull("chosen")) m.optBoolean("chosen") else null, m.str("why"), m.str("notice"), m.obj("device") != null)
         },
+        reports = o.obj("reports")?.let { r -> ReportsState(r.optBoolean("ask"), r.optBoolean("on")) },
         badges = o.obj("badges")?.let { b -> b.keys().asSequence().associateWith { b.optString(it) } } ?: emptyMap(),
         netRules = o.obj("netRules")?.let { r -> r.keys().asSequence().associateWith { r.optString(it) } } ?: emptyMap(),
         update = o.obj("update")?.let { u ->

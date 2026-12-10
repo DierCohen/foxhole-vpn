@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.size
@@ -43,6 +45,7 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
@@ -99,6 +102,7 @@ fun AlertsFromState(s: State, nav: Nav) {
   LaunchedEffect(s.notice?.id) {
     val n = s.notice ?: return@LaunchedEffect
     if (nav.alert?.motion == true && DialogId.NOTICE in nav.dialogs) nav.motionSaid = false // in its place: it comes again after
+    nav.cameUp = true
     nav.alert = Alert(n.kind, n.title, n.text, id = n.id)
     nav.show(DialogId.NOTICE)
     nav.hide(DialogId.TV_WAIT)
@@ -108,6 +112,7 @@ fun AlertsFromState(s: State, nav: Nav) {
     val n = s.news ?: return@LaunchedEffect
     if (nav.alert?.news == n && DialogId.NOTICE in nav.dialogs) return@LaunchedEffect
     if (nav.alert?.motion == true && DialogId.NOTICE in nav.dialogs) nav.motionSaid = false
+    nav.cameUp = true
     nav.alert = Alert("news", w.t("News from Foxhole"), n, news = n)
     nav.show(DialogId.NOTICE)
   }
@@ -118,6 +123,7 @@ fun AlertsFromState(s: State, nav: Nav) {
     if (s.motion?.notice == null) nav.motionSaid = false
     if (s.motion?.notice == null || noticeOpen || nav.motionSaid) return@LaunchedEffect
     nav.motionSaid = true
+    nav.cameUp = true
     nav.alert = Alert("motion", "", "") // its words as it's drawn (NoticeDialog), in the language then
     nav.show(DialogId.NOTICE)
   }
@@ -129,7 +135,20 @@ fun AlertsFromState(s: State, nav: Nav) {
   LaunchedEffect(up?.id, up?.lang, calm) {
     if (up == null || !calm) return@LaunchedEffect
     delay(900)
+    nav.cameUp = true
     nav.showPost(up)
+  }
+  // usage reports' question, once ever (app.js renderReports): when the core says so (connected a while), at the home
+  // screen with nothing else on it, none having come up by itself since Foxhole opened, and not behind the calculator
+  val window = LocalWindowInfo.current.isWindowFocused
+  val quiet = s.reports?.ask == true && up == null && s.disguise == null && window && !s.busy && !s.restoring && nav.top == null &&
+    s.motion.let { m -> m == null || (m.notice == null && (m.device || m.chosen != null)) }
+  LaunchedEffect(quiet) {
+    if (!quiet || nav.reportsAsked || nav.cameUp) return@LaunchedEffect
+    delay(900)
+    if (nav.top != null || nav.cameUp) return@LaunchedEffect // another came up in the meantime
+    nav.reportsAsked = true
+    nav.show(DialogId.REPORTS)
   }
   // no internet: open while a connect waits for it
   LaunchedEffect(s.offline != null) {
@@ -683,6 +702,70 @@ fun ColumnScope.NoticeDialog(nav: Nav, first: FocusRequester) {
   Actions { m ->
     if (a.motion) Btn(w.t("Settings"), m) { closeNotice(nav).also { nav.open(SheetId.SETTINGS) } }
     Btn(w.t("OK"), m.focusRequester(first), primary = true, relay = relay) { closeNotice(nav) }
+  }
+}
+
+// ── Usage reports ──────────────────────────────────────────────────────────────────────────
+
+/** The question's answer (app.js reportsAnswer); closed any other way (Back), it's a no. */
+fun reportsAnswer(nav: Nav, on: Boolean) {
+  nav.hide(DialogId.REPORTS)
+  Client.fire("setReports", on)
+}
+
+/** What usage reports send (docs/privacy.html), in the screens' language. */
+@Composable
+fun ReportsMore() {
+  val w = LocalWords.current
+  Rich(
+    """<span class="link" data-open="${if (w.lang == "en") "privacy" else "privacy-${w.lang}"}">${esc(w.t("See what's sent"))}</span>""",
+    style = baseText().css(12f, 400, LocalPalette.current.ink3), onTap = { t -> t.open?.let(Client::open) },
+  )
+}
+
+/** Whether to send usage reports, asked once (#reports-modal): its two buttons are alike, neither the one to press. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ColumnScope.ReportsDialog(nav: Nav, first: FocusRequester) {
+  val w = LocalWords.current
+  val p = LocalPalette.current
+  LockOrb(R.drawable.ic_chart)
+  Title(w.t("Help improve Foxhole?"), BlockLook.DIALOG)
+  Para(w.t("Help us decide what to improve next. While you're connected, Foxhole can send small usage reports to Google Analytics, through the VPN."))
+  Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    WhatSent(
+      R.drawable.ic_check, p.mint, w.t("What it sends"),
+      w.t("Foxhole's version, your device and system, which features you use, how often and for how long, and how well it works, such as failed connections or crashes."),
+    )
+    WhatSent(R.drawable.ic_close, p.rose, w.t("What it never sends"), w.t("The sites you visit, your account or your real IP address."))
+  }
+  Actions { m ->
+    Btn(w.t("No thanks"), m.focusRequester(first)) { reportsAnswer(nav, false) }
+    val yes = "Share (usage reports)" // not Share Foxhole's "Share", in other languages
+    Btn(w.t(yes).takeIf { it != yes } ?: "Share", m) { reportsAnswer(nav, true) }
+  }
+  FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+    if (!LocalTv.current) ReportsMore()
+    CssText(w.t("Change it anytime in Settings"), style = baseText().css(12f, 400, p.ink3))
+  }
+}
+
+/** What's sent, or never is (style.css .what-sent): its icon in its color, its name, and what it is. */
+@Composable
+private fun WhatSent(icon: Int, color: Color, name: String, text: String) {
+  val p = LocalPalette.current
+  val shape = RoundedCornerShape(16.dp)
+  Row(
+    Modifier.fillMaxWidth().background(Color.White.copy(alpha = 0.045f), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line).padding(horizontal = 14.dp, vertical = 12.dp),
+    horizontalArrangement = Arrangement.spacedBy(12.dp),
+  ) {
+    Box(Modifier.padding(top = 1.dp).size(26.dp).background(color.copy(alpha = 0.16f), RoundedCornerShape(9.dp)), contentAlignment = Alignment.Center) {
+      Ico(icon, size = 14.dp, tint = color)
+    }
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+      CssText(name, style = baseText().css(13f, 700))
+      CssText(text, style = baseText().css(12.5f, 400, p.ink2, lineHeight = 1.5f))
+    }
   }
 }
 

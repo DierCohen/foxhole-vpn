@@ -288,6 +288,10 @@ const STATES = {
     },
   },
   updatefail: { update: { version: "10.0.0", auto: true, kind: "apk", phase: null, progress: null, via: null, ready: true, error: "Android's installer was cancelled", file: "/apk/foxhole.apk", notes: null } },
+  // usage reports (src/reports.ts): Settings' switch, off or on; and the question, as it's asked once connected a while
+  reports: { reports: { ask: false, on: false } },
+  reportson: { reports: { ask: false, on: true } },
+  reportsask: { reports: { ask: true, on: false } },
   news: { news: "Mozilla's servers in Germany are slow this week: Netherlands is faster for now." },
   // Foxhole's news (src/news.ts): its newest post come up by itself, in its dialog; and only Settings → News' card and
   // list, one of them not shown yet (state() makes the rest of POSTS)
@@ -548,6 +552,16 @@ export class Controller extends EventEmitter {
   async motionNoticeSeen() {
     this.#motion.notice = undefined;
     this.#set({ motion: undefined });
+  }
+
+  // usage reports: the question's answer, or Settings' switch; what's counted goes to the log
+  async setReports(on) {
+    this.#set({ reports: { ask: false, on: on === true } });
+    return true;
+  }
+  opened() {}
+  did(name, args) {
+    if (["setReports", "opened"].includes(name)) this.#log(`stand-in: did ${name} ${JSON.stringify(args)}`);
   }
 
   // Foxhole's news: the posts as Settings' language reads them (the first has a Persian), and the ones shown here

@@ -12,6 +12,7 @@ import { GuardianError, GuardianBlocked, GUARDIAN_HOST, useRelay } from "./guard
 import { network, publicExit, publicIp, lanIp, firewallHint, WIFI_HIDDEN } from "./netinfo.js";
 import { bridgesOf, bridgesPatch, relaysOf, relaysPatch, loadSettings, saveSettings, proxyHost, validPort, loginFor, telegramLink, onJoin, withHidden, type Relay, type Settings } from "./settings.js";
 import { motionView, systemWas } from "./motion.js";
+import { Reports, countedChange, reasonOf, wayOf as wayOfServer, wayTo } from "./reports.js";
 import { qrLines } from "./qr.js";
 import { SHARE_PORT, serveShare, shareData, shareLink, parseShared, sharedWhat, importPlan, type ShareServer } from "./share.js";
 import { traffic, runsOut, sizeOf, setCounting, forget as forgetTraffic } from "./traffic.js";
@@ -37,7 +38,7 @@ import { onHub, refreshHub } from "./hub.js";
 import { TERMINAL, onNews, postList, postSeen, postUp, type PostView } from "./news.js";
 import { checkUpdate, canUpdate, canDownload, downloadUpdate, runUpdate, restart, versionLines, latestVersion, fetchNotes, updateHint, UPDATE_COMMAND, VERSION, type Notes, type Block, type Span } from "./update.js";
 import { downloadWays, updateWays, wayName, triedText, type Way, type WayState } from "./ways.js";
-import { bold, dim, under, italic, strike, green, red, yellow, cyan, lit, purple, litPurple, orange, sosTag, flag, EMOJI, emoji, countryName, gb, shortDate, vw, fit, box, grid, centerIn, draw, overlay, repoLink, channelLink, REPO_URL, linkAt, linked, openUrl, copyText } from "./ui.js";
+import { bold, dim, under, italic, strike, green, red, yellow, cyan, lit, purple, litPurple, orange, sosTag, flag, EMOJI, emoji, countryName, gb, shortDate, vw, fit, box, grid, centerIn, draw, overlay, repoLink, channelLink, REPO_URL, PRIVACY_URL, linkAt, linked, openUrl, copyText } from "./ui.js";
 import { fox, FOX_W, FOX_H, type Mood } from "./fox.js";
 import { loadRelay, relayEnabled, relayUrl, relayWay, RELAY_DAY, type RelayConfig } from "./httprelay.js";
 import { deploymentId, keyOk } from "./relaysetup.js";
@@ -107,6 +108,7 @@ const ALL_SETTINGS = [
   { key: "smartDns", label: "Smart DNS for a TV or console" },
   { key: "shield", label: "Shield" },
   { key: "tv", label: "Sign in a TV or phone" },
+  { key: "reports", label: "Share usage reports" }, // shown where Foxhole has them (#setRows)
   { key: "news", label: "News" },
   { key: "give", label: "Share settings" },
   { key: "take", label: "Import settings" },
@@ -123,9 +125,6 @@ const ALL_SETTINGS = [
 const SETTINGS = ALL_SETTINGS.filter((it) => shown(it.key));
 /** A Smart DNS device's Telegram, with this computer as its router (gateway.ts): macOS's for now. */
 const GATEWAY = process.platform === "darwin";
-/** Where the Bridge's rows start: the last ones, in an orange box and a purple one (Relay's, from "relays"). */
-const WAYS_AT = SETTINGS.findIndex((it) => it.key === "bridges");
-
 /**
  * The Relay "location", once a relay is set up and Relay's switch is on (Settings → Relay): the web through the user's
  * own Apps Script at Google (relaymode.ts). After "Fastest here" and "Fox Knocks Hub": Firefox VPN's own ways first. Its
@@ -417,6 +416,10 @@ export class Tui {
   #host: string;
   #port: number;
   #settings: Settings = loadSettings();
+  // usage reports (reports.ts): what's counted once the question's answered yes, and sending it; the question's popup, once ever
+  #reports = new Reports({ platform: "terminal", changed: () => this.#render() });
+  #reportsAsk = false;
+  #reportsAsked = false; // it's been up, or another came up by itself in this run: the next start asks then
   #settingsOpen = false; // the Settings popup is open
   #tgOpen = false; // over it, Telegram's: the proxy's QR code for a phone, and Telegram on this computer
   // over it, Share settings' (share.ts): its page on the local network while it's open, and whether the relay's in it
@@ -600,6 +603,7 @@ export class Tui {
 
   /** Resolves "logout" when the user logged out, so the caller can forget the token. */
   async run(): Promise<"logout" | undefined> {
+    void this.#reports.started(); // what crashed, or was updated, since it last ran
     useSplit(() => this.#settings.split); // live: a change applies to the next connection
     useBlocker(() => blockerOf(this.#settings.blocker)); // Shield's, live too
     onBlockerChange((written) => (written && this.#global?.blockerChanged(), this.#render())); // macOS's DNS relay reads a new list
@@ -824,6 +828,7 @@ export class Tui {
     this.#render();
     const r = await unlessStopped(signal, reach());
     if (!r || r === "online") return true;
+    this.#reports.connectFailed(wayTo(country), "no_internet");
     this.#wait(country, r);
     return false;
   }
@@ -877,6 +882,7 @@ export class Tui {
   /** Connected, but the internet's gone (`why`: "offline", or "cut": abroad's cut off): the status says so till it's back (#back). */
   #lose(why: Exclude<Reach, "online">): void {
     if (!this.#active || this.#lost === why) return;
+    if (!this.#lost) this.#reports.trouble("no_internet");
     this.#lost = why;
     this.#message = yellow(why === "cut" ? "international internet looks cut off · foxhole reconnects by itself once it's back" : "offline · foxhole reconnects by itself once you're back online");
     this.#followNet();
@@ -1167,6 +1173,7 @@ export class Tui {
   /** e, or Settings' row: every post; `told` (e): the one the line under the buttons tells of at once, if there's one. */
   #openNews(told: boolean): void {
     const up = told ? postUp(TERMINAL) : null;
+    this.#reports.did("opened", ["news"]);
     if (up) this.#post = { view: up, top: 0 };
     else [this.#newsOpen, this.#newsSel] = [true, 0];
     this.#render();
@@ -1558,6 +1565,7 @@ export class Tui {
         // any a late signal would kill the process midway through putting the routes back.
         if (quitting) return;
         quitting = true;
+        this.#reports.ended(); // no crash
         input.removeListener("keypress", onKey); // keys now do nothing
         this.#updating?.stop.abort(); // an update's download under way: stopped, and its folder goes (downloadUpdate)
         if (this.#global) {
@@ -1619,6 +1627,14 @@ export class Tui {
           return;
         }
         if (this.#offline) return this.#offlineKey(key);
+        if (this.#reportsAsk) {
+          // y alone is a yes, as no key of the screen under it is; w: the page that says what's in them
+          if (key.name === "w") return openUrl(PRIVACY_URL);
+          if (key.name !== "y" && key.name !== "n" && key.name !== "escape") return;
+          this.#reportsAsk = false;
+          this.#reports.answer(key.name === "y");
+          return this.#render();
+        }
         if (this.#lowOpen) return this.#lowKey(key);
         if (this.#notesOpen) {
           if (key.name === "return") return void this.#startUpdate();
@@ -1678,6 +1694,7 @@ export class Tui {
             {
               const at = this.#guest ? null : this.#looked();
               if (at) void this.#servers.again(at);
+              if (at) this.#reports.did("checkServersAgain");
             }
             break;
           case "n":
@@ -1720,7 +1737,7 @@ export class Tui {
       const url = linkAt(x, y); // a link in the post's words, or in the notes'
       return void (url?.startsWith("https://") && openUrl(url));
     }
-    if (b !== 0 || this.#newsOpen || this.#pwMode || this.#logsOpen || this.#dataOpen || this.#restoring || this.#wizard || this.#relayTest?.open || this.#blocked || this.#relayIntro || this.#trustAsk || this.#offline || this.#acctOpen || this.#lowOpen || this.#notesOpen) return;
+    if (b !== 0 || this.#newsOpen || this.#pwMode || this.#logsOpen || this.#dataOpen || this.#restoring || this.#wizard || this.#relayTest?.open || this.#blocked || this.#relayIntro || this.#reportsAsk || this.#trustAsk || this.#offline || this.#acctOpen || this.#lowOpen || this.#notesOpen) return;
     const h = this.#hit;
     const fx = x - h.left, fy = y - h.top;
     if (this.#manage) return; // Manage's rows: keys alone
@@ -1904,6 +1921,7 @@ export class Tui {
       if (this.#global) this.#globalCountry = country;
       saveLastCountry(fastest ? FASTEST_CODE : country.code);
       log(`connect: connected in ${took()}`);
+      this.#reports.connected(relay ? "relay" : wayOfServer(this.#conn.server), Date.now() - since);
       this.#message = relay ? purple(`connected through your ${"worker" in relay ? "Cloudflare Worker" : "Google script"}`) : green(this.#conn.server?.hub ? "connected through the hub's proxy" : "connected");
       void refreshBlocker(); // a list that didn't come directly comes through the VPN now
       if (relay) void this.#askTrust();
@@ -1915,6 +1933,11 @@ export class Tui {
         this.#message = dim("cancelled");
       } else {
         log(`connect: failed after ${took()}, while ${step}`);
+        // counted, in a report's words (reports.ts Reason); as the network's, where nothing at all gets through
+        const reason = reasonOf(thrown, { relay: !!relay, limit: signal.aborted });
+        const way = wayTo(country);
+        if (["server_blocked", "timeout", "other"].includes(reason)) void netState().then((said) => this.#reports.connectFailed(way, said ? "no_internet" : reason), () => {});
+        else this.#reports.connectFailed(way, reason);
         const err = signal.aborted ? new Error(`no answer within ${CONNECT_LIMIT_MS / 1000} s, while ${step}`) : thrown;
         if ((err as NodeJS.ErrnoException).code === "EADDRINUSE") this.#message = red(`port ${this.#port} is in use by another app (a VPN or proxy?) — quit it, or pick another port in Settings`);
         else if (relay) {
@@ -2150,6 +2173,7 @@ export class Tui {
       });
       session.onExit((code) => {
         // tun2socks died: tear down the routes so the system keeps working.
+        this.#reports.trouble("whole_system_stopped");
         this.#global = null;
         this.#globalCountry = null;
         this.#globalDown = false;
@@ -2182,10 +2206,13 @@ export class Tui {
       this.#render();
       const relay = this.#relayOn();
       const ip = await session.verifyExitIp(relay);
+      if (ip) this.#reports.did("wholeSystem");
+      else this.#reports.trouble("whole_system_failed");
       if (ip) this.#message = (relay ? purple : green)(`global ON · exit IP ${ip}`);
       else drop = await this.#globalNoInternet(session, relay);
     } catch (err) {
       this.#message = red(`global failed: ${(err as Error).message}`);
+      this.#reports.trouble("whole_system_failed");
       await session?.stop().catch(() => {});
       this.#global = null;
       this.#smartDnsBack();
@@ -2408,6 +2435,7 @@ export class Tui {
         if (item === "relayCert") return void this.#trust(!this.#caOk);
         if (item === "telegram") return void ((this.#tgOpen = true), this.#render());
         if (item === "shield") return void ((this.#settingsOpen = false), this.#openShield());
+        if (item === "reports") return void (this.#reports.answer(!this.#reports.state()?.on) || (this.#settingsNote = red("Couldn't save it: see the Logs.")), this.#render());
         if (item === "news") return void ((this.#settingsOpen = false), this.#openNews(false));
         if (item === "give") return this.#giveOpen();
         // typed in place: the username starts from the current value, the rest from scratch
@@ -2425,12 +2453,13 @@ export class Tui {
    */
   #setRows(): (typeof SETTINGS)[number][] {
     const bridge = bridgesOf(this.#settings).length > 0, relay = this.#relayKept();
-    return SETTINGS.filter((it) => (it.key !== "bridgeSend" || bridge) && (it.key !== "relaySend" || relay) && (it.key !== "relayCert" || (relay && relayEnabled(this.#settings)) || !!this.#caOk));
+    return SETTINGS.filter((it) => (it.key !== "reports" || !!this.#reports.state()) && (it.key !== "bridgeSend" || bridge) && (it.key !== "relaySend" || relay) && (it.key !== "relayCert" || (relay && relayEnabled(this.#settings)) || !!this.#caOk));
   }
 
   /** Settings opened (s), as the window's openSettings: an old note goes, and the firewall and the certificate are looked at again. */
   #openSettings(): void {
     this.#settingsOpen = true;
+    this.#reports.did("opened", ["settings"]);
     this.#settingsNote = "";
     this.#checkFirewall();
     void caTrusted().then((ok) => ((this.#caOk = ok), this.#render()));
@@ -2440,6 +2469,7 @@ export class Tui {
   /** t: Split tunneling's popup, and the apps it can pick from asked for. */
   #openSplit(): void {
     this.#splitOpen = true;
+    this.#reports.did("opened", ["split"]);
     this.#splitNote = "";
     void listApps().then((a) => (this.#apps = a.map((x) => x.name)), () => {});
     this.#render();
@@ -2448,6 +2478,7 @@ export class Tui {
   /** b: Shield's popup. */
   #openShield(): void {
     this.#shieldOpen = true;
+    this.#reports.did("opened", ["shield"]);
     this.#shieldNote = "";
     this.#shieldSel = Math.min(this.#shieldSel, LIST_IDS.length); // on a list or YouTube's: Recently blocked's rows, as they are now
     this.#render();
@@ -2456,6 +2487,7 @@ export class Tui {
   /** m: the Data popup, its "show hidden sites" off and its question not asked. */
   #openData(): void {
     [this.#dataOpen, this.#dataSel, this.#dataNote, this.#dataShowHidden, this.#dataAsk] = [true, 0, "", false, false];
+    this.#reports.did("opened", ["data"]);
     this.#render();
   }
 
@@ -2684,6 +2716,7 @@ export class Tui {
   /** The bridge's setup, step by step (bridgewizard.ts), over Settings: it makes one more, after those kept. */
   #openBridgeWizard(): void {
     this.#wizard = new BridgeWizard(() => this.#render(), (code) => this.#wizardBridgeCode(code), (this.#wizardKey ??= newBridgeKey()));
+    this.#reports.did("setupStep", ["bridge", 1]);
     this.#render();
   }
 
@@ -2695,6 +2728,7 @@ export class Tui {
   /** The relay's setup, step by step (relaywizard.ts): one more after those kept, or (`update`) in the place of the one whose script was found older. */
   #openRelayWizard(update: boolean): void {
     this.#wizardUpdate = update;
+    this.#reports.did("setupStep", ["relay", 1]);
     this.#wizard = new RelayWizard(() => this.#render(), this.#understood);
     this.#render();
   }
@@ -2764,6 +2798,7 @@ export class Tui {
     const of = only === "bridge" ? "bridgeSend" : only === "relay" ? "relaySend" : "tv";
     const relayOnly = !!only;
     this.#tvNote = { tone: "busy", text: "looking for it on this network…", of };
+    if (!only) this.#reports.did("tvSend");
     this.#render();
     const all = this.#ways();
     // one way's alone: the bridge's links, or the relays with Relay's switch
@@ -2819,6 +2854,7 @@ export class Tui {
 
   /** Share settings opened: its page on the local network, for a phone's camera (share.ts), till it's closed. */
   #giveOpen(): void {
+    this.#reports.did("shareOpen");
     const give = { server: Promise.resolve<ShareServer | null>(null), relay: false, error: "", note: "" };
     give.server = serveShare({ name: hostname().replace(/\.local$/, ""), version: VERSION, apk: null }).catch((err) => {
       give.error = err.code === "EADDRINUSE" ? `Another app here is using Foxhole's sharing port (${SHARE_PORT}).` : (err as Error).message;
@@ -2892,6 +2928,7 @@ export class Tui {
     const shared = parseShared(text);
     this.#take = null;
     if (!shared) return;
+    this.#reports.did("importSettings");
     const plan = importPlan(this.#settings, shared);
     if (plan.split) this.#saveSplit(plan.split);
     const { what: _, split: __, ...ways } = plan;
@@ -2991,8 +3028,11 @@ export class Tui {
    */
   #wizardKeys(s: string, key: readline.Key): void {
     const w = this.#wizard!;
+    const was = w.step;
+    const further = () => w.step > was && this.#reports.did("setupStep", [w instanceof BridgeWizard ? "bridge" : "relay", w.step]);
     if (w instanceof BridgeWizard) {
       const done = w.key(s, key);
+      further();
       this.#wizardKey = w.secret; // closed and opened again: the same key, so a Worker deployed with its code still fits
       if (done === "close") this.#wizard = null;
       else if (done) {
@@ -3023,6 +3063,7 @@ export class Tui {
       return this.#render();
     }
     const done = w.key(s, key);
+    further();
     this.#understood = w.understood;
     if (done) this.#wizard = null;
     if (done && done !== "close") {
@@ -3112,7 +3153,7 @@ export class Tui {
       this.#shieldNote = red(`Couldn't save: ${(err as Error).message}`);
       return this.#render();
     }
-    this.#settings = next;
+    this.#nowSet(next);
     this.#shieldNote = "";
     this.#global?.blockerChanged();
     void refreshBlocker();
@@ -3288,6 +3329,12 @@ export class Tui {
     this.#splitNote = dim(`${tab.i + 1} of ${found.length} seen lately or apps · tab next`);
   }
 
+  /** The settings, changed and saved: counted, with usage reports on (reports.ts). */
+  #nowSet(next: Settings): void {
+    for (const e of countedChange(this.#settings, next)) this.#reports.count(e);
+    this.#settings = next;
+  }
+
   /** Saves the rules: the proxy reads them live, so the next connection follows them. */
   #saveSplit(split: Split): void {
     const next = { ...this.#settings, split };
@@ -3297,7 +3344,7 @@ export class Tui {
       this.#splitNote = red(`Couldn't save: ${(err as Error).message}`);
       return this.#render();
     }
-    this.#settings = next;
+    this.#nowSet(next);
     this.#global?.splitChanged();
     this.#splitNote = "";
     this.#splitSel = Math.min(this.#splitSel, split.rules.length + 1);
@@ -3318,7 +3365,7 @@ export class Tui {
       this.#settingsNote = red(`Couldn't save: ${(err as Error).message}`);
       return this.#render();
     }
-    this.#settings = next;
+    this.#nowSet(next);
     this.#settingsNote = "";
     if ("relay" in patch || "moreRelays" in patch || "relayOn" in patch) {
       if ("relay" in patch && !next.relay) (this.#relayTests++, (this.#relayTest = null));
@@ -3498,6 +3545,7 @@ export class Tui {
       onOff(!!s.smartDns) + (s.smartDns && this.#smartDnsYields ? yellow("  paused") : s.smartDns && this.#smartDnsError ? red("  ✗ can't start") : s.smartDns && this.#routerNeedsHelper ? yellow("  a allow Telegram") : ""),
       (blockerOf(s.blocker).lists.length ? green(`${blockerOf(s.blocker).lists.length} of ${LIST_IDS.length} lists`) + (blockedSites() ? dim(` · ${blockedSites().toLocaleString("en-US")} sites blocked`) : "") : dim("off")) + dim("  ⏎ or b"),
       e?.key === "tv" ? e.text + cursor : dim("⏎ type its code"),
+      onOff(!!this.#reports.state()?.on),
       this.#newsValue(),
       dim("⏎ QR code and link"),
       e?.key === "take" ? (e.text.length > 23 ? "…" + e.text.slice(-22) : e.text) + cursor : this.#take ? yellow("⏎ import") : dim("⏎ paste a link"),
@@ -3510,10 +3558,12 @@ export class Tui {
       this.#caOk === undefined ? dim("…") : this.#caOk ? green("trusted") + dim("  ⏎ remove") : yellow("not trusted") + dim("  ⏎ trust"),
     ].filter((_, i) => shown(ALL_SETTINGS[i].key));
     const setRows = this.#setRows();
+    // where the Bridge's rows start: the last ones, in an orange box and a purple one (Relay's, from "relays")
+    const waysAt = setRows.findIndex((it) => it.key === "bridges");
     const w = Math.max(...SETTINGS.map((it) => it.label.length));
     const rows = setRows.map((it, i) => {
       const here = i === this.#setSel;
-      const label = it.label.padEnd(i < WAYS_AT ? w : w - 2); // in the ways' boxes too, the values line up
+      const label = it.label.padEnd(i < waysAt ? w : w - 2); // in the ways' boxes too, the values line up
       return `${here ? cyan("❯") : " "} ${here ? bold(label) : label}   ${values[SETTINGS.indexOf(it)]}`;
     });
     const loginHelp = (what: string) =>
@@ -3529,8 +3579,8 @@ export class Tui {
     const bridgeWarn = warn.bridge ? lines(warn.bridge, yellow) : [];
     const head = [
       "",
-      ...rows.slice(0, WAYS_AT),
-      ...box(rows.slice(WAYS_AT, relayAt), { width: 62, color: orange, title: bold(orange("Bridge")) }),
+      ...rows.slice(0, waysAt),
+      ...box(rows.slice(waysAt, relayAt), { width: 62, color: orange, title: bold(orange("Bridge")) }),
       ...bridgeWarn,
       ...box(rows.slice(relayAt), { width: 62, color: purple, title: bold(purple("Relay")) }),
       ...(warn.relay ? lines(warn.relay, yellow) : []),
@@ -3538,7 +3588,7 @@ export class Tui {
     ];
     // a click's row (#mouse): each box has a line over its rows and one under them, the bridge's warning between them
     const at = (from: number, to: number) => Array.from({ length: to - from }, (_, k) => from + k);
-    this.#setLines = [...at(0, WAYS_AT), -1, ...at(WAYS_AT, relayAt), -1, ...bridgeWarn.map(() => -1), -1, ...at(relayAt, setRows.length)];
+    this.#setLines = [...at(0, waysAt), -1, ...at(waysAt, relayAt), -1, ...bridgeWarn.map(() => -1), -1, ...at(relayAt, setRows.length)];
     const foot = [...this.#settingsNote.split("\n"), dim("↑↓ select · enter change · esc close")];
     // the help's room, the popup within the frame (overlay's margin and the popup's border, above and below)
     const room = frameHeight - 4 - head.length - foot.length;
@@ -3608,6 +3658,7 @@ export class Tui {
           : [dim("A TV, phone or computer on this Wi-Fi, showing Foxhole's code"), dim("(a phone or computer: Sign in from another device): send it"), dim(`a sign-in of the account in use${this.#ways() ? ", with your bridge and relay" : ""}.`)]),
         ...tvNote("tv"),
       ],
+      reports: lines("Foxhole's version, your device and system, which features you use, how often and for how long, and how well it works, sent to Google Analytics through the VPN with a random ID. Turning this off deletes the ID."),
       news: [dim("What's new around Foxhole, from its developer. A new post is"), dim("said once, under the buttons; all of them stay here.")],
       give: [dim("Your bridge, relay and split tunneling, for the family's other"), dim("devices: a QR code for a phone to scan, or a link to send.")],
       take: e?.key === "take"
@@ -3804,7 +3855,7 @@ export class Tui {
       const next: Settings = how === "off" ? { ...rest, countSites: false } : rest;
       try {
         saveSettings(next);
-        this.#settings = next;
+        this.#nowSet(next);
       } catch (err) {
         return void (this.#dataNote = red(`Couldn't save: ${(err as Error).message}`));
       }
@@ -3847,7 +3898,7 @@ export class Tui {
       const next = { ...this.#settings, hiddenSites: withHidden(this.#settings.hiddenSites, site, !hidden.has(site)) };
       try {
         saveSettings(next);
-        this.#settings = next;
+        this.#nowSet(next);
         this.#dataNote = "";
         this.#dataSel = Math.max(0, Math.min(this.#dataSel, this.#dataRows().rows.length - 1));
       } catch (err) {
@@ -3950,6 +4001,7 @@ export class Tui {
 
   #render(): void {
     if (!screenOn) return; // a late redraw (timer, log line) must not paint over the normal screen
+    this.#followReports();
     const u = this.#conn.usage;
     // relay mode in purple where Firefox VPN is green
     const relayOn = this.#relayOn();
@@ -4174,6 +4226,8 @@ export class Tui {
           ? this.#trustPopup()
           : this.#offline
           ? this.#offlinePopup()
+          : this.#reportsAsk
+          ? this.#reportsPopup()
           : this.#lowOpen
           ? this.#lowPopup()
           : this.#notesOpen
@@ -4520,7 +4574,7 @@ export class Tui {
     } catch {
       // only for next time: it's sorted so now all the same
     }
-    this.#settings = next;
+    this.#nowSet(next);
     if (by === "speed") this.#look(); // unless that's been done in the last 10 minutes
     this.#arrange();
     // on the first country, under the relay and "Fastest here"
@@ -4565,6 +4619,7 @@ export class Tui {
    */
   async #startUpdate(): Promise<void> {
     if (this.#updating) return;
+    this.#reports.did("update");
     if (!canDownload()) return void this.#quit("update"); // npm didn't say where it is: npm gets it itself
     const stop = new AbortController();
     const up = (this.#updating = { stop, way: null as Way | null, progress: 0, waiting: true as boolean });
@@ -4585,6 +4640,7 @@ export class Tui {
       this.#updating = null;
       if (stop.signal.aborted) return; // esc: the popup's closed
       const tried = triedText((err as { tried?: Way[] }).tried);
+      this.#reports.count({ name: "update", result: "failed" });
       this.#updateError = tried ? `Couldn't download it ${tried}: ${(err as Error).message}` : `Couldn't download it: ${(err as Error).message}`;
       this.#render();
     }
@@ -4701,6 +4757,7 @@ export class Tui {
     // moved meanwhile, or off: what was found is the table's, not the status line's
     if (!found || found.kind === "fine" || this.#active !== country || this.#busy || this.#conn.server !== server) return;
     const name = countryName(country.code, country.name);
+    this.#reports.trouble("server_blocked");
     if (found.kind === "server") {
       log(`server: ${server.at ?? server.hostname} doesn't answer on this network now; another of ${country.code}'s does`);
       return void this.#connect(this.#viaFastest ? FASTEST_ROW : country);
@@ -4756,6 +4813,38 @@ export class Tui {
       if (this.#settingsOpen) this.#settingsNote = this.#message;
       this.#render();
     }
+  }
+
+  /** Usage reports (reports.ts), as anything changes: whether it's connected, and the question, once ever: on the screen itself, no other popup up nor any by itself in this run. */
+  #followReports(): void {
+    this.#reports.follow(!!this.#active, !!this.#active && !this.#relayOn());
+    if (this.#reportsAsked) return;
+    if (this.#blocked || this.#lowOpen || this.#offline || this.#trustAsk) return void (this.#reportsAsked = true);
+    const popup = this.#restoring || this.#pwMode || this.#logsOpen || this.#wizard || this.#relayTest?.open || this.#relayIntro || this.#notesOpen || this.#post || this.#newsOpen || this.#acctOpen || this.#settingsOpen || this.#splitOpen || this.#shieldOpen || this.#dataOpen;
+    if (popup || this.#busy || !this.#reports.state()?.ask) return;
+    this.#reportsAsk = this.#reportsAsked = true;
+  }
+
+  /** The question (the window's #reports-modal): its two keys alike, neither the one to press. */
+  #reportsPopup(): string[] {
+    const said = (head: string, text: string) => [head, ...wrap(text, 56).map((l) => dim(`  ${l}`))];
+    return box(
+      [
+        "",
+        bold("Help improve Foxhole?"),
+        "",
+        ...wrap("Help us decide what to improve next. While you're connected, Foxhole can send small usage reports to Google Analytics, through the VPN.", 58),
+        "",
+        ...said(`${green("✓")} ${bold("What it sends")}`, "Foxhole's version, your device and system, which features you use, how often and for how long, and how well it works, such as failed connections or crashes."),
+        "",
+        ...said(`${red("✗")} ${bold("What it never sends")}`, "The sites you visit, your account or your real IP address."),
+        "",
+        `${bold("[N No thanks]")}   ${bold("[Y Share]")}`,
+        "",
+        dim("W see what's sent · change it anytime in Settings"),
+      ],
+      { title: bold(cyan(emoji("📊 ") + "Usage reports")) },
+    );
   }
 
   #trustPopup(): string[] {
@@ -4821,6 +4910,7 @@ export class Tui {
   /** Logs, over what's open (the offline popup waits on under them): l or esc closes them, back to it. */
   #seeLogs(): void {
     this.#logsOpen = true;
+    this.#reports.did("opened", ["logs"]);
     this.#logsNote = "";
     this.#render();
   }

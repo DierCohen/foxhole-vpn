@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
+import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -229,6 +230,12 @@ class Nav {
   /** The motion's notice shown (AlertsFromState), till the core's is gone: not again for a state from before its OK. */
   var motionSaid = false
 
+  /** Usage reports' question asked here: not again for a state from before its answer (Alerts.kt). */
+  var reportsAsked = false
+
+  /** Something else came up by itself since Foxhole opened: usage reports' question waits for the next time. */
+  var cameUp = false
+
   /** The post of Foxhole's news in its dialog (News.kt): it stays as the dialog goes, to say what it said while it does. */
   var post by mutableStateOf<Post?>(null)
 
@@ -295,6 +302,7 @@ class Nav {
     this.line = line
     sheet = id
     opened++
+    if (Client.state.value?.reports?.on == true) Client.fire("opened", id.name.lowercase()) // counted (reports.ts)
     if (id == SheetId.SETTINGS) Client.fire("openSettings")
     if (id == SheetId.SPLIT) Client.fire("openSplit")
     if (id == SheetId.LOCATIONS) Client.fire("checkServers") // which of them answer here, if not looked at lately
@@ -406,7 +414,7 @@ fun App() {
           Switched(s, nav)
           TvLink(nav)
           BridgeWanted(nav)
-          AskNotify(s)
+          AskNotify(s, nav)
         }
         SignInPage(nav)
         // three-button navigation (Android 9's too): its buttons on the status bar's glass, not over the page; a
@@ -434,15 +442,21 @@ fun App() {
  * be shown, on the first connect (once while the app runs, as Android asks only so often).
  */
 @Composable
-private fun AskNotify(s: State) {
+private fun AskNotify(s: State, nav: Nav) {
   if (Build.VERSION.SDK_INT < 33) return
   val context = LocalContext.current
-  val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+  val asked = remember { longArrayOf(0) }
+  val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+    if (SystemClock.elapsedRealtime() - asked[0] > 700) nav.cameUp = true // on screen, not refused for good before
+  }
   val on = s.active != null
   LaunchedEffect(on) {
     if (!on || Client.notifyAsked) return@LaunchedEffect
     Client.notifyAsked = true
-    if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) ask.launch(Manifest.permission.POST_NOTIFICATIONS)
+    if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+      asked[0] = SystemClock.elapsedRealtime()
+      ask.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
   }
 }
 

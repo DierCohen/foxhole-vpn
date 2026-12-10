@@ -25,7 +25,7 @@ useFastlyFallback(); // where the network drops Fastly's addresses Mozilla's hos
 const ACTIONS = new Set([
   "update", "restartToUpdate",
   "state", "power", "connect", "disconnect", "retryOffline", "cancelOffline", "connectAnyway",
-  "setShare", "setLang", "setPort", "setLogin", "setRelay", "setRelays", "setRelayOn", "checkRelay", "setBridge", "bridgeCode", "checkBridges", "closeRelayTest", "relaySetup", "openSettings", "openSplit", "appIcons", "traffic", "hideSite", "setCounting", "motionEnv", "setReduceMotion", "motionNoticeSeen", "noticeSeen", "setSplitDefault", "setSmart", "setPush", "checkSite", "shareOpen", "importCheck", "importSettings", "newsShown", "posts", "postImages", "postSeen", "postQr", "badgesSeen", "badgeClicked", "setNetRule", "addRule", "toggleRule", "removeRule",
+  "setShare", "setLang", "setPort", "setLogin", "setRelay", "setRelays", "setRelayOn", "checkRelay", "setBridge", "bridgeCode", "checkBridges", "closeRelayTest", "relaySetup", "openSettings", "openSplit", "appIcons", "traffic", "hideSite", "setCounting", "motionEnv", "setReduceMotion", "motionNoticeSeen", "setReports", "opened", "noticeSeen", "setSplitDefault", "setSmart", "setPush", "checkSite", "shareOpen", "importCheck", "importSettings", "newsShown", "posts", "postImages", "postSeen", "postQr", "badgesSeen", "badgeClicked", "setNetRule", "addRule", "toggleRule", "removeRule",
   "setBlockList", "addBlockRule", "toggleBlockRule", "removeBlockRule", "setYoutubeAds",
   "logs", "copy", "copyLogs", "reloadList", "checkServers", "checkServersAgain", "setSort",
   "addAccount", "useAccount", "removeAccount", "refreshAccounts", "avatars", "dismissLow", "retrySignIn", "hideSignIn", "showSignIn", "connectRelay", "connectHub", "checkEntitled", "tvWait", "tvFind", "tvSend", "showWifiName",
@@ -151,6 +151,10 @@ const controller = new Controller({
     get place() { // where the phone says it is (where.ts whereHere): Node has no time zone here, built without ICU
       return { zone: typeof device.zone === "string" ? device.zone : "", network: typeof device.network === "string" ? device.network : "" };
     },
+    get version() { // Android's, for usage reports
+      return typeof device.release === "string" ? device.release : "";
+    },
+    crashes: (since) => ask("crashes", { since }), // the app's since then, as Android has them (Phone.kt)
     openSignIn, // its session comes back as "signedIn"
     globalSession,
     apps: () => ask("apps"), // split tunneling's: [{ id: its package, name }] (Phone.kt)
@@ -329,6 +333,7 @@ function handle(msg) {
           if ((msg.name === "power" || msg.name === "connect") && !controller.state().active) return connect(args[0]);
           return controller[msg.name](...args);
         })
+        .then((v) => (controller.did(msg.name, Array.isArray(msg.args) ? msg.args : [], v), v)) // counted, with usage reports on (src/reports.ts)
         .then((v) => send({ t: "reply", id: msg.id, v: v ?? null }), (err) => send({ t: "reply", id: msg.id, error: err.message }));
     case "answer": {
       const a = asked.get(msg.id);

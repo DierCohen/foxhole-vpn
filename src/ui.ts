@@ -205,6 +205,8 @@ export function grid(titles: string[], rows: (string[] | null)[], { caption = ""
 }
 
 export const REPO_URL = "https://github.com/DierCohen/foxhole-vpn";
+/** The page that says what usage reports are (reports.ts; docs/privacy.html). */
+export const PRIVACY_URL = "https://diercohen.github.io/foxhole-vpn/privacy.html";
 export const CHANNEL_URL = "https://t.me/FoxKnocks"; // Foxhole's Telegram channel: its news and new versions
 // OSC 8 makes the text a link in terminals that support it; clicks we receive ourselves are handled by linkAt()
 /** `text` as a link to `url` (an address with no control character in it: it's written into the terminal as it is). */

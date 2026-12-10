@@ -58,6 +58,11 @@ export class RelayWizard {
     this.#understood = understood;
   }
 
+  /** The step it's at, from 1. */
+  get step(): number {
+    return this.#step + 1;
+  }
+
   /** The first step's box: ticked. */
   get understood(): boolean {
     return this.#understood;

@@ -155,6 +155,7 @@ fun ColumnScope.Settings(s: State, nav: Nav) {
     RelayZone(Modifier.groupRise(i++, key), Zone.ACCOUNTS) {
       Group(0, key, line = false, rise = false) { Accounts(s, nav, d) }
     }
+    s.reports?.let { r -> Group(i++, key) { UsageReports(r) } }
     s.posts?.let { n -> Group(i++, key) { NewsCard(n, nav) } }
     Group(i, key, line = false) { About(s, nav) }
   }
@@ -183,6 +184,21 @@ private fun ReduceMotion(m: MotionState) {
     else -> w.t("Less motion: {}", none)
   }
   SwitchLine({ IconLabel(R.drawable.ic_spark, w.t("Reduce Motion")) }, hint, on, w.t("Reduce Motion")) { Client.fire("setReduceMotion", !on) }
+}
+
+/** Usage reports (index.html #reports-group; reports.ts): off unless the question's answered Share (Alerts.kt), or turned on here. */
+@Composable
+private fun UsageReports(r: ReportsState) {
+  val w = LocalWords.current
+  Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    SwitchLine(
+      { IconLabel(R.drawable.ic_chart, w.t("Share usage reports")) },
+      w.t("Foxhole's version, your device and system, which features you use, how often and for how long, and how well it works, sent to Google Analytics through the VPN with a random ID. Turning this off deletes the ID."),
+      r.on, w.t("Share usage reports"),
+    ) { Client.fire("setReports", !r.on) }
+    if (LocalTv.current) Hint(Links.PRIVACY) // most TVs have no browser: to be opened on a phone
+    else ReportsMore()
+  }
 }
 
 /** A label and its hint beside a switch (style.css .row-line). */

@@ -309,7 +309,8 @@ function render() {
   renderGive();
   renderPhone();
   $("#restoring").classList.toggle("on", S.restoring);
-  renderPosts(); // last: whatever else this state brings up comes first
+  renderPosts(); // last, with the next: whatever else this state brings up comes first
+  renderReports();
 }
 
 // ── Header ─────────────────────────────────────────────────────────────────────────────────
@@ -2469,6 +2470,7 @@ function drawAutostart(on) {
 function showSheet(name, line, from) {
   for (const el of document.querySelectorAll(".sheet, .locations")) el.classList.toggle("on", el.id === `sheet-${name}`);
   openSheet = name;
+  if (S?.reports?.on) void act("opened", name); // counted (reports.ts)
   clearTimeout(logsOverTimer);
   logsUnder(false);
   logsFrom = name === "logs" && from ? from : null;
@@ -2742,6 +2744,35 @@ function renderPosts() {
   showPost(up);
 }
 
+/**
+ * Usage reports (reports.ts): Settings' switch, and the question, asked once ever: when the core says so (connected a
+ * while), in Foxhole's window alone on the screen, and in a run that's had no other dialog come up by itself (the next
+ * asks then).
+ */
+let reportsAsked = false;
+let reportsWait = false; // another came up in this run
+function renderReports() {
+  const r = S.reports;
+  section("reports", [r], () => {
+    $("#reports-group").hidden = !r;
+    $("#reports").classList.toggle("on", !!r?.on);
+    $("#reports").setAttribute("aria-checked", String(!!r?.on));
+  });
+  if (document.querySelector("#notice-modal.on, #post-modal.on, #bridgeup-modal.on")) reportsWait = true;
+  if (!r?.ask || reportsAsked || reportsWait || S.auth?.stage === "checking" || S.signInOpen || S.busy || S.restoring || openSheet || verOpen || document.hidden) return;
+  if (document.querySelector(".modal.on, .overlay.on")) return;
+  reportsAsked = true;
+  $("#reports-modal").classList.add("on");
+}
+
+$("#reports-yes").textContent = WORDS?.["Share (usage reports)"] ?? "Share"; // not Share Foxhole's "Share", in other languages
+
+/** The question's answer; closed any other way (Esc), it's a no. */
+function reportsAnswer(on) {
+  $("#reports-modal").classList.remove("on");
+  void act("setReports", on);
+}
+
 // ── The relay's setup, step by step, or the bridge's ─────────────────────────────────────────
 
 // kind: "relay", "bridge" or "firefox" (turning on Firefox's VPN: steps alone); setup: the steps and the code's tokens
@@ -2775,7 +2806,10 @@ async function openWizard(kind = "relay") {
   $("#wz-sub").textContent = sub;
   drawWizard();
   $("#wizard").classList.add("on");
+  wizardAt();
 }
+/** The step reached, for the usage reports. */
+const wizardAt = () => void (S?.reports?.on && wz.kind !== "firefox" && act("setupStep", wz.kind, wz.step + 1));
 const closeWizard = () => $("#wizard").classList.remove("on");
 
 /** The script, highlighted, a line to a row (numbered by CSS), the key marked where it goes. */
@@ -2890,7 +2924,7 @@ async function wizardNext() {
   if (unticked()) return void (note(t`Tick the box above to go on.`), replay($("#wz-limits"), "shake"), $("#wz-ack").focus());
   if (wz.step === keyStep && !keyOk(wz.key)) return note(t`The key needs at least 16 letters, digits, - or _. Press ↻ for a new one.`);
   if (wz.shot < wz.setup.steps[wz.step].shots.length - 1) return void (wz.shot++, drawWizard());
-  if (wz.step < wz.setup.steps.length - 1) return void (wz.step++, (wz.shot = 0), drawWizard());
+  if (wz.step < wz.setup.steps.length - 1) return void (wz.step++, (wz.shot = 0), drawWizard(), wizardAt());
   if (wz.kind === "bridge") return bridgeFinish(note);
   if (wz.kind === "firefox") return firefoxFinish(note);
   const id = deploymentId(wz.id);
@@ -3003,6 +3037,7 @@ document.addEventListener("click", async (e) => {
   if (btn.hasAttribute("data-phone")) return phoneOpen(); // Foxhole on your phone, from a hint (sharing, Smart DNS)
   if (btn.dataset.logout !== undefined) return askLogout(btn.dataset.logout);
   if (btn.hasAttribute("data-wifi")) return askWifi();
+  if (btn.hasAttribute("data-reports-more")) return fh.open(LANG === "en" ? "privacy" : `privacy-${LANG}`); // what usage reports send
   if (btn.dataset.netRule !== undefined) return act("setNetRule", S.net, btn.dataset.netRule || null);
   if (btn.dataset.netForget !== undefined) return act("setNetRule", btn.dataset.netForget, null);
   if (btn.id === "logout-ok") $("#logout-modal").classList.remove("on");
@@ -3196,6 +3231,9 @@ document.addEventListener("click", async (e) => {
     case "notice-ok": return noticeClose();
     case "notice-settings": return noticeClose(), showSheet("settings");
     case "reduce-motion": return act("setReduceMotion", !still());
+    case "reports": return act("setReports", !S.reports?.on);
+    case "reports-yes": return reportsAnswer(true);
+    case "reports-no": return reportsAnswer(false);
     case "unentitled-close": return $("#unentitled-modal").classList.remove("on");
     case "unentitled-howto": return openWizard("firefox");
     case "unentitled-check":
@@ -3723,7 +3761,7 @@ $("#pw-form").addEventListener("submit", (e) => {
 $("#search").addEventListener("input", () => S && renderList());
 
 // the dialogs that come over the sign-in screen (style.css): Esc closes them before it
-const OVER_SIGNIN = ["#notice-modal", "#wifi-modal", "#take-modal", "#tvwait-modal", "#ways-modal", "#relaytest-modal", "#bridgeup-modal", "#trust-modal"];
+const OVER_SIGNIN = ["#notice-modal", "#wifi-modal", "#take-modal", "#tvwait-modal", "#ways-modal", "#relaytest-modal", "#bridgeup-modal", "#trust-modal", "#reports-modal"];
 
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
@@ -3739,6 +3777,7 @@ document.addEventListener("keydown", (e) => {
     if ($("#blocked-modal").classList.contains("on")) return $("#blocked-modal").classList.remove("on");
     if ($("#relay-modal").classList.contains("on")) return $("#relay-modal").classList.remove("on");
     if ($("#manual-modal").classList.contains("on")) return $("#manual-modal").classList.remove("on");
+    if ($("#reports-modal").classList.contains("on")) return reportsAnswer(false);
     if ($("#notice-modal").classList.contains("on")) return noticeClose();
     if ($("#relaytest-modal").classList.contains("on")) return void act("closeRelayTest");
     if ($("#bridgeup-modal").classList.contains("on")) return void act("bridgeUpdateClosed");

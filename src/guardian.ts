@@ -48,6 +48,14 @@ export function useTunnel(t: Tunnel | null): void {
 /** The way set with useTunnel(), if any. */
 export const tunnelInUse = (): Tunnel | null => tunnel;
 
+/** A connection to `host` through the VPN, or null: not connected, or a VPN server that doesn't answer (it would hold the call as long as the proxy waits for one, 15 s). */
+async function openTunnel(host: string): Promise<Duplex | null> {
+  const opening = tunnel?.(host, 443).catch(() => null);
+  const through = opening && (await Promise.race([opening, new Promise<null>((r) => setTimeout(r, 6_000, null).unref())]));
+  if (opening && !through) void opening.then((late) => late?.destroy());
+  return through || null;
+}
+
 // Where Mozilla's hosts don't connect, the user's bridge (bridge.ts) is tried before the relay: it carries them (worker.js
 // HOSTS), and Mozilla takes a Worker's address where it turns the relay's away (406), seen from Iran, 2026-11-29. Its
 // TLS is made here, end to end: the Worker sees which host and how many bytes, never the token, as the relay does.
@@ -139,10 +147,7 @@ function bearer(accessToken: string): Record<string, string> {
  * before any login is looked at: the relay asks from Google's). Only this control call is relayed, never the VPN's data.
  */
 async function request(method: "GET" | "HEAD", path: string, accessToken: string, signal?: AbortSignal): Promise<Response> {
-  // a VPN server that doesn't answer would hold the call as long as the proxy waits for one (15 s)
-  const opening = tunnel?.(GUARDIAN_HOST, 443).catch(() => null);
-  const through = opening && (await Promise.race([opening, new Promise<null>((r) => setTimeout(r, 6_000, null).unref())]));
-  if (opening && !through) void opening.then((late) => late?.destroy());
+  const through = tunnel && (await openTunnel(GUARDIAN_HOST));
   if (through)
     try {
       const res = await directRequest(method, path, accessToken, signal, through);
@@ -320,9 +325,7 @@ export function useDirect(d: typeof direct): void {
  * setup. Only a request that gets no answer goes on to the next way: any answer, an error status too, is Mozilla's.
  */
 export async function mozillaFetch(url: string, init: MozillaInit = {}, signal?: AbortSignal): Promise<Response> {
-  const opening = tunnel?.(new URL(url).hostname, 443).catch(() => null);
-  const through = opening && (await Promise.race([opening, new Promise<null>((r) => setTimeout(r, 6_000, null).unref())]));
-  if (opening && !through) void opening.then((late) => late?.destroy());
+  const through = tunnel && (await openTunnel(new URL(url).hostname));
   if (through)
     try {
       return await requestOn(tls.connect({ socket: through, servername: new URL(url).hostname }), url, init, signal);
@@ -363,6 +366,22 @@ export async function mozillaFetch(url: string, init: MozillaInit = {}, signal?:
     clearTimeout(cap);
     signal?.removeEventListener("abort", stop);
   }
+}
+
+/**
+ * A request through the VPN (or Fox Knocks Hub's proxy) and no other way: one that mustn't show the user's own address
+ * (usage reports: reports.ts). Rejects where there's none: not connected, or through Relay. As Foxhole's own, it
+ * doesn't pass Shield, which is for the connections of the device's apps.
+ */
+export async function tunnelFetch(url: string, init: MozillaInit = {}, signal?: AbortSignal): Promise<Response> {
+  const { hostname } = new URL(url);
+  const through = await openTunnel(hostname);
+  if (!through) throw new Error("the VPN isn't on");
+  if (signal?.aborted) {
+    through.destroy();
+    throw signal.reason;
+  }
+  return requestOn(tls.connect({ socket: through, servername: hostname }), url, init, signal);
 }
 
 /**

@@ -31,6 +31,7 @@ useDirect(async (url) => {
 export class Controller extends EventEmitter {
   #android; #active = null; #global = null; #busy = false; #connecting = null; #auth = { stage: "choose" }; #signed = []; #signIn = "ready";
   constructor({ android }) { super(); this.#android = android; }
+  did() {} // what's counted for usage reports (test/reports.test.mjs)
   addAccount(how) { if (how === "mozilla") this.#android.openSignIn(); }
   // the sign-in page's session: in use, and signed in with a moment later; or not, as the test says ("signIn:offline":
   // no token for now; "signIn:twin": an account it has already, not taken up)

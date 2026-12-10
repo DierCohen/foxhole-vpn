@@ -10,6 +10,7 @@ import android.os.Build
 /** What the screens open outside the app (as gui/main.js does): named pages, the repo's, Telegram's link to the proxy, and what the news link. */
 object Links {
   const val REPO = "https://github.com/DierCohen/foxhole-vpn"
+  const val PRIVACY = "diercohen.github.io/foxhole-vpn/privacy.html"
   private val NAMED = mapOf(
     "repo" to REPO,
     "releases" to "$REPO/releases",
@@ -17,6 +18,7 @@ object Links {
     "relay" to "$REPO#where-vpnmozillaorg-is-blocked-eg-iran",
     "gas" to "https://script.google.com/home",
     "telegram" to "https://t.me/FoxKnocks", // Foxhole's channel: its news and new versions
+    "privacy" to "https://$PRIVACY", "privacy-fa" to "https://$PRIVACY#fa", "privacy-ru" to "https://$PRIVACY#ru", // what usage reports are
   )
   private val TELEGRAM = Regex("""^tg://socks\?server=127\.0\.0\.1&port=\d{1,5}$""")
 

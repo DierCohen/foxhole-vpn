@@ -47,6 +47,11 @@ export class BridgeWizard {
     this.#key = key;
   }
 
+  /** The step it's at, from 1. */
+  get step(): number {
+    return this.#step + 1;
+  }
+
   /** The key now: its code's, as it's shown. */
   get secret(): string {
     return this.#key;

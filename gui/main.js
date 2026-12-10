@@ -16,7 +16,7 @@ import { AUTOSTART_FLAG, loginItem } from "./autostart.js";
 import { appMenu } from "./appmenu.js";
 import { takeOver } from "./takeover.js";
 import { clearDeadMounts } from "./appimage.js";
-import { REPO_URL } from "./dist/ui.js";
+import { REPO_URL, PRIVACY_URL } from "./dist/ui.js";
 import { FULL_DISK_ACCESS } from "./dist/profile.js";
 import { useFastlyFallback } from "./dist/dns.js";
 import { saveDesktopApp } from "./dist/fxalogin.js";
@@ -37,6 +37,7 @@ useFastlyFallback(); // where the network drops Fastly's addresses Mozilla's hos
 const TELEGRAM = /^tg:\/\/socks\?server=127\.0\.0\.1&port=\d{1,5}$/;
 const LINKS = {
   repo: REPO_URL, releases: `${REPO_URL}/releases`, firefox: "https://www.mozilla.org/firefox/new/",
+  privacy: PRIVACY_URL, "privacy-fa": `${PRIVACY_URL}#fa`, "privacy-ru": `${PRIVACY_URL}#ru`, // what usage reports are
   telegram: "https://t.me/FoxKnocks", // Foxhole's channel: its news and new versions
   relay: `${REPO_URL}#where-vpnmozillaorg-is-blocked-eg-iran`,
   gas: "https://script.google.com/home", // Google Apps Script, for the relay's setup
@@ -48,7 +49,7 @@ const LINKS = {
 // What the window may ask for: the Controller's actions, nothing else of it
 const ACTIONS = new Set([
   "state", "power", "connect", "disconnect", "toggleGlobal", "submitPassword", "cancelPassword", "retryOffline", "cancelOffline", "connectAnyway",
-  "setShare", "setKillSwitch", "setLang", "setSmartDns", "allowRouter", "setPort", "setLogin", "setRelay", "setRelays", "setRelayOn", "checkRelay", "setBridge", "bridgeCode", "bridgeSetup", "bridgeFinish", "checkBridges", "bridgeUpdateClosed", "firefoxSetup", "closeRelayTest", "relaySetup", "openSettings", "openSplit", "appIcons", "traffic", "hideSite", "setCounting", "motionEnv", "setReduceMotion", "motionNoticeSeen", "noticeSeen", "setSplitDefault", "setSmart", "checkSite", "shareOpen", "importCheck", "importSettings", "newsShown", "posts", "postImages", "postSeen", "badgesSeen", "badgeClicked", "setNetRule", "addRule", "toggleRule", "removeRule",
+  "setShare", "setKillSwitch", "setLang", "setSmartDns", "allowRouter", "setPort", "setLogin", "setRelay", "setRelays", "setRelayOn", "checkRelay", "setBridge", "bridgeCode", "bridgeSetup", "bridgeFinish", "checkBridges", "bridgeUpdateClosed", "firefoxSetup", "closeRelayTest", "relaySetup", "openSettings", "openSplit", "appIcons", "traffic", "hideSite", "setCounting", "motionEnv", "setReduceMotion", "motionNoticeSeen", "setReports", "opened", "setupStep", "noticeSeen", "setSplitDefault", "setSmart", "checkSite", "shareOpen", "importCheck", "importSettings", "newsShown", "posts", "postImages", "postSeen", "badgesSeen", "badgeClicked", "setNetRule", "addRule", "toggleRule", "removeRule",
   "setBlockList", "addBlockRule", "toggleBlockRule", "removeBlockRule", "setYoutubeAds",
   "logs", "copy", "copyLogs", "openFirefox", "copySnippet", "reloadList", "checkServers", "checkServersAgain", "setSort",
   "addAccount", "useAccount", "removeAccount", "refreshAccounts", "avatars", "dismissLow", "retrySignIn", "hideSignIn", "showSignIn", "connectRelay", "connectHub", "checkEntitled", "tvWait", "tvFind", "tvSend", "showWifiName", "phoneOpen",
@@ -336,7 +337,12 @@ app.whenReady().then(() => {
   // from the window's own page only: not from a frame in it (a post's video), which has no way to ask anyway (the
   // preload is the page's alone)
   const mine = (e) => e.sender === win.webContents && e.senderFrame === win.webContents.mainFrame;
-  ipcMain.handle("act", (e, name, ...args) => {
+  ipcMain.handle("act", async (e, name, ...args) => {
+    const result = await act(e, name, args);
+    controller.did(name, args, result); // counted, with usage reports on (src/reports.ts)
+    return result;
+  });
+  const act = (e, name, args) => {
     if (!mine(e) || !(ACTIONS.has(name) || ["restartToUpdate", "relaunch", "update", "installUpdateFile", "showUpdateFile", "autostart"].includes(name))) throw new Error(`no such action: ${name}`);
     // with no argument, only asks; null: this copy can't
     if (name === "autostart") return autostart && (args.length && autostart.set(args[0] === true), autostart.on());
@@ -348,7 +354,7 @@ app.whenReady().then(() => {
     if (name === "connect") return controller.pick(...args);
     if (name === "toggleGlobal") return controller.setMode();
     return name === "restartToUpdate" ? restartToUpdate() : controller[name](...args);
-  });
+  };
   // a named link, a page of the repo (the update's notes link its pull requests), Telegram's own link to this computer's
   // proxy (the proxy card's button), or an address one of the news' posts links (its signed feed's: its button's, a
   // link in its words, a video's page)
@@ -364,6 +370,7 @@ app.whenReady().then(() => {
   // way, with whole-system mode on, till the NRPT rule's out, which Windows would keep, with no DNS after it starts again
   // till its restore task took the rule out (src/global-win32.ts). 20 s at most, then it's Windows' to end
   win.on("query-session-end", (e) => {
+    controller.ending();
     if (done || !controller.state().globalOn) return;
     e.preventDefault();
     setTimeout(() => app.exit(0), 20_000);

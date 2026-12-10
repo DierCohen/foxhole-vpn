@@ -55,6 +55,7 @@ import { downloadWays, updateWays } from "./dist/ways.js";
 import { caTrusted, setCaTrust, envLines } from "./dist/catrust.js";
 import { loadCa } from "./dist/mitm.js";
 import { motionView, withEnv, withChoice, withNoticeSeen, systemWas } from "./dist/motion.js";
+import { Reports, reasonOf, wayOf as wayOfServer, wayTo } from "./dist/reports.js";
 
 const SYNC = "about:preferences#sync"; // Firefox's own sign-in: the VPN needs the browser signed in, not a website
 /** The session Firefox's profile has (as auth.ts FirefoxAuth reads it), to tell a new sign-in from one that's ended; null if none's read. */
@@ -210,6 +211,7 @@ export class Controller extends EventEmitter {
   #settingsNote = null;
   #splitNote = null;
   #shieldNote = null;
+  #reports; // usage reports (reports.ts): the question, what's counted once it's answered yes, and sending it
   #countPaused = false; // the Data sheet's Usage monitor, off till Foxhole restarts (its settings' countSites: for good)
   #motionSystem = null; // whether the system asks for less motion, as the screens last said (motionEnv); null: not yet this run
   #apps = []; // split tunneling's apps to pick from: [{ id, name }] (on Android the id is its package)
@@ -271,8 +273,8 @@ export class Controller extends EventEmitter {
    */
   #android;
 
-  /** `connectLimit`: the longest a connect goes on, in ms (CONNECT_LIMIT_MS; tests: less). */
-  constructor({ copy, updates, android = null, openSignIn = null, fileIcon = null, phoneApk = null, words = null, connectLimit = CONNECT_LIMIT_MS }) {
+  /** `connectLimit`: the longest a connect goes on, in ms (CONNECT_LIMIT_MS; tests: less). `reports`: where usage reports go and their waits (reports.ts; tests). */
+  constructor({ copy, updates, android = null, openSignIn = null, fileIcon = null, phoneApk = null, words = null, connectLimit = CONNECT_LIMIT_MS, reports = {} }) {
     super();
     this.#connectLimit = connectLimit;
     this.#fileIcon = fileIcon;
@@ -282,6 +284,12 @@ export class Controller extends EventEmitter {
     this.#wordsFor = words;
     this.#android = android;
     this.#openSignIn = openSignIn ?? android?.openSignIn ?? null;
+    this.#reports = new Reports({
+      platform: () => (android ? (android.tv ? "tv" : "android") : "desktop"),
+      ...(android && { version: () => android.version ?? "", crashes: (since) => android.crashes?.(since) ?? Promise.resolve(0) }),
+      changed: () => this.#changed(),
+      ...reports,
+    });
     this.#firefoxEmail = peekFirefox();
     this.#conn.onSignInEnded(() => void this.#signInEnded());
     // the internet's there, but nothing gets through the server in use: here, not in start(), as it's only for a
@@ -294,6 +302,7 @@ export class Controller extends EventEmitter {
 
   /** connect: to the last location, on a start at login or a restart (opened by hand, it waits for the user); global: going on to whole-system mode. */
   async start({ connect = false, global = false } = {}) {
+    void this.#reports.started(); // what crashed, or was updated, since it last ran
     // the DNS a whole-system session that never stopped left pointing at it: all below needs lookups, so a moment for it
     // first (one that has to ask goes on meanwhile)
     // a kill switch a Foxhole that didn't stop left on (killswitch.ts) goes before that, or nothing gets out. ponytail:
@@ -423,6 +432,7 @@ export class Controller extends EventEmitter {
     this.#say("info", country === RELAY_ROW ? "connecting through your relay…" : country ? `connecting to ${label(country)}…` : "connecting…");
     const r = await unlessStopped(signal, reach());
     if (r !== "offline" && r !== "cut") return true;
+    this.#reports.connectFailed(wayTo(country), "no_internet");
     this.#wait(code, r, again, quiet);
     return false;
   }
@@ -484,6 +494,7 @@ export class Controller extends EventEmitter {
   /** Connected, but the internet's gone (`why`: "offline", or "cut": abroad's cut off): the orb says so, and it's back by itself (#back) once it is. */
   #lose(why) {
     if (!this.#active || this.#lost === why) return;
+    if (!this.#lost) this.#reports.trouble("no_internet");
     if (!this.#lost) log(`network: ${why === "cut" ? "international internet cut off" : "offline"} — the VPN carries on by itself once it's back`);
     this.#lost = why;
     this.#message = null; // the orb says it
@@ -1674,6 +1685,7 @@ export class Controller extends EventEmitter {
       this.#offline = this.#again = null; // a wait for the internet, made by another way meanwhile (the tray's)
       this.#followNet();
       log(`connect: connected in ${took()}`);
+      this.#reports.connected(relay ? "relay" : wayOfServer(this.#conn.server), Date.now() - since);
       this.#say("ok", relay ? "connected through your relay" : this.#conn.server?.hub ? "connected through the hub's proxy" : "connected");
       void refreshBlocker(); // a list that didn't come directly comes through the VPN now
       if (relay) void this.#askTrust();
@@ -1687,6 +1699,11 @@ export class Controller extends EventEmitter {
         log(`connect: failed after ${took()}, while ${step}`);
         const err = signal.aborted ? new Error(`no answer within ${this.#connectLimit / 1000} s, while ${step}`) : thrown;
         const target = fastest ? FASTEST_CODE : (country?.code ?? code ?? this.#selected);
+        // counted, in a report's words (reports.ts Reason); as the network's, where nothing at all gets through
+        const why = reasonOf(thrown, { relay: !!relay, limit: signal.aborted });
+        const way = wayTo(country);
+        if (["server_blocked", "timeout", "other"].includes(why)) void netState().then((said) => this.#reports.connectFailed(way, said ? "no_internet" : why), () => {});
+        else this.#reports.connectFailed(way, why);
         if (err.code === "EADDRINUSE") this.#say("error", `port ${this.#port} is in use by another app (a VPN or proxy?) — quit it, or pick another port in Settings`);
         else if (relay) this.#say("error", err.message);
         else if ((err instanceof GuardianError && err.status === 401) || (err instanceof FxaError && err.errno !== 110)) {
@@ -2036,6 +2053,7 @@ export class Controller extends EventEmitter {
         this.#global = null;
         this.#globalCountry = null;
         this.#globalDown = false;
+        this.#reports.trouble("whole_system_stopped");
         const stopped = `${this.#android ? "Android's VPN" : "tun2socks"} stopped (${code})`;
         this.#say("error", `${stopped} — restoring networking…`);
         // the kill switch stays: nothing goes around the VPN till Reconnect or Disconnect
@@ -2070,10 +2088,13 @@ export class Controller extends EventEmitter {
       const relay = this.#relayOn();
       const ip = await session.verifyExitIp(relay);
       if (ip) this.#ksBlocking = false; // a kill switch kept before is this session's now
+      if (ip && !this.#android) this.#reports.did("wholeSystem"); // (a phone has no other way)
+      if (!ip) this.#reports.trouble("whole_system_failed");
       if (ip) this.#say("ok", `global ON · exit IP ${ip}`);
       else drop = await this.#globalNoInternet(session, relay);
     } catch (err) {
       this.#say("error", `global failed: ${err.message}`);
+      this.#reports.trouble("whole_system_failed");
       await session?.stop({ keepKillSwitch: this.#ksBlocking }).catch(() => {}); // a kill switch kept before stays
       if (session) this.#ksLeft(session);
       this.#global = null;
@@ -2779,6 +2800,20 @@ export class Controller extends EventEmitter {
     if (this.#settings.motion?.notice) return this.#changeSetting({ motion: withNoticeSeen(this.#settings.motion) });
   }
 
+  /** Usage reports (reports.ts): the question's answer, and Settings' switch. True once it's kept. */
+  setReports(on) {
+    return typeof on === "boolean" && this.#reports.answer(on);
+  }
+
+  /** A screen's action, done (main.js, the phone's main.mjs): counted, with usage reports on, if it's a feature's (reports.ts ACTIONS). */
+  did(name, args, result) {
+    this.#reports.did(name, args, result);
+  }
+
+  /** A screen opened, and a step of a setup wizard reached: the windows' word of them, only for that count (did). */
+  opened() {}
+  setupStep() {}
+
   /** Hides a site from the Data list, or shows it there again. */
   hideSite(site, hide) {
     if (typeof site === "string" && site) return this.#changeSetting({ hiddenSites: withHidden(this.#settings.hiddenSites, site, hide === true) });
@@ -3161,6 +3196,7 @@ export class Controller extends EventEmitter {
 
   /** Quitting: puts global mode's routes and DNS back, then closes the proxy. */
   async shutdown() {
+    this.ending();
     if (this.#global) {
       this.#restoring = true;
       this.#changed();
@@ -3172,6 +3208,11 @@ export class Controller extends EventEmitter {
     this.#receiver?.close();
     this.#smartDns?.close();
     void this.#share?.then((server) => server?.close());
+  }
+
+  /** It's about to end, by quitting or the system's shutting down: not a crash (reports.ts). */
+  ending() {
+    this.#reports.ended();
   }
 
   /** The window showed the hot config's notice, and it was closed: not again. */
@@ -3316,6 +3357,7 @@ export class Controller extends EventEmitter {
     // moved meanwhile, or off: what was found is the Locations', not the toast's
     if (!found || found.kind === "fine" || this.#active !== country || this.#busy || this.#conn?.server !== server) return;
     const name = label(country);
+    this.#reports.trouble("server_blocked");
     if (found.kind === "server") {
       log(`server: ${server.at ?? server.hostname} doesn't answer on this network now; another of ${country.code}'s does`);
       return void this.connect(this.#viaFastest ? FASTEST_CODE : country.code);
@@ -3338,6 +3380,7 @@ export class Controller extends EventEmitter {
   }
 
   #changed() {
+    this.#reports?.follow(!!this.#active, !!this.#active && !this.#relayOn()); // (none yet while it's being made)
     this.emit("change");
   }
 
@@ -3413,6 +3456,7 @@ export class Controller extends EventEmitter {
       // bring up now, in a dialog, till it's closed (postSeen); null while there are none. The rest are asked for (posts)
       posts: this.#news(),
       // Reduce Motion (motion.ts): whether to draw without animations, 3D or blur, why, and the notice to show once
+      reports: this.#reports.state(), // usage reports: whether to ask now, and Settings' switch; null: none here
       bridgeUpdate: this.#bridgeUpdate(), // a bridge's Worker to update now: the window's dialog (#tellBridges)
       motion: motionView(this.#settings.motion, this.#motionSystem ?? systemWas(this.#settings.motion)),
       badges: badges(), // the cards' New and Updated (badges.ts), by card: till clicked 5 times or 2 weeks have gone by

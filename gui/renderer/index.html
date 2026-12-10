@@ -417,6 +417,13 @@
         </div>
       </div>
     </div>
+    <!-- Usage reports (reports.ts; app.js renderReports): off unless the question's answered Share, or turned on here -->
+    <div class="group" id="reports-group" hidden>
+      <div class="row-line">
+        <div><div class="label"><svg class="i"><use href="#i-chart"/></svg>Share usage reports</div><div class="hint">Foxhole's version, your device and system, which features you use, how often and for how long, and how well it works, sent to Google Analytics through the VPN with a random ID. Turning this off deletes the ID.</div><button class="link" type="button" id="reports-more" data-reports-more>See what's sent</button></div>
+        <button class="switch" id="reports" role="switch" aria-checked="false" aria-label="Share usage reports"></button>
+      </div>
+    </div>
     <!-- Foxhole's news (news.ts; app.js renderPosts): the newest post's title, and the way to all of them -->
     <div class="group" id="news-group" hidden>
       <button class="card link news-card" type="button" id="open-news"><span class="ico"><svg class="i"><use href="#i-news"/></svg></span><div class="body"><div class="k">News</div><div class="v" id="news-latest"></div><div class="s" id="news-meta"></div></div><span class="tier new" id="news-new" hidden>New</span><svg class="i chev"><use href="#i-chevron"/></svg></button>
@@ -665,6 +672,21 @@
     <h2 id="notice-title"></h2>
     <p id="notice-text"></p>
     <div class="actions"><button class="btn" type="button" id="notice-settings" hidden>Settings</button><button class="btn primary" type="button" id="notice-ok">OK</button></div>
+  </div>
+</div>
+
+<!-- Whether to send usage reports (reports.ts; app.js renderReports): asked once. Its two buttons are alike, neither the one to press -->
+<div class="modal backdrop" id="reports-modal" role="dialog" aria-modal="true" aria-labelledby="reports-title" aria-describedby="reports-text">
+  <div class="box glass">
+    <div class="lock-orb"><svg class="i"><use href="#i-chart"/></svg></div>
+    <h2 id="reports-title">Help improve Foxhole?</h2>
+    <p id="reports-text">Help us decide what to improve next. While you're connected, Foxhole can send small usage reports to Google Analytics, through the VPN.</p>
+    <div class="what-sent">
+      <div class="yes"><span class="ico"><svg class="i"><use href="#i-check"/></svg></span><div><b>What it sends</b><span>Foxhole's version, your device and system, which features you use, how often and for how long, and how well it works, such as failed connections or crashes.</span></div></div>
+      <div class="no"><span class="ico"><svg class="i"><use href="#i-close"/></svg></span><div><b>What it never sends</b><span>The sites you visit, your account or your real IP address.</span></div></div>
+    </div>
+    <div class="actions"><button class="btn" type="button" id="reports-no">No thanks</button><button class="btn" type="button" id="reports-yes">Share</button></div>
+    <p class="more"><button class="link" type="button" data-reports-more>See what's sent</button><span>Change it anytime in Settings</span></p>
   </div>
 </div>
 

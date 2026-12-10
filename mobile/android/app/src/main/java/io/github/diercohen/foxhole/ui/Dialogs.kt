@@ -126,6 +126,9 @@ enum class DialogId(val high: Boolean) {
   /** The Data sheet's Usage monitor turned off: till Foxhole restarts, or always (index.html #count-modal). */
   COUNT(false),
 
+  /** Whether to send usage reports, asked once (index.html #reports-modal). */
+  REPORTS(false),
+
   /** A post of Foxhole's news (index.html #post-modal; News.kt). */
   POST(false),
 
@@ -142,6 +145,7 @@ enum class DialogId(val high: Boolean) {
       TRUST -> Client.fire("dismissTrust")
       NOTICE -> return closeNotice(nav)
       POST -> return closePost(nav)
+      REPORTS -> return reportsAnswer(nav, false)
       // these go as the core says: they're open while it asks
       OFFLINE -> return Client.fire("cancelOffline")
       RELAY_TEST -> return Client.fire("closeRelayTest")
@@ -181,6 +185,7 @@ fun Dialogs(s: State, nav: Nav, high: Boolean) {
       DialogId.LOW -> Frame(d, nav) { LowDialog(s, nav) }
       DialogId.RELAY_TEST -> remember { FocusRequester() }.let { f -> Frame(d, nav, first = f) { RelayTestDialog(s, nav, f) } }
       DialogId.COUNT -> Frame(d, nav) { CountDialog(nav) }
+      DialogId.REPORTS -> remember { FocusRequester() }.let { f -> Frame(d, nav, width = if (LocalTv.current) 620.dp else 450.dp, first = f) { ReportsDialog(nav, f) } }
       // style.css #post-modal .box: wider, its words scrolling between the title and the buttons, which stay (News.kt PostBox)
       DialogId.POST -> remember { FocusRequester() }.let { f ->
         Frame(d, nav, width = 540.dp, pad = PaddingValues(start = 28.dp, end = 28.dp, top = 24.dp, bottom = 24.dp), gap = 12.dp, first = f) { PostDialog(s, nav, f) }

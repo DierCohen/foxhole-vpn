@@ -457,6 +457,23 @@ that blocks Firefox VPN's servers says so rather than looking connected; whole-s
 open through goes back off at once, the proxy staying on if the VPN works, and a sign-in that's ended (signed out
 elsewhere) disconnects and asks to sign in again.
 
+## Privacy
+
+Foxhole asks, once, whether it may send usage reports, and you can change your answer in **Settings → Share usage
+reports**. Unless you choose **Share**, nothing is counted and nothing is sent.
+
+- **If you share:** a random ID; Foxhole's version, your system, and whether it's the desktop, terminal, phone or TV
+  app; which features you use and how often; how long you're connected; and how well it works, such as failed
+  connections, drops, crashes and updates.
+- **Never sent:** the sites you visit, the apps you use, anything you type, your account, your bridge or relay, your
+  real IP address, your country, or the VPN location you picked.
+- **How:** only while you're connected, through the VPN, to the developer's Cloudflare Worker
+  ([its code](reports/worker.js)) and on to Google Analytics, which deletes them after 2 months. Shield's ad and
+  tracker list doesn't stop them, as you chose to send them; the switch does.
+- **Turning it off** stops the reports at once and deletes the ID.
+
+[Everything that's sent, in full](https://diercohen.github.io/foxhole-vpn/privacy.html)
+
 ## Building
 
 ```sh

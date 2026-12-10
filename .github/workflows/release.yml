@@ -30,6 +30,7 @@ jobs:
         shell: bash
         env:
           FOXHOLE_HUB_KEY: ${{ secrets.FOXHOLE_HUB_KEY }} # hub.json's key: the core's build puts it into the app (hub-key.mjs)
+          FOXHOLE_REPORTS_URL: ${{ vars.FOXHOLE_REPORTS_URL }} # where usage reports go (reports-url.mjs): no secret; without it the apps don't offer them
         run: |
           [ -n "$FOXHOLE_HUB_KEY" ] || { echo "::error::No FOXHOLE_HUB_KEY secret: the app couldn't open hub.json (gh secret set FOXHOLE_HUB_KEY < ~/.foxhole-release/hub.key)"; exit 1; }
           npm ci
@@ -67,6 +68,7 @@ jobs:
           FOXHOLE_KEYSTORE_PASSWORD: ${{ secrets.FOXHOLE_KEYSTORE_PASSWORD }}
           FOXHOLE_KEY_ALIAS: ${{ secrets.FOXHOLE_KEY_ALIAS }}
           FOXHOLE_HUB_KEY: ${{ secrets.FOXHOLE_HUB_KEY }} # hub.json's key: the core's build puts it into the app (hub-key.mjs)
+          FOXHOLE_REPORTS_URL: ${{ vars.FOXHOLE_REPORTS_URL }} # where usage reports go (reports-url.mjs): no secret; without it the apps don't offer them
         run: |
           [ -n "$FOXHOLE_HUB_KEY" ] || { echo "::error::No FOXHOLE_HUB_KEY secret: the app couldn't open hub.json (gh secret set FOXHOLE_HUB_KEY < ~/.foxhole-release/hub.key)"; exit 1; }
           v="${GITHUB_REF_NAME#v}"

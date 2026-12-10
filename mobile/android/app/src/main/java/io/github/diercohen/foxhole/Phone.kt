@@ -1,6 +1,8 @@
 package io.github.diercohen.foxhole
 
 import android.Manifest
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.app.UiModeManager
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -52,8 +54,10 @@ object Phone {
         "device" -> Core.answer(
           id,
           JSONObject().put("tv", isTv(ctx)).put("name", deviceName(ctx)).put("disguise", Disguise.code(ctx))
-            .put("zone", TimeZone.getDefault().id).put("network", networkCountry(ctx)), // where it is, for the news (where.ts)
+            .put("zone", TimeZone.getDefault().id).put("network", networkCountry(ctx)) // where it is, for the news (where.ts)
+            .put("release", Build.VERSION.RELEASE), // Android's version, for usage reports (reports.ts)
         )
+        "crashes" -> Core.answer(id, crashes(ctx, args.optLong("since")))
         "disguise" -> { // Settings → Look like a calculator: its code, or null to be Foxhole again
           Disguise.set(ctx, if (args.isNull("code")) null else args.getString("code"))
           Core.answer(id, null)
@@ -180,6 +184,17 @@ object Phone {
   }
 
   // ── Whole-system mode: Android asks the user once whether Foxhole may be a VPN ──────────────────────────────
+
+  /** How many times Foxhole crashed or stopped answering since then (ms), as Android lists it (11 and later), for usage reports (reports.ts). */
+  private fun crashes(ctx: Context, since: Long): Int {
+    if (Build.VERSION.SDK_INT < 30) return 0
+    val bad = setOf(ApplicationExitInfo.REASON_CRASH, ApplicationExitInfo.REASON_CRASH_NATIVE, ApplicationExitInfo.REASON_ANR)
+    return try {
+      ctx.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, 0).count { it.timestamp > since && it.reason in bad }
+    } catch (e: RuntimeException) {
+      0 // some makers' Android
+    }
+  }
 
   private fun strings(args: JSONObject, key: String): ArrayList<String> {
     val a = args.optJSONArray(key) ?: return arrayListOf()

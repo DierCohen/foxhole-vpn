@@ -1,8 +1,9 @@
 // How much of each of the user's own ways' day this device has used: a bridge's Worker (Cloudflare's free plan gives an
 // account 100,000 requests a day, from midnight UTC) and a Google relay's script (about 20,000 fetches a day for its
 // account). Only this device's own requests are counted: another device on the same Worker or script isn't seen here.
-// A way found spent (Cloudflare's 1027, Google's "invoked too many times") is left out till it's back, and its work goes
-// to the user's next one (bridge.ts bridgeFor, httprelay.ts withSpares). Kept in usage.json, so a restart keeps both.
+// The bytes through each are counted too: several ways share the day's work by both (balance.ts). A way found spent
+// (Cloudflare's 1027, Google's "invoked too many times") is left out till it's back, and its work goes to the user's
+// others (bridge.ts nextBridge, httprelay.ts withSpares). Kept in usage.json, so a restart keeps it all.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { userHome } from "./profile.js";
@@ -24,6 +25,7 @@ export const NEAR = 0.8;
 interface Kept {
   day: string; // the UTC day the counts are of
   n: Record<WayKey, number>;
+  data: Record<WayKey, number>; // bytes, both ways
   spent: Record<WayKey, number>; // till when (ms) a way's left out
 }
 
@@ -52,12 +54,12 @@ function now(): Kept {
   if (!kept) {
     try {
       const o = JSON.parse(readFileSync(file(), "utf8")) as Partial<Kept>;
-      kept = { day: typeof o.day === "string" ? o.day : day, n: numbers(o.n), spent: numbers(o.spent) };
+      kept = { day: typeof o.day === "string" ? o.day : day, n: numbers(o.n), data: numbers(o.data), spent: numbers(o.spent) };
     } catch {
-      kept = { day, n: {}, spent: {} };
+      kept = { day, n: {}, data: {}, spent: {} };
     }
   }
-  if (kept.day !== day) (kept = { day, n: {}, spent: kept.spent }), (dirty = true);
+  if (kept.day !== day) (kept = { day, n: {}, data: {}, spent: kept.spent }), (dirty = true);
   const t = Date.now();
   for (const [k, until] of Object.entries(kept.spent)) if (until <= t) delete kept.spent[k], (dirty = true);
   return kept;
@@ -77,11 +79,11 @@ export function saveUsage(): void {
   }
 }
 
-/** Kept a few seconds after a change, so a burst of requests is one write; and as the process ends. */
-function later(): void {
+/** Kept a few seconds after a change (`ms`), so a burst of requests is one write; and as the process ends. */
+function later(ms = 5_000): void {
   dirty = true;
   if (timer) return;
-  timer = setTimeout(saveUsage, 5_000);
+  timer = setTimeout(saveUsage, ms);
   timer.unref();
 }
 process.once("exit", saveUsage);
@@ -103,8 +105,20 @@ export function count(key: WayKey, n = 1): void {
   tell({ key, kind: was < near && was + n >= near ? "near" : "count" });
 }
 
+/** `bytes` more through `key` today, either way: kept within half a minute, as a download goes on adding to it. */
+export function countData(key: WayKey, bytes: number): void {
+  if (!(bytes > 0)) return;
+  const k = now();
+  k.data[key] = (k.data[key] ?? 0) + bytes;
+  later(30_000);
+  tell({ key, kind: "count" });
+}
+
 /** The requests through `key` today, from this device. */
 export const used = (key: WayKey): number => now().n[key] ?? 0;
+
+/** The bytes through `key` today, from this device. */
+export const usedData = (key: WayKey): number => now().data[key] ?? 0;
 
 /** Till when `key` is left out, found spent; null if it isn't. */
 export const spentUntil = (key: WayKey): number | null => now().spent[key] ?? null;

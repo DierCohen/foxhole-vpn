@@ -14,11 +14,12 @@
 // userHtml field is our envelope; parseEnvelope() unwraps it.
 import { gunzipSync } from "node:zlib";
 import { relaysOf, type Relay, type Settings } from "./settings.js";
-import { count, isSpent, markSpent } from "./usage.js";
+import { inTurn, spareOf } from "./balance.js";
+import { count, countData, isSpent, markSpent, type WayKey } from "./usage.js";
 
 /**
  * A configured relay: the Apps Script /exec endpoint and its shared secret; `spares`, the user's others, in their
- * order, which its calls go on to once its day is used up (withSpares).
+ * order, which share its calls, and take them all once its day is used up (withSpares).
  */
 export interface RelayConfig {
   url: string;
@@ -43,35 +44,60 @@ export const quotaSpent = (msg: string): "day" | "now" | null =>
 // hour on, and one too busy for now, a minute on
 const SPENT_FOR = { day: 60 * 60_000, now: 60_000 };
 
-/** The relays a call through `relay` goes to, in turn: it, then its spares, those used up left out (unless all are). */
-export function relaysFor(relay: RelayConfig): RelayConfig[] {
+// The relay each site's requests go to, once it has one: a sign-in there isn't seen coming from two places
+const homes = new Map<string, WayKey>();
+const HOMES_MAX = 2000;
+// Each relay's fetches asked for and not answered yet: not counted till they are, so a burst of sites is shared too
+const asking = new Map<WayKey, number>();
+
+/**
+ * The relays a call through `relay` goes to, in turn: it and its spares, those used up left out (unless all are), the
+ * least used today first (balance.ts). For `site`, the one that has had its calls first, while it isn't used up: a
+ * site stays on one relay, but for the last of three or more, the spare, which has it only as long as it must.
+ */
+export function relaysFor(relay: RelayConfig, site?: string): RelayConfig[] {
   const { spares = [], ...first } = relay;
   const all = [first, ...spares];
-  const left = all.filter((r) => !isSpent(relayWay(r)));
-  return left.length ? left : all.slice(0, 1);
+  const spare = spareOf(all.map(relayWay));
+  const left = inTurn(
+    all.filter((r) => !isSpent(relayWay(r))),
+    (r) => ({ keys: [relayWay(r)], soon: asking.get(relayWay(r)), spare: relayWay(r) === spare }),
+  );
+  if (!left.length) return all.slice(0, 1);
+  if (!site || left.length < 2) return left; // one left: no site's home, as it's none's choice
+  const at = left.findIndex((r) => relayWay(r) === homes.get(site) && (relayWay(r) !== spare || relayWay(left[0]) === spare));
+  if (at >= 0) return [left[at], ...left.filter((_, i) => i !== at)];
+  if (homes.size >= HOMES_MAX) homes.delete(homes.keys().next().value!); // the oldest
+  homes.set(site, relayWay(left[0]));
+  return left;
 }
 
 /**
- * `call` with `relay`, or where its quota's used up, with the next of its spares, and so on (relaysFor): one that
- * answers so is left out a while (SPENT_FOR), and the last's answer is the call's. Each answer of a script's, of `n`
- * fetches, is counted against its day (usage.ts); a call that doesn't reach Google isn't.
+ * `call` with the relay whose turn it is, of `relay` and its spares (relaysFor: `site`'s own, where it's for one), or
+ * where its quota's used up, with the next, and so on: one that answers so is left out a while (SPENT_FOR), and the
+ * last's answer is the call's. Each answer of a script's, of `n` fetches, is counted against its day (usage.ts); a call
+ * that doesn't reach Google isn't.
  */
-export async function withSpares<T>(relay: RelayConfig, n: number, call: (r: RelayConfig) => Promise<T>): Promise<T> {
-  const list = relaysFor(relay);
+export async function withSpares<T>(relay: RelayConfig, n: number, call: (r: RelayConfig) => Promise<T>, site?: string): Promise<T> {
+  const list = relaysFor(relay, site);
   for (let i = 0; ; i++) {
+    const way = relayWay(list[i]);
+    asking.set(way, (asking.get(way) ?? 0) + n);
     try {
       const out = await call(list[i]);
-      count(relayWay(list[i]), n);
+      count(way, n);
       return out;
     } catch (err) {
       const msg = (err as Error).message;
       const spent = quotaSpent(msg);
       if (!spent) {
-        if (/^relay:/.test(msg)) count(relayWay(list[i]), n); // the script's own answer: it ran
+        if (/^relay:/.test(msg)) count(way, n); // the script's own answer: it ran
         throw err;
       }
-      markSpent(relayWay(list[i]), Date.now() + SPENT_FOR[spent]);
+      markSpent(way, Date.now() + SPENT_FOR[spent]);
       if (i + 1 >= list.length) throw err;
+    } finally {
+      asking.set(way, asking.get(way)! - n);
     }
   }
 }
@@ -171,14 +197,14 @@ export function envelopeResponse(env: Envelope): Response {
 /**
  * Relays one request through the Apps Script and returns the target's response. Throws only when the relay itself
  * fails (network, wrong key, quota); a target HTTP error (401, 429, …) comes back as a normal non-ok Response. With its
- * quota used up, the request goes through the relay's spares (withSpares).
+ * quota used up, the request goes through the relay's spares, which share its calls anyway (withSpares).
  */
 export function relayRequest(
   relay: RelayConfig,
   req: { method: string; url: string; headers?: Record<string, string>; body?: string; contentType?: string },
   signal?: AbortSignal,
 ): Promise<Response> {
-  return withSpares(relay, 1, (r) => relayOne(r, req, signal));
+  return withSpares(relay, 1, (r) => relayOne(r, req, signal), new URL(req.url).hostname);
 }
 
 /** relayRequest through `relay` alone. */
@@ -199,14 +225,17 @@ async function relayOne(
   if (signal?.aborted) ctrl.abort(signal.reason);
   else signal?.addEventListener("abort", onAbort, { once: true });
   try {
+    const body = JSON.stringify(payload);
     const res = await fetch(relay.url, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify(payload),
+      body,
       signal: ctrl.signal,
     });
     if (!res.ok) throw new Error(`relay: Apps Script returned HTTP ${res.status}`);
-    return envelopeResponse(parseEnvelope(await res.text()));
+    const text = await res.text();
+    countData(relayWay(relay), body.length + text.length);
+    return envelopeResponse(parseEnvelope(text));
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener("abort", onAbort);

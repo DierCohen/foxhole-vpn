@@ -4,7 +4,7 @@
 process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0"; // the mock front's self-signed certificate (Google's, in real life)
 import os from "node:os";
 import path from "node:path";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 process.env.HOME = mkdtempSync(path.join(os.tmpdir(), "foxhole-relay-")); // the CA is made here, not in ~/.config
 process.env.USERPROFILE = process.env.HOME;
 
@@ -95,8 +95,9 @@ const front = tls.createServer({ key: readFileSync(path.join(dir, "k.pem")), cer
     req.on("data", (d) => (body += d));
     req.on("end", async () => {
       if (req.headers.host !== "script.google.com") return res.end(`fronted ${req.headers.host}${req.url}`);
-      assert.match(req.url, /^\/macros\/s\/DEPLOY_ID_0123456789abcdefgh\/exec$/);
+      assert.match(req.url, /^\/macros\/s\/DEPLOY_ID_(0123456789abcdefgh|the_second_one)\/exec$/);
       const p = JSON.parse(body);
+      p.at = req.url;
       calls.push(p);
       if (p.k !== KEY) return res.end(wrap({ e: "unauthorized" }));
       // UrlFetchApp's error for an address it can't fetch, which names it ("<" and all)
@@ -179,6 +180,23 @@ assert.equal(calls[0].q[0].r, false, "redirects come back to the browser");
 const big = await viaHttpProxy("GET", "http://origin.example/big");
 assert.equal(big.body.length, 100_000, "Code.gs's gzip undone");
 assert.equal(big.headers["content-length"], "100000");
+
+// two relays share the sites: what's asked at once goes to each in a batch of its own, and a site stays on its own
+const usage = await import("../dist/usage.js");
+usage.saveUsage();
+rmSync(path.join(process.env.HOME, ".config", "foxhole-vpn", "usage.json"), { force: true });
+usage.forgetUsage(); // neither's been used today
+calls.length = 0;
+conn.relay.spares = [{ url: "https://script.google.com/macros/s/DEPLOY_ID_the_second_one/exec", key: KEY }];
+const hello = (site) => viaHttpProxy("GET", `http://${site}/hello`);
+for (const site of ["first.example", "second.example"]) assert.match((await hello(site)).body, /^hello from/);
+const shared = calls.map((c) => c.at);
+assert.equal(new Set(shared).size, 2, "a site each");
+calls.length = 0;
+const both = await Promise.all(["first.example", "www.second.example", "img.first.example", "second.example"].map(hello));
+assert.deepEqual(both.map((r) => /^hello from (\S+) /.exec(r.body)?.[1]), ["first.example", "www.second.example", "img.first.example", "second.example"], "each request its own answer");
+assert.deepEqual(calls.map((c) => [c.at, c.q?.map((x) => new URL(x.u).hostname)]).sort(), [[shared[0], ["first.example", "img.first.example"]], [shared[1], ["www.second.example", "second.example"]]].sort(), "a batch to each, its own site's");
+delete conn.relay.spares;
 
 calls.length = 0;
 await viaHttpProxy("GET", "http://origin.example/hello", undefined, { accept: "image/jxl,image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8" });

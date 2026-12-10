@@ -1351,6 +1351,8 @@ svg.brand { width: 18px; height: 18px; flex: none; } /* not the title bar's .bra
 .wt-day .bar { height: 3px; border-radius: 3px; background: rgba(255, 255, 255, 0.07); overflow: hidden; }
 .wt-day .bar i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--c1), var(--c2)); transition: width 0.6s var(--out); }
 [dir="rtl"] .wt-day .bar i { background: linear-gradient(270deg, var(--c1), var(--c2)); }
+.wt-day .sub { display: flex; align-items: center; gap: 7px; font-size: 11px; color: var(--ink-4); }
+.wt-day .sub b { padding: 1px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 700; color: var(--c2); background: color-mix(in oklab, var(--c1) 18%, transparent); }
 .wt-row.low .used { color: var(--amber); }
 .wt-row.low .bar i { background: var(--amber); }
 .wt-row.spent .used { color: var(--rose); }

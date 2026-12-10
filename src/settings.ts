@@ -19,7 +19,7 @@ export interface Settings {
   // Settings → Relay or given via FOXHOLE_RELAY_ID/KEY. The authKey is a shared secret.
   relay?: { deploymentId: string; authKey: string };
   // More relays, after the first (relay), each on another Google account, as each account has its own day of fetches:
-  // one whose day is used up hands its calls on to the next (httprelay.ts withSpares)
+  // they share the calls, and one whose day is used up hands its part on to the others (httprelay.ts withSpares)
   moreRelays?: { deploymentId: string; authKey: string }[];
   // Relay's switch (Settings → Relay's Manage): off, the relay saved is kept and not used, nor in Locations. Unset: on
   // for a relay saved before there was a switch, off for none (httprelay.ts relayEnabled)
@@ -28,7 +28,8 @@ export interface Settings {
   // this network drops. A secret, as the relay's key is: who has it can use the Worker.
   bridge?: string;
   // More bridges, after the first (bridge), each on another Cloudflare account, as an account's Workers share its
-  // 100,000 requests a day: one found spent for the day hands its work on to the next (bridge.ts bridgeFor)
+  // 100,000 requests a day: they share the connections, and one found spent for the day hands its part on to the
+  // others (bridge.ts nextBridge)
   moreBridges?: string[];
   proxyOnly?: boolean; // connecting doesn't go on to whole-system mode, the default: the mode last picked (TUI, desktop app)
   killSwitch?: boolean; // whole-system mode's kill switch (killswitch.ts): nothing goes around the VPN, even if it drops (desktop app)

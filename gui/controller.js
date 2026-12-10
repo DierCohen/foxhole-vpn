@@ -7,7 +7,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { findAccount, openBrowser, macApp } from "./dist/profile.js";
 import { fetchServerList, useBridge, withBridge, withHub, hubAlone, hubNeeds, bridgeInUse, HUB_CODE } from "./dist/serverlist.js";
-import { askBridge, bridgeAccount, bridgeHost, bridgeKey, bridgeWay, bridgeWorker, newBridgeKey, parseBridge, sameAccounts, BRIDGE_DAY, BRIDGE_VERSION, SPENT } from "./dist/bridge.js";
+import { askBridge, bridgeAccount, bridgeHost, bridgeKey, bridgeWay, bridgeWorker, newBridgeKey, parseBridge, sameAccounts, spareBridges, BRIDGE_DAY, BRIDGE_VERSION, SPENT } from "./dist/bridge.js";
 import { Connection, RELAY_CODE, CONNECT_LIMIT_MS, timeUp, unlessStopped } from "./dist/connection.js";
 import { FirefoxAuth, FxaError, StaticAuth, destroyToken, fetchAvatar } from "./dist/auth.js";
 import { askAgain, askTv, findTvs, parseTvLink, sendToTv, waitForSignIn, TV_PORT } from "./dist/tvpair.js";
@@ -22,7 +22,8 @@ import { AlreadySignedIn, FIREFOX, LOW_DATA, authFor, loadAccounts, peekFirefox,
 import { fetchEntitlement, fetchUsage } from "./dist/guardian.js";
 import { GuardianError, GuardianBlocked, GUARDIAN_HOST, useRelay } from "./dist/guardian.js";
 import { loadRelay, relayEnabled, relayUrl, relayWay, RELAY_DAY } from "./dist/httprelay.js";
-import { onUsage, spentUntil, used } from "./dist/usage.js";
+import { onUsage, spentUntil, used, usedData } from "./dist/usage.js";
+import { spareOf } from "./dist/balance.js";
 import { STEPS, LIMITS, KEY_PLACEHOLDER, relayTemplate, highlightJs, deploymentId, keyOk } from "./dist/relaysetup.js";
 import { BRIDGE_STEPS, BRIDGE_PLACEHOLDER, bridgeFromAddress, bridgeTemplate } from "./dist/bridgesetup.js";
 import { FIREFOX_STEPS } from "./dist/firefoxsetup.js";
@@ -2328,7 +2329,7 @@ export class Controller extends EventEmitter {
   /**
    * Settings' relays (httprelay.ts), as its box has them: a relay a line, its Deployment ID (or web app URL), a space,
    * then its auth key; none, no relay. Each its own script, on another Google account, as an account's day of fetches is
-   * all its scripts': the first whose day isn't used up is called, the others after it (withSpares). Kept with Relay's
+   * all its scripts': they share the calls, those whose day isn't used up (withSpares). Kept with Relay's
    * switch on; the first that's new, tested at once (its dialog). True, or the line refused and why (#refuse).
    */
   async setRelays(text) {
@@ -2369,8 +2370,8 @@ export class Controller extends EventEmitter {
   }
   /**
    * Settings' bridges (bridge.ts): Cloudflare Workers of the user's own, each carrying the VPN's connection to the
-   * locations this network blocks, and Mozilla's and GitHub's hosts where they're blocked. The first that isn't spent
-   * today is used, the others after it (bridgeFor). `text`: a link a line (the window's box), or one (a phone's field);
+   * locations this network blocks, and Mozilla's and GitHub's hosts where they're blocked. Those not spent today share
+   * the connections (bridge.ts nextBridge). `text`: a link a line (the window's box), or one (a phone's field);
    * a Worker's address alone, typed after its code was copied (bridgeCode), is that code's link; empty: none. Each must
    * be on another Cloudflare account, as an account's Workers share its 100,000 requests a day. One not kept yet is
    * kept once it answers as one from here (asked now); one whose day is spent answers so, and is kept. True, or the line
@@ -2404,7 +2405,7 @@ export class Controller extends EventEmitter {
     if (ok !== true) return ok;
     const old = got.find((g) => this.#oldBridges.has(g.link));
     if (old) this.#note("settings", "ok", many ? `Kept. Line ${old.line}'s Worker is an older one: update it (Copy its code, below), and Mozilla's sign-in and Foxhole's updates go through it too.` : "The bridge answers, and is kept. Its Worker is an older one: update it, and Mozilla's sign-in and Foxhole's updates go through it too.");
-    else this.#note("settings", "ok", many ? "The bridges answer, and are kept: the first with requests left today is used, then the next." : "The bridge answers, and is kept: the locations this network blocks are tried through it.");
+    else this.#note("settings", "ok", many ? "The bridges answer, and are kept: Foxhole shares the work between them." : "The bridge answers, and is kept: the locations this network blocks are tried through it.");
     return ok;
   }
   /** `link`'s Worker found older than this Foxhole's code (`old`), or not: Settings says so, with its code to update it. */
@@ -3299,9 +3300,10 @@ export class Controller extends EventEmitter {
     this.emit("change");
   }
 
-  /** A way's day as Settings shows it: this device's requests through it today, of how many; till when it's spent (ms), if it is. */
+  /** A way's day as Settings shows it: this device's requests through it today, of how many, and its data ("1.2 GB"; none yet, null); till when it's spent (ms), if it is. */
   #dayOf(key) {
-    return { today: used(key), day: key.startsWith("gs:") ? RELAY_DAY : BRIDGE_DAY, spent: spentUntil(key) };
+    const bytes = usedData(key);
+    return { today: used(key), day: key.startsWith("gs:") ? RELAY_DAY : BRIDGE_DAY, data: bytes >= 1000 ? sizeOf(bytes) : null, spent: spentUntil(key) };
   }
 
   /**
@@ -3322,7 +3324,7 @@ export class Controller extends EventEmitter {
     if (!mine.includes(name)) return void this.#changed(); // a check's, of one not kept
     const short = bridge ? name : `${name.slice(0, 8)}…${name.slice(-4)}`;
     if (kind === "near") {
-      const more = mine.length > 1 && mine.at(-1) !== name; // one after it to go on with
+      const more = mine.some((m) => m !== name && !spentUntil(`${key.slice(0, 3)}${m}`)); // another to go on with
       const n = used(key).toLocaleString("en-US");
       this.#say(
         "warn",
@@ -3434,8 +3436,8 @@ export class Controller extends EventEmitter {
         moreRelays: undefined,
         moreBridges: undefined,
         // the window's boxes, a line each (Settings shows them as typed); and this device's requests through each today
-        bridges: bridgesOf(this.#settings).map((link) => ({ link, host: bridgeHost(link), account: bridgeAccount(link), old: this.#oldBridges.has(link), ...this.#dayOf(bridgeWay(link)) })),
-        relays: relaysOf(this.#settings).map((r) => ({ ...r, ...this.#dayOf(relayWay({ url: relayUrl(r.deploymentId) })) })),
+        bridges: bridgesOf(this.#settings).map((link) => ({ link, host: bridgeHost(link), account: bridgeAccount(link), old: this.#oldBridges.has(link), spare: spareBridges(bridgesOf(this.#settings)).includes(link), ...this.#dayOf(bridgeWay(link)) })),
+        relays: relaysOf(this.#settings).map((r, _, all) => ({ ...r, spare: spareOf(all.map((x) => x.deploymentId)) === r.deploymentId, ...this.#dayOf(relayWay({ url: relayUrl(r.deploymentId) })) })),
       },
       lanIp: lanIp(),
       shareTg: this.#telegram(),

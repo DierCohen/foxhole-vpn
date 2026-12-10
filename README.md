@@ -241,7 +241,7 @@ in its purple. Each shows its own in short (how many, and this device's requests
 **Manage** and **Send to a TV or phone**. A section's **Manage** is that way's alone: its setup step by step (on
 Android, getting one from your computer: below), then your bridges, or your relays, in a table: a row for each, with
 this device's requests through it today, to change or remove (with Undo), saved as you type, and one more pasted in
-its last row. You can keep several of each: when one's requests for the day are spent, Foxhole goes on with the next.
+its last row. You can keep several of each, and Foxhole [shares the work between them](#several-bridges-or-relays).
 Each bridge needs its own Cloudflare account, as an account's Workers share its 100,000 requests a day: two on one
 account are refused on their rows, as you type them. In the TUI, `s` has the same two boxes, orange and purple, and
 Enter on a way's line opens its **Manage**, with the same list and setup.
@@ -375,7 +375,7 @@ bridge made on a computer: its link is the Worker's address, then `/` and the `K
   script does). Anyone with the link can browse through your Worker, on your account and its daily requests.
 - **100,000 requests a day**, on Cloudflare's free plan: each connection an app opens through a bridged location is
   one. When they're spent, a notification says so (on your computer, your phone and in the terminal), and Foxhole goes
-  on with your next bridge, if you have one; else those locations stop answering until midnight UTC. Every device you
+  on with your others, if you have any; else those locations stop answering until midnight UTC. Every device you
   send the bridge to (Bridge & Relay too) uses the same Worker, so they all share those 100,000 requests.
 - **Cloudflare's terms**: its Self-Serve Subscription Agreement (2.2.1 (j)) doesn't allow using its services "to
   provide a virtual private network or other similar proxy services", and it can suspend an account that does. The
@@ -386,6 +386,13 @@ bridge made on a computer: its link is the Worker's address, then `/` and the `K
 - **An older Worker**: Foxhole asks the bridge's version as it starts, and says so when its code is older (one that
   carries Firefox VPN's servers alone). `foxhole bridge update`, or **Copy its code** on its row in **Manage**,
   gives the new code with the bridge's own key: pasted over the old code at Cloudflare, the link stays the same.
+- <a id="several-bridges-or-relays"></a>**Several bridges, or relays**: Foxhole shares the day's work between them,
+  evenly. Each new connection goes to the bridge whose account has been used least today, by requests and by data, and
+  stays on it; each site goes to the relay used least, and stays on that one, so a sign-in isn't seen moving. One
+  that's spent for the day is left out till it's back, and a bridge that doesn't answer is left for last for a while.
+  With three or more, the last is a **spare**: not used until the others run out (or, a bridge, don't answer). Each
+  device counts its own use alone, so it's even for each, not exactly over all of them. Sharing doesn't change the
+  terms above: it makes no account safe from being suspended.
 - `FOXHOLE_BRIDGE=<link>` uses one without keeping it; `foxhole bridge off` forgets the one kept. The Worker's code is
   [`assets/bridge/worker.js`](assets/bridge/worker.js).
 

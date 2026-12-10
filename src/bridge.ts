@@ -15,7 +15,8 @@ import net from "node:net";
 import { Duplex } from "node:stream";
 import tls from "node:tls";
 import { fileURLToPath } from "node:url";
-import { count, isSpent, markSpent, nextUtcMidnight } from "./usage.js";
+import { inTurn, spareOf } from "./balance.js";
+import { count, countData, isSpent, markSpent, nextUtcMidnight, type WayKey } from "./usage.js";
 
 /** `link` as a bridge's is kept: https://name[:port]/key, nothing after; null if it isn't one. Pure. */
 export function parseBridge(link: unknown): string | null {
@@ -73,10 +74,11 @@ export function sameAccounts(links: readonly string[]): { account: string; at: n
   return [...on].filter(([, at]) => at.length > 1).map(([account, at]) => ({ account, at }));
 }
 
-// The user's bridges, in their order (useBridges): one found spent for the day hands its work on to the next
+// The user's bridges, in their order (useBridges): they share the day's connections (nextBridge), and one found spent
+// for the day hands its part on to the others
 let pool: string[] = [];
 
-/** The user's bridges, in their order, from now on: the first that isn't spent today is the one used (bridgeFor). */
+/** The user's bridges, in their order, from now on. */
 export function useBridges(links: readonly string[]): void {
   pool = [...links];
 }
@@ -85,13 +87,62 @@ export function useBridges(links: readonly string[]): void {
 export const bridgePool = (): readonly string[] => pool;
 
 /**
- * The bridge to dial for `link`: itself, unless it's found spent today (Cloudflare's 1027) and another of the user's
+ * The bridge that stands for `link`: itself, unless it's found spent today (Cloudflare's 1027) and another of the user's
  * isn't; then the first of those, in their order. One that's spent, with none other left, is still `link`: its answer
- * says why.
+ * says why. It's what a location's server goes by, so it stays the same while the connections are shared (nextBridge).
  */
 export function bridgeFor(link: string): string {
   if (!isSpent(bridgeWay(link))) return link;
   return pool.find((l) => !isSpent(bridgeWay(l))) ?? link;
+}
+
+/** The account a bridge is on, or its Worker's address where that doesn't say (the user's own domain): an account of its own. */
+const accountOf = (link: string): string => bridgeAccount(link) ?? bridgeWay(link);
+
+/** Of `links`, the user's bridges in their order, those kept as spares: the last account's, where there are three or more (balance.ts). Pure. */
+export function spareBridges(links: readonly string[]): string[] {
+  const spare = spareOf(links.map(accountOf));
+  return links.filter((l) => accountOf(l) === spare);
+}
+
+// Connections asked of each bridge and not answered yet: not counted till they are, so a burst of them is shared too
+const asking = new Map<WayKey, number>();
+const askedOf = (link: string, n: 1 | -1): void => void asking.set(bridgeWay(link), (asking.get(bridgeWay(link)) ?? 0) + n);
+
+// Bridges that didn't answer, each left for last till then (ms): a minute, then twice as long each time it's found so
+// again, or a network that drops one Worker's name would fail every second connection
+const resting = new Map<WayKey, { until: number; ms: number }>();
+const REST_MS = 60_000;
+const REST_MAX_MS = 30 * 60_000;
+const rests = (link: string): boolean => (resting.get(bridgeWay(link))?.until ?? 0) > Date.now();
+
+/** `link` didn't answer: the user's others go before it for a while. */
+function rest(link: string): void {
+  if (rests(link)) return; // others asked of it at once: the same time
+  const ms = Math.min(REST_MAX_MS, (resting.get(bridgeWay(link))?.ms ?? REST_MS / 2) * 2);
+  resting.set(bridgeWay(link), { until: Date.now() + ms, ms });
+}
+
+/** `link` answered. One asked while it was left for last means every one was: it was this network, so none of them is. */
+function answers(link: string): void {
+  if (rests(link)) resting.clear();
+  else resting.delete(bridgeWay(link));
+}
+
+/**
+ * The bridge to ask next for a connection `link` stands for, those `tried` already left out; null with none left.
+ * `link` one of the user's, theirs share the connections: those not spent today, the least used first, the spare after
+ * them (balance.ts). Another (FOXHOLE_BRIDGE's, one no longer kept) is asked itself (bridgeFor).
+ */
+function nextBridge(link: string, tried: ReadonlySet<string>): string | null {
+  const left = pool.includes(link) ? pool.filter((l) => !isSpent(bridgeWay(l))) : [];
+  const spares = spareBridges(pool);
+  const list = inTurn(left.length ? left : [bridgeFor(link)], (l) => {
+    const mine = pool.filter((x) => accountOf(x) === accountOf(l)).map(bridgeWay);
+    const keys = mine.length ? mine : [bridgeWay(l)];
+    return { keys, soon: keys.reduce((n, k) => n + (asking.get(k) ?? 0), 0), resting: rests(l), spare: spares.includes(l) };
+  });
+  return list.find((l) => !tried.has(l)) ?? null;
 }
 
 /** `link` asked something of: one more of its account's requests today (usage.ts). */
@@ -234,6 +285,13 @@ const TAKEN_EVERY = 256 * 1024;
 // upload is all such writes, cut off within the first 0.4 MB: Telegram's videos through the hub never went. So a write
 // is sent as messages of this at most, each whole: half Cloudflare's limit, to spare.
 const MESSAGE_MAX = 32 * 1024;
+// How long a bridge's TLS connection may take before another of the user's is asked (two round trips, 0.7 s each at
+// Iran's slowest, and a packet lost and sent again)
+const STALL_MS = 4_000;
+// This computer's own trouble, not the bridge's: no other would do better
+const OFFLINE = new Set(["ENETUNREACH", "ENETDOWN", "EHOSTUNREACH", "EADDRNOTAVAIL", "EAI_AGAIN"]);
+// The bytes a connection carries are counted (usage.ts) this many at a time, and as it ends
+const COUNT_EVERY = 256 * 1024;
 
 export interface BridgeOptions {
   /** The bridge's address, where it's pinned (global mode); else its name is looked up. */
@@ -246,8 +304,9 @@ export interface BridgeOptions {
  * A connection to `host`:`port` through the bridge at `link`: a stream of the connection's own bytes, as a socket's
  * is. "connect" once the bridge has the server (its 101, which it gives only then); an error if it doesn't: no answer,
  * another status (BridgeError), or a WebSocket that isn't one. Ended by the far end as the server ends it; destroyed,
- * the bridge's connection goes with it. Where `link`'s day is spent, it's asked of the user's next bridge (bridgeFor), and
- * so where it's found spent as it's asked (Cloudflare's 429).
+ * the bridge's connection goes with it. `link` one of several of the user's, it's asked of the one whose turn it is
+ * (nextBridge), and of the next where that one's found spent as it's asked (Cloudflare's 429), or doesn't answer as a
+ * bridge. It stays on the one that opens it.
  */
 export function dialBridge(link: string, host: string, port: number, opts: BridgeOptions = {}): Duplex {
   return new BridgeSocket(link, `${host}:${port}`, opts);
@@ -265,7 +324,11 @@ export function openBridge(link: string, host: string, port: number, ms: number,
 
 class BridgeSocket extends Duplex {
   #out!: tls.TLSSocket;
-  #link = ""; // the bridge it's asked of: the one given, or another of the user's where that one's spent (bridgeFor)
+  #given: string; // the bridge it was asked for
+  #link = ""; // the one it's asked of: that, or another of the user's (nextBridge)
+  #asking = false; // that one's asked, and hasn't answered yet
+  #stall: NodeJS.Timeout | undefined;
+  #carried = 0; // bytes through it, either way, not in the day's count yet
   #tried = new Set<string>(); // the bridges asked: each once
   #to: string;
   #opts: BridgeOptions;
@@ -284,7 +347,8 @@ class BridgeSocket extends Duplex {
     super();
     this.#to = to;
     this.#opts = opts;
-    this.#dial(bridgeFor(link));
+    this.#given = link;
+    this.#dial(nextBridge(link, this.#tried) ?? link);
   }
 
   /**
@@ -295,23 +359,66 @@ class BridgeSocket extends Duplex {
     this.#link = link;
     this.#tried.add(link);
     this.#in = Buffer.alloc(0);
+    this.#asking = true;
+    askedOf(link, 1);
+    // one that takes no connection, or drops it with no word: not waited for while another of the user's may answer
+    this.#stall = setTimeout(() => nextBridge(this.#given, this.#tried) && this.#failed(new Error("timed out")), STALL_MS);
     const url = new URL(link);
     const key = randomBytes(16).toString("base64");
     this.#accept = acceptOf(key);
     const name = url.hostname;
     const opts = this.#opts;
     const out = (this.#out = tls.connect({ host: opts.ip ?? name, port: Number(url.port) || 443, ...(net.isIP(name) ? {} : { servername: name }), ALPNProtocols: ["http/1.1"], ...opts.local }));
-    out.once("secureConnect", () =>
-      out.write(`GET ${url.pathname.replace(/\/+$/, "")}/${encodeURIComponent(this.#to)} HTTP/1.1\r\nHost: ${url.host}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: ${key}\r\nSec-WebSocket-Version: 13\r\n\r\n`),
-    );
-    // a bridge left for another (its day spent) is heard no more
+    out.once("secureConnect", () => {
+      if (out !== this.#out) return;
+      clearTimeout(this.#stall);
+      out.write(`GET ${url.pathname.replace(/\/+$/, "")}/${encodeURIComponent(this.#to)} HTTP/1.1\r\nHost: ${url.host}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: ${key}\r\nSec-WebSocket-Version: 13\r\n\r\n`);
+    });
+    // a bridge left for another (its day spent, or no answer) is heard no more
     out.on("data", (d: Buffer) => out === this.#out && this.#data(d));
-    out.on("error", (err) => out === this.#out && this.destroy(err));
+    out.on("error", (err) => out === this.#out && this.#failed(err));
     out.on("close", () => {
       if (out !== this.#out || this.destroyed) return;
-      if (!this.#open) this.destroy(failed("the bridge closed the connection"));
+      if (!this.#open) this.#failed(failed("the bridge closed the connection"));
       else if (!this.#ended) (this.#ended = true), this.push(null); // cut off: as a server's end
     });
+  }
+
+  /** The bridge asked has answered, or it's given up on. */
+  #answered(): void {
+    clearTimeout(this.#stall);
+    if (this.#asking) askedOf(this.#link, -1);
+    this.#asking = false;
+  }
+
+  /** Asked of the user's next bridge instead; false if there's none that hasn't been. */
+  #another(): boolean {
+    const next = this.destroyed ? null : nextBridge(this.#given, this.#tried);
+    if (!next) return false;
+    const was = this.#out;
+    this.#answered();
+    this.#dial(next);
+    was.destroy();
+    return true;
+  }
+
+  /** The connection to the bridge failed: before it's open, another's asked, unless this computer is what's offline. */
+  #failed(err: Error): void {
+    if (!this.#open && !this.destroyed && !OFFLINE.has((err as NodeJS.ErrnoException).code ?? "")) {
+      rest(this.#link);
+      if (this.#another()) return;
+    }
+    this.destroy(err);
+  }
+
+  /** `n` more bytes through the bridge: in the day's count now and then. */
+  #carry(n: number): void {
+    if ((this.#carried += n) >= COUNT_EVERY) this.#countCarried();
+  }
+
+  #countCarried(): void {
+    countData(bridgeWay(this.#link), this.#carried);
+    this.#carried = 0;
   }
 
   /** The bridge's answer, then its frames: a data frame's bytes as they come, a ping answered, its close taken as the server's end. */
@@ -324,16 +431,15 @@ class BridgeSocket extends Duplex {
       this.#in = this.#in.subarray(end + 4);
       const status = Number(/^HTTP\/1\.[01] (\d{3})/.exec(head[0])?.[1]);
       const accept = head.map((h) => /^sec-websocket-accept:\s*(\S+)/i.exec(h)?.[1]).find(Boolean);
-      if (status === 429) {
-        // its day's spent (Cloudflare's 1027): left out till midnight UTC, and asked of the user's next bridge, if there's one
-        bridgeSpent(this.#link);
-        const next = bridgeFor(this.#link);
-        if (!this.#tried.has(next)) {
-          const was = this.#out;
-          this.#dial(next);
-          return void was.destroy();
-        }
-      } else if (status) countBridge(this.#link);
+      // its day's spent (Cloudflare's 1027): left out till midnight UTC, and another of the user's is asked, if there's one
+      if (status === 429) bridgeSpent(this.#link);
+      else if (status) countBridge(this.#link);
+      // a bridge's own answers: it's open, it can't reach the server, or it doesn't carry there (an older Worker, which
+      // another may); any other isn't a bridge's (its key's wrong, the Worker fails): the others go before it for a while
+      if (status === 101 || status === 502) answers(this.#link);
+      else if (status !== 429 && status !== 403) rest(this.#link);
+      if (status !== 101 && status !== 502 && this.#another()) return;
+      this.#answered();
       if (status !== 101)
         return void this.destroy(
           failed(
@@ -360,6 +466,7 @@ class BridgeSocket extends Duplex {
         this.#left -= take.length;
         this.#in = this.#in.subarray(take.length);
         this.#got += take.length;
+        this.#carry(take.length);
         if (!this.push(take)) this.#out.pause(); // the reader's behind: no more is taken off the line till it asks (_read)
         if (this.#got - this.#said >= TAKEN_EVERY && !this.#closing && this.#out.writable) {
           this.#said = this.#got;
@@ -412,6 +519,7 @@ class BridgeSocket extends Duplex {
   override _write(chunk: Buffer, _enc: BufferEncoding, done: (err?: Error | null) => void): void {
     if (!this.#open) return void (this.#waiting = () => this._write(chunk, _enc, done));
     if (this.#closing || !this.#out.writable) return done(failed("the bridge's connection has ended"));
+    this.#carry(chunk.length);
     // in messages of MESSAGE_MAX at most (above), in order; done once the last is written
     let at = 0;
     while (chunk.length - at > MESSAGE_MAX) this.#out.write(frame(2, chunk.subarray(at, (at += MESSAGE_MAX))));
@@ -424,6 +532,8 @@ class BridgeSocket extends Duplex {
 
   override _destroy(err: Error | null, done: (err: Error | null) => void): void {
     clearInterval(this.#ping);
+    this.#answered();
+    this.#countCarried();
     this.#out.destroy();
     done(err);
   }

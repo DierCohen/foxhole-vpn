@@ -89,7 +89,7 @@ assert.match(wrong.why, /^The bridge isn't kept: the Worker doesn't take this ke
 assert.match(note().text, /^Line 2's bridge isn't kept: the Worker doesn't take this key/);
 asked.length = 0;
 assert.equal(await c.setBridge(` https://${AT}/${KEY} \n\nhttps://${AT2}/${KEY}\nhttps://${AT}/${KEY}`), true);
-assert.deepEqual(note(), { tone: "ok", text: "The bridges answer, and are kept: the first with requests left today is used, then the next." });
+assert.deepEqual(note(), { tone: "ok", text: "The bridges answer, and are kept: Foxhole shares the work between them." });
 assert.deepEqual(asked.sort(), [`/${KEY}`, `2/${KEY}`], "each asked, once");
 assert.deepEqual(c.state().settings.bridges.map((b) => b.link), [`https://${AT}/${KEY}`, `https://${AT2}/${KEY}`], "each once, in their order");
 const file = JSON.parse(readFileSync(join(process.env.HOME, ".config", "foxhole-vpn", "settings.json"), "utf8"));

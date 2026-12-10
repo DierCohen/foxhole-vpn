@@ -439,7 +439,8 @@ private fun TableHead(logo: Int, name: String, said: String, busy: String, onUnd
 
 /**
  * A kept bridge's or relay's day (app.js fillRows' .wt-day): this device's requests through it today, of its day, and
- * a bar, in the way's colors (`bridge`: Cloudflare's orange); or spent till when.
+ * a bar, in the way's colors (`bridge`: Cloudflare's orange); or spent till when. With it, whether it's the spare
+ * (balance.ts), and its data today.
  */
 @Composable
 private fun DayLine(day: Day, bridge: Boolean) {
@@ -450,8 +451,9 @@ private fun DayLine(day: Day, bridge: Boolean) {
   val low = !spent && part >= 0.8f
   val color = if (spent) p.rose else if (low) p.amber else p.ink3
   Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    val said = if (spent) w.t("Spent today · back at {}", clock(day.spent!!)) else w.t("{} of {}", n(day.today), n(day.day))
     CssText(
-      if (spent) w.t("Spent today · back at {}", clock(day.spent!!)) else w.t("{} of {}", n(day.today), n(day.day)),
+      listOfNotNull(if (day.spare) w.t("Spare") else null, said, day.data).joinToString(" · "),
       style = baseText().css(11.5f, 600, color).merge(TextStyle(fontFeatureSettings = "tnum")), maxLines = 1,
     )
     Box(Modifier.fillMaxWidth().height(4.dp).background(Color.White.copy(alpha = 0.08f), RoundedCornerShape(2.dp))) {
@@ -594,7 +596,7 @@ private fun BridgeTable(s: State, nav: Nav) {
     }
     (d.linkWhy ?: liveWhy)?.let { NoteLine(Note("error", it)) }
     AccountsTip(kept.map { it.account ?: it.host }.toSet().size)
-    Hint("${w.t("This device's requests through each today. Cloudflare gives each account 100,000 a day, from midnight UTC: when one's are spent, Foxhole goes on with the next.")} ${w.t("Cloudflare's terms don't allow a VPN or proxy on its services: the account is yours, and so is the call.")}", size = 12f)
+    Hint("${w.t("This device's requests and data through each today. Cloudflare gives each account 100,000 requests a day, from midnight UTC: with several, Foxhole shares the work between them.")} ${w.t("Cloudflare's terms don't allow a VPN or proxy on its services: the account is yours, and so is the call.")}", size = 12f)
   }
 }
 
@@ -621,7 +623,8 @@ private fun AccountsTip(accounts: Int) {
         style = baseText().css(13f, 700, p.ink),
       )
       if (ok) CssText(
-        w.t("Together they give you {} requests a day: when one's run out, Foxhole goes on with the next.", n(accounts * 100_000L)),
+        if (accounts > 2) w.t("Together they give you {} requests a day. Foxhole shares the work between them, and keeps the last as a spare, for when the others run out or don't answer.", n(accounts * 100_000L))
+        else w.t("Together they give you {} requests a day, and Foxhole shares the work between them.", n(accounts * 100_000L)),
         style = baseText().css(12f, 400, p.ink2, lineHeight = 1.5f),
       )
     }
@@ -745,7 +748,7 @@ private fun RelayTable(s: State, nav: Nav) {
       d.relayWhy?.let { NoteLine(Note("error", it)) }
     }
     RelayCheck(s, nav.settings)
-    Hint(w.t("This device's fetches through each today. Google gives each account about 20,000 a day: when one's are used up, Foxhole goes on with the next."), size = 12f)
+    Hint(w.t("This device's fetches and data through each today. Google gives each account about 20,000 fetches a day: with several, Foxhole shares the sites between them, and of three or more keeps the last as a spare."), size = 12f)
   }
 }
 

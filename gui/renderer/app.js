@@ -3352,8 +3352,8 @@ function renderWays() {
     $("#relay-about").innerHTML = relayOn
       ? t`<strong>On:</strong> Firefox VPN goes through it when neither Mozilla nor the bridge answers, or Mozilla refuses your country, and <b>Relay</b> is in Locations.`
       : t`<strong>Off:</strong> your relays are kept, and not used. <b>Relay</b> isn't in Locations.`;
-    $("#bridge-foot").innerHTML = `${t`This device's requests through each today. Cloudflare gives each account 100,000 a day, from midnight UTC: when one's are spent, Foxhole goes on with the next.`} ${t`Cloudflare's terms don't allow a VPN or proxy on its services: the account is yours, and so is the call.`}`;
-    $("#relay-foot").textContent = t`This device's fetches through each today. Google gives each account about 20,000 a day: when one's are used up, Foxhole goes on with the next.`;
+    $("#bridge-foot").innerHTML = `${t`This device's requests and data through each today. Cloudflare gives each account 100,000 requests a day, from midnight UTC: with several, Foxhole shares the work between them.`} ${t`Cloudflare's terms don't allow a VPN or proxy on its services: the account is yours, and so is the call.`}`;
+    $("#relay-foot").textContent = t`This device's fetches and data through each today. Google gives each account about 20,000 fetches a day: with several, Foxhole shares the sites between them, and of three or more keeps the last as a spare.`;
     // its certificate: for sites Relay opens here, or to remove it
     $("#cert-group").hidden = bridge || (!(nr && relayOn) && !S.caOk);
     $("#cert-state").className = S.caOk ? "ok" : "warn";
@@ -3418,14 +3418,16 @@ function bridgeRowsHtml() {
 
 /**
  * The bridges' table's footer: at least two Cloudflare accounts recommended for daily use; with one kept, a button to
- * the setup of another. With two or more, that it's so, and what they give together.
+ * the setup of another. With two or more, that it's so, what they give together, and how they share it (balance.ts).
  */
 function accountsFootHtml() {
   const kept = S.settings.bridges ?? [];
   const n = new Set(kept.map((b) => b.account ?? b.host)).size; // a bridge on the user's own domain doesn't say its account: one of its own
   const ok = n >= 2;
   const title = ok ? t`${n} Cloudflare accounts: good for daily use` : t`Recommended for daily use: at least 2 Cloudflare accounts`;
-  const line = ok ? `<span>${t`Together they give you ${(n * 100_000).toLocaleString("en-US")} requests a day: when one's run out, Foxhole goes on with the next.`}</span>` : "";
+  const line = ok ? `<span>${n > 2
+    ? t`Together they give you ${(n * 100_000).toLocaleString("en-US")} requests a day. Foxhole shares the work between them, and keeps the last as a spare, for when the others run out or don't answer.`
+    : t`Together they give you ${(n * 100_000).toLocaleString("en-US")} requests a day, and Foxhole shares the work between them.`}</span>` : "";
   return `<div class="wt-foot" role="row"><div class="wt-info${ok ? " ok" : ""}" role="cell" aria-colspan="5">${icon(ok ? "check" : "info")}<div><b>${title}</b>${line}</div>`
     + (n === 1 ? `<button class="mini-btn" type="button" id="bridge-second">${icon("plus")}${t`Add a second one`}</button>` : "")
     + "</div></div>";
@@ -3477,7 +3479,9 @@ function fillRows(kind) {
       row.classList.toggle("spent", !!x.spent);
       setHtml(day, (x.spent ? `<span class="used">${t`Spent today · back at ${clock(x.spent)}`}</span>`
         : `<span class="used" title="${t`Since midnight UTC, from this device: other devices using it aren't counted here.`}">${t`${x.today.toLocaleString("en-US")} of ${x.day.toLocaleString("en-US")}`}</span>`)
-        + `<span class="bar"><i style="width:${x.spent ? 100 : part.toFixed(1)}%"></i></span>`);
+        + `<span class="bar"><i style="width:${x.spent ? 100 : part.toFixed(1)}%"></i></span>`
+        // under its bar: whether it's the spare (the core's: balance.ts), and its data today
+        + (x.spare || x.data ? `<span class="sub">${x.spare ? `<b title="${t`Kept for when the others run out`}">${t`Spare`}</b>` : ""}${x.data ? `<bdi>${esc(x.data)}</bdi>` : ""}</span>` : ""));
     }
     if (row.dataset.row === "add") continue;
     const i = row.dataset.row;

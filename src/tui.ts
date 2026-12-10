@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { hostname } from "node:os";
 import { userHome, findAccount, firefoxSession, openBrowser } from "./profile.js";
 import { bridgeInUse, codeNow, fetchServerList, hubAlone, hubNeeds, useBridge, withBridge, withHub, HUB_CODE, type Country } from "./serverlist.js";
-import { askBridge, bridgeAccount, bridgeHost, bridgeKey, bridgeWay, bridgeWorker, newBridgeKey, parseBridge, BRIDGE_DAY, BRIDGE_VERSION, SPENT } from "./bridge.js";
+import { askBridge, bridgeAccount, bridgeHost, bridgeKey, bridgeWay, bridgeWorker, newBridgeKey, parseBridge, spareBridges, BRIDGE_DAY, BRIDGE_VERSION, SPENT } from "./bridge.js";
 import { Connection, RELAY_CODE, CONNECT_LIMIT_MS, timeUp, unlessStopped } from "./connection.js";
 import { GuardianError, GuardianBlocked, GUARDIAN_HOST, useRelay } from "./guardian.js";
 import { network, publicExit, publicIp, lanIp, firewallHint, WIFI_HIDDEN } from "./netinfo.js";
@@ -39,7 +39,8 @@ import { bold, dim, under, italic, strike, green, red, yellow, cyan, lit, purple
 import { fox, FOX_W, FOX_H, type Mood } from "./fox.js";
 import { loadRelay, relayEnabled, relayUrl, relayWay, RELAY_DAY, type RelayConfig } from "./httprelay.js";
 import { deploymentId, keyOk } from "./relaysetup.js";
-import { onUsage, spentUntil, used } from "./usage.js";
+import { onUsage, spentUntil, used, usedData } from "./usage.js";
+import { spareOf } from "./balance.js";
 import { bridgeOut, notify } from "./notify.js";
 import { RelayWizard, GRAPHICS, CELL_QUERY, cellSize, pictureAt, wrap } from "./relaywizard.js";
 import { BridgeWizard } from "./bridgewizard.js";
@@ -164,6 +165,8 @@ const clock = (ms: number): string => {
 export interface WayDay {
   today: number;
   day: number;
+  data?: string | null; // "1.2 GB"; none yet, null
+  spare?: boolean; // kept for when the others run out (balance.ts)
   spent: number | null;
 }
 
@@ -736,7 +739,7 @@ export class Tui {
     // the status line's short (the window's words in full go in the log): a bridge by its Worker and account, a relay by its ID's ends
     const short = bridge ? name.replace(/\.workers\.dev$/, "") : shortId(name);
     if (kind === "near") {
-      const more = mine.length > 1 && mine.at(-1) !== name; // one after it to go on with
+      const more = mine.some((m) => m !== name && !spentUntil(key.slice(0, 3) + m)); // another to go on with
       const n = num(used(key));
       log(
         bridge
@@ -2602,7 +2605,7 @@ export class Tui {
     say(
       this.#oldBridges.has(link)
         ? said("The bridge answers, and is kept. Its Worker is an older one: update it (c copies its code), and Mozilla's sign-in and Foxhole's updates go through it too.", yellow)
-        : said(list.length > 1 ? "✓ The bridges answer, and are kept: the first with requests left today is used, then the next." : "✓ The bridge answers, and is kept: the locations this network blocks are tried through it.", green),
+        : said(list.length > 1 ? "✓ The bridges answer, and are kept: Foxhole shares the work between them." : "✓ The bridge answers, and is kept: the locations this network blocks are tried through it.", green),
     );
     return null;
   }
@@ -3443,16 +3446,19 @@ export class Tui {
     }
   }
 
-  /** A way's day as Settings shows it (the window's #dayOf): this device's requests through it today, of how many; till when it's spent. */
+  /** A way's day as Settings shows it (the window's #dayOf): this device's requests through it today, of how many, and its data; till when it's spent. */
   #dayOf(key: string): WayDay {
-    return { today: used(key), day: key.startsWith("gs:") ? RELAY_DAY : BRIDGE_DAY, spent: spentUntil(key) };
+    const bytes = usedData(key);
+    return { today: used(key), day: key.startsWith("gs:") ? RELAY_DAY : BRIDGE_DAY, data: bytes >= 1000 ? sizeOf(bytes) : null, spent: spentUntil(key) };
   }
 
   /** The bridges' days, and the relays', in their order (Settings' summary, and Manage's rows). */
   #days(): { bridges: (WayDay & { link: string })[]; relays: (WayDay & { relay: Relay })[] } {
+    const bridges = bridgesOf(this.#settings), relays = relaysOf(this.#settings);
+    const spares = spareBridges(bridges), spare = spareOf(relays.map((r) => r.deploymentId));
     return {
-      bridges: bridgesOf(this.#settings).map((link) => ({ link, ...this.#dayOf(bridgeWay(link)) })),
-      relays: relaysOf(this.#settings).map((relay) => ({ relay, ...this.#dayOf(relayWay({ url: relayUrl(relay.deploymentId) })) })),
+      bridges: bridges.map((link) => ({ link, spare: spares.includes(link), ...this.#dayOf(bridgeWay(link)) })),
+      relays: relays.map((relay) => ({ relay, spare: relay.deploymentId === spare, ...this.#dayOf(relayWay({ url: relayUrl(relay.deploymentId) })) })),
     };
   }
 
@@ -3687,15 +3693,15 @@ export class Tui {
       if (r.kind === "bridge") {
         const d = days.bridges.find((b) => b.link === r.link)!;
         const n = days.bridges.indexOf(d) + 1;
-        const old = this.#oldBridges.has(r.link) ? yellow(" older") : "";
-        const host = fit(bridgeHost(r.link), old ? 30 : 36);
+        const old = (d.spare ? dim(" spare") : "") + (this.#oldBridges.has(r.link) ? yellow(" older") : "");
+        const host = fit(bridgeHost(r.link), 36 - vw(old));
         out.push(`${pick(i)} ${dim(String(n))} ${name(i, host)}${old}${" ".repeat(Math.max(1, 58 - 3 - vw(host) - vw(old) - vw(day(d))))}${day(d)}`);
       } else if (r.kind === "addBridge") out.push(`${pick(i)} ${cyan("+")} ${typing("bridge") ?? name(i, "Add a bridge's link")}`);
       else if (r.kind === "setupBridge") out.push(`${pick(i)} ${cyan("+")} ${name(i, days.bridges.length ? "Set up another step by step" : "Set up step by step")}`);
       else if (r.kind === "relay") {
         const d = days.relays.find((x) => x.relay.deploymentId === r.relay.deploymentId)!;
         const n = days.relays.indexOf(d) + 1;
-        const old = this.#relayOld && this.#relayOldId === r.relay.deploymentId ? yellow(" older") : "";
+        const old = (d.spare ? dim(" spare") : "") + (this.#relayOld && this.#relayOldId === r.relay.deploymentId ? yellow(" older") : "");
         const c = this.#relayCheck?.of === r.relay.deploymentId ? this.#relayCheck : null;
         const mark = !c ? "" : c.tone === "busy" ? dim(" …") : c.tone === "ok" ? purple(" ✓") : c.tone === "warn" ? yellow(" !") : red(" ✕");
         const id = shortId(r.relay.deploymentId);
@@ -3726,17 +3732,21 @@ export class Tui {
       return [...must, ...kept.flat(), ...end];
     };
     const check = r.kind === "relay" && this.#relayCheck?.of === r.relay.deploymentId ? this.#relayCheck : null;
+    // a kept one's day: its data, and how it shares the work with the others (balance.ts)
+    const of = r.kind === "bridge" ? days.bridges.find((b) => b.link === r.link) : r.kind === "relay" ? days.relays.find((x) => x.relay.deploymentId === r.relay.deploymentId) : undefined;
+    const data = of?.data ? ` Its data today: ${of.data}.` : "";
+    const shared = of?.spare ? " It's your spare, for when the others run out." : (r.kind === "bridge" ? days.bridges : days.relays).length > 1 ? " Foxhole shares the work between yours." : "";
     const help: string[] =
       r.kind === "bridge"
         ? inRoom(
             [fit(r.link.replace(/\/[^/]+$/, "/•••"), 62), ...(this.#oldBridges.has(r.link) ? lines("Its Worker is an older one: c copies its code, to paste over the old one at Cloudflare, and Deploy. The link stays the same.", yellow) : [])],
-            [lines(`${bridgeAccount(r.link) ? `On the Cloudflare account ${bridgeAccount(r.link)}. ` : ""}This device's requests through it today: ${num(days.bridges.find((b) => b.link === r.link)!.today)} of 100,000, from midnight UTC. When one's are spent, Foxhole goes on with the next.`)],
+            [lines(`${bridgeAccount(r.link) ? `On the Cloudflare account ${bridgeAccount(r.link)}. ` : ""}This device's requests through it today: ${num(of!.today)} of 100,000, from midnight UTC.${data}${shared}`)],
             [dim("enter check it · c copy its code · x remove")],
           )
         : r.kind === "relay"
           ? inRoom(
               [fit(r.relay.deploymentId, 62), ...(check && check.tone !== "busy" ? lines(check.tone === "ok" ? `✓ ${check.text}` : check.text, check.tone === "ok" ? purple : check.tone === "warn" ? yellow : red) : [])],
-              check && check.tone !== "busy" ? [] : [lines("This device's fetches through it today, of about 20,000 Google gives each account a day: when one's are used up, Foxhole goes on with the next.")],
+              check && check.tone !== "busy" ? [] : [lines(`This device's fetches through it today, of about 20,000 Google gives each account a day.${data}${shared}`)],
               [dim(check?.tone === "busy" ? "checking…" : "enter check it · x remove")],
             )
           : r.kind === "addBridge"

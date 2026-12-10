@@ -44,7 +44,7 @@ c.on("bridgeOut", (note) => said.push(note));
 await Promise.race([c.start(), new Promise((r) => setTimeout(r, 3000))]); // signed out: not waited on to its end
 const dial = () => openBridge(links[0], "de.example", 2499, 5000).catch((err) => err.message);
 
-assert.equal(await dial(), "the bridge can't reach the server");
+for (let i = 0; i < 2; i++) assert.equal(await dial(), "the bridge can't reach the server"); // one each: they share the work (balance.ts), so it's the first's turn next
 assert.deepEqual(said, [], "its day isn't spent: nothing said");
 
 // ── the first one's day is spent, found as it's asked: the next carries on, and it's said so

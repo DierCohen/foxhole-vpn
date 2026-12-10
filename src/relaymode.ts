@@ -22,7 +22,7 @@ import tls from "node:tls";
 import type { Duplex } from "node:stream";
 import { brotliDecompressSync, gunzipSync, inflateSync } from "node:zlib";
 import type { Connection } from "./connection.js";
-import { parseEnvelope, withSpares, type RelayConfig } from "./httprelay.js";
+import { parseEnvelope, relaysFor, relayWay, withSpares, type RelayConfig } from "./httprelay.js";
 import { siteContext } from "./mitm.js";
 import { DOH_HOST, question, answerAddrs, nxdomain } from "./dns.js";
 import { viaOf, currentSplit, type Split } from "./split.js";
@@ -31,6 +31,8 @@ import { YOUTUBE, answerEdited, editedText, readable, youtubeWanted } from "./yo
 import { log } from "./log.js";
 import { bridgeFor, bridgeSpent, cloudflareSpent, countBridge, openBridge, SPENT, type BridgeError } from "./bridge.js";
 import { hot } from "./hot.js";
+import { siteOf as wholeSite } from "./smart.js"; // surer than siteOf below of what a site is (x.com)
+import { countData } from "./usage.js";
 import { SERVERLIST_URL } from "./serverlist.js";
 
 /** The TLS name every connection to Google uses: what a censor sees. */
@@ -138,12 +140,24 @@ interface Reply {
   e?: string;
 }
 
-/** One POST to the script through Google's front, or its spares' once its quota's used up (withSpares); its envelope, or why not. */
+/** The site a request to `url` is for, which stays on one of the user's relays (httprelay.ts relaysFor); none for what isn't a URL. */
+function siteAt(url: unknown): string | undefined {
+  try {
+    return wholeSite(new URL(String(url)).hostname);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * One POST to the script through Google's front, or to another of the user's: the one its site is on, or the next once
+ * that one's quota's used up (withSpares); its envelope, or why not.
+ */
 function callScript(conn: Conn, payload: object): Promise<Reply & { q?: Reply[] }> {
   const relay = conn.relay;
   if (!relay) return Promise.reject(new Error("relay mode is off"));
-  const q = (payload as { q?: unknown }).q; // a batch: each of its requests is one of the day's fetches
-  return withSpares(relay, Array.isArray(q) ? q.length : 1, (r) => callOne(conn, r, payload));
+  const { q, u } = payload as { q?: Item[]; u?: string }; // a batch (q): each of its requests is one of the day's fetches, all on one relay (flush)
+  return withSpares(relay, Array.isArray(q) ? q.length : 1, (r) => callOne(conn, r, payload), siteAt(Array.isArray(q) ? q[0]?.u : u));
 }
 
 /** callScript through `relay` alone. */
@@ -169,6 +183,7 @@ async function callOne(conn: Conn, relay: RelayConfig, payload: object): Promise
         res.on("error", reject);
         res.on("end", () => {
           let buf = Buffer.concat(chunks);
+          countData(relayWay(relay), Buffer.byteLength(body) + buf.length);
           try {
             if (res.headers["content-encoding"] === "gzip") buf = gunzipSync(buf);
             if (res.statusCode !== 200) throw new Error(`relay: Apps Script returned HTTP ${res.statusCode}`);
@@ -217,9 +232,19 @@ let timer: NodeJS.Timeout | null = null;
 function flush(conn: Conn): void {
   if (timer) clearTimeout(timer);
   timer = null;
-  const batch = queue;
+  const all = queue;
   queue = [];
-  if (!batch.length) return;
+  // several relays share the sites: those on one go to it together
+  const parts = new Map<string, typeof all>();
+  for (const x of all) {
+    const way = conn.relay?.spares?.length ? relayWay(relaysFor(conn.relay, siteAt(x.item.u))[0]) : "";
+    parts.set(way, [...(parts.get(way) ?? []), x]);
+  }
+  for (const part of parts.values()) send(conn, part);
+}
+
+/** A batch of requests to the script, each one's answer to whoever asked. */
+function send(conn: Conn, batch: typeof queue): void {
   const one = batch.length === 1;
   call(conn, one ? batch[0].item : { q: batch.map((b) => b.item) }, true).then(
     (env) => {

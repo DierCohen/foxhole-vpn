@@ -130,11 +130,11 @@ data class TvWait(
 /**
  * This device's requests through one of the user's bridges or relays today (controller.js #dayOf, usage.ts): `today`
  * of the `day` it's allowed (a Worker's 100,000, a script's 20,000); `spent`, till when it's found used up (ms since
- * 1970), or null.
+ * 1970), or null; `data`, what it carried today ("1.2 GB"), or null for none; `spare`, kept for when the others run out.
  */
-@Immutable data class Day(val today: Long, val day: Long, val spent: Long?) {
+@Immutable data class Day(val today: Long, val day: Long, val spent: Long?, val data: String? = null, val spare: Boolean = false) {
   companion object {
-    fun of(o: JSONObject) = Day(o.optLong("today"), o.optLong("day"), if (o.isNull("spent") || !o.has("spent")) null else o.optLong("spent"))
+    fun of(o: JSONObject) = Day(o.optLong("today"), o.optLong("day"), if (o.isNull("spent") || !o.has("spent")) null else o.optLong("spent"), o.str("data")?.ifEmpty { null }, o.optBoolean("spare"))
   }
 }
 

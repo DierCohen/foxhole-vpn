@@ -1371,7 +1371,7 @@ svg.brand { width: 18px; height: 18px; flex: none; } /* not the title bar's .bra
 .wt-foot { grid-column: 1 / -1; padding: 10px; border-top: 1px solid var(--line); }
 .wt-info { --tint: var(--c2); display: flex; align-items: center; gap: 8px 12px; padding: 11px 14px; border-radius: 12px;
   background: color-mix(in oklab, var(--tint) 10%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--tint) 28%, transparent); }
-.wt-info.ok { --tint: var(--mint); align-items: flex-start; }
+.wt-info.ok { --tint: var(--mint); }
 .wt-info > .i { flex: none; width: 18px; height: 18px; color: var(--tint); stroke-width: 2.2; }
 .wt-info > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 12px; line-height: 1.5; color: var(--ink-2); }
 .wt-info b { font-size: 13px; font-weight: 700; color: var(--ink); }

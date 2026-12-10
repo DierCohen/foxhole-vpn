@@ -1373,8 +1373,6 @@ globalThis.FA = {
   "Recommended for daily use: at least 2 Cloudflare accounts": "پیشنهاد ما برای استفاده روزانه: دست کم 2 حساب Cloudflare",
   "Add a second one": "افزودن دومی",
   "{} Cloudflare accounts: good for daily use": "{} حساب Cloudflare: مناسب استفاده روزانه",
-  "Together they give you {} requests a day, and Foxhole shares the work between them.": "با هم روزانه {} درخواست به شما می دهند و Foxhole کار را بین آنها تقسیم می کند.",
-  "Together they give you {} requests a day. Foxhole shares the work between them, and keeps the last as a spare, for when the others run out or don't answer.": "با هم روزانه {} درخواست به شما می دهند. Foxhole کار را بین آنها تقسیم می کند و آخری را ذخیره نگه می دارد، برای وقتی که بقیه تمام شوند یا جواب ندهند.",
   "Spare": "ذخیره",
   "Kept for when the others run out": "برای وقتی که بقیه تمام شوند نگه داشته شده",
   "Another bridge's link": "پیوند پلی دیگر",

@@ -1372,8 +1372,6 @@ globalThis.RU = {
   "Recommended for daily use: at least 2 Cloudflare accounts": "Для ежедневного использования рекомендуем минимум 2 аккаунта Cloudflare",
   "Add a second one": "Добавить второй",
   "{} Cloudflare accounts: good for daily use": "Аккаунтов Cloudflare: {}. Хватит для ежедневного использования",
-  "Together they give you {} requests a day, and Foxhole shares the work between them.": "Вместе они дают вам {} запросов в день, и Foxhole делит работу между ними.",
-  "Together they give you {} requests a day. Foxhole shares the work between them, and keeps the last as a spare, for when the others run out or don't answer.": "Вместе они дают вам {} запросов в день. Foxhole делит работу между ними, а последний держит в запасе, на случай, если остальные исчерпаются или не ответят.",
   "Spare": "Запасной",
   "Kept for when the others run out": "В запасе, на случай, если остальные исчерпаются",
   "Another bridge's link": "Ссылка ещё одного моста",

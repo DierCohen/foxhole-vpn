@@ -3418,17 +3418,14 @@ function bridgeRowsHtml() {
 
 /**
  * The bridges' table's footer: at least two Cloudflare accounts recommended for daily use; with one kept, a button to
- * the setup of another. With two or more, that it's so, what they give together, and how they share it (balance.ts).
+ * the setup of another. With two or more, that it's so.
  */
 function accountsFootHtml() {
   const kept = S.settings.bridges ?? [];
   const n = new Set(kept.map((b) => b.account ?? b.host)).size; // a bridge on the user's own domain doesn't say its account: one of its own
   const ok = n >= 2;
   const title = ok ? t`${n} Cloudflare accounts: good for daily use` : t`Recommended for daily use: at least 2 Cloudflare accounts`;
-  const line = ok ? `<span>${n > 2
-    ? t`Together they give you ${(n * 100_000).toLocaleString("en-US")} requests a day. Foxhole shares the work between them, and keeps the last as a spare, for when the others run out or don't answer.`
-    : t`Together they give you ${(n * 100_000).toLocaleString("en-US")} requests a day, and Foxhole shares the work between them.`}</span>` : "";
-  return `<div class="wt-foot" role="row"><div class="wt-info${ok ? " ok" : ""}" role="cell" aria-colspan="5">${icon(ok ? "check" : "info")}<div><b>${title}</b>${line}</div>`
+  return `<div class="wt-foot" role="row"><div class="wt-info${ok ? " ok" : ""}" role="cell" aria-colspan="5">${icon(ok ? "check" : "info")}<div><b>${title}</b></div>`
     + (n === 1 ? `<button class="mini-btn" type="button" id="bridge-second">${icon("plus")}${t`Add a second one`}</button>` : "")
     + "</div></div>";
 }

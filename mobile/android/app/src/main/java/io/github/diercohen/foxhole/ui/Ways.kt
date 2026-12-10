@@ -602,7 +602,7 @@ private fun BridgeTable(s: State, nav: Nav) {
 
 /**
  * The bridges' table's footer (style.css .wt-info; app.js accountsFootHtml), with `accounts` Cloudflare accounts kept: at least
- * two recommended for daily use; with two or more, that it's so, in mint, and what they give together.
+ * two recommended for daily use; with two or more, that it's so, in mint.
  */
 @Composable
 private fun AccountsTip(accounts: Int) {
@@ -617,17 +617,10 @@ private fun AccountsTip(accounts: Int) {
     horizontalArrangement = Arrangement.spacedBy(10.dp),
   ) {
     Ico(if (ok) R.drawable.ic_check else R.drawable.ic_info, Modifier.padding(top = 1.dp), size = 18.dp, tint = tint)
-    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-      CssText(
-        if (ok) w.t("{} Cloudflare accounts: good for daily use", accounts) else w.t("Recommended for daily use: at least 2 Cloudflare accounts"),
-        style = baseText().css(13f, 700, p.ink),
-      )
-      if (ok) CssText(
-        if (accounts > 2) w.t("Together they give you {} requests a day. Foxhole shares the work between them, and keeps the last as a spare, for when the others run out or don't answer.", n(accounts * 100_000L))
-        else w.t("Together they give you {} requests a day, and Foxhole shares the work between them.", n(accounts * 100_000L)),
-        style = baseText().css(12f, 400, p.ink2, lineHeight = 1.5f),
-      )
-    }
+    CssText(
+      if (ok) w.t("{} Cloudflare accounts: good for daily use", accounts) else w.t("Recommended for daily use: at least 2 Cloudflare accounts"),
+      Modifier.weight(1f), style = baseText().css(13f, 700, p.ink),
+    )
   }
 }
 

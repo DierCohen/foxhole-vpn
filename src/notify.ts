@@ -5,6 +5,7 @@ import { spawn } from "node:child_process";
 import { bridgeHost, bridgeWay, parseBridge } from "./bridge.js";
 import { bridgesOf, loadSettings } from "./settings.js";
 import { isSpent, type WayKey } from "./usage.js";
+import { workerWhy } from "./worker.js";
 
 // Windows has no command for one: Windows' own PowerShell asks for it (a toast, as from PowerShell, whose name Windows
 // knows), its words in the environment, so nothing in them is read as code
@@ -40,6 +41,16 @@ export function notify(title: string, body: string): void {
     .on("error", byTerminal)
     .on("exit", (code) => code !== 0 && byTerminal())
     .unref();
+}
+
+/**
+ * What to say of `links`, the user's bridges whose Workers must be updated now (bridgewatch.ts news): the developer's
+ * reason, where they say one, and which bridges, where there are several. As the window's notification (controller.js #tellBridges).
+ */
+export function bridgeNeeds(links: readonly string[]): string {
+  const many = links.length > 1;
+  const why = workerWhy() ?? (many ? "Your bridges need new code in their Workers to keep working." : `Your bridge ${bridgeHost(links[0])} needs new code in its Worker to keep working.`);
+  return many ? `${why} Bridges to update: ${links.map(bridgeHost).join(", ")}.` : why;
 }
 
 /**

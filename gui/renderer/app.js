@@ -3534,7 +3534,7 @@ function fillRows(kind) {
     if (row.dataset.row === "add") continue;
     const i = row.dataset.row;
     const more = kind === "bridge"
-      ? x?.old && !changed ? `<button class="mini-btn" type="button" data-act="bridgeCode" data-arg="${esc(x.host)}" data-copied>${icon("copy")}${t`Copy its code`}</button>` : ""
+      ? x?.paste && !changed ? `<button class="mini-btn" type="button" data-act="bridgeCode" data-arg="${esc(x.host)}" data-copied>${icon("copy")}${t`Copy its code`}</button>` : ""
       : `<button class="mini-btn" type="button" data-check-relay="${i}">${icon("plug")}${t`Check`}</button>`;
     setHtml(row.querySelector(".wt-acts"), more + delBtn(i));
     row.classList.toggle("old", kind === "bridge" && !!x?.old && !changed);
@@ -3727,7 +3727,7 @@ $("#pw-form").addEventListener("submit", (e) => {
 $("#search").addEventListener("input", () => S && renderList());
 
 // the dialogs that come over the sign-in screen (style.css): Esc closes them before it
-const OVER_SIGNIN = ["#notice-modal", "#wifi-modal", "#take-modal", "#tvwait-modal", "#ways-modal", "#relaytest-modal", "#trust-modal"];
+const OVER_SIGNIN = ["#notice-modal", "#wifi-modal", "#take-modal", "#tvwait-modal", "#ways-modal", "#relaytest-modal", "#bridgeup-modal", "#trust-modal"];
 
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {

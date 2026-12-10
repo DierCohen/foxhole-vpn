@@ -27,6 +27,11 @@ export class BridgeWatch {
     return this.#faults.get(link)?.why ?? null;
   }
 
+  /** Whether `link`'s Worker is to have its code pasted at Cloudflare: newer code (need), or the same again, as it fails there. */
+  paste(link: string): boolean {
+    return this.need(link) !== null || this.#faults.get(link)?.fault === "code";
+  }
+
   /** What `link` answered as it was asked (askBridge). A day that's spent is no fault: the counts say so (usage.ts). */
   heard(link: string, a: BridgeAnswer): void {
     if (a.ok || a.fault === "spent") this.#faults.delete(link);
@@ -45,7 +50,22 @@ export class BridgeWatch {
    * its own where this device has no internet. In the background: it never throws.
    */
   async look(again = false): Promise<void> {
-    const ask = this.#links().filter((l) => again || bridgeVersion(l) === null || this.#faults.has(l));
+    await this.#ask(this.#links().filter((l) => again || bridgeVersion(l) === null || this.#faults.has(l)));
+  }
+
+  /**
+   * The bridges whose Workers must be updated now (urgent) asked again, as one's updated at Cloudflare, where Foxhole
+   * doesn't hear of it: those found updated. For what runs on with nobody to press Check again (cli.ts); it never throws.
+   */
+  async updated(): Promise<string[]> {
+    const was = this.urgent();
+    await this.#ask(was);
+    const now = this.urgent();
+    return this.#links().filter((l) => was.includes(l) && !now.includes(l));
+  }
+
+  /** look's, of the bridges `ask`. */
+  async #ask(ask: readonly string[]): Promise<void> {
     const answers = await Promise.all(ask.map((l) => askBridge(l)));
     const silent = answers.some((a) => !a.ok && a.fault === "silent") && (await reach().catch(() => null)) === "offline";
     ask.forEach((l, i) => {

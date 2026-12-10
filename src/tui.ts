@@ -43,7 +43,7 @@ import { loadRelay, relayEnabled, relayUrl, relayWay, RELAY_DAY, type RelayConfi
 import { deploymentId, keyOk } from "./relaysetup.js";
 import { onUsage, spentUntil, used, usedData } from "./usage.js";
 import { spareOf } from "./balance.js";
-import { bridgeOut, notify } from "./notify.js";
+import { bridgeNeeds, bridgeOut, notify } from "./notify.js";
 import { RelayWizard, GRAPHICS, CELL_QUERY, cellSize, pictureAt, wrap } from "./relaywizard.js";
 import { BridgeWizard } from "./bridgewizard.js";
 import { bridgeFromAddress } from "./bridgesetup.js";
@@ -673,7 +673,7 @@ export class Tui {
         if (this.#net !== undefined && (n !== this.#net || lan !== was)) (this.#hubExit = null), this.#refreshNet();
         // another network blocks other servers, or none: what was heard of them was the last one's
         const where = `${n} ${lan}`;
-        if (serversWhere !== undefined && where !== serversWhere) this.#servers.forget(), this.#look();
+        if (serversWhere !== undefined && where !== serversWhere) this.#servers.forget(), this.#look(), void this.#lookBridges(); // a bridge that didn't answer there may here
         serversWhere = where;
         // gone while connected: a look says whether the internet is too; back while waiting: a look at once
         const has = n !== null || lan !== null;
@@ -2650,17 +2650,18 @@ export class Tui {
     return true;
   }
 
-  /** The bridges kept asked (bridgewatch.ts), quietly: one whose Worker must be updated now is said, once. */
+  /** The bridges kept asked (bridgewatch.ts), quietly: those whose Workers must be updated now are said, once. */
   async #lookBridges(): Promise<void> {
     await this.#watch.look();
-    const [link] = this.#watch.news();
+    const fresh = this.#watch.news();
     this.#render();
-    if (!link) return;
-    const stop = this.#watch.need(link) === "stop";
-    const why = workerWhy() ?? `Your bridge ${bridgeHost(link)} needs new code in its Worker to keep working.`;
-    log(`bridge: ${bridgeHost(link)}'s Worker must be updated${stop ? ", and isn't used till it is" : ""}: ${why}`);
-    notify("Update your bridge", `${why} In foxhole: Settings → Cloudflare Bridge.`); // the terminal may be behind other windows
-    if (!this.#busy) this.#say((stop ? red : yellow)(`update your bridge's code${stop ? ": it isn't used till then" : ""}`), { kind: "setupBridge" });
+    if (!fresh.length) return;
+    const many = fresh.length > 1;
+    const stopped = fresh.filter((l) => this.#watch.need(l) === "stop").length;
+    for (const l of fresh) log(`bridge: ${bridgeHost(l)}'s Worker must be updated${this.#watch.need(l) === "stop" ? ", and isn't used till it is" : ""}: ${workerWhy() ?? "worker.json says so"}`);
+    notify(many ? "Update your bridges" : "Update your bridge", `${bridgeNeeds(fresh)} In foxhole: Settings → Cloudflare Bridge.`); // the terminal may be behind other windows
+    const till = !stopped ? "" : stopped < fresh.length ? ": some aren't used till then" : many ? ": they aren't used till then" : ": it isn't used till then";
+    if (!this.#busy) this.#say((stopped ? red : yellow)(`update ${many ? `the code of ${fresh.length} bridges` : "your bridge's code"}${till}`), { kind: "setupBridge" });
   }
 
   /** Manage's Enter on a bridge: asked now (one of its requests), its answer in Manage's note. */

@@ -308,7 +308,7 @@ assert.match(await checkBridge(`https://127.0.0.1:${closedPort}/${KEY}`), /can't
   const at = "https://notes.alice.workers.dev/the-key-0123456789";
   assert.equal(notABridge(at, 404, "Not found").fault, "key");
   assert.deepEqual(notABridge(at, 404, "<html>There is nothing here yet</html>"), { fault: "worker", why: "Cloudflare has no Worker at its address: it may have been removed, or blocked there" });
-  assert.match(notABridge(at, 500, "error code: 1101").why, /^its Worker fails at Cloudflare \(error 1101\): paste its code there again$/);
+  assert.deepEqual(notABridge(at, 500, "error code: 1101"), { fault: "code", why: "its Worker fails at Cloudflare (error 1101): paste its code there again" });
   assert.match(notABridge(at, 403, "error code: 1020").why, /^Cloudflare answers in its Worker's place \(error 1020\)/);
   assert.match(notABridge(at, 530, "").why, /\(530\): it may be blocked there$/);
   assert.match(notABridge(at, 200, "<html>").why, /isn't a Foxhole bridge \(it answered 200\)/);

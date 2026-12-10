@@ -49,6 +49,16 @@ export function bridgeWay(link: string): string {
   }
 }
 
+/**
+ * Which of `links`, the user's bridges, `which` names (foxhole bridge update, off): its number in their order, from 1;
+ * its Worker's address; or its link. Null for none of them. Pure.
+ */
+export function bridgeNamed(links: readonly string[], which: string): string | null {
+  const name = which.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+  if (/^\d+$/.test(name)) return links[Number(name) - 1] ?? null;
+  return links.find((l) => bridgeHost(l) === name || bridgeWay(l) === `cf:${name}`) ?? null;
+}
+
 /** Cloudflare's free plan: a Worker's account gets this many requests a day, from midnight UTC, for all its Workers. */
 export const BRIDGE_DAY = 100_000;
 
@@ -220,11 +230,12 @@ export function unreachable(code: string | undefined, said: string, now = new Da
 }
 
 /**
- * Why a bridge doesn't carry: its Worker doesn't take the key ("key"); something answers in its place, as Cloudflare
- * does for a Worker that fails, or was removed or blocked there ("worker"); its day is spent ("spent"); or nothing
- * answers here, which may be this network's doing ("silent").
+ * Why a bridge doesn't carry: its Worker doesn't take the key ("key"); its Worker's code fails at Cloudflare, and is to
+ * be pasted there again ("code"); something answers in its place, as Cloudflare does for a Worker that was removed or
+ * blocked there ("worker"); its day is spent ("spent"); or nothing answers here, which may be this network's doing
+ * ("silent").
  */
-export type BridgeFault = "key" | "worker" | "spent" | "silent";
+export type BridgeFault = "key" | "code" | "worker" | "spent" | "silent";
 /** What a bridge says when asked: it answers, as a Worker of `version`; or why not, in words to show. */
 export type BridgeAnswer = { ok: true; version: number } | { ok: false; why: string; fault: BridgeFault };
 
@@ -249,12 +260,12 @@ export const STOPPED = "the bridge's Worker is too old to use: update its code a
  * "Not found" to another key than its own; any other answer isn't a Worker's: on workers.dev it's Cloudflare's, its
  * error's number in it where it gives one (1101: the Worker's code fails). Pure.
  */
-export function notABridge(link: string, status: number | undefined, body: string): { fault: "key" | "worker"; why: string } {
+export function notABridge(link: string, status: number | undefined, body: string): { fault: "key" | "code" | "worker"; why: string } {
   if (status === 404 && body.trim() === "Not found") return { fault: "key", why: "the Worker doesn't take this key: the link's last part must be the KEY in its code" };
   if (status === undefined || status < 400 || bridgeAccount(link) === null) return { fault: "worker", why: `it isn't a Foxhole bridge (it answered ${status})` };
   if (status === 404) return { fault: "worker", why: "Cloudflare has no Worker at its address: it may have been removed, or blocked there" };
   const code = /error(?:\s+code)?:?\s*(1\d{3})\b/i.exec(body)?.[1];
-  if (code === "1101" || code === "1102") return { fault: "worker", why: `its Worker fails at Cloudflare (error ${code}): paste its code there again` };
+  if (code === "1101" || code === "1102") return { fault: "code", why: `its Worker fails at Cloudflare (error ${code}): paste its code there again` };
   return { fault: "worker", why: `Cloudflare answers in its Worker's place (${code ? `error ${code}` : status}): it may be blocked there` };
 }
 

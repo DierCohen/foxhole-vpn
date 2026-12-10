@@ -1560,9 +1560,9 @@ kbd { font-family: var(--mono); font-size: 12px; padding: 1px 6px; border-radius
 .flag-stack > * + * { margin-inline-start: -10px; }
 .flag-stack span { display: grid; place-items: center; font-size: 11px; font-weight: 800; color: var(--ink-2); background: linear-gradient(135deg, #2e2545, #171222); }
 /* Over the sign-in screen (.overlay, at 70; app.js render sets body[data-signin]): the Bridge's or Relay's Manage, opened from
-   it, and the dialogs Manage opens (the wizard's at 80 already). The password, whatever asks for it, over all of them */
+   it, and the dialogs Manage opens (the wizard's at 80 already); and a bridge's update, which comes by itself. The password, whatever asks for it, over all of them */
 body[data-signin] #ways-modal { z-index: 75; }
-body[data-signin] :is(#relaytest-modal, #trust-modal) { z-index: 80; }
+body[data-signin] :is(#relaytest-modal, #trust-modal, #bridgeup-modal) { z-index: 80; }
 #pw-modal { z-index: 90; }
 
 /* A short window (a 1366×768 laptop, the taskbar taken off): a smaller orb, so the cards still fit; a narrow one (below)

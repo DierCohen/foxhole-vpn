@@ -95,6 +95,7 @@ function translatePage() {
   const words = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   while (words.nextNode()) {
     const n = words.currentNode;
+    if (n.parentElement.closest("[data-t]")) continue; // said whole above: a button's name in it ("Deploy") stays as the site has it
     const said = WORDS[norm(n.nodeValue)];
     if (said !== undefined) n.nodeValue = n.nodeValue.replace(n.nodeValue.trim(), said);
   }
@@ -289,6 +290,7 @@ function render() {
   renderOffline();
   renderNotice();
   renderRelayTest();
+  renderBridgeUpdate();
   renderNews();
   renderMotion();
   renderEntitled();
@@ -971,11 +973,13 @@ function reveal() {
 // ── Toast: the last message, once nothing is in progress (the orb's subtitle shows progress) ─
 
 let toastTimer = 0;
+let alertOpen = null; // the id of the core's alert on screen: its OK says it's been seen
 let accountNotice = false; // the alert on screen is an account's (signed in, or already on the list): its OK draws the window anew
 
 function renderNotice() {
   section("notice", [S.notice?.id], () => {
     if (!S.notice) return;
+    alertOpen = S.notice.id;
     accountNotice = S.notice.kind !== "relay";
     const relay = S.notice.kind === "relay"; // a relay that came from another device (controller.js tvAccept)
     $("#notice-modal").classList.toggle("relay", relay);
@@ -1050,6 +1054,8 @@ function renderMotion() {
 function noticeClose() {
   $("#notice-modal").classList.remove("on");
   $("#notice-settings").hidden = true;
+  if (alertOpen !== null) void act("noticeSeen", alertOpen); // not again if the page is loaded anew
+  alertOpen = null;
   if (motionOpen) void act("motionNoticeSeen");
   motionOpen = false;
   if (S) renderRelayTest(); // a relay's test waited behind the alert
@@ -1059,6 +1065,47 @@ function noticeClose() {
   // an account signed in to: the newest state asked for, and all of the window drawn from it
   accountNotice = false;
   void act("state").then((state) => ((S = localize(state)), redraw()), redraw);
+}
+
+// ── A bridge's Worker to update now (controller.js #tellBridges): its new code to copy, till it answers as the new one ──
+
+let bridgeUpCheck = ""; // its Check again: "busy", being asked; "done", asked
+function renderBridgeUpdate() {
+  const u = S.bridgeUpdate;
+  const open = !!u && !$("#notice-modal").classList.contains("on"); // an alert first
+  const bridges = S.settings?.bridges ?? [];
+  section("bridgeup", [u, open, bridgeUpCheck, bridges.map((b) => b.fault)], () => {
+    const modal = $("#bridgeup-modal");
+    const was = modal.classList.contains("on");
+    modal.classList.toggle("on", open);
+    if (!open) return void (bridgeUpCheck = "");
+    const due = u.bridges.filter((b) => b.due);
+    modal.classList.toggle("done", !due.length);
+    $("#bridgeup-modal .lock-orb use").setAttribute("href", due.length ? "#i-up" : "#i-check");
+    $("#bridgeup-title").textContent = due.length ? t`Update your bridge` : t`Your bridge is up to date`;
+    $("#bridgeup-why").textContent = !due.length ? t`Its Worker has the new code: there's nothing more to do.`
+      : [u.why || t`Its Worker needs new code to keep working.`, u.stop && t`Foxhole doesn't use it till it's updated.`].filter(Boolean).join(" ");
+    setHtml($("#bridgeup-list"), u.bridges.map((b) =>
+      `<li><svg class="brand"><use href="#i-cloudflare"/></svg><span class="mono" dir="ltr" title="${esc(b.host)}">${esc(b.host)}</span>`
+      + (b.due ? `<button class="mini-btn" type="button" data-act="bridgeCode" data-arg="${esc(b.host)}" data-copied>${icon("copy")}${t`Copy its code`}</button>`
+        : `<span class="ok">${icon("check")}${t`Updated`}</span>`) + "</li>").join(""));
+    for (const id of ["steps", "note", "check", "open", "later"]) $(`#bridgeup-${id}`).hidden = !due.length;
+    $("#bridgeup-done").hidden = !!due.length;
+    // Check again's answer, for one that's still to be updated
+    const bad = due.map((d) => bridges.find((b) => b.host === d.host)?.fault).find(Boolean);
+    $("#bridgeup-said").textContent = !due.length || bridgeUpCheck !== "done" ? ""
+      : bad ? t`It doesn't work: ${tr(bad)}.` : t`It still has the older code: click Deploy at Cloudflare, then check again.`;
+    $("#bridgeup-check").disabled = bridgeUpCheck === "busy";
+    if (!was) ($("#bridgeup-list button") ?? $("#bridgeup-later")).focus({ preventScroll: true });
+  });
+}
+/** Its Check again: the bridges asked now. */
+async function bridgeUpAgain() {
+  bridgeUpCheck = "busy";
+  renderBridgeUpdate();
+  await act("checkBridges");
+  bridgeUpCheck = "done";
+  if (S) renderBridgeUpdate();
 }
 
 // ── A relay's test (controller.js #testRelay): as it's turned on, a dialog; in Settings, under Check ─────────────────
@@ -3104,6 +3151,9 @@ document.addEventListener("click", async (e) => {
     case "tvsend-relay":
       sendRelay = !sendRelay;
       return drawRelayToo();
+    case "bridgeup-check": return void bridgeUpAgain();
+    case "bridgeup-done":
+    case "bridgeup-later": return act("bridgeUpdateClosed");
     case "relaytest-ok": return act("closeRelayTest");
     case "relaytest-again": return checkRelay(S.relayTest?.of ?? S.settings.relay?.deploymentId ?? "", "", S.relayTest?.via);
     case "relaytest-update":
@@ -3248,9 +3298,14 @@ function drawWaysSum() {
     !bridges.length ? t`Not set up yet` : bridges.length === 1 ? t`1 Worker` : t`${bridges.length} Workers`, bridges.length > 0, dayLeft(bridges));
   $("#ways-sum-relay").innerHTML = row("google", t`Google Relay`,
     !relays.length ? t`Not set up yet` : !on ? t`Kept, and not used while Relay is off` : relays.length === 1 ? t`1 script` : t`${relays.length} scripts`, relays.length > 0 && on, dayLeft(relays, !on));
+  const now = bridges.find((x) => x.need === "stop") ?? bridges.find((x) => x.need === "urgent"); // must be updated now
+  const bad = bridges.find((x) => x.fault);
   const old = bridges.find((x) => x.old);
   const spent = bridges.length > 0 && bridges.every((x) => x.spent);
-  $("#bridge-warn").textContent = old ? t`${old.host}'s Worker is an older one: update it in Manage.`
+  $("#bridge-warn").textContent = now?.need === "stop" ? t`${now.host}'s Worker must be updated before Foxhole uses it again: open Manage.`
+    : now ? t`${now.host}'s Worker must be updated now: open Manage.`
+    : bad ? t`${bad.host} doesn't work: ${tr(bad.fault)}.`
+    : old ? t`${old.host}'s Worker is an older one: update it in Manage.`
     : spent ? t`Your bridges' requests are used up for today: back at ${clock(Math.min(...bridges.map((x) => x.spent)))}.` : "";
   $("#relay-warn").textContent = S.relayOld ? t`Your Apps Script has older code: update it in Manage.` : "";
 }
@@ -3348,8 +3403,8 @@ function renderWays() {
     $("#relay-about").innerHTML = relayOn
       ? t`<strong>On:</strong> Firefox VPN goes through it when neither Mozilla nor the bridge answers, or Mozilla refuses your country, and <b>Relay</b> is in Locations.`
       : t`<strong>Off:</strong> your relays are kept, and not used. <b>Relay</b> isn't in Locations.`;
-    $("#bridge-foot").innerHTML = `${t`This device's requests through each today. Cloudflare gives each account 100,000 a day, from midnight UTC: when one's are spent, Foxhole goes on with the next.`} ${t`Cloudflare's terms don't allow a VPN or proxy on its services: the account is yours, and so is the call.`}`;
-    $("#relay-foot").textContent = t`This device's fetches through each today. Google gives each account about 20,000 a day: when one's are used up, Foxhole goes on with the next.`;
+    $("#bridge-foot").innerHTML = `${t`This device's requests and data through each today. Cloudflare gives each account 100,000 requests a day, from midnight UTC: with several, Foxhole shares the work between them.`} ${t`Cloudflare's terms don't allow a VPN or proxy on its services: the account is yours, and so is the call.`}`;
+    $("#relay-foot").textContent = t`This device's fetches and data through each today. Google gives each account about 20,000 fetches a day: with several, Foxhole shares the sites between them, and of three or more keeps the last as a spare.`;
     // its certificate: for sites Relay opens here, or to remove it
     $("#cert-group").hidden = bridge || (!(nr && relayOn) && !S.caOk);
     $("#cert-state").className = S.caOk ? "ok" : "warn";
@@ -3403,7 +3458,7 @@ function bridgeRowsHtml() {
   const rows = (S.settings.bridges ?? []).map((b, i) =>
     `<div class="wt-row" role="row" data-row="${i}" data-was="${esc(b.link)}"><span class="n" role="cell">${i + 1}</span>`
       + `<span class="wt-cell wt-main" role="cell">${field("link", b.link, t`Bridge ${i + 1}'s link`)}</span>`
-      + `<span class="wt-cell wt-acct" role="cell"></span><span class="wt-cell wt-day" role="cell"></span><span class="wt-cell wt-acts" role="cell"></span><div class="wt-err" hidden></div></div>`);
+      + `<span class="wt-cell wt-acct" role="cell"></span><span class="wt-cell wt-day" role="cell"></span><span class="wt-cell wt-acts" role="cell"></span><div class="wt-err" hidden></div><div class="wt-fault" hidden></div></div>`);
   return TH(["#", t`Worker's link`, t`Account`, t`Today`, ""])
     + (rows.length ? rows.join("") : `<div class="wt-empty">${t`No bridges yet: set one up step by step above, or paste a link you have below.`}</div>`)
     + `<div class="wt-row add" role="row" data-row="add"><span class="n" role="cell">${icon("plus")}</span>`
@@ -3414,15 +3469,14 @@ function bridgeRowsHtml() {
 
 /**
  * The bridges' table's footer: at least two Cloudflare accounts recommended for daily use; with one kept, a button to
- * the setup of another. With two or more, that it's so, and what they give together.
+ * the setup of another. With two or more, that it's so.
  */
 function accountsFootHtml() {
   const kept = S.settings.bridges ?? [];
   const n = new Set(kept.map((b) => b.account ?? b.host)).size; // a bridge on the user's own domain doesn't say its account: one of its own
   const ok = n >= 2;
   const title = ok ? t`${n} Cloudflare accounts: good for daily use` : t`Recommended for daily use: at least 2 Cloudflare accounts`;
-  const line = ok ? `<span>${t`Together they give you ${(n * 100_000).toLocaleString("en-US")} requests a day: when one's run out, Foxhole goes on with the next.`}</span>` : "";
-  return `<div class="wt-foot" role="row"><div class="wt-info${ok ? " ok" : ""}" role="cell" aria-colspan="5">${icon(ok ? "check" : "info")}<div><b>${title}</b>${line}</div>`
+  return `<div class="wt-foot" role="row"><div class="wt-info${ok ? " ok" : ""}" role="cell" aria-colspan="5">${icon(ok ? "check" : "info")}<div><b>${title}</b></div>`
     + (n === 1 ? `<button class="mini-btn" type="button" id="bridge-second">${icon("plus")}${t`Add a second one`}</button>` : "")
     + "</div></div>";
 }
@@ -3473,15 +3527,25 @@ function fillRows(kind) {
       row.classList.toggle("spent", !!x.spent);
       setHtml(day, (x.spent ? `<span class="used">${t`Spent today · back at ${clock(x.spent)}`}</span>`
         : `<span class="used" title="${t`Since midnight UTC, from this device: other devices using it aren't counted here.`}">${t`${x.today.toLocaleString("en-US")} of ${x.day.toLocaleString("en-US")}`}</span>`)
-        + `<span class="bar"><i style="width:${x.spent ? 100 : part.toFixed(1)}%"></i></span>`);
+        + `<span class="bar"><i style="width:${x.spent ? 100 : part.toFixed(1)}%"></i></span>`
+        // under its bar: whether it's the spare (the core's: balance.ts), and its data today
+        + (x.spare || x.data ? `<span class="sub">${x.spare ? `<b title="${t`Kept for when the others run out`}">${t`Spare`}</b>` : ""}${x.data ? `<bdi>${esc(x.data)}</bdi>` : ""}</span>` : ""));
     }
     if (row.dataset.row === "add") continue;
     const i = row.dataset.row;
     const more = kind === "bridge"
-      ? x?.old && !changed ? `<button class="mini-btn" type="button" data-act="bridgeCode" data-arg="${esc(x.host)}" data-copied>${icon("copy")}${t`Copy its code`}</button>` : ""
+      ? x?.paste && !changed ? `<button class="mini-btn" type="button" data-act="bridgeCode" data-arg="${esc(x.host)}" data-copied>${icon("copy")}${t`Copy its code`}</button>` : ""
       : `<button class="mini-btn" type="button" data-check-relay="${i}">${icon("plug")}${t`Check`}</button>`;
     setHtml(row.querySelector(".wt-acts"), more + delBtn(i));
     row.classList.toggle("old", kind === "bridge" && !!x?.old && !changed);
+    if (kind !== "bridge") continue;
+    // why it doesn't work, where it doesn't; a Worker that must be updated now
+    const bad = changed ? null : x?.fault ? t`It doesn't work: ${tr(x.fault)}.`
+      : x?.need === "stop" ? t`Its Worker must be updated before Foxhole uses it again: copy its code, and paste it over the old one at Cloudflare.`
+      : x?.need === "urgent" ? t`Its Worker must be updated now: copy its code, and paste it over the old one at Cloudflare.` : null;
+    const line = row.querySelector(".wt-fault");
+    line.hidden = !bad;
+    setHtml(line, bad ? `<span>${esc(bad)}</span><button class="mini-btn" type="button" data-act="checkBridges">${icon("refresh")}${t`Check again`}</button>` : "");
   }
 }
 
@@ -3663,7 +3727,7 @@ $("#pw-form").addEventListener("submit", (e) => {
 $("#search").addEventListener("input", () => S && renderList());
 
 // the dialogs that come over the sign-in screen (style.css): Esc closes them before it
-const OVER_SIGNIN = ["#notice-modal", "#wifi-modal", "#take-modal", "#tvwait-modal", "#ways-modal", "#relaytest-modal", "#trust-modal"];
+const OVER_SIGNIN = ["#notice-modal", "#wifi-modal", "#take-modal", "#tvwait-modal", "#ways-modal", "#relaytest-modal", "#bridgeup-modal", "#trust-modal"];
 
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
@@ -3681,6 +3745,7 @@ document.addEventListener("keydown", (e) => {
     if ($("#manual-modal").classList.contains("on")) return $("#manual-modal").classList.remove("on");
     if ($("#notice-modal").classList.contains("on")) return noticeClose();
     if ($("#relaytest-modal").classList.contains("on")) return void act("closeRelayTest");
+    if ($("#bridgeup-modal").classList.contains("on")) return void act("bridgeUpdateClosed");
     if ($("#wifi-modal").classList.contains("on")) return $("#wifi-modal").classList.remove("on");
     if ($("#tvsend-modal").classList.contains("on")) return tvSendClose();
     if ($("#phone-modal").classList.contains("on")) return phoneClose(); // under tvsend-modal, as it's opened from it

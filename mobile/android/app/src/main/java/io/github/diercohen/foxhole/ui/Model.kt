@@ -140,9 +140,10 @@ data class TvWait(
 
 /**
  * A bridge kept (Settings → Bridge → Manage): its link, its Worker's name, its Cloudflare account, whether its code is
- * older; its day; whether its code must be updated now ("urgent", or "stop": not used till then); why it doesn't work.
+ * older; its day; whether its code must be updated now ("urgent", or "stop": not used till then); why it doesn't work;
+ * whether its code is to be pasted at Cloudflare (`paste`): the newer, or the same again, as it fails there.
  */
-@Immutable data class BridgeKept(val link: String, val host: String, val account: String?, val old: Boolean, val day: Day, val need: String? = null, val fault: String? = null) {
+@Immutable data class BridgeKept(val link: String, val host: String, val account: String?, val old: Boolean, val day: Day, val need: String? = null, val fault: String? = null, val paste: Boolean = false) {
   /** Its Worker must be updated now (src/worker.ts). */
   val now get() = need == "urgent" || need == "stop"
 }
@@ -482,7 +483,7 @@ data class State(
           st.obj("bridge")?.optString("host")?.takeIf { it.isNotEmpty() },
           st.obj("bridge")?.optBoolean("old") ?: false,
           st.optBoolean("relayOn"),
-          st.optJSONArray("bridges").map { b -> BridgeKept(b.optString("link"), b.optString("host"), b.str("account")?.ifEmpty { null }, b.optBoolean("old"), Day.of(b), b.str("need"), b.str("fault")) },
+          st.optJSONArray("bridges").map { b -> BridgeKept(b.optString("link"), b.optString("host"), b.str("account")?.ifEmpty { null }, b.optBoolean("old"), Day.of(b), b.str("need"), b.str("fault"), b.optBoolean("paste")) },
           st.optJSONArray("relays").map { r -> RelayKept(r.optString("deploymentId"), r.optString("authKey"), Day.of(r)) },
         ),
         lanIp = o.str("lanIp"),

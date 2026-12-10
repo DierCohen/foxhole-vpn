@@ -126,6 +126,30 @@ kept = [link.old];
 watch.forget();
 assert.equal(watch.fault(link.key), null, "one no longer kept is forgotten");
 
+// ── what's to be pasted at Cloudflare: an older one's new code, or a failing one's again
+kept = [link.old, link.new, link.gone];
+assert.deepEqual(kept.map((l) => watch.paste(l)), [true, false, false]);
+watch.heard(link.gone, { ok: false, fault: "code", why: "its Worker fails at Cloudflare (error 1101): paste its code there again" });
+assert.equal(watch.paste(link.gone), true);
+watch.heard(link.gone, { ok: false, fault: "silent", why: "it doesn't answer on this network" });
+assert.equal(watch.paste(link.gone), false, "not where pasting it mends nothing");
+watch.heard(link.gone, { ok: true, version: NEW });
+
+// ── one to update now, asked again by itself till it's updated (foxhole proxy, foxhole global)
+{
+  const { old, new: n, gone } = asked;
+  assert.deepEqual(await watch.updated(), [], "not yet");
+  answers.old = [500, "error code: 1101"];
+  assert.deepEqual(await watch.updated(), [], "nor where it fails, as its code's pasted");
+  answers.old = [200, `foxhole bridge ${NEW}\n`];
+  assert.deepEqual(await watch.updated(), [link.old], "updated");
+  assert.deepEqual(await watch.updated(), [], "said once");
+  assert.deepEqual([asked.old - old, asked.new - n, asked.gone - gone], [3, 0, 0], "it alone is asked, and no more once it's updated");
+  answers.old = [200, `foxhole bridge ${BRIDGE_VERSION}\n`];
+  kept = [link.old];
+  await watch.look(true);
+}
+
 // ── a Worker too old to use: not connected through, another of the user's is; updated, it's used again
 useBridges([link.old, link.new]);
 assert.equal(bridgeFor(link.old), link.old);

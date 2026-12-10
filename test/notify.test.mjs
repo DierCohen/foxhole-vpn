@@ -7,7 +7,7 @@ import { delimiter, join } from "node:path";
 
 process.env.HOME = mkdtempSync(join(tmpdir(), "foxhole-notify-")); // userHome()
 for (const k of ["FOXHOLE_BRIDGE", "SSH_CONNECTION"]) delete process.env[k];
-const { bridgeOut, notify, notifyCommand } = await import("../dist/notify.js");
+const { bridgeNeeds, bridgeOut, notify, notifyCommand } = await import("../dist/notify.js");
 const { bridgeSpent, bridgeWay } = await import("../dist/bridge.js");
 
 // ── the commands
@@ -82,5 +82,9 @@ keep({ bridge: A });
 assert.equal(bridgeOut(bridgeWay(A)).body, "Your bridge a.one.workers.dev has spent its 100,000 requests for today: it works again after midnight UTC (03:30 in Tehran).");
 process.env.FOXHOLE_BRIDGE = "https://env.three.workers.dev/the-key-0123456789"; // used alone, whatever's kept
 assert.match(bridgeOut("cf:env.three.workers.dev").body, /^Your bridge env\.three\.workers\.dev has spent .* it works again/);
+
+// ── bridges whose Workers must be updated: the one, or which, where there are several
+assert.equal(bridgeNeeds([A]), "Your bridge a.one.workers.dev needs new code in its Worker to keep working.");
+assert.equal(bridgeNeeds([A, B]), "Your bridges need new code in their Workers to keep working. Bridges to update: a.one.workers.dev, b.two.workers.dev.");
 
 console.log("ok - a notification from the terminal: each system's command, the terminal's own where there's none; a bridge's requests run out, said with what goes on");

@@ -107,7 +107,7 @@ foxhole countries           # list countries
 foxhole usage               # data left this month
 foxhole doctor              # check login, server list, entitlement
 foxhole restore             # undo whole-system routing if foxhole was killed
-foxhole bridge              # your bridge, for what this network blocks: new | update | <link> | off
+foxhole bridge              # your bridges, for what this network blocks: new | update | <link> | off
 ```
 
 In the TUI: pick a location and press **Enter** to connect (it starts disconnected; **⚡ Fastest here**,
@@ -396,7 +396,7 @@ bridge made on a computer: its link is the Worker's address, then `/` and the `K
   which comes [without an update](#fixes-without-an-update) of Foxhole. `foxhole bridge update`, or **Copy its code** on
   its row in **Manage**, gives that code with the bridge's own key: pasted over the old code at Cloudflare, the link
   stays the same. Where a bridge can't go on without it, a notification and a window say so at each start, till it's
-  done: **Copy its code**, **Go to Cloudflare**, then **Check again**.
+  done: **Copy its code**, **Go to Cloudflare**, then **Check again** (on Android, on its row in **Manage**).
 - **One that doesn't work**: Settings says which, and why: its key is wrong, its Worker fails at Cloudflare, or
   Cloudflare has none at its address any more (removed, or blocked there).
 - <a id="several-bridges-or-relays"></a>**Several bridges, or relays**: Foxhole shares the day's work between them,
@@ -406,8 +406,9 @@ bridge made on a computer: its link is the Worker's address, then `/` and the `K
   With three or more, the last is a **spare**: not used until the others run out (or, a bridge, don't answer). Each
   device counts its own use alone, so it's even for each, not exactly over all of them. Sharing doesn't change the
   terms above: it makes no account safe from being suspended.
-- `FOXHOLE_BRIDGE=<link>` uses one without keeping it; `foxhole bridge off` forgets the one kept. The Worker's code is
-  [`assets/bridge/worker.js`](assets/bridge/worker.js).
+- `FOXHOLE_BRIDGE=<link>` uses one without keeping it; `foxhole bridge off` forgets the one kept. With several kept,
+  `foxhole bridge` lists them, and `update` and `off` take one's number or address (`foxhole bridge update 2`); `off all`
+  forgets them all. The Worker's code is [`assets/bridge/worker.js`](assets/bridge/worker.js).
 
 ## In a sandbox (Docker)
 

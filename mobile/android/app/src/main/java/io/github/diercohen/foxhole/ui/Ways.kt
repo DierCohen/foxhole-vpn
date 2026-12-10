@@ -522,7 +522,7 @@ private fun SaidGoes(d: WaysDraft) {
 
 /**
  * The bridges (#bridge-table): a row each, its Worker's name and Cloudflare account, its day, Copy its code where the
- * Worker's older, Remove (with its Undo); then a link to paste for one more, asked before it's kept (controller.js
+ * Worker's older or fails (and Check again, there or where it doesn't work), Remove (with its Undo); then a link to paste for one more, asked before it's kept (controller.js
  * setBridge), two on one account refused as it's typed.
  */
 @Composable
@@ -558,14 +558,15 @@ private fun BridgeTable(s: State, nav: Nav) {
           }
           if (b.fault != null) CssText(w.t("It doesn't work: {}.", w.tr(b.fault) ?: ""), style = baseText().css(11.5f, 500, p.rose))
           if (b.now) CssText(
-            if (b.need == "stop") w.t("Its Worker must be updated before Foxhole uses it again: copy its code, and paste it over the old one at Cloudflare.")
-            else w.t("Its Worker must be updated now: copy its code, and paste it over the old one at Cloudflare."),
+            (if (b.need == "stop") w.t("Its Worker must be updated before Foxhole uses it again: update it on the computer it was made on (Settings → Bridge there, or <b>foxhole bridge update</b>). The link stays the same.")
+            else w.t("Its Worker must be updated now: update it on the computer it was made on (Settings → Bridge there, or <b>foxhole bridge update</b>). The link stays the same.")).let(::plain),
             style = baseText().css(11.5f, 600, p.amber),
           )
           else if (b.old) CssText(w.t("Its Worker is an older one: update it on the computer it was made on (Settings → Bridge there, or <b>foxhole bridge update</b>). The link stays the same.").let(::plain), style = baseText().css(11.5f, 500, p.amber))
+          if (b.old || b.fault != null) CheckAgain(b)
         },
         acts = {
-          if (b.old) {
+          if (b.paste) {
             var copied by remember { mutableStateOf(false) }
             LaunchedEffect(copied) { if (copied) { delay(1400); copied = false } }
             Mini(R.drawable.ic_copy, w.t("Copy its code"), done = copied) {
@@ -608,6 +609,31 @@ private fun BridgeTable(s: State, nav: Nav) {
     (d.linkWhy ?: liveWhy)?.let { NoteLine(Note("error", it)) }
     AccountsTip(kept.map { it.account ?: it.host }.toSet().size)
     Hint("${w.t("This device's requests and data through each today. Cloudflare gives each account 100,000 requests a day, from midnight UTC: with several, Foxhole shares the work between them.")} ${w.t("Cloudflare's terms don't allow a VPN or proxy on its services: the account is yours, and so is the call.")}", size = 12f)
+  }
+}
+
+/**
+ * A bridge's Check again (app.js fillRows' .wt-fault), on one whose Worker is to be updated, or that doesn't work: asked
+ * now (controller.js checkBridges), as it's updated at Cloudflare, where Foxhole doesn't hear of it. Updated, its row
+ * has nothing to say, and this goes; still the older one, that's said.
+ */
+@Composable
+private fun CheckAgain(b: BridgeKept) {
+  val w = LocalWords.current
+  val p = LocalPalette.current
+  var asked by remember(b.link) { mutableStateOf("") } // "busy", being asked; "done", asked
+  if (asked == "busy") CssText(w.t("Checking the bridge…"), style = baseText().css(11.5f, 500, p.ink3))
+  else if (asked == "done" && b.old && b.fault == null) CssText(w.t("It still has the older code: click Deploy at Cloudflare, then check again."), style = baseText().css(11.5f, 600, p.amber))
+  LinkPill(w.t("Check again")) {
+    if (asked == "busy") return@LinkPill
+    asked = "busy"
+    Client.scope.launchCatching {
+      try {
+        Client.act("checkBridges")
+      } finally {
+        asked = "done"
+      }
+    }
   }
 }
 

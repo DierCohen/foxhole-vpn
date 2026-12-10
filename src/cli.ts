@@ -18,11 +18,11 @@ import { firewallHint, lanIp, publicExit } from "./netinfo.js";
 import { countryOf, useSplit, splitSummary, type Split } from "./split.js";
 import { useBlocker, blockerOf, refreshBlocker } from "./blocker.js";
 import { onUsage } from "./usage.js";
-import { bridgeOut, notify } from "./notify.js";
+import { bridgeNeeds, bridgeOut, notify } from "./notify.js";
 import { useYoutube } from "./youtube.js";
 import { runGlobal, directPriv, isPrivileged, dialHost, staleCleanupScript, parseDefaultRoute } from "./global.js";
-import { bridgesOf, loadSettings, saveSettings, proxyHost, loginFor, type Settings } from "./settings.js";
-import { askBridge, bridgeHost, bridgeKey, newBridgeKey, parseBridge } from "./bridge.js";
+import { bridgesOf, bridgesPatch, loadSettings, saveSettings, proxyHost, loginFor, type Settings } from "./settings.js";
+import { askBridge, bridgeAccount, bridgeHost, bridgeKey, bridgeNamed, newBridgeKey, parseBridge, spareBridges } from "./bridge.js";
 import { BridgeWatch } from "./bridgewatch.js";
 import { restoreWindows, serveElevated, uacPriv, HELPER_CMD } from "./global-win32.js";
 import { killSwitchOff, killSwitchScript } from "./killswitch.js";
@@ -684,16 +684,18 @@ async function pickCountry(code: string): Promise<Awaited<ReturnType<typeof find
 }
 
 /**
- * `foxhole bridge`: the user's bridge (bridge.ts), a Cloudflare Worker of their own that carries the VPN's connection
- * to the servers this network drops, and Mozilla's and GitHub's hosts where they're blocked. Alone: whether one's kept
- * (asked whether it answers, and whether its Worker is an older one), and how one's made. `new`: the Worker's code to
+ * `foxhole bridge`: the user's bridges (bridge.ts), Cloudflare Workers of their own that carry the VPN's connection
+ * to the servers this network drops, and Mozilla's and GitHub's hosts where they're blocked. Alone: those kept (each
+ * asked whether it answers, and whether its Worker is an older one), and how one's made. `new`: the Worker's code to
  * paste, a key made for it put in (the code on stdout, to copy or keep; what to do with it beside it). `update`: the
- * code with the kept link's own key, to paste over its Worker's old code: the link stays. A link: checked, and kept in
- * the settings, which the apps read as they start. `off`: forgotten.
+ * code with a kept link's own key, to paste over its Worker's old code: the link stays. A link: checked, and kept in
+ * the settings, after those there, which the apps read as they start. `off`: forgotten. Where several are kept,
+ * `update` and `off` say which (whichBridge).
  */
 async function cmdBridge() {
-  const what = process.argv.slice(2).filter((a) => a !== "--verbose")[1];
+  const [, what, which] = process.argv.slice(2).filter((a) => a !== "--verbose");
   const settings = loadSettings();
+  const links = bridgesOf(settings);
   const terms = dim("Cloudflare's terms don't allow a VPN or proxy on its services: the account is yours, and so is the call.");
   if (what === "new") {
     const key = newBridgeKey();
@@ -712,17 +714,18 @@ async function cmdBridge() {
     return;
   }
   if (what === "update") {
-    if (!settings.bridge) {
+    if (!links.length) {
       console.error(red("There's no bridge to update") + dim(": foxhole bridge new makes one"));
       process.exit(1);
     }
+    const link = whichBridge(links, "update", which);
     await newestWorker();
-    process.stdout.write(workerFor(bridgeKey(settings.bridge)));
+    process.stdout.write(workerFor(bridgeKey(link)));
     console.error(
       [
         "",
-        bold("Your bridge's new code is above") + dim(`, with its own key: ${bridgeHost(settings.bridge)}'s link stays the same.`),
-        "1. dash.cloudflare.com → Workers & Pages → your bridge's Worker → Edit code",
+        bold("Your bridge's new code is above") + dim(`, with its own key: ${bridgeHost(link)}'s link stays the same.`),
+        `1. dash.cloudflare.com → Workers & Pages → ${links.length > 1 ? `the Worker of ${bridgeHost(link)}` : "your bridge's Worker"} → Edit code`,
         "2. Paste this over what's there → Deploy",
         "3. foxhole bridge: it says whether it's the new one",
       ].join("\n"),
@@ -730,34 +733,49 @@ async function cmdBridge() {
     return;
   }
   if (what === "off") {
-    const { bridge: _, ...rest } = settings;
-    saveSettings(rest);
-    return void console.log(settings.bridge ? "The bridge is forgotten." : "There was no bridge.");
+    if (!links.length) return void console.log("There was no bridge.");
+    const gone = which === "all" ? links : [whichBridge(links, "off", which)];
+    const left = links.filter((l) => !gone.includes(l));
+    saveSettings({ ...settings, ...bridgesPatch(left) });
+    return void console.log(
+      gone.length > 1 ? "The bridges are forgotten."
+      : !left.length ? "The bridge is forgotten."
+      : `The bridge is forgotten: ${bridgeHost(gone[0])}` + dim(` · still kept: ${left.map(bridgeHost).join(", ")}`),
+    );
   }
   if (!what) {
-    if (!settings.bridge) console.log(`${dim("○")} No bridge.`);
+    if (!links.length) console.log(`${dim("○")} No bridge.`);
     else {
-      const [a] = await Promise.all([askBridge(settings.bridge), newestWorker()]);
-      const need = a.ok ? needOf(a.version) : null;
-      console.log(
-        !a.ok ? `${yellow("●")} A bridge is kept: ${bridgeHost(settings.bridge)}${dim(` · but ${a.why}`)}`
-        : need === "stop" ? `${red("●")} A bridge is kept: ${bridgeHost(settings.bridge)}${dim(" · its Worker is too old to use: foxhole bridge update")}`
-        : need === "urgent" ? `${yellow("●")} A bridge is kept, and answers: ${bridgeHost(settings.bridge)}${dim(" · its Worker needs an update now: foxhole bridge update")}`
-        : need ? `${yellow("●")} A bridge is kept, and answers: ${bridgeHost(settings.bridge)}${dim(" · its Worker is an older one: foxhole bridge update")}`
-        : `${green("●")} A bridge is kept, and answers: ${bridgeHost(settings.bridge)}`,
-      );
-      if (need === "stop" || need === "urgent") console.log(yellow(workerWhy() ?? "Its Worker needs new code to keep working.") + dim(" Its link stays the same."));
+      const [answers] = await Promise.all([Promise.all(links.map((l) => askBridge(l))), newestWorker()]);
+      const many = links.length > 1;
+      const spares = spareBridges(links);
+      const needs = answers.map((a) => (a.ok ? needOf(a.version) : null));
+      for (const [i, a] of answers.entries()) {
+        const name = `${many ? `Bridge ${i + 1}` : "A bridge"} is kept`;
+        const host = bridgeHost(links[i]) + (spares.includes(links[i]) ? dim(" · the spare, for when the others run out") : "");
+        const update = `foxhole bridge update${many ? ` ${i + 1}` : ""}`;
+        console.log(
+          !a.ok ? `${yellow("●")} ${name}: ${host}${dim(` · but ${a.why}${a.fault === "code" ? ` (${update})` : ""}`)}`
+          : needs[i] === "stop" ? `${red("●")} ${name}: ${host}${dim(` · its Worker is too old to use: ${update}`)}`
+          : needs[i] === "urgent" ? `${yellow("●")} ${name}, and answers: ${host}${dim(` · its Worker needs an update now: ${update}`)}`
+          : needs[i] ? `${yellow("●")} ${name}, and answers: ${host}${dim(` · its Worker is an older one: ${update}`)}`
+          : `${green("●")} ${name}, and answers: ${host}`,
+        );
+      }
+      if (needs.some((n) => n === "stop" || n === "urgent")) console.log(yellow(workerWhy() ?? "Its Worker needs new code to keep working.") + dim(" Its link stays the same."));
     }
     console.log(
       dim(
         [
           "A bridge is a Cloudflare Worker of your own that carries the VPN's connection to the locations",
           "this network blocks, and Mozilla's sign-in and Foxhole's updates where they're blocked: Foxhole",
-          "uses it only for those. Each connection is one of its 100,000 requests a day.",
+          "uses it only for those. Each connection is one of its 100,000 requests a day. Several, each on",
+          "its own Cloudflare account, share the work.",
           "  foxhole bridge new      its code to paste, and the three steps",
           "  foxhole bridge update   its new code, with its own key, to paste over the old",
-          "  foxhole bridge <link>   keep it (checked first)",
+          "  foxhole bridge <link>   keep it, or one more (checked first)",
           "  foxhole bridge off      forget it",
+          ...(links.length > 1 ? ["With several, update and off take its number above, or its address; off all forgets them all."] : []),
         ].join("\n"),
       ),
     );
@@ -768,14 +786,40 @@ async function cmdBridge() {
     console.error(red("That isn't a bridge's link") + dim(": https://<the worker's name>.<yours>.workers.dev/<its key>"));
     process.exit(1);
   }
+  // one more after those kept, or in its own place (the same Worker), as the TUI's #addBridge
+  const host = bridgeHost(link);
+  const account = bridgeAccount(link);
+  const mate = account && links.find((l) => bridgeHost(l) !== host && bridgeAccount(l) === account);
+  if (mate) {
+    console.error(
+      red(`Not kept: your bridge ${bridgeHost(mate)} is on this Cloudflare account already, ${account}`) +
+        dim(`: its Workers share its 100,000 requests a day, so a second one there adds none. Make this one on another account, or run foxhole bridge off ${bridgeHost(mate)} first.`),
+    );
+    process.exit(1);
+  }
   const [a] = await Promise.all([askBridge(link), newestWorker()]);
   if (!a.ok) {
     console.error(red(`Not kept: ${a.why}`));
     process.exit(1);
   }
-  saveSettings({ ...settings, bridge: link });
-  console.log(green(`The bridge answers, and is kept: ${bridgeHost(link)}`) + dim(" · Foxhole uses it where something this network blocks doesn't answer (restart the app if it's open)"));
-  if (needOf(a.version)) console.log(yellow("Its Worker is an older one") + dim(": foxhole bridge update gives its new code, and Mozilla's sign-in and Foxhole's updates go through it too"));
+  const list = links.some((l) => bridgeHost(l) === host) ? links.map((l) => (bridgeHost(l) === host ? link : l)) : [...links, link];
+  saveSettings({ ...settings, ...bridgesPatch(list) });
+  console.log(
+    green(`The bridge answers, and is kept: ${host}`) +
+      dim(`${list.length > 1 ? ` · Foxhole shares the work between your ${list.length}` : ""} · Foxhole uses it where something this network blocks doesn't answer (restart the app if it's open)`),
+  );
+  if (needOf(a.version)) console.log(yellow("Its Worker is an older one") + dim(`: foxhole bridge update${list.length > 1 ? ` ${host}` : ""} gives its new code, and Mozilla's sign-in and Foxhole's updates go through it too`));
+}
+
+/** The bridge `foxhole bridge <what>` is for, of `links`: the only one, or the one `which` names; else it's asked for, and that's all. */
+function whichBridge(links: readonly string[], what: "update" | "off", which: string | undefined): string {
+  if (which === undefined && links.length === 1) return links[0];
+  const link = which === undefined ? null : bridgeNamed(links, which);
+  if (link) return link;
+  console.error(which === undefined ? yellow(`Which of your ${links.length} bridges?`) : red(`None of your bridges is ${JSON.stringify(which)}`) + dim(":"));
+  for (const [i, l] of links.entries()) console.error(`  foxhole bridge ${what} ${i + 1}   ${dim(bridgeHost(l))}`);
+  if (what === "off") console.error(`  foxhole bridge off all ${dim(links.length > 1 ? "all of them" : "it")}`);
+  process.exit(1);
 }
 
 /** The newest Worker's code there is (worker.ts): looked for, for a few seconds at most; else what's here. */
@@ -913,20 +957,30 @@ function tellBridgeOut(): void {
   });
 }
 
-/** A bridge's Worker that must be updated now (worker.ts), found as it starts or while it runs: said here, and by a notification, once each. */
+/** Bridges whose Workers must be updated now (worker.ts), found as it starts or while it runs: said here, and by a notification, once each. */
 function tellBridgeNeed(): void {
   const links = () => bridgesOf(loadSettings());
   const watch = new BridgeWatch(links, () => {});
   const look = () =>
     watch.look().then(() => {
-      for (const link of watch.news()) {
-        const body = `${workerWhy() ?? `Your bridge ${bridgeHost(link)} needs new code in its Worker to keep working.`} Run foxhole bridge update: its link stays the same.`;
-        console.error((watch.need(link) === "stop" ? red : yellow)(body));
-        notify("Update your bridge", body);
-      }
+      const fresh = watch.news();
+      if (!fresh.length) return;
+      const many = fresh.length > 1;
+      // each one's own code: which, where more than one's kept
+      const run = fresh.map((l) => `foxhole bridge update${links().length > 1 ? ` ${bridgeHost(l)}` : ""}`).join(", then ");
+      const body = `${bridgeNeeds(fresh)} Run ${run}: ${many ? "their links stay" : "its link stays"} the same.`;
+      console.error((fresh.some((l) => watch.need(l) === "stop") ? red : yellow)(body));
+      notify(many ? "Update your bridges" : "Update your bridge", body);
     });
   onWorker(() => void look());
   void look();
+  // till it's updated at Cloudflare, it's asked again now and then: one that isn't used till it is (stop) then is, with
+  // no need to start this again
+  const again = () =>
+    watch.updated().then((done) => {
+      for (const link of done) console.error(green(`Your bridge ${bridgeHost(link)} is up to date.`));
+    });
+  setInterval(() => void again(), 2 * 60_000).unref();
 }
 
 /** Says when split tunneling sends some sites another way, so the CLI's routing isn't a surprise. */

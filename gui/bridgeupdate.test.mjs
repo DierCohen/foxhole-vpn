@@ -56,7 +56,7 @@ assert.deepEqual(c.state().bridgeUpdate, { why: data.why.fa, stop: false, bridge
 assert.deepEqual(told, [{ title: FA["Update your bridge"], body: data.why.fa, until: 0 }]);
 const row = (i) => c.state().settings.bridges[i];
 await until("each asked", () => row(2).fault);
-assert.deepEqual([0, 1, 2].map((i) => [row(i).old, row(i).need]), [[true, "urgent"], [false, null], [false, null]]);
+assert.deepEqual([0, 1, 2].map((i) => [row(i).old, row(i).need, row(i).paste]), [[true, "urgent", true], [false, null, false], [false, null, false]]);
 assert.deepEqual([row(0).fault, row(1).fault], [null, null]);
 assert.match(row(2).fault, /answered 500/, "and why the one that fails doesn't work");
 
@@ -87,6 +87,19 @@ await until("the phone's alert", () => phone.state().notice);
 assert.equal(phone.state().bridgeUpdate, null, "no dialog of the window's");
 assert.equal(phone.state().notice.kind, "bridge");
 assert.ok(phone.state().notice.text.startsWith(data.why.fa) && phone.state().notice.text.includes("کامپیوتری"), phone.state().notice.text);
+
+// ── two of them: each named, on a phone and in the notification
+says[1][1] = `foxhole bridge ${BRIDGE_VERSION}\n`;
+await c.checkBridges();
+const both = new Controller({ copy: () => {}, updates: { state: () => ({}), on() {} }, words: (lang) => foxholeWords(lang), android: { tv: false } });
+const bothTold = [];
+both.on("bridgeNeeds", (note) => bothTold.push(note));
+void both.start();
+await until("its alert", () => both.state().notice);
+const names = "پل هایی که باید به روز شوند: 127.0.0.1, 127.0.0.1.";
+assert.deepEqual(bothTold, [{ title: FA["Update your bridges"], body: `${data.why.fa} ${names}`, until: 0 }]);
+assert.equal(both.state().notice.title, "Update your bridges", "in English: the screens' own words are its language's");
+assert.ok(both.state().notice.text.startsWith(`${data.why.fa} ${names} هر کدام`), both.state().notice.text);
 
 console.log("ok - a bridge's Worker to update now: the dialog and its notification, the new code with its own key, updated; a bridge that doesn't work, why; a phone's alert");
 process.exit(0);

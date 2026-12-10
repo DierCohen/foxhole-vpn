@@ -2424,22 +2424,29 @@ export class Controller extends EventEmitter {
     return true;
   }
   /**
-   * A bridge whose Worker must be updated now (worker.ts), not said yet this run: the window's dialog with its new code
+   * Bridges whose Workers must be updated now (worker.ts), not said yet this run: the window's dialog with their new code
    * to copy, or a phone's alert (a TV's too), and a notification ("bridgeNeeds", in Settings' language), as the window
-   * may be in the tray.
+   * may be in the tray. Those two name them, where there are several.
    */
   #tellBridges() {
     const fresh = this.#watch.news();
     if (!fresh.length) return this.#changed();
     this.#updating = [...new Set([...(this.#updating ?? []), ...fresh])];
-    const host = bridgeHost(fresh[0]);
+    const many = fresh.length > 1;
+    const hosts = fresh.map(bridgeHost).join(", ");
     const why = workerWhy(this.#settings.lang ?? "en");
     const t = this.#words() ?? plain;
-    const body = why ?? t`Your bridge ${host} needs new code in its Worker to keep working.`;
-    log(`bridge: ${host}'s Worker must be updated: ${workerWhy() ?? "worker.json says so"}`);
-    this.emit("bridgeNeeds", { title: t`Update your bridge`, body, until: 0 });
+    const said = why ?? (many ? t`Your bridges need new code in their Workers to keep working.` : t`Your bridge ${hosts} needs new code in its Worker to keep working.`);
+    const body = many ? `${said} ${t`Bridges to update: ${hosts}.`}` : said;
+    log(`bridge: ${hosts}: the Worker must be updated: ${workerWhy() ?? "worker.json says so"}`);
+    this.emit("bridgeNeeds", { title: many ? t`Update your bridges` : t`Update your bridge`, body, until: 0 });
     // said here in its language: the developer's words have no other, and the rest goes with them
-    if (this.#android) this.#alert(`${body} ${t`Update it on the computer it was made on: in Foxhole there, Settings → Bridge → Manage. Its link stays the same. If someone else made it for you, ask them to.`}`, "Update your bridge", "bridge");
+    if (this.#android) {
+      const how = many
+        ? t`Update each on the computer it was made on: in Foxhole there, Settings → Bridge → Manage. Their links stay the same. If someone else made them for you, ask them to.`
+        : t`Update it on the computer it was made on: in Foxhole there, Settings → Bridge → Manage. Its link stays the same. If someone else made it for you, ask them to.`;
+      this.#alert(`${body} ${how}`, many ? "Update your bridges" : "Update your bridge", "bridge");
+    }
     this.#changed();
   }
   /** The window's "Update your bridge", closed: not again this run, unless another bridge needs it. */
@@ -3471,7 +3478,7 @@ export class Controller extends EventEmitter {
         moreRelays: undefined,
         moreBridges: undefined,
         // the window's boxes, a line each (Settings shows them as typed); and this device's requests through each today
-        bridges: bridgesOf(this.#settings).map((link) => ({ link, host: bridgeHost(link), account: bridgeAccount(link), old: !!this.#watch.need(link), need: this.#watch.need(link), fault: this.#watch.fault(link), spare: spareBridges(bridgesOf(this.#settings)).includes(link), ...this.#dayOf(bridgeWay(link)) })),
+        bridges: bridgesOf(this.#settings).map((link) => ({ link, host: bridgeHost(link), account: bridgeAccount(link), old: !!this.#watch.need(link), need: this.#watch.need(link), paste: this.#watch.paste(link), fault: this.#watch.fault(link), spare: spareBridges(bridgesOf(this.#settings)).includes(link), ...this.#dayOf(bridgeWay(link)) })),
         relays: relaysOf(this.#settings).map((r, _, all) => ({ ...r, spare: spareOf(all.map((x) => x.deploymentId)) === r.deploymentId, ...this.#dayOf(relayWay({ url: relayUrl(r.deploymentId) })) })),
       },
       lanIp: lanIp(),

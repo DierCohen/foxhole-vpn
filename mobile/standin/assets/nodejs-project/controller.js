@@ -217,9 +217,9 @@ function base() {
 // Bridge & Relay kept (controller.js state()'s settings.bridges and relays): each one's link or ID and key, and this
 // device's requests through it today, of its day (usage.ts: 100,000 a Worker, 20,000 a script), or spent till when
 const DAY = { bridge: 100_000, relay: 20_000 };
-const bridgeOf = (link, today = 0, { old = false, spent = null } = {}) => {
+const bridgeOf = (link, today = 0, { old = false, spent = null, need = null, fault = null, spare = false, data = null } = {}) => {
   const host = new URL(link).hostname;
-  return { link, host, account: /^[^.]+\.([^.]+)\.workers\.dev$/.exec(host)?.[1] ?? null, old, today, day: DAY.bridge, spent };
+  return { link, host, account: /^[^.]+\.([^.]+)\.workers\.dev$/.exec(host)?.[1] ?? null, old, need, fault, spare, data, today, day: DAY.bridge, spent };
 };
 const relayOf = (deploymentId, authKey, today = 0, spent = null) => ({ deploymentId, authKey, today, day: DAY.relay, spent });
 const BRIDGES = [
@@ -229,7 +229,7 @@ const BRIDGES = [
 const RELAYS = [relayOf("AKfycbx-stand-in-deployment-one", "k3y-stand-in-relay-0001", 4120), relayOf("AKfycbx-stand-in-deployment-two", "k3y-stand-in-relay-0002", 9800)];
 /** Settings with these kept: the first of each in use, as the core's settings.bridge and settings.relay. */
 const waysSettings = (bridges, relays, relayOn = true) => ({
-  bridges, relays, relayOn,
+  bridges: bridges.map((b) => ({ ...b, paste: b.old || !!b.fault?.includes("paste its code") })), relays, relayOn,
   bridge: bridges[0] ? { host: bridges[0].host, set: true, old: bridges[0].old } : null,
   relay: relays[0] ? { deploymentId: relays[0].deploymentId, set: true } : null,
 });
@@ -383,6 +383,8 @@ const STATES = {
   // spent; Relay off with its scripts kept; a bridge alone; Relay connected through Cloudflare
   ways: { settings: waysSettings(BRIDGES, RELAYS) },
   waysold: { settings: waysSettings([{ ...BRIDGES[0], old: true }, BRIDGES[1]], RELAYS) },
+  // a Worker that must be updated now, one that isn't used till it is, and one that doesn't work (src/worker.ts Need)
+  waysneed: { settings: waysSettings([{ ...BRIDGES[0], old: true, need: "urgent" }, { ...BRIDGES[1], old: true, need: "stop" }, bridgeOf("https://fox-c.foxacct3.workers.dev/k3yStandInBridgeThree", 12, { fault: "its Worker fails at Cloudflare (error 1101): paste its code there again", spare: true, data: "1.2 GB" })], RELAYS) },
   wayslow: { settings: waysSettings([{ ...BRIDGES[0], today: 91_500 }, { ...BRIDGES[1], today: 100_000, spent: IN_AN_HOUR }], [{ ...RELAYS[0], today: 17_900 }]) },
   waysspent: { settings: waysSettings(BRIDGES.map((b) => ({ ...b, today: 100_000, spent: IN_AN_HOUR })), RELAYS) },
   waysoff: { settings: waysSettings(BRIDGES, RELAYS, false) },
@@ -705,6 +707,14 @@ export class Controller extends EventEmitter {
   // a bridge's Worker code, copied (controller.js bridgeCode)
   async bridgeCode(host) {
     this.#log(`stand-in: bridgeCode ${host ?? ""}`);
+    return true;
+  }
+  // the bridges asked again (controller.js checkBridges): the first is found updated, the others as they were
+  async checkBridges() {
+    this.#log("stand-in: checkBridges");
+    await new Promise((r) => setTimeout(r, 1500));
+    const { bridges = [], relays = [], relayOn } = this.#s.settings;
+    this.#set({ settings: waysSettings(bridges.map((b, i) => (i ? b : { ...b, old: false, need: null, fault: null })), relays, relayOn) });
     return true;
   }
   async disconnect() {

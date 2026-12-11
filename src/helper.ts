@@ -27,7 +27,7 @@ const WIN_NET = join(WIN_DIR, "net.ps1");
 const WIN_T2S = join(WIN_DIR, "tun2socks.exe");
 const IS_WIN = process.platform === "win32";
 // Each system's script's version, raised when it changes: the next whole-system mode there asks once, to put the new one in
-const VERSIONS: Record<string, string> = { linux: "3", darwin: "5", win32: "4" };
+const VERSIONS: Record<string, string> = { linux: "3", darwin: "5", win32: "5" };
 const VERSION = VERSIONS[process.platform] ?? "1";
 const SUPPORTED = process.platform === "linux" || process.platform === "darwin"; // with sudo
 
@@ -275,7 +275,7 @@ export const WIN_ALLOWED = [
   String.raw`^netsh interface ipv4 add route prefix=${HALVES} interface=foxhole0 metric=1 store=active\z`,
   String.raw`^netsh interface ipv4 delete route prefix=${HALVES} interface=foxhole0 store=active\z`,
   String.raw`^netsh interface ipv4 set address name=foxhole0 source=static address=198\.18\.0\.1 mask=255\.254\.0\.0\z`,
-  String.raw`^netsh interface ipv4 set interface interface=foxhole0 metric=1\z`,
+  String.raw`^netsh interface ipv4 set interface interface=foxhole0 metric=1 dadtransmits=0\z`,
   String.raw`^netsh advfirewall firewall add rule name=foxhole-vpn dir=out action=block protocol=any remoteip=2000::/3\z`,
   String.raw`^netsh advfirewall firewall add rule name=foxhole-vpn dir=out action=block protocol=UDP remoteport=443\z`,
   String.raw`^netsh advfirewall firewall delete rule name=foxhole-vpn\z`,
@@ -323,6 +323,7 @@ function Info([string[]]$a) {
   return $i
 }
 function Run([string[]]$a) {
+  if ($a[0] -ceq 'powershell.exe') { & ([ScriptBlock]::Create($a[6])) | Out-Null; return } # one of $scripts, or $cleanup's: here, as another PowerShell takes seconds to start
   $i = Info $a
   $i.RedirectStandardOutput = $true
   $p = [Diagnostics.Process]::Start($i)

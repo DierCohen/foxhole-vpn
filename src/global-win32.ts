@@ -15,6 +15,7 @@ import { PassThrough } from "node:stream";
 import readline from "node:readline";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { networkInterfaces } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startDnsForwarder, type DnsForwarder } from "./dns.js";
@@ -22,6 +23,7 @@ import { PRIVATE_CIDRS, DOH_HOST, stopProcess, directPriv, OtherVpnError, runnin
 import { pinGuardian } from "./guardian.js";
 import { WIN_KS_RULES } from "./killswitch.js";
 import { logStream } from "./log.js";
+import { ipv4Of } from "./netinfo.js";
 
 const exec = promisify(execFile);
 
@@ -57,11 +59,20 @@ function psOnce(script: string): () => Promise<string> {
     }));
 }
 
+// What turning whole-system mode on asks Windows, it asks a tool of Windows' own (25 to 100 ms), and a PowerShell only
+// where that can't say: each takes 0.6 to 3 s on an idle VM, several times that on a busy one, and the ten or so there
+// were in a row made it take a minute.
+
 const winAdmin = psOnce(
   "([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)",
 );
-/** True if this process runs elevated (as Administrator). */
-export const isWindowsAdmin = (): Promise<boolean> => winAdmin().then((out) => out === "True", () => false);
+let admin: Promise<boolean> | null = null;
+/** True if this process runs elevated (as Administrator): fltmc refuses anyone else. Asked once. */
+export const isWindowsAdmin = (): Promise<boolean> =>
+  (admin ??= exec("fltmc", [], { windowsHide: true }).then(
+    () => true,
+    (err: { code?: unknown }) => typeof err.code !== "number" && winAdmin().then((out) => out === "True", () => false), // no fltmc
+  ));
 
 export interface WinRoute {
   ifIndex: number;
@@ -89,6 +100,44 @@ export function parseWinUplink(json: string): WinRoute | null {
   } catch {
     return null;
   }
+}
+
+const IPV4 = String.raw`(\d{1,3}(?:\.\d{1,3}){3})`;
+
+/**
+ * UPLINK_PS's answer from `route print -4`, whatever Windows' language: its routes are numbers, and its list of adapters
+ * has each one's index, MAC and description. `ifaces` (networkInterfaces()) has the name, by the address the route leaves
+ * from. Null where that doesn't say which adapter it is, as one with no MAC (a VPN's), for PowerShell to. Pure.
+ */
+export function parseRoutePrint(out: string, ifaces: ReturnType<typeof networkInterfaces>): WinRoute | null {
+  const lines = out.split(/\r?\n/);
+  const num = (ip: string) => ip.split(".").reduce((n, o) => n * 256 + Number(o), 0);
+  // destination, mask, gateway ("On-link", in Windows' language), the address it leaves from, metric
+  const row = new RegExp(`^\\s*${IPV4}\\s+${IPV4}\\s+(\\S.*?)\\s+${IPV4}\\s+(\\d+)\\s*$`);
+  const routes = lines.flatMap((l) => {
+    const m = row.exec(l);
+    return m ? [{ dest: m[1], mask: m[2], gw: net.isIPv4(m[3]) ? m[3] : null, from: m[4], metric: Number(m[5]) }] : [];
+  });
+  const to = num("1.1.1.1");
+  const [best] = routes
+    .filter((r) => ((to & num(r.mask)) >>> 0) === num(r.dest))
+    .sort((a, b) => num(b.mask) - num(a.mask) || a.metric - b.metric);
+  const [alias, addrs] = (best && Object.entries(ifaces).find(([, a]) => a?.some((x) => x.address === best.from))) ?? [];
+  const mac = addrs?.find((x) => x.address === best.from)?.mac.toLowerCase();
+  // "  8...00 1c 42 8f 92 37 ......Parallels VirtIO Ethernet Adapter"
+  const adapters = lines.flatMap((l) => {
+    const m = /^\s*(\d+)\.{3}([0-9a-f]{2}(?: [0-9a-f]{2}){5}) \.+(.*)$/i.exec(l);
+    return m && m[2].replaceAll(" ", ":").toLowerCase() === mac ? [{ ifIndex: Number(m[1]), desc: m[3].trim() }] : [];
+  });
+  if (!alias || adapters.length !== 1) return null;
+  const split = routes.filter((r) => r.mask === "128.0.0.0" && (r.dest === "0.0.0.0" || r.dest === "128.0.0.0")).length;
+  return { ...adapters[0], alias, gw: best.gw, split };
+}
+
+/** The uplink now; null when offline. */
+async function winUplink(): Promise<WinRoute | null> {
+  const out = await exec("route", ["print", "-4"], { windowsHide: true }).then((r) => r.stdout, () => "");
+  return parseRoutePrint(out, networkInterfaces()) ?? parseWinUplink(await psOut(UPLINK_PS).catch(() => ""));
 }
 
 /**
@@ -137,6 +186,11 @@ export function pinRoute(op: "add" | "delete", prefix: string, up: { ifIndex: nu
   ];
 }
 
+// Windows Firewall's profiles as Get-NetFirewallProfile reads them
+const FIREWALL_KEY = String.raw`HKLM\SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy`;
+/** Whether one of them is off, in `reg query`'s answer about their EnableFirewall. Pure. */
+export const firewallOff = (reg: string): boolean => /\bEnableFirewall\s+REG_DWORD\s+0x0\s*$/m.test(reg);
+
 export const NRPT_ADD = `Add-DnsClientNrptRule -Namespace '.' -NameServers '127.0.0.1' -Comment '${TAG}'; Clear-DnsClientCache`;
 export const DNS_FLUSH = "Clear-DnsClientCache";
 
@@ -172,22 +226,36 @@ export async function serveGuard(): Promise<void> {
   for (const argv of planStaleCleanup()) await directPriv().run(argv, true);
 }
 
-async function waitFor(what: string, probe: () => Promise<unknown>, ms = 10000): Promise<void> {
+/** Tries `probe` till it goes well: for `ms`, or till there's no use in waiting (`gone`: why). */
+async function waitFor(what: string, probe: () => unknown, ms: number, gone: () => string | null = () => null): Promise<void> {
   const end = Date.now() + ms;
   for (;;) {
     try {
       await probe();
       return;
-    } catch {
-      if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    } catch (err) {
+      const why = gone() ?? (Date.now() > end ? `timed out: ${(err as Error).message}` : null);
+      if (why) throw new Error(`waiting for ${what}: ${why}`);
     }
-    await new Promise((r) => setTimeout(r, 300));
+    await new Promise((r) => setTimeout(r, 100));
   }
 }
 
+/**
+ * Whether foxhole's NRPT rule may be in, as the registry says, which any user may read; true where it can't say. Only
+ * what's looked for is printed: all of it took 16 s to come on a busy VM.
+ */
+const nrptMaybe = (): Promise<boolean> =>
+  exec("reg", ["query", String.raw`HKLM\SYSTEM\CurrentControlSet\Services\Dnscache\Parameters`, "/s", "/d", "/f", TAG], { windowsHide: true }).then(
+    () => true,
+    (err: { code?: unknown; stderr?: string }) => err.code !== 1 || !!err.stderr, // 1, with nothing said: not found
+  );
+
 /** Removes what an earlier, killed session left behind (DNS rule, firewall rules, adapter routes). */
 export async function restoreWindows(priv: Priv): Promise<void> {
-  for (const argv of planStaleCleanup()) await priv.run(argv, true);
+  const [nrpt, firewall] = planStaleCleanup();
+  if (await nrptMaybe()) await priv.run(nrpt, true);
+  await priv.run(firewall, true);
   // A tun2socks left running keeps the adapter and its 0/1 routes alive.
   await priv.run(["taskkill", "/F", "/IM", "tun2socks.exe"], true);
 }
@@ -318,8 +386,15 @@ export async function taskPriv(task: string): Promise<Priv> {
   }
 }
 
-/** This user's SID: what names the helper's task and pipe. */
-export const windowsSid = psOnce("[Security.Principal.WindowsIdentity]::GetCurrent().User.Value");
+const psSid = psOnce("[Security.Principal.WindowsIdentity]::GetCurrent().User.Value");
+/** The SID in `whoami /user /fo csv /nh` ("computer\\name","S-1-…"); null if there's none. Pure. */
+export const sidIn = (whoami: string): string | null => whoami.match(/"(S-1-[\d-]+)"\s*$/)?.[1] ?? null;
+let sid: Promise<string> | null = null;
+/** This user's SID: what names the helper's task and pipe. Asked once, and again after a failure (psSid). */
+export const windowsSid = (): Promise<string> =>
+  (sid ??= exec("whoami", ["/user", "/fo", "csv", "/nh"], { windowsHide: true }).then(
+    (r) => sidIn(r.stdout) ?? Promise.reject(new Error("no SID")),
+  ).catch(() => ((sid = null), psSid())));
 
 /** Whether `task` is there for this user to start. */
 export const taskExists = (task: string): Promise<boolean> =>
@@ -427,7 +502,7 @@ export class WindowsRouting implements Rerouter<WinWatch> {
 
   async start(onExit: (code: number | null, signal: NodeJS.Signals | null) => void): Promise<{ serverIp: string; dns: string }> {
     const { priv, server, force, proxyHost, proxyPort } = this.#o;
-    const up = parseWinUplink(await psOut(UPLINK_PS).catch(() => ""));
+    const up = await winUplink();
     if (!up) throw new Error("No default route found; are you online?");
     if (winConflictingVpn(up) && !force) {
       const dev = isWinVpnAdapter(up.alias, up.desc) ? up.alias : SPLIT_ROUTES;
@@ -438,10 +513,10 @@ export class WindowsRouting implements Rerouter<WinWatch> {
     // with itself (helper.ts winInstall) and refuses this, quietly; Administrator already, or the admin prompt's helper, put it in here
     if (!restoreInstalled()) await priv.run(ps(winRestoreInstall().join("; ")), true);
 
-    const serverIp = await addressOf(server); // a door's is its own, a bridged one's its bridge's (serverlist.ts)
+    // a door's is its own, a bridged one's its bridge's (serverlist.ts). Guardian too, while DNS still works: renewing
+    // the pass must not need the tunnel.
+    const [serverIp, guardianIp] = await Promise.all([addressOf(server), guardianAddress()]);
     server.ip = serverIp;
-    // Guardian too, while DNS still works: renewing the pass must not need the tunnel.
-    const guardianIp = await guardianAddress();
     pinGuardian(guardianIp);
     this.#pinnedIps = [...new Set([serverIp, guardianIp])];
     this.#orig = up;
@@ -450,14 +525,19 @@ export class WindowsRouting implements Rerouter<WinWatch> {
       await priv.run(add);
       this.#undo.push(del);
     };
+    // before the pins, which go in as Windows creates its adapter: it takes seconds (4 to 32 on a busy 4 GB VM)
+    const t2s = (this.#t2s = priv.spawn([this.#o.tun2socksPath, "--device", TUN, "--proxy", `socks5://${proxyHost}:${proxyPort}`]));
+    t2s.on("exit", onExit);
     await this.#pin(up);
-
-    this.#t2s = priv.spawn([this.#o.tun2socksPath, "--device", TUN, "--proxy", `socks5://${proxyHost}:${proxyPort}`]);
-    this.#t2s.on("exit", onExit);
-    // 60 s: Windows took 4 to 32 s to create it on a busy 4 GB VM
-    await waitFor(`the ${TUN} adapter to appear`, () => psOut(`Get-NetAdapter -Name '${TUN}' -ErrorAction Stop`), 60_000);
-    await priv.run(["netsh", "interface", "ipv4", "set", "address", `name=${TUN}`, "source=static", `address=${TUN_ADDR}`, `mask=${TUN_MASK}`]);
-    await priv.run(["netsh", "interface", "ipv4", "set", "interface", `interface=${TUN}`, "metric=1"], true);
+    // each is refused until it's there, so that says when it is. dadtransmits=0: else Windows first looks for another
+    // computer with its address, and nothing goes through it for the seconds that takes
+    const settings = ["netsh", "interface", "ipv4", "set", "interface", `interface=${TUN}`, "metric=1", "dadtransmits=0"];
+    const address = ["netsh", "interface", "ipv4", "set", "address", `name=${TUN}`, "source=static", `address=${TUN_ADDR}`, `mask=${TUN_MASK}`];
+    // t2s, not this.#t2s: its exit callback may already have stopped the session, which clears that
+    const gone = () => (t2s.exitCode === null && t2s.signalCode === null ? null : `tun2socks stopped (${t2s.exitCode ?? t2s.signalCode})`);
+    await waitFor(`the ${TUN} adapter to appear`, () => priv.run(settings).then(() => priv.run(address)), 60_000, gone);
+    // it takes one before it's up, too, but no route
+    await waitFor(`the ${TUN} adapter to come up`, () => ipv4Of(TUN) ?? Promise.reject(new Error("no address")), 10_000, gone);
 
     // Administrator already, so no helper (which would outlive Foxhole) to undo what follows
     if (!priv.close) this.#guard = winGuard();
@@ -487,8 +567,8 @@ export class WindowsRouting implements Rerouter<WinWatch> {
     try {
       await step(fw(["protocol=any", "remoteip=2000::/3"]), delFw);
       await priv.run(fw(["protocol=UDP", "remoteport=443"]));
-      const off = await psOut("@(Get-NetFirewallProfile | Where-Object { -not $_.Enabled }).Count").catch(() => "0");
-      if (off !== "0") dns += " · Windows Firewall is off: IPv6 NOT blocked, may bypass the VPN";
+      const profiles = await exec("reg", ["query", FIREWALL_KEY, "/s", "/v", "EnableFirewall"], { windowsHide: true }).then((r) => r.stdout, () => "");
+      if (firewallOff(profiles)) dns += " · Windows Firewall is off: IPv6 NOT blocked, may bypass the VPN";
     } catch {
       dns += " · IPv6 NOT blocked, may bypass the VPN";
     }
@@ -497,10 +577,14 @@ export class WindowsRouting implements Rerouter<WinWatch> {
 
   /** Routes `prefix` out the uplink, recording how to undo it in #pinUndo. */
   async #pinRoute(prefix: string, up: WinRoute): Promise<void> {
-    // As Linux's "replace": a killed session's pin of this address would fail the add ("The object already exists").
-    // Not a range: one already there may be the user's own.
-    if (!prefix.includes("/")) await this.#o.priv.run(pinRoute("delete", prefix, up), true);
-    await this.#o.priv.run(pinRoute("add", prefix, up));
+    const add = () => this.#o.priv.run(pinRoute("add", prefix, up));
+    await add().catch(async (err) => {
+      // As Linux's "replace": a killed session's pin of this address fails the add ("The object already exists").
+      // Not a range: one already there may be the user's own.
+      if (prefix.includes("/")) throw err;
+      await this.#o.priv.run(pinRoute("delete", prefix, up), true);
+      await add();
+    });
     this.#pinUndo.push(pinRoute("delete", prefix, up));
   }
 

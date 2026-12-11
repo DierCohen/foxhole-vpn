@@ -158,7 +158,7 @@ const up = { ifIndex: 12, gw: "192.168.1.1" };
 for (const argv of [
   pinRoute("add", "151.101.1.1", up), pinRoute("delete", "151.101.1.1", up), pinRoute("add", "10.0.0.0/8", up), pinRoute("delete", "100.64.0.0/10", up), pinRoute("add", "9.9.9.9", { ifIndex: 3, gw: null }),
   ...["0.0.0.0/1", "128.0.0.0/1"].flatMap((h) => [["netsh", "interface", "ipv4", "add", "route", `prefix=${h}`, "interface=foxhole0", "metric=1", "store=active"], ["netsh", "interface", "ipv4", "delete", "route", `prefix=${h}`, "interface=foxhole0", "store=active"]]),
-  ["netsh", "interface", "ipv4", "set", "address", "name=foxhole0", "source=static", "address=198.18.0.1", "mask=255.254.0.0"], ["netsh", "interface", "ipv4", "set", "interface", "interface=foxhole0", "metric=1"],
+  ["netsh", "interface", "ipv4", "set", "address", "name=foxhole0", "source=static", "address=198.18.0.1", "mask=255.254.0.0"], ["netsh", "interface", "ipv4", "set", "interface", "interface=foxhole0", "metric=1", "dadtransmits=0"],
   ["netsh", "advfirewall", "firewall", "add", "rule", "name=foxhole-vpn", "dir=out", "action=block", "protocol=any", "remoteip=2000::/3"], ["netsh", "advfirewall", "firewall", "add", "rule", "name=foxhole-vpn", "dir=out", "action=block", "protocol=UDP", "remoteport=443"],
   winStale()[1], ["taskkill", "/F", "/IM", "tun2socks.exe"],
 ]) assert.ok(winOk(argv), `refused: ${argv.join(" ")}`);
@@ -194,6 +194,9 @@ assert.ok(!winFull.includes('"foxhole"') && winFull.includes("C:\\Users\\o''brie
 assert.ok(winFull.includes(`(A;;GRGX;;;${sid})`), "only this user may start the task");
 const winNet = winScript("foxhole-net-x");
 for (const r of ["'^[A-Za-z0-9./:=_,-]+\\z'", "-match '\\s'", "'^socks5://127\\.0\\.0\\.1:\\d+\\z'"]) assert.ok(winNet.includes(r), `in the script as a regex: ${r}`);
+// its PowerShell lines run in the helper's own PowerShell, and only whole ones it knows get that far
+assert.ok(winNet.includes("if ($a[0] -ceq 'powershell.exe') { & ([ScriptBlock]::Create($a[6]))"), "no PowerShell started for each");
+assert.ok(WIN_ALLOWED.every((r) => /^\^(netsh|taskkill) /.test(r)), "a PowerShell line is one of winScripts, or refused");
 assert.ok(winNet.includes("TokenImpersonationLevel]::Anonymous"), "the app's end of the pipe can't impersonate SYSTEM");
 assert.ok(winFull.length < 32_000, `the install fits a command line: ${winFull.length}`);
 // the restore task goes in with the helper (as Windows starts: what a session that never stopped left), as SYSTEM, at startup and sign-in
@@ -211,7 +214,7 @@ assert.ok(at("Get-NetAdapter -Name 'foxhole0'") < at("ConnectAsync('127.0.0.1', 
 assert.ok(at("ConnectAsync('127.0.0.1', 53)") < at("$rules | Remove-DnsClientNrptRule -Force") && at("$rules | Remove-DnsClientNrptRule -Force") < at("$fw | Remove-NetFirewallRule"));
 assert.ok(!/Remove-DnsClientNrptRule|Remove-NetFirewallRule/.test(rs.slice(0, rs.indexOf("$rules | Remove"))), "nothing's removed before the looks");
 // the helper's uninstall: its own task; the restore task and the folder only once no user's helper is left
-assert.ok(winScript("foxhole-net-x").includes("version 4:"), "the Windows helper's version went up: the next whole-system mode puts the new one in");
+assert.ok(winScript("foxhole-net-x").includes("version 5:"), "the Windows helper's version went up: the next whole-system mode puts the new one in");
 assert.ok(winNet.includes("Unregister-ScheduledTask -TaskName 'foxhole-net-x'"), "uninstall: this user's task");
 const lastOne = winNet.slice(winNet.indexOf("if (-not @(Get-ScheduledTask -TaskName 'foxhole-net-*'"));
 assert.ok(lastOne.indexOf(`Unregister-ScheduledTask -TaskName '${RESTORE_TASK}'`) > 0 && lastOne.indexOf("Remove-Item -Recurse -Force $PSScriptRoot") > 0, "uninstall: the restore task and the folder, the last one's");

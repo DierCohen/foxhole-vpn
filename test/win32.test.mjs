@@ -3,7 +3,7 @@ import assert from "node:assert";
 import net from "node:net";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { parseWinUplink, isWinVpnAdapter, winConflictingVpn, pinRoute, planStaleCleanup, watchPs, parseWinWatch, winNeedsRepin, pipePriv, serveElevated } from "../dist/global-win32.js";
+import { parseWinUplink, isWinVpnAdapter, winConflictingVpn, pinRoute, planStaleCleanup, parseRoutePrint, sidIn, firewallOff, watchPs, parseWinWatch, winNeedsRepin, pipePriv, serveElevated } from "../dist/global-win32.js";
 import { logLines } from "../dist/log.js";
 
 // Find-NetRoute's uplink, as UPLINK_PS prints it.
@@ -12,6 +12,48 @@ assert.deepEqual(eth, { ifIndex: 7, alias: "Ethernet", desc: "Parallels VirtIO E
 assert.equal(parseWinUplink('{"ifIndex":12,"alias":"PPP","gw":"0.0.0.0","desc":"","split":0}').gw, null, "on-link route has no gateway");
 assert.equal(parseWinUplink(""), null, "no route (offline)");
 assert.equal(parseWinUplink("not json"), null, "garbage");
+
+// The same from `route print -4` (a Windows 11 VM's), with no PowerShell.
+const printed = (routes, adapters = "  8...00 1c 42 8f 92 37 ......Parallels VirtIO Ethernet Adapter") => `===========================================================================
+Interface List
+${adapters}
+  1...........................Software Loopback Interface 1
+===========================================================================
+
+IPv4 Route Table
+===========================================================================
+Active Routes:
+Network Destination        Netmask          Gateway       Interface  Metric
+${routes}
+      10.211.55.0    255.255.255.0         On-link       10.211.55.3    271
+        127.0.0.0        255.0.0.0         On-link         127.0.0.1    331
+===========================================================================
+Persistent Routes:
+  Network Address          Netmask  Gateway Address  Metric
+          0.0.0.0          0.0.0.0         10.9.9.9       1
+`.replaceAll("\n", "\r\n");
+const v4 = (address, mac) => [{ address: "fe80::1", family: "IPv6", mac }, { address, family: "IPv4", mac }];
+const ifaces = { Ethernet: v4("10.211.55.3", "00:1c:42:8f:92:37"), "Беспроводная сеть": v4("192.168.1.5", "A0:B1:C2:D3:E4:F5"), wg0: v4("10.8.0.2", "00:00:00:00:00:00") };
+const viaEth = "          0.0.0.0          0.0.0.0      10.211.55.1      10.211.55.3     15";
+assert.deepEqual(parseRoutePrint(printed(viaEth), ifaces), { ...eth, ifIndex: 8 }, "route print says what UPLINK_PS does");
+const wifi = "  12...a0 b1 c2 d3 e4 f5 ......Intel(R) Wi-Fi 6 AX201 160MHz";
+const both = `  8...00 1c 42 8f 92 37 ......Parallels VirtIO Ethernet Adapter\n${wifi}`;
+const viaWifi = "          0.0.0.0          0.0.0.0      192.168.1.1      192.168.1.5     10";
+assert.deepEqual(parseRoutePrint(printed(`${viaEth}\n${viaWifi}`, both), ifaces), { ifIndex: 12, alias: "Беспроводная сеть", desc: "Intel(R) Wi-Fi 6 AX201 160MHz", gw: "192.168.1.1", split: 0 }, "the lowest metric; any letters in its name");
+assert.equal(parseRoutePrint(printed("          0.0.0.0          0.0.0.0   Auf Verbindung      10.211.55.3     15"), ifaces).gw, null, "on-link, in Windows' language");
+const halves = "          0.0.0.0        128.0.0.0      10.211.55.9      10.211.55.3      1\n        128.0.0.0        128.0.0.0      10.211.55.9      10.211.55.3      1";
+assert.deepEqual(parseRoutePrint(printed(`${viaEth}\n${halves}`), ifaces), { ...eth, ifIndex: 8, gw: "10.211.55.9", split: 2 }, "0/1 split routes, which win");
+assert.equal(parseRoutePrint(printed("          0.0.0.0          0.0.0.0         10.8.0.1         10.8.0.2      5", `${both}\n  20...........................WireGuard Tunnel`), ifaces), null, "an adapter with no MAC (a VPN's): PowerShell's to say");
+assert.equal(parseRoutePrint(printed(viaEth, `${both}\n  9...00 1c 42 8f 92 37 ......Hyper-V Virtual Ethernet Adapter`), ifaces), null, "two with that MAC (a bridge): PowerShell's to say");
+assert.equal(parseRoutePrint(printed(""), ifaces), null, "no route (offline); a persistent one isn't active");
+assert.equal(parseRoutePrint("", ifaces), null, "no answer");
+
+assert.equal(sidIn('"desktop-1\\S-1-5 Бob","S-1-5-21-1204166990-669513251-1152513602-1000"\r\n'), "S-1-5-21-1204166990-669513251-1152513602-1000", "whoami's SID");
+assert.equal(sidIn("ERROR"), null, "none: PowerShell's to say");
+const fwReg = (...on) => on.map((v, i) => `HKEY_LOCAL_MACHINE\\SYSTEM\\X\\P${i}\r\n    EnableFirewall    REG_DWORD    0x${v}\r\n`).join("\r\n");
+assert.equal(firewallOff(fwReg(1, 1, 1)), false, "Windows Firewall on");
+assert.equal(firewallOff(fwReg(1, 0, 1)), true, "one profile's off");
+assert.equal(firewallOff(""), false, "not known");
 
 assert.ok(isWinVpnAdapter("foxhole0", "Wintun Userspace Tunnel"), "wintun flagged");
 assert.ok(isWinVpnAdapter("Ethernet 3", "TAP-Windows Adapter V9"), "OpenVPN TAP flagged");

@@ -3,7 +3,7 @@
 // it in use (docs/tour.js, written by hand). The states are the stand-in core's (mobile/standin), so they stay the shape
 // the window expects. Nothing a visitor does reaches it: docs/index.html makes it inert, and its core does nothing.
 //
-// Run it again after the window changes: node gui/site-demo.mjs
+// Run it again after the window changes: npm run build && node gui/site-demo.mjs
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -24,7 +24,8 @@ const port = await new Promise((resolve) => {
 const src = fs.readFileSync(path.join(root, "mobile/standin/assets/nodejs-project/controller.js"), "utf8");
 if (!src.includes("const PORT = 7787;")) throw new Error("the stand-in core's PORT line has changed: update gui/site-demo.mjs");
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "foxhole-site-"));
-fs.writeFileSync(path.join(tmp, "controller.mjs"), src.replace("const PORT = 7787;", `const PORT = ${port};`));
+const dist = pathToFileURL(path.join(root, "dist")).href; // the core's build (npm run build), which the stand-in has beside it in the app
+fs.writeFileSync(path.join(tmp, "controller.mjs"), src.replace("const PORT = 7787;", `const PORT = ${port};`).replaceAll('from "./dist/', `from "${dist}/`));
 const { Controller } = await import(pathToFileURL(path.join(tmp, "controller.mjs")).href);
 const core = new Controller();
 

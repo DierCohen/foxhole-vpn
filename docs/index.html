@@ -560,6 +560,9 @@ section.block { padding: clamp(80px, 11vw, 140px) 0 0; }
 .dl .tip b { color: var(--ink-2); font-weight: 600; }
 .dl .yours-badge { display: none; margin-left: auto; align-self: flex-start; font-size: 11.5px; font-weight: 750; letter-spacing: 0.04em; padding: 4px 10px; border-radius: 99px; color: #1d1200; background: linear-gradient(135deg, var(--amber), var(--fox)); }
 .dl.yours .yours-badge { display: inline-block; }
+.dls.sorted .dl { grid-column: span 3; }
+.dls.sorted .dl.yours { grid-column: 1 / -1; }
+.dls.sorted .dl.yours .btn { flex: 0 1 260px; }
 .dl.yours { box-shadow: 0 40px 90px -40px rgba(0, 0, 0, 0.85), inset 0 0 0 1px color-mix(in oklab, var(--fox) 50%, transparent), 0 0 60px -20px color-mix(in oklab, var(--fox) 60%, transparent); }
 .term { display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 16px; border-radius: 14px; background: rgba(5, 4, 10, 0.65); box-shadow: inset 0 0 0 1px var(--line-2); font: 14px var(--mono); }
 .term .p { color: var(--fox); }
@@ -571,8 +574,8 @@ section.block { padding: clamp(80px, 11vw, 140px) 0 0; }
 .rel-line { margin-top: 22px; text-align: center; font-size: 14px; color: var(--ink-3); }
 .rel-line a { color: var(--ink-2); text-decoration: underline; text-decoration-color: var(--ink-4); text-underline-offset: 3px; }
 .rel-line a:hover { color: var(--ink); }
-@media (max-width: 980px) { .dls { grid-template-columns: repeat(2, 1fr); } .dl, .dl.wide { grid-column: span 1; } .dl.term-card { grid-column: span 2; } }
-@media (max-width: 640px) { .dls { grid-template-columns: 1fr; } .dl, .dl.wide, .dl.term-card { grid-column: span 1; } }
+@media (max-width: 980px) { .dls { grid-template-columns: repeat(2, 1fr); } .dl, .dl.wide { grid-column: span 1; } .dl.term-card { grid-column: span 2; } .dls.sorted .dl { grid-column: span 1; } }
+@media (max-width: 640px) { .dls { grid-template-columns: 1fr; } .dl, .dl.wide, .dl.term-card { grid-column: span 1; } .dls.sorted .dl.yours .btn { flex: 1 1 auto; } }
 
 /* ── Fox Knocks ───────────────────────────────────────────────────────────────────────────── */
 .tgc { position: relative; overflow: hidden; display: grid; grid-template-columns: auto 1fr; gap: clamp(28px, 5vw, 64px); align-items: center;
@@ -1158,9 +1161,9 @@ footer { margin-top: clamp(90px, 12vw, 150px); padding: 50px 0 40px; border-top:
         <details class="reveal" style="--d:4"><summary>What's Fox Knocks Hub?<svg class="i" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
           <div class="ans">A location that comes out wherever Firefox VPN's network sends you, so it promises no country. Where that network's addresses are blocked, it goes through HTTPS proxies the developer lists, and says so. They see which sites you connect to, as Firefox VPN's servers do, but nothing of what HTTPS carries. They carry the web, not calls.</div></details>
         <details class="reveal" style="--d:5"><summary>What's a bridge, and what does it see?<svg class="i" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
-          <div class="ans">A small Cloudflare Worker on your own free account, good for 100,000 connections a day. Foxhole's encrypted connection passes through it to Firefox VPN, so Cloudflare sees which servers you reach and how much you send, not what. Cloudflare's terms don't allow VPN-like services, and it can suspend an account for one: the account, and the call, are yours. More in the <a href="https://github.com/DierCohen/foxhole-vpn#a-bridge-for-blocked-locations-experimental" target="_blank" rel="noopener">README</a>.</div></details>
+          <div class="ans">A small Cloudflare Worker on your own free account, good for 100,000 connections a day. Foxhole's encrypted connection passes through it to Firefox VPN, so Cloudflare sees which servers you reach and how much you send, not what. Cloudflare's terms don't allow VPN-like services, and it can suspend an account for one: the account, and the call, are yours. More in the <a href="https://github.com/DierCohen/foxhole-vpn/blob/main/GUIDE.md#a-bridge-for-blocked-locations-experimental" target="_blank" rel="noopener">guide</a>.</div></details>
         <details class="reveal" style="--d:6"><summary>What doesn't go through?<svg class="i" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
-          <div class="ans">The VPN carries UDP only to some ports, so calls work but most games' traffic doesn't, and it may refuse non-web ports like SSH's 22 (git over SSH to GitHub still works, through <code>ssh.github.com:443</code>). More in the <a href="https://github.com/DierCohen/foxhole-vpn#limits" target="_blank" rel="noopener">README</a>.</div></details>
+          <div class="ans">The VPN carries UDP only to some ports, so calls work but most games' traffic doesn't, and it may refuse non-web ports like SSH's 22 (git over SSH to GitHub still works, through <code>ssh.github.com:443</code>). More in the <a href="https://github.com/DierCohen/foxhole-vpn/blob/main/GUIDE.md#limits" target="_blank" rel="noopener">guide</a>.</div></details>
       </div>
     </div>
   </section>
@@ -1431,14 +1434,22 @@ footer { margin-top: clamp(90px, 12vw, 150px); padding: 50px 0 40px; border-top:
 
   // ── Downloads: this device's first, then GitHub's latest release for the files themselves ──
   const ua = navigator.userAgent;
-  const os = /Android/i.test(ua) ? "android" : /iPhone|iPad|iPod/i.test(ua) ? "ios" : /Mac/i.test(ua) ? (navigator.maxTouchPoints > 1 ? "ios" : "mac") : /Win/i.test(ua) ? "win" : /Linux|X11|CrOS/i.test(ua) ? "linux" : "";
+  // a tablet's Chrome asks for desktop sites, and says it's Linux: no Linux computer has touch as its main pointer
+  const tablet = /Linux/i.test(ua) && navigator.maxTouchPoints > 1 && matchMedia("(pointer: coarse)").matches;
+  const os = /Android/i.test(ua) || tablet ? "android" : /iPhone|iPad|iPod/i.test(ua) ? "ios" : /Mac/i.test(ua) ? (navigator.maxTouchPoints > 1 ? "ios" : "mac") : /Win/i.test(ua) ? "win" : /Linux|X11|CrOS/i.test(ua) ? "linux" : "";
   const HERO = { mac: ["mac-arm", "Download for macOS"], win: ["win", "Download for Windows"], linux: ["deb", "Download for Linux"], android: ["apk", "Download for Android"] };
   if (HERO[os]) {
     const [asset, text] = HERO[os];
     $("#hero-dl").dataset.asset = asset;
     $("#hero-dl").href = `https://github.com/${REPO}/releases/latest`;
     $("#hero-dl-text").textContent = text;
-    $(`.dl[data-os="${os}"]`)?.classList.add("yours");
+    // its card first, across the row; a computer's other way in, the terminal, next
+    const dls = $(".dls"), mine = $(`.dl[data-os="${os}"]`);
+    mine.classList.add("yours");
+    mine.style.setProperty("--d", 0);
+    dls.classList.add("sorted");
+    if (os !== "android") dls.prepend($('.dl[data-os="term"]'));
+    dls.prepend(mine);
   }
   const KINDS = { "mac-arm": /arm64\.dmg$/i, "mac-x64": /x64\.dmg$/i, win: /\.exe$/i, deb: /\.deb$/i, appimage: /\.AppImage$/i, apk: /android-foxhole-[^/]*\.apk$/i };
   const cached = (key, ms, load) => {

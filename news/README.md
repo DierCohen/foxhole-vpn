@@ -54,7 +54,9 @@ Its newest post comes up on every start that way, and nothing is kept of what wa
 | `closeText` | The other button's words, where "Close" isn't it. |
 | `platforms` | Who it's for: any of `desktop` (the app's window), `terminal`, `android` (phones), `tv`, and `windows`, `mac`, `linux` (a computer's, app or terminal). Everyone, if left out. |
 | `countries` | Where it's for: `["IR"]` only Iran, `["RU"]` only Russia, `["IR", "RU"]` both, by where the device itself says it is (below). Everywhere, if left out. Foxhole 2.0.0 and older don't show such a post at all. |
+| `versions` | Which versions of Foxhole it's for: `">=2.3.0"`, `"~2.3.0"`, `"^2.3.0"`, `"2.3.0"` (below). All of them, if left out. |
 | `expires` | A day from which it no longer comes up by itself. It stays in the list. |
+| `hideAfter` | A day from which it's nowhere: it doesn't come up, and isn't in the list, whether it was read or not. For a post of the 11th to be seen for two days, the 11th and the 12th, write the 13th. Days begin at midnight UTC (3:30 in Iran, 3:00 in Moscow). Foxhole 2.2.0 and older only stop bringing it up that day: it stays in their list till its file is taken out of the feed. |
 | `popup` | `false`: it never comes up by itself, only in the list. |
 | `id` | In place of the file's name: small letters, digits, `.` `_` `-`. A device keeps the ids it has shown, so a post with a new id is a new post, and one corrected under its old id isn't shown again. |
 
@@ -85,6 +87,26 @@ Written otherwise (`foxhole://Settings`, a place not in the table), `sign-news.m
 post's button goes there: `foxhole://` in a description isn't a link, and no other app can open Foxhole at a place.
 Foxhole 2.0.0 and older don't show such a post at all (its button would be missing there). In the terminal, the line
 under the post's buttons says where Enter goes.
+
+## Which versions
+
+A post's `versions` are written as npm's are:
+
+| | |
+|---|---|
+| `">=2.3.0"` | 2.3.0 and every version after it; also `>`, `<=` and `<` |
+| `"~2.3.0"` | 2.3.0 and its patches: 2.3.1, 2.3.2, not 2.4.0 |
+| `"^2.3.0"` | 2.3.0 and every version before 3.0.0 |
+| `"2.3.0"` | That one alone |
+| `">=2.3.0 <2.5.0"` | Both: 2.3.0 up to 2.5.0, without it |
+| `"~2.3.0 \|\| ~2.5.0"` | Either (in the file, a plain `||`) |
+
+Foxhole 2.2.0 and older don't read `versions`, so a post that isn't for them is put where they don't look. That tells
+them apart only so far: 2.1.0 and 2.2.0 both have a post or neither does, and 2.0.0 has one only if they do too.
+`">=2.1.0"`, `"^2.1.0"` and `"<2.3.0"` (a word to update) are right on every version; `"~2.2.0"` can't be, and
+`sign-news.mjs` says so and signs nothing. Versions before 2.0.0 have no news.
+
+A post for a later version waits: it comes up once the device is updated to one it's for.
 
 ## Where a device is
 
@@ -141,4 +163,4 @@ couldn't reach YouTube where that's blocked); the terminal shows its address.
 - After one is closed, the next waits 6 hours: one at a time.
 - A device's first look at the news (a new install) brings up only the newest post; the ones before it are in the list.
   The same for a country's posts, the first time the device is there (above).
-- Not at all after its `expires`, or with `"popup": false`.
+- Not at all after its `expires` or `hideAfter`, or with `"popup": false`.

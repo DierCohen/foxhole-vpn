@@ -341,7 +341,7 @@ pictures and YouTube or Aparat videos, a button that opens a site or goes to a p
 the bridge's setup), signed with the same key and fetched from the same mirrors. Each comes up once on a device, till
 it's closed or its button is pressed, and they all stay in **Settings → News**. A post can be for Iran or Russia
 alone: the device goes by its time zone, a phone's mobile network, and the country picked for split tunneling, never
-by its address, and nothing of it leaves the device. The desktop app plays a post's video in place, through the VPN
+by its address, and nothing of it leaves the device. Or for some versions of Foxhole alone. The desktop app plays a post's video in place, through the VPN
 while it's connected; Android opens it in the video's own app or the browser; the terminal shows its address.
 
 Relay mode is web-only, slower, has no country choice and **doesn't hide your IP**

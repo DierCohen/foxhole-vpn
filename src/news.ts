@@ -6,7 +6,8 @@
 // when connected, else directly, else through the relay; never one older than what's kept) and keeps it in
 // ~/.config/foxhole-vpn/news.json. The apps bring a post up once, in a dialog, till it's closed or its button's
 // pressed: its id is kept in news-seen.json, and it isn't brought up again. All of them are listed in Settings → News.
-// A post can be for some platforms alone, and for some countries alone (where.ts: where the device itself says it is).
+// A post can be for some platforms alone, for some countries alone (where.ts: where the device itself says it is), and
+// for some versions of Foxhole alone (inVersions).
 // A post's pictures are files of the repo too, got when the post is to be shown, and only taken if they're the ones
 // the signed feed has the SHA-256 of.
 //
@@ -20,7 +21,7 @@ import { KEY, mirrorsOf, signedData, signedFile } from "./hot.js";
 import { httpsUrl, markdownBlocks } from "./markdown.js";
 import { userHome } from "./profile.js";
 import { fetchBytes } from "./smart.js";
-import type { Block } from "./update.js";
+import { newer, VERSION, type Block } from "./update.js";
 import { COUNTRIES, whereHere } from "./where.js";
 
 export { COUNTRIES };
@@ -68,7 +69,9 @@ export interface Post {
   closeText?: Texts; // the other button's words, where "Close" isn't it
   platforms?: string[]; // who it's for (PLATFORMS); everyone, unless said
   countries?: string[]; // where it's for (COUNTRIES: "IR", "RU"), by where the device says it is (where.ts); everywhere, unless said
+  versions?: string; // the versions of Foxhole it's for (inVersions: ">=2.3.0"); all of them, unless said
   expires?: string; // a day from which it no longer comes up by itself (it stays in the list)
+  hideAfter?: string; // a day from which it's nowhere: it doesn't come up, and isn't in the list
   popup?: false; // it never comes up by itself: only in the list
 }
 /** A picture of a post's, a file under news/: what it must be (its SHA-256, in hex, and size), and how big it's drawn. */
@@ -82,7 +85,7 @@ export interface Picture {
 /** What feed.json's "data" holds. */
 export interface Feed {
   issued: string; // ISO time: a newer feed replaces an older one, never the reverse
-  posts: Post[]; // its "posts", then its "newerPosts" (feedOf)
+  posts: Post[]; // its "posts", then its "newerPosts" and its "versionPosts" (feedOf)
   images: Record<string, Picture>; // by their path under news/, as a description writes it: media/x.png
 }
 
@@ -102,6 +105,35 @@ function textsOf(v: unknown, max: number): Texts | null {
   return Object.keys(out).length ? out : null;
 }
 
+const PART = /^(>=|<=|[<>=~^])?(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})$/;
+/**
+ * Whether `version` is one of a post's `versions`, written as npm writes them: "2.3.0" that one alone, "~2.3.0" it and
+ * its patches, "^2.3.0" any from it to the next major, ">=2.3.0" (>, <=, <) any from it on; several with spaces
+ * between, all of them; with "||", any of them. null: it isn't written so. Pure.
+ */
+export function inVersions(versions: unknown, version: string): boolean | null {
+  if (typeof versions !== "string" || versions.length > 100) return null;
+  let is = false;
+  for (const either of versions.split("||")) {
+    let all = true;
+    for (const part of either.trim().replace(/([<>=~^])\s+/g, "$1").split(/\s+/)) {
+      const m = PART.exec(part);
+      if (!m) return null;
+      const [, op = "=", major, minor, patch] = m;
+      const v = `${major}.${minor}.${patch}`;
+      const from = !newer(v, version);
+      const to = !newer(version, v);
+      const fits: Record<string, boolean> = {
+        "=": from && to, ">=": from, ">": !to, "<=": to, "<": !from,
+        "~": from && newer(`${major}.${+minor + 1}.0`, version), "^": from && newer(`${+major + 1}.0.0`, version),
+      };
+      all &&= fits[op];
+    }
+    is ||= all;
+  }
+  return is;
+}
+
 /** A post with its fields as they should be (the others dropped); null for one without an id, a day, a title or a description. Pure. */
 export function postOf(p: unknown): Post | null {
   const o = (p && typeof p === "object" ? p : {}) as Record<string, unknown>;
@@ -110,6 +142,8 @@ export function postOf(p: unknown): Post | null {
   if (typeof o.id !== "string" || !ID.test(o.id) || !isDay(o.date) || !title || !description) return null;
   // a place in the app this version doesn't have: the post is a newer Foxhole's, its words likely about its button
   if (typeof o.submitUrl === "string" && /^foxhole:/i.test(o.submitUrl) && !placeOf(o.submitUrl)) return null;
+  // versions not written as this version knows them: they can't be told to be this one
+  if (o.versions !== undefined && inVersions(o.versions, VERSION) === null) return null;
   const submitText = textsOf(o.submitText, LIMITS.button);
   const submitUrl = typeof o.submitUrl === "string" ? (httpsUrl(o.submitUrl) ?? (placeOf(o.submitUrl) && o.submitUrl)) : null;
   const closeText = textsOf(o.closeText, LIMITS.button);
@@ -124,7 +158,9 @@ export function postOf(p: unknown): Post | null {
     ...(Array.isArray(o.platforms) && { platforms: o.platforms.filter((x): x is string => PLATFORMS.includes(x as string)) }),
     // and a country it doesn't know isn't where this device is
     ...(Array.isArray(o.countries) && { countries: o.countries.filter((x): x is string => COUNTRIES.includes(x as string)) }),
+    ...(o.versions !== undefined && { versions: o.versions as string }),
     ...(isDay(o.expires) && { expires: o.expires }),
+    ...(isDay(o.hideAfter) && { hideAfter: o.hideAfter }),
     ...(o.popup === false && { popup: false as const }),
   };
 }
@@ -145,6 +181,8 @@ export function feedOf(data: unknown): Feed | null {
   // 2.0.0 and older read only "posts", and would show one for some countries everywhere, one with a foxhole:// button
   // without its button
   add(o.newerPosts);
+  // and those 2.1.0 and 2.2.0 would show too, though they're for later versions alone: they don't read "versions"
+  add(o.versionPosts);
   const images: Feed["images"] = {};
   const whole = (n: unknown, max: number): n is number => Number.isInteger(n) && (n as number) > 0 && (n as number) <= max;
   for (const [path, v] of Object.entries(o.images && typeof o.images === "object" ? o.images : {})) {
@@ -162,6 +200,10 @@ export const parseFeed = (text: string | null, key = KEY): Feed | null => {
   return data && feedOf(data);
 };
 
+/** A feed as Foxhole `version` has it: without the posts for other versions. Pure. */
+export const feedFor = (feed: Feed | null, version = VERSION): Feed | null =>
+  feed && { ...feed, posts: feed.posts.filter((p) => p.versions === undefined || inVersions(p.versions, version)) };
+
 /** `t` in `lang`, else in English, else in whichever language it's in, and which that is (its direction); null if there's none. Pure. */
 export function textIn(t: Texts | undefined, lang: Lang): { text: string; lang: Lang } | null {
   for (const l of [lang, ...LANGS]) if (t?.[l]) return { text: t[l]!, lang: l };
@@ -170,11 +212,11 @@ export function textIn(t: Texts | undefined, lang: Lang): { text: string; lang: 
 
 /**
  * The posts for someone on `on` (PLATFORMS: the desktop app on Linux is "desktop" and "linux") in `where` (the
- * countries the device is in: where.ts), the newest first. Pure.
+ * countries the device is in: where.ts) at `now`, the newest first; without those past their `hideAfter`. Pure.
  */
-export const postsFor = (feed: Feed, on: readonly string[], where: readonly string[] = []): Post[] =>
+export const postsFor = (feed: Feed, on: readonly string[], where: readonly string[] = [], now = Date.now()): Post[] =>
   feed.posts
-    .filter((p) => (!p.platforms || p.platforms.some((x) => on.includes(x))) && (!p.countries || p.countries.some((c) => where.includes(c))))
+    .filter((p) => (!p.platforms || p.platforms.some((x) => on.includes(x))) && (!p.countries || p.countries.some((c) => where.includes(c))) && !(p.hideAfter && dayMs(p.hideAfter) <= now))
     .sort((a, b) => dayMs(b.date) - dayMs(a.date));
 
 /** What a device has shown: the posts' ids, and when the last that came up by itself was closed (ms since 1970; 0: none yet). */
@@ -191,7 +233,7 @@ export const GAP_MS = 6 * 3600_000;
  */
 export function popupOf(feed: Feed, on: readonly string[], seen: Seen, now: number, where: readonly string[] = []): Post | null {
   if (now >= seen.at && now - seen.at < GAP_MS) return null;
-  return postsFor(feed, on, where).find((p) => p.popup !== false && !seen.ids.includes(p.id) && !(p.expires && dayMs(p.expires) <= now)) ?? null;
+  return postsFor(feed, on, where, now).find((p) => p.popup !== false && !seen.ids.includes(p.id) && !(p.expires && dayMs(p.expires) <= now)) ?? null;
 }
 
 /**
@@ -221,7 +263,7 @@ export const shownTo = (kept: Kept, on: readonly string[], where: readonly strin
  */
 export function firstLook(feed: Feed, on: readonly string[], shown: readonly string[], now: number, where: readonly string[] = []): string[] {
   const first = popupOf(feed, on, { ids: [...shown], at: 0 }, now, where);
-  return postsFor(feed, on, where).map((p) => p.id).filter((id) => id !== first?.id);
+  return postsFor(feed, on, where, now).map((p) => p.id).filter((id) => id !== first?.id);
 }
 
 /**
@@ -326,7 +368,7 @@ const local = (): string | null => process.env.FOXHOLE_NEWS || null;
 let key: KeyObject = KEY;
 /** Where feed.json is got from; a post's pictures are beside it there. */
 export const NEWS_MIRRORS = mirrorsOf("news/feed.json");
-const feedFile = signedFile<Feed>({ name: "news.json", urls: NEWS_MIRRORS, parse: (text) => parseFeed(text, key), what: "news", max: LIMITS.feed, optional: true });
+const feedFile = signedFile<Feed>({ name: "news.json", urls: NEWS_MIRRORS, parse: (text) => feedFor(parseFeed(text, key)), what: "news", max: LIMITS.feed, optional: true });
 let localFeed: Feed | null | undefined; // FOXHOLE_NEWS's feed, read once
 
 /** A test's own key in place of the developer's, before anything's read: only a test calls it. */
@@ -334,13 +376,13 @@ export function trustForTest(k: KeyObject): void {
   key = k;
 }
 
-/** The news in hand: the newest feed that verified; null if none has come yet. */
+/** The news in hand: the newest feed that verified, its posts for this version (feedFor); null if none has come yet. */
 export function news(): Feed | null {
   const from = local();
   if (!from) return feedFile.kept();
   if (localFeed === undefined) {
     try {
-      localFeed = parseFeed(readFileSync(join(from, "feed.json"), "utf8"), key);
+      localFeed = feedFor(parseFeed(readFileSync(join(from, "feed.json"), "utf8"), key));
     } catch {
       localFeed = null;
     }
@@ -482,7 +524,7 @@ const handed = new Set<string>();
 export function newsState(reader: Reader, changed: () => void = () => {}, now = Date.now()): NewsState | null {
   const feed = news();
   const where = reader.where ?? [];
-  const mine = feed ? postsFor(feed, reader.on, where) : [];
+  const mine = feed ? postsFor(feed, reader.on, where, now) : [];
   if (!feed || !mine.length) return null;
   const shown = seenOf(feed, reader.on, where, now);
   let up = popupOf(feed, reader.on, shown, now, where);
@@ -507,7 +549,7 @@ export function postList(reader: Reader, now = Date.now()): PostView[] {
   if (!feed) return [];
   const where = reader.where ?? [];
   const shown = seenOf(feed, reader.on, where, now);
-  return postsFor(feed, reader.on, where).map((p) => view(feed, p, reader.lang, !shown.ids.includes(p.id)));
+  return postsFor(feed, reader.on, where, now).map((p) => view(feed, p, reader.lang, !shown.ids.includes(p.id)));
 }
 
 /** Post `id` has been shown to `reader` (its dialog closed, or its button pressed): it doesn't come up again. */

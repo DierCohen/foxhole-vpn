@@ -21,11 +21,11 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 if (!existsSync(here("./dist/news.js"))) throw new Error("the core isn't built: npm run build first");
-const { COUNTRIES, LIMITS, PLACES, PLATFORMS, SIGNED_AS, feedOf, placeOf, viewOf } = await import("./dist/news.js");
+const { COUNTRIES, LIMITS, PLACES, PLATFORMS, SIGNED_AS, feedOf, inVersions, placeOf, viewOf } = await import("./dist/news.js");
 const { httpsUrl, markdownBlocks } = await import("./dist/markdown.js");
 
 const LANGS = ["en", "fa", "ru"];
-const KEYS = ["id", "date", "title", "description", "submitText", "submitUrl", "closeText", "platforms", "countries", "expires", "popup"];
+const KEYS = ["id", "date", "title", "description", "submitText", "submitUrl", "closeText", "platforms", "countries", "versions", "expires", "hideAfter", "popup"];
 const isDay = (d) => typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d) && Number.isFinite(Date.parse(`${d}T00:00:00Z`));
 
 /** A picture's kind and size in pixels, read from its first bytes: PNG, JPEG, GIF or WebP; null for anything else. */
@@ -158,8 +158,22 @@ export function buildFeed(dir, { drafts = false } = {}) {
     // written "IR" or "ir": the feed has them as ISO 3166 writes them, each once
     const countries = Array.isArray(raw.countries) ? [...new Set(raw.countries.map((c) => (typeof c === "string" ? c.toUpperCase() : c)))] : null;
     if (raw.countries !== undefined && !(countries?.length && countries.every((c) => COUNTRIES.includes(c)))) bad(`"countries" must be a list of ${COUNTRIES.join(", ")} (Iran, Russia)`);
+    const versions = typeof raw.versions === "string" ? raw.versions.trim() : raw.versions;
+    if (versions !== undefined) {
+      const is = (v) => inVersions(versions, v);
+      // the lowest version in it, if there's any: the first with news, one it names, or the one after that
+      const named = [...String(versions).matchAll(/(\d+)\.(\d+)\.(\d+)/g)].flatMap(([v, a, b, c]) => (+a < 2 ? [] : [v, `${a}.${b}.${+c + 1}`]));
+      if (is(FIRST) === null) bad(`"versions" must be versions of Foxhole, as ">=2.3.0", "~2.3.0" (it and its patches), "^2.3.0" (it to 3.0.0), "2.3.0" or ">=2.3.0 <2.5.0"; left out, all of them`);
+      else if (![FIRST, ...named].some(is)) bad(`"versions" ${JSON.stringify(versions)} has no version of Foxhole in it (the first with news is ${FIRST})`);
+      else if (!listOf({ versions })) bad(`"versions" ${JSON.stringify(versions)} can't be told to Foxhole 2.2.0 and older, which don't read them: 2.1.0 and 2.2.0 both have a post or neither does, and 2.0.0 has one only if they do too`);
+    }
     if (raw.expires !== undefined && !isDay(raw.expires)) bad(`"expires" must be a day, as "2027-01-31"`);
     if (isDay(raw.expires) && Date.parse(`${raw.expires}T00:00:00Z`) <= Date.now()) note(`expired on ${raw.expires}: it's in the list, and comes up for no one`);
+    if (raw.hideAfter !== undefined && !isDay(raw.hideAfter)) bad(`"hideAfter" must be a day, as "2027-01-31"`);
+    else if (isDay(raw.hideAfter) && isDay(raw.date) && raw.hideAfter <= raw.date) bad(`"hideAfter" ${raw.hideAfter} must be after its "date", ${raw.date}: from that day on no one sees it`);
+    else if (isDay(raw.hideAfter) && Date.parse(`${raw.hideAfter}T00:00:00Z`) <= Date.now()) note(`hidden since ${raw.hideAfter}: take its file out, for Foxhole 2.2.0 and older list it still`);
+    // 2.2.0 and older don't read "hideAfter": by "expires", which they do, it at least doesn't come up there any more
+    const expires = isDay(raw.hideAfter) && !(isDay(raw.expires) && raw.expires < raw.hideAfter) ? raw.hideAfter : raw.expires;
     if (raw.popup !== undefined && typeof raw.popup !== "boolean") bad(`"popup" must be true or false`);
 
     // what the description shows: each picture a file under news/media/, a kind Foxhole draws, not too big
@@ -195,7 +209,9 @@ export function buildFeed(dir, { drafts = false } = {}) {
       ...(closeText && { closeText }),
       ...(raw.platforms && { platforms: raw.platforms }),
       ...(countries && { countries }),
-      ...(raw.expires && { expires: raw.expires }),
+      ...(versions !== undefined && { versions }),
+      ...(expires && { expires }),
+      ...(raw.hideAfter && { hideAfter: raw.hideAfter }),
       ...(raw.popup === false && { popup: false }),
     };
     posts.push(post);
@@ -210,7 +226,7 @@ export function buildFeed(dir, { drafts = false } = {}) {
   if (!problems.length) {
     const data = feedData(new Date(0).toISOString(), posts, sorted);
     const taken = feedOf(data);
-    if (JSON.stringify(taken?.posts) !== JSON.stringify([...data.posts, ...(data.newerPosts ?? [])]) || JSON.stringify(taken?.images) !== JSON.stringify(sorted)) problems.push("the apps would read these posts otherwise than written here (src/news.ts feedOf and this script disagree)");
+    if (JSON.stringify(taken?.posts) !== JSON.stringify([...data.posts, ...(data.newerPosts ?? []), ...(data.versionPosts ?? [])]) || JSON.stringify(taken?.images) !== JSON.stringify(sorted)) problems.push("the apps would read these posts otherwise than written here (src/news.ts feedOf and this script disagree)");
   }
   return { posts, images: sorted, problems, notes };
 }
@@ -218,19 +234,31 @@ export function buildFeed(dir, { drafts = false } = {}) {
 /** A post that a Foxhole from before them can't show as it's written: one for some countries alone, or whose button goes to a place in the app. */
 const newer = (p) => !!(p.countries || placeOf(p.submitUrl));
 
+const FIRST = "2.0.0"; // the first Foxhole with news
 /**
- * The feed's data, as it's signed: the posts a Foxhole from before them (2.0.0 and older) can't show as they're
- * written apart from the rest, in "newerPosts". It reads only "posts": it would show one for some countries
- * everywhere, and one with a foxhole:// button without its button.
+ * Which of the feed's lists a post goes in. Foxhole 2.0.0 reads only "posts", 2.1.0 and 2.2.0 "newerPosts" too, and
+ * those after them "versionPosts" too. The three before don't read a post's "versions": one that isn't for them is in
+ * a list they don't read. null: its versions are some of theirs that no list is read by alone.
+ */
+function listOf(p) {
+  const [first, mid, last] = [FIRST, "2.1.0", "2.2.0"].map((v) => p.versions === undefined || inVersions(p.versions, v));
+  if (mid !== last || (first && !mid)) return null;
+  return !mid ? "versionPosts" : !first || newer(p) ? "newerPosts" : "posts";
+}
+
+/**
+ * The feed's data, as it's signed: the posts an older Foxhole can't show as they're written apart from the rest, in
+ * lists it doesn't read (listOf). 2.0.0 would show one for some countries everywhere, and one with a foxhole:// button
+ * without its button; 2.2.0 and older, one for some versions in theirs.
  */
 export function feedData(issued, posts, images) {
-  const later = posts.filter(newer);
-  return { issued, posts: posts.filter((p) => !newer(p)), ...(later.length && { newerPosts: later }), images };
+  const [newerPosts, versionPosts] = ["newerPosts", "versionPosts"].map((list) => posts.filter((p) => listOf(p) === list));
+  return { issued, posts: posts.filter((p) => listOf(p) === "posts"), ...(newerPosts.length && { newerPosts }), ...(versionPosts.length && { versionPosts }), images };
 }
 
 /** How a post reads in each of its languages: its title, what its description comes to, its buttons. */
 function say(feed, post) {
-  const lines = [`${post.id} · ${post.date}${post.platforms ? ` · for ${post.platforms.join(", ")}` : ""}${post.countries ? ` · only in ${post.countries.join(", ")}` : ""}${post.expires ? ` · comes up till ${post.expires}` : ""}${post.popup === false ? " · only in the list" : ""}${newer(post) ? " · not in Foxhole 2.0.0 and older" : ""}`];
+  const lines = [`${post.id} · ${post.date}${post.platforms ? ` · for ${post.platforms.join(", ")}` : ""}${post.countries ? ` · only in ${post.countries.join(", ")}` : ""}${post.versions ? ` · for Foxhole ${post.versions}` : ""}${post.expires ? ` · comes up till ${post.expires}` : ""}${post.hideAfter ? ` · hidden from ${post.hideAfter}` : ""}${post.popup === false ? " · only in the list" : ""}${{ newerPosts: " · not in Foxhole 2.0.0 and older", versionPosts: " · not in Foxhole 2.2.0 and older" }[listOf(post)] ?? ""}`];
   for (const lang of Object.keys(post.description)) {
     const v = viewOf(feed, post, lang, true);
     const count = (kind) => v.blocks.filter((b) => b.kind === kind).length;

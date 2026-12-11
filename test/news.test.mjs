@@ -2,7 +2,7 @@
 // in which language, and the one that comes up by itself, once; the posts written in a folder built into a feed, and
 // what's wrong with one said; then from a mirror (a stand-in here) to ~/.config in a throwaway HOME, a post's pictures
 // only if they're the ones the feed has, and what's been shown kept. And a post for Iran or Russia alone, by where the
-// device says it is (where.ts).
+// device says it is (where.ts); and one for some versions of Foxhole alone.
 process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0"; // the stand-in mirror's self-signed localhost cert
 import assert from "node:assert";
 import { execFile, execFileSync } from "node:child_process";
@@ -18,7 +18,7 @@ const home = mkdtempSync(join(tmpdir(), "foxhole-news-"));
 process.env.HOME = process.env.USERPROFILE = home; // userHome(): what's kept goes here, not in ~/.config
 process.env.TZ = "UTC"; // where.ts goes by the time zone: this computer's, in Iran or Russia, would put the terminal there
 delete process.env.FOXHOLE_NEWS;
-const { GAP_MS, LIMITS, NEWS_MIRRORS, PLACES, SIGNED_AS, TERMINAL, withKept, placeOf, countryKey, countryLook, feedOf, firstOf, firstLook, readerKey, shownTo, linksOf, news, newsLink, newsState, onNews, parseFeed, parseSeen, popupOf, postImages, postList, postOf, postSeen, postUp, postsFor, refreshNews, textIn, trustForTest, viewOf, withSeen } =
+const { GAP_MS, LIMITS, NEWS_MIRRORS, PLACES, SIGNED_AS, TERMINAL, withKept, placeOf, countryKey, countryLook, feedFor, feedOf, firstOf, inVersions, firstLook, readerKey, shownTo, linksOf, news, newsLink, newsState, onNews, parseFeed, parseSeen, popupOf, postImages, postList, postOf, postSeen, postUp, postsFor, refreshNews, textIn, trustForTest, viewOf, withSeen } =
   await import("../dist/news.js");
 const { whereHere, whereOf } = await import("../dist/where.js");
 const { buildFeed, exifTurn, feedData, pictureOf } = await import("../sign-news.mjs");
@@ -124,6 +124,41 @@ assert.deepEqual(postsFor(there, ["desktop", "linux"], ["IR"]).map((p) => p.id),
 assert.deepEqual(postsFor(there, ["desktop", "linux"], ["RU"]).map((p) => p.id), ["both", "telegram", "hello"]);
 assert.deepEqual(postsFor(there, ["tv"], ["RU", "IR"]).map((p) => p.id), ["iran", "tv-remote", "both", "telegram", "hello"]);
 assert.deepEqual(postsFor(feedOf({ ...data, posts: [{ ...forIran, platforms: ["tv"] }] }), ["android"], ["IR"]), [], "its platforms too");
+// for some versions of Foxhole alone, written as npm writes them
+for (const [versions, yes, no] of [
+  ["2.3.1", ["2.3.1"], ["2.3.0", "2.3.2", "3.3.1"]],
+  ["=2.3.1", ["2.3.1"], ["2.3.2"]],
+  [">=2.3.0", ["2.3.0", "2.3.1", "2.10.0", "3.0.0"], ["2.2.9", "1.9.9"]],
+  [">2.3.0", ["2.3.1", "2.10.0"], ["2.3.0", "2.2.0"]],
+  ["<=2.3.0", ["2.3.0", "2.2.1"], ["2.3.1", "2.10.0"]],
+  ["<2.3.0", ["2.2.9", "2.0.0"], ["2.3.0", "3.0.0"]],
+  ["~2.3.1", ["2.3.1", "2.3.10"], ["2.3.0", "2.4.0", "3.3.1"]],
+  ["^2.3.1", ["2.3.1", "2.4.0", "2.10.0"], ["2.3.0", "3.0.0", "1.9.9"]],
+  [">=2.3.0 <2.5.0", ["2.3.0", "2.4.9"], ["2.2.9", "2.5.0"]],
+  ["~2.3.0 || ^3.1.0", ["2.3.4", "3.2.0"], ["2.4.0", "3.0.0", "4.0.0"]],
+  [">= 2.3.0  < 2.5.0||2.9.0", ["2.4.0", "2.9.0"], ["2.5.0", "2.9.1"]],
+  [">=2.3.0", ["2.3.0-beta.1"], []], // a version's suffix dropped, as the update check drops it
+]) {
+  for (const v of yes) assert.equal(inVersions(versions, v), true, `${v} is in ${versions}`);
+  for (const v of no) assert.equal(inVersions(versions, v), false, `${v} isn't in ${versions}`);
+}
+for (const bad of ["", " ", "*", "2", "2.3", "2.x", "v2.3.0", "=>2.3.0", "!2.3.0", "2.3.0 - 2.5.0", "2.3.0,2.4.0", "2.3.0 ||", "2.3.0-beta", "02.3.0", "latest", "2.3.0 ".repeat(30), null, undefined, 2, ["2.3.0"], {}])
+  assert.equal(inVersions(bad, "2.3.0"), null, `not versions: ${JSON.stringify(bad)}`);
+assert.deepEqual(postOf({ ...tg, versions: "~2.3.0" }), { ...tg, versions: "~2.3.0" });
+for (const versions of ["soon", "", null, 5, [">=2.0.0"]]) assert.equal(postOf({ ...tg, versions }), null, "written as a newer Foxhole's are, maybe: not shown, rather than to everyone");
+{
+  const post = (id, versions) => ({ ...older, id, ...(versions && { versions }) });
+  const all = feedOf({ ...data, posts: [post("everyone"), post("old", "<2.3.0")], newerPosts: [post("mid", "^2.1.0")], versionPosts: [post("patches", "~2.3.0"), post("next", ">=2.4.0"), post("everyone", ">=9.0.0")] });
+  assert.deepEqual(all.posts.map((p) => p.id), ["everyone", "old", "mid", "patches", "next"], "each list after the one before; a second with an id dropped");
+  const at = (v) => feedFor(all, v).posts.map((p) => p.id);
+  assert.deepEqual(at("2.2.1"), ["everyone", "old", "mid"]);
+  assert.deepEqual(at("2.3.5"), ["everyone", "mid", "patches"]);
+  assert.deepEqual(at("2.4.0"), ["everyone", "mid", "next"]);
+  assert.deepEqual(at("3.0.0"), ["everyone", "next"]);
+  assert.deepEqual({ ...feedFor(all, "3.0.0"), posts: null }, { ...all, posts: null }, "the rest of it as it was");
+  assert.deepEqual(feedFor(feed), feed, "none for some versions alone: all of it");
+  assert.equal(feedFor(null), null);
+}
 assert.deepEqual(textIn({ en: "Hi", fa: "سلام" }, "fa"), { text: "سلام", lang: "fa" });
 assert.deepEqual(textIn({ en: "Hi", fa: "سلام" }, "ru"), { text: "Hi", lang: "en" }, "not in theirs: the English");
 assert.deepEqual(textIn({ fa: "سلام" }, "ru"), { text: "سلام", lang: "fa" }, "nor in English: whichever there is");
@@ -166,6 +201,20 @@ assert.equal(popupOf(feed, pc, { ids: ["telegram"], at: NOW + 60_000 }, NOW).id,
 const quiet = feedOf({ ...data, posts: [{ ...tg, popup: false }, { ...older, expires: "2026-11-27" }, { ...forTv, platforms: undefined, id: "soon", expires: "2026-11-28" }] });
 assert.equal(popupOf(quiet, pc, none, NOW).id, "soon", "not one only for the list, nor one past its day");
 assert.equal(popupOf(quiet, pc, none, Date.parse("2026-11-28T00:00:00Z")), null);
+// one past its hideAfter is nowhere: it doesn't come up, isn't in the list, and isn't kept as shown
+{
+  const brief = feedOf({ ...data, posts: [{ ...older, id: "brief", date: "2026-11-26", hideAfter: "2026-11-28" }, tg, older] });
+  const [lastMoment, then] = [Date.parse("2026-11-27T23:59:59.999Z"), Date.parse("2026-11-28T00:00:00Z")];
+  const ids = (now) => postsFor(brief, pc, [], now).map((p) => p.id);
+  assert.deepEqual(ids(lastMoment), ["brief", "telegram", "hello"]);
+  assert.deepEqual(ids(then), ["telegram", "hello"]);
+  assert.equal(popupOf(brief, pc, none, lastMoment).id, "brief");
+  assert.equal(popupOf(brief, pc, none, then).id, "telegram");
+  assert.deepEqual(firstLook(brief, pc, [], lastMoment), ["telegram", "hello"]);
+  assert.deepEqual(firstLook(brief, pc, [], then), ["hello"], "a first look after it: the newest of those there are comes up");
+  assert.equal(postOf({ ...tg, hideAfter: "soon" }).hideAfter, undefined);
+  assert.deepEqual(postOf({ ...tg, expires: "2027-01-01", hideAfter: "2027-01-02" }), { ...tg, expires: "2027-01-01", hideAfter: "2027-01-02" });
+}
 // a reader's first look: its newest comes up, its others from before count as shown to it
 assert.deepEqual(firstLook(feed, pc, [], NOW), ["hello"], "the TV's post isn't the computer's to have seen");
 assert.equal(popupOf(feed, pc, { ids: firstLook(feed, pc, [], NOW), at: 0 }, NOW).id, "telegram");
@@ -306,6 +355,57 @@ assert.deepEqual(signedHere.newerPosts.map((p) => [p.id, p.countries, p.platform
 assert.deepEqual(feedOf(signedHere).posts.map((p) => p.id), ["hello", "iran", "bridge", "none"], "all of them, for this version");
 assert.deepEqual(feedData(data.issued, [older], {}), { issued: data.issued, posts: [older], images: {} }, "with none of theirs, the feed as before them");
 
+// one for some versions alone: in the list read by those it's for and no older Foxhole it isn't for (they don't read "versions")
+const dir3 = mkdtempSync(join(tmpdir(), "foxhole-news-dir-"));
+const putAt = (id, more) => writeFileSync(join(dir3, `${id}.json`), JSON.stringify({ date: older.date, title: "T", description: "D", ...more }));
+/** What a Foxhole from before "versions" shows of a feed: every post in the lists it reads. */
+const shows = (d, ...lists) => lists.flatMap((l) => d[l] ?? []).map((p) => p.id).sort();
+putAt("all", {});
+putAt("from-20", { versions: ">=2.0.0" });
+putAt("update", { versions: " <2.3.0 " });
+putAt("from-21", { versions: "^2.1.0" });
+putAt("from-23", { versions: ">=2.3.0" });
+putAt("patches", { versions: "~2.2.1 || ~2.3.0" });
+putAt("iran-23", { versions: "~2.3.0", countries: ["IR"] });
+putAt("iran-update", { versions: "<2.3.0", countries: ["IR"] });
+const versioned = buildFeed(dir3);
+assert.deepEqual(versioned.problems, []);
+assert.equal(versioned.posts.find((p) => p.id === "update").versions, "<2.3.0");
+const byVersion = feedData(data.issued, versioned.posts, {});
+assert.deepEqual(shows(byVersion, "posts"), ["all", "from-20", "update"], "2.0.0's");
+assert.deepEqual(shows(byVersion, "posts", "newerPosts"), ["all", "from-20", "from-21", "iran-update", "update"], "2.1.0's and 2.2.0's");
+assert.deepEqual(byVersion.versionPosts.map((p) => p.id).sort(), ["from-23", "iran-23", "patches"]);
+assert.deepEqual(feedFor(feedOf(byVersion), "2.2.1").posts.map((p) => p.id).sort(), ["all", "from-20", "from-21", "iran-update", "patches", "update"]);
+assert.deepEqual(feedFor(feedOf(byVersion), "2.3.0").posts.map((p) => p.id).sort(), ["all", "from-20", "from-21", "from-23", "iran-23", "patches"]);
+// versions that are none, or that the three before them would get wrong: said, and not signed
+const problemOf = (versions) => {
+  putAt("bad", { versions });
+  const said = buildFeed(dir3).problems;
+  assert.equal(said.length, 1, `${JSON.stringify(versions)}: ${said.join("\n")}`);
+  return said[0];
+};
+for (const versions of ["2.x", "*", "", 5, null, [">=2.3.0"]]) assert.match(problemOf(versions), /^bad\.json: "versions" must be versions of Foxhole/, JSON.stringify(versions));
+for (const versions of ["<2.0.0", "1.3.3", ">=2.5.0 <2.3.0"]) assert.match(problemOf(versions), /has no version of Foxhole in it/, versions);
+for (const versions of ["~2.2.0", "2.1.0", "2.0.0", ">=2.2.0", "<2.2.0", ">2.0.0 <2.2.0"]) assert.match(problemOf(versions), /can't be told to Foxhole 2\.2\.0 and older/, versions);
+
+// one hidden from a day on: an older Foxhole doesn't read that, and at least doesn't bring it up from then
+const dir4 = mkdtempSync(join(tmpdir(), "foxhole-news-dir-"));
+const putIn = (id, more) => writeFileSync(join(dir4, `${id}.json`), JSON.stringify({ date: "2026-12-11", title: "T", description: "D", ...more }));
+putIn("alone", { hideAfter: "9000-01-03" });
+putIn("sooner", { hideAfter: "9000-01-03", expires: "9000-01-02" });
+putIn("later", { hideAfter: "9000-01-03", expires: "9000-01-04" });
+putIn("over", { date: "2020-01-01", hideAfter: "2020-01-03" });
+const brief = buildFeed(dir4);
+assert.deepEqual(brief.problems, []);
+assert.deepEqual(Object.fromEntries(brief.posts.map((p) => [p.id, [p.expires, p.hideAfter]])), { alone: ["9000-01-03", "9000-01-03"], sooner: ["9000-01-02", "9000-01-03"], later: ["9000-01-03", "9000-01-03"], over: ["2020-01-03", "2020-01-03"] });
+assert.deepEqual(brief.notes, ["over.json: hidden since 2020-01-03: take its file out, for Foxhole 2.2.0 and older list it still"]);
+for (const [hideAfter, what] of [["soon", /"hideAfter" must be a day/], [5, /"hideAfter" must be a day/], ["2026-12-11", /must be after its "date"/], ["2026-12-01", /must be after its "date"/]]) {
+  putIn("bad", { hideAfter });
+  const said = buildFeed(dir4).problems;
+  assert.equal(said.length, 1, said.join("\n"));
+  assert.match(said[0], what);
+}
+
 // the repo's own: what's signed there is its key's, and is what its posts come to (one changed since isn't signed yet)
 const repo = new URL("../news/", import.meta.url);
 const repoDir = fileURLToPath(repo);
@@ -316,7 +416,7 @@ if (existsSync(new URL("feed.json", repo))) {
   assert.ok(kept, "the repo's news/feed.json is signed with the key src/hot.ts trusts");
   const now = buildFeed(repoDir);
   const d = feedData(kept.issued, now.posts, now.images); // the newer posts after the rest, as in the feed
-  assert.deepEqual({ posts: kept.posts, images: kept.images }, { posts: [...d.posts, ...(d.newerPosts ?? [])], images: now.images }, "news/feed.json is its posts as they are now: run node sign-news.mjs");
+  assert.deepEqual({ posts: kept.posts, images: kept.images }, { posts: [...d.posts, ...(d.newerPosts ?? []), ...(d.versionPosts ?? [])], images: now.images }, "news/feed.json is its posts as they are now: run node sign-news.mjs");
 } else assert.deepEqual(buildFeed(repoDir).posts, [], "the repo has posts and no news/feed.json: run node sign-news.mjs");
 
 // ── from a mirror to ~/.config, as it came; a post's pictures; what's been shown ──
@@ -569,5 +669,57 @@ const inCountry = `
   console.log("ok");
 `;
 assert.equal(await run(inCountry, { HOME: countryHome }), "ok");
+
+// for some versions of Foxhole alone: a feed kept as it came, its posts those for the version that reads it (an update's come up after it)
+const versionHome = mkdtempSync(join(tmpdir(), "foxhole-news-version-"));
+files["/version/feed.json"] = signed({ issued: data.issued, posts: [{ ...older, id: "past", date: "2026-11-30", versions: "<2.0.0" }, older], versionPosts: [{ ...older, id: "now", date: "2026-11-21", versions: ">=2.2.0" }, { ...older, id: "later", date: "2026-11-29", versions: ">=9000.0.0", submitText: { en: "Go" }, submitUrl: "https://example.com/later" }], images: {} });
+const byItsVersion = `
+  process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
+  const assert = (await import("node:assert")).default;
+  const { readFileSync } = await import("node:fs");
+  const { NEWS_MIRRORS, news, newsLink, newsState, postList, refreshNews, trustForTest } = await import(${JSON.stringify(new URL("../dist/news.js", import.meta.url).href)});
+  const { createPublicKey } = await import("node:crypto");
+  trustForTest(createPublicKey(${JSON.stringify(publicKey.export({ type: "spki", format: "pem" }))}));
+  NEWS_MIRRORS.splice(0, NEWS_MIRRORS.length, ${JSON.stringify(`${at}/version/feed.json`)});
+  const reader = { lang: "en", on: ["desktop", "linux"] };
+  if (process.env.AGAIN) assert.ok(news(), "kept from the run before");
+  else await refreshNews();
+  assert.deepEqual(postList(reader).map((p) => [p.id, p.fresh]), [["now", true], ["hello", false]]);
+  const s = newsState(reader);
+  assert.deepEqual([s.count, s.latest.id, s.popup.id], [2, "now", "now"]);
+  assert.equal(newsLink("https://example.com/later"), false, "nor is its button's address one to open");
+  const home = ${JSON.stringify(join(versionHome, ".config", "foxhole-vpn"))};
+  assert.equal(readFileSync(home + "/news.json", "utf8"), ${JSON.stringify(files["/version/feed.json"])}, "kept whole, for the version after this one");
+  assert.deepEqual(JSON.parse(readFileSync(home + "/news-seen.json", "utf8")).first, { "desktop+linux": ["hello"] }, "a post for another version isn't kept as shown");
+  console.log("ok");
+`;
+assert.equal(await run(byItsVersion, { HOME: versionHome }), "ok");
+assert.equal(await run(byItsVersion, { HOME: versionHome, AGAIN: "1" }), "ok");
+
+// hidden from a day on: gone from an app's state and its list as that day comes, with no newer feed, and nothing to show if it was the only one
+const briefHome = mkdtempSync(join(tmpdir(), "foxhole-news-brief-"));
+files["/brief/feed.json"] = signed({ issued: data.issued, posts: [{ ...older, id: "brief", date: "2026-12-11", expires: "2026-12-13", hideAfter: "2026-12-13" }, { ...older, platforms: ["tv"] }], images: {} });
+const hides = `
+  process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
+  const assert = (await import("node:assert")).default;
+  const { NEWS_MIRRORS, newsState, postList, postUp, refreshNews, trustForTest } = await import(${JSON.stringify(new URL("../dist/news.js", import.meta.url).href)});
+  const { createPublicKey } = await import("node:crypto");
+  trustForTest(createPublicKey(${JSON.stringify(publicKey.export({ type: "spki", format: "pem" }))}));
+  NEWS_MIRRORS.splice(0, NEWS_MIRRORS.length, ${JSON.stringify(`${at}/brief/feed.json`)});
+  await refreshNews();
+  const [day2, day3] = [Date.parse("2026-12-12T20:00:00Z"), Date.parse("2026-12-13T08:00:00Z")];
+  const [pc, tv] = [{ lang: "en", on: ["desktop", "linux"] }, { lang: "en", on: ["tv"] }];
+  assert.equal(newsState(pc, () => {}, day2).popup.id, "brief");
+  assert.deepEqual(postList(pc, day2).map((p) => p.id), ["brief"]);
+  assert.equal(postUp(pc, day2).id, "brief");
+  assert.equal(newsState(pc, () => {}, day3), null);
+  assert.deepEqual(postList(pc, day3), []);
+  assert.equal(postUp(pc, day3), null);
+  const s = newsState(tv, () => {}, day3); // another device, opened on the third day
+  assert.deepEqual([s.count, s.latest.id, s.popup.id], [1, "hello", "hello"]);
+  assert.deepEqual(postList(tv, day3).map((p) => p.id), ["hello"]);
+  console.log("ok");
+`;
+assert.equal(await run(hides, { HOME: briefHome }), "ok");
 mirror.close();
-console.log("ok - news: a newer feed after a restart, a folder's in place of the mirrors'; a country's posts, by where the device is");
+console.log("ok - news: a newer feed after a restart, a folder's in place of the mirrors'; a country's posts, by where the device is; a version's; one hidden from its day on");

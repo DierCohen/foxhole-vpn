@@ -36,6 +36,21 @@ jobs:
           npm ci
           npm pkg set version="${GITHUB_REF_NAME#v}" # the tag's: in the file names, and what the app's updater compares
           npm run dist -- --publish never
+      # For AppImageUpdate and tools like it: where to find the newest AppImage, written in the place its runtime keeps for
+      # it (.upd_info), and a .zsync of it, so they download only what changed
+      - name: AppImage update information
+        if: runner.os == 'Linux'
+        working-directory: gui/release
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y zsync
+          app=$(echo *.AppImage)
+          info="gh-releases-zsync|DierCohen|foxhole-vpn|latest|Foxhole-*.AppImage.zsync"
+          at=$(objdump -h "$app" | awk '$2 == ".upd_info" { print $6 }') # in hex
+          printf %s "$info" | dd of="$app" bs=1 seek="$((16#$at))" conv=notrunc status=none
+          [ "$("./$app" --appimage-updateinformation)" = "$info" ] || { echo "::error::The update information isn't in $app"; exit 1; }
+          zsyncmake -u "$app" -o "$app.zsync" "$app" # last: it's of the file as it's released
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.os }}
@@ -44,6 +59,7 @@ jobs:
             gui/release/*.exe
             gui/release/*.deb
             gui/release/*.AppImage
+            gui/release/*.AppImage.zsync
           if-no-files-found: error
 
   android:

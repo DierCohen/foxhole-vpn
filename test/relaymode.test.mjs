@@ -353,6 +353,10 @@ assert.match(calls[0].u, /dns-query$/);
   if (curl !== null) assert.match(curl, /hello from cli\.example/, "curl trusts it");
   const py = await run("python3", ["-c", 'import urllib.request; print(urllib.request.urlopen("https://py.example/hello").read().decode())']);
   if (py !== null) assert.match(py, /hello from py\.example/, "Python too");
+  // an app that doesn't trust it refuses it in the handshake: the app says how to trust it
+  const other = ["s_client", "-proxy", `127.0.0.1:${proxy.port}`, "-connect", "other.example:443", "-servername", "other.example", "-verify_return_error", "-quiet"];
+  const refused = await promisify(execFile)("openssl", other, { timeout: 10_000 }).then(() => false, (e) => (e.code === "ENOENT" ? null : true));
+  if (refused !== null) assert.ok(refused && notices.some((m) => /refused Foxhole's certificate\. Trust it once/.test(m)), "an app that doesn't trust it: said so");
 }
 
 // ── The relay check, and a wrong key: the error page and the notice

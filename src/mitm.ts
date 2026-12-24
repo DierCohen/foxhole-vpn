@@ -161,6 +161,14 @@ export function siteContext(host: string): tls.SecureContext {
   return c;
 }
 
+/**
+ * Whether a connection opened here failed as the app doesn't trust the certificate: it ends the handshake with an alert.
+ * By the error's code, the same from Node's OpenSSL and Electron's BoringSSL (their messages differ). An OpenSSL app sends
+ * the alert unencrypted in TLS 1.3, which BoringSSL can't read: to it, a packet too short to be an encrypted one.
+ */
+export const certRefused = (err: Error & { code?: string }): boolean =>
+  /_ALERT_(UNKNOWN_CA|BAD_CERTIFICATE|CERTIFICATE_UNKNOWN|UNSUPPORTED_CERTIFICATE)$|^ERR_SSL_BAD_PACKET_LENGTH$/.test(err.code ?? "");
+
 /** An IPv6 address's 16 bytes. */
 function ipv6Bytes(s: string): Buffer {
   const [head, tail = ""] = s.split("::");

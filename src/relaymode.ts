@@ -23,7 +23,7 @@ import type { Duplex } from "node:stream";
 import { brotliDecompressSync, gunzipSync, inflateSync } from "node:zlib";
 import type { Connection } from "./connection.js";
 import { parseEnvelope, relaysFor, relayWay, withSpares, type RelayConfig } from "./httprelay.js";
-import { siteContext } from "./mitm.js";
+import { certRefused, siteContext } from "./mitm.js";
 import { DOH_HOST, question, answerAddrs, nxdomain } from "./dns.js";
 import { viaOf, currentSplit, type Split } from "./split.js";
 import { shieldBlocks } from "./blocker.js";
@@ -752,7 +752,7 @@ server.on("upgrade", (req: http.IncomingMessage, sock: net.Socket, head: Buffer)
 });
 server.on("clientError", (err: Error & { code?: string }, sock: net.Socket) => {
   // an app that doesn't trust Foxhole's certificate ends the handshake with an alert
-  if (/alert (unknown ca|bad certificate|certificate unknown)/i.test(err.message)) {
+  if (certRefused(err)) {
     const host = ctxOf.get(sock)?.host ?? "a site";
     log(`relay: an app refused Foxhole's certificate for ${host}`);
     tell("Relay: an app refused Foxhole's certificate. Trust it once: Settings → Relay → Manage → Relay certificate.");

@@ -15,7 +15,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 process.env.HOME = process.env.USERPROFILE = mkdtempSync(path.join(os.tmpdir(), "foxhole-home-")); // youtube.json, the CA
 const { asIs, editedText, fingerprint, readable, takesOver, useYoutube, youtubeHere, forgetRefusers, onYoutubeNotice, PAGE_SCRIPT } = await import("../dist/youtube.js");
 const { startProxy } = await import("../dist/proxy.js");
-const { loadCa, caFiles, CA_NAME } = await import("../dist/mitm.js");
+const { loadCa, caFiles, certRefused, CA_NAME } = await import("../dist/mitm.js");
 loadCa();
 
 setTimeout(() => {
@@ -185,6 +185,12 @@ for (const way of [connect, socks]) {
   mine.destroy();
 }
 
+// a refused certificate, by the codes Node's OpenSSL and Electron's BoringSSL give it (this test runs on one of them)
+for (const code of ["ERR_SSL_TLSV1_ALERT_UNKNOWN_CA", "ERR_SSL_SSLV3_ALERT_BAD_CERTIFICATE", "ERR_SSL_SSL/TLS_ALERT_BAD_CERTIFICATE", "ERR_SSL_SSLV3_ALERT_CERTIFICATE_UNKNOWN", "ERR_SSL_BAD_PACKET_LENGTH"])
+  assert.ok(certRefused(Object.assign(new Error("x"), { code })), code);
+for (const code of [undefined, "ECONNRESET", "EPIPE", "ERR_SSL_LENGTH_TOO_SHORT", "ERR_SSL_CLIENTHELLO_PARSE_FAILED", "ERR_SSL_SSLV3_ALERT_HANDSHAKE_FAILURE"])
+  assert.ok(!certRefused(Object.assign(new Error("x"), { code })), `${code}: something else`);
+
 // an app that trusts only its own certificates (openssl's s_client with the mock's) refuses Foxhole's in the handshake, as
 // apps do: from then on it gets YouTube as it is. Not curl: since 8.x it checks the certificate after the handshake and
 // closes with no alert, which says nothing (as Node's own TLS)
@@ -192,10 +198,10 @@ const notices = [];
 onYoutubeNotice((m) => notices.push(m));
 const both = path.join(dir, "both.pem");
 writeFileSync(both, `${ytCert}${readFileSync(caFiles().cert, "utf8")}`);
-/** A request through the proxy by an app trusting only `ca`: the answer's status, or "refused" if the handshake failed. */
-const app = (ca) =>
+/** A request through the proxy by an app trusting only `ca`: the answer's status, or "refused" if the handshake failed. `more`: s_client's options. */
+const app = (ca, ...more) =>
   new Promise((r) => {
-    const args = ["s_client", "-proxy", `127.0.0.1:${proxy.port}`, "-connect", "www.youtube.com:443", "-servername", "www.youtube.com", "-CAfile", ca, "-verify_return_error", "-quiet"];
+    const args = ["s_client", "-proxy", `127.0.0.1:${proxy.port}`, "-connect", "www.youtube.com:443", "-servername", "www.youtube.com", "-CAfile", ca, "-verify_return_error", "-quiet", ...more];
     const c = execFile("openssl", args, { timeout: 10_000 }, (err, out) => r(err ? "refused" : (/^HTTP\/1\.1 (\d+)/.exec(out)?.[1] ?? `said ${out.slice(0, 40)}`)));
     c.stdin.end("GET /s/player/base.js HTTP/1.1\r\nHost: www.youtube.com\r\nConnection: close\r\n\r\n");
   });
@@ -205,10 +211,14 @@ assert.equal(notices.length, 1, "told once");
 assert.equal(await app(own), "200", "next time: YouTube's own certificate, untouched");
 assert.equal(JSON.parse(readFileSync(path.join(process.env.HOME, ".config", "foxhole-vpn", "youtube.json"), "utf8")).refuse.length, 1, "kept");
 forgetRefusers();
+assert.equal(await app(own, "-tls1_2"), "refused", "and over TLS 1.2, where the alert reads otherwise");
+assert.equal(notices.length, 2, "told of it too");
+assert.equal(await app(own, "-tls1_2"), "200");
+forgetRefusers();
 assert.equal(await app(both), "200", "forgotten (the switch turned on again): taken over, trusting both");
 assert.equal(await app(own), "refused", "an app that once asked through Foxhole's certificate isn't learned as refusing");
 assert.equal(await app(own), "refused", "so it isn't let through either");
-assert.equal(notices.length, 1);
+assert.equal(notices.length, 2);
 useYoutube(() => false, () => true);
 const off = await connect();
 assert.equal(off.getPeerCertificate().subject.CN, "www.youtube.com", "switched off: YouTube as it is");

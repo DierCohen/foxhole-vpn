@@ -17,7 +17,7 @@ import { Transform, type Duplex } from "node:stream";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { siteContext } from "./mitm.js";
+import { certRefused, siteContext } from "./mitm.js";
 import { hot, type Hot } from "./hot.js";
 import { log } from "./log.js";
 import { userHome } from "./profile.js";
@@ -348,7 +348,7 @@ server.on("upgrade", (_req, sock: net.Socket) => sock.end("HTTP/1.1 501 Not Impl
 server.on("clientError", (err: Error, sock: net.Socket) => {
   const c = ctxOf.get(sock);
   // an app that doesn't trust the certificate ends the handshake with an alert: from then on it passes untouched
-  if (c?.fp && /alert (unknown ca|bad certificate|certificate unknown|unsupported certificate)/i.test(err.message)) {
+  if (c?.fp && certRefused(err)) {
     const l = store();
     if (!l.accept.has(c.fp) && !l.refuse.has(c.fp)) {
       l.refuse.add(c.fp);

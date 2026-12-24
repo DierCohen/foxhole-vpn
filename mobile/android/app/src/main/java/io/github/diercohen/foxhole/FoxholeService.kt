@@ -67,8 +67,8 @@ class FoxholeService : VpnService() {
   private fun show() = getSystemService(NotificationManager::class.java).notify(NOTE_ID, notification())
 
   /**
-   * Split tunneling's apps: `skip` stay out of the VPN (direct); `only`, when any, are the only ones in it. An app
-   * that's gone since is passed over.
+   * Split tunneling's apps: `skip` stay out of the VPN (direct; Android Auto too, node/main.mjs vpnApps); `only`, when
+   * any, are the only ones in it. An app that's gone since, or was never here, is passed over.
    */
   @Synchronized
   private fun tunnelOn(id: Int, port: Int, skip: List<String>, only: List<String>) {

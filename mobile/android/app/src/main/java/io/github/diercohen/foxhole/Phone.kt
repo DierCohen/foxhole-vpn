@@ -9,6 +9,7 @@ import android.content.ClipboardManager
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
@@ -222,18 +223,34 @@ object Phone {
     }
   }
 
-  /** Split tunneling's apps to pick from: those with an icon in the launcher (a TV's too), by name, but this one, each with its icon. */
+  /**
+   * Android Auto: part of Android since 10, with no icon in the launcher. It's out of the VPN by itself (node/main.mjs
+   * vpnApps, or the car's screen couldn't connect): here to be found, and to be put in the VPN by those who'd rather.
+   */
+  private const val ANDROID_AUTO = "com.google.android.projection.gearhead" // in AndroidManifest.xml's <queries> too
+
+  /**
+   * Split tunneling's apps to pick from: those with an icon in the launcher (a TV's too), and Android Auto, by name, but
+   * this one, each with its icon.
+   */
   private fun apps(ctx: Context): org.json.JSONArray {
     val pm = ctx.packageManager
     val found = sortedMapOf<String, JSONObject>(String.CASE_INSENSITIVE_ORDER) // by name
+    fun add(app: ApplicationInfo, icon: () -> android.graphics.drawable.Drawable) {
+      val name = app.loadLabel(pm).toString()
+      if (app.packageName == ctx.packageName || name in found) return
+      found[name] = JSONObject().put("id", app.packageName).put("name", name).put("icon", iconUrl(icon))
+    }
     for (category in listOf(Intent.CATEGORY_LAUNCHER, Intent.CATEGORY_LEANBACK_LAUNCHER)) {
       @Suppress("DEPRECATION") // its replacement (ResolveInfoFlags) is Android 13+
-      for (r in pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(category), 0)) {
-        val pkg = r.activityInfo.packageName
-        val name = r.activityInfo.applicationInfo.loadLabel(pm).toString()
-        if (pkg == ctx.packageName || name in found) continue
-        found[name] = JSONObject().put("id", pkg).put("name", name).put("icon", iconUrl { r.loadIcon(pm) })
-      }
+      for (r in pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(category), 0)) add(r.activityInfo.applicationInfo) { r.loadIcon(pm) }
+    }
+    try {
+      @Suppress("DEPRECATION") // as above
+      val auto = pm.getApplicationInfo(ANDROID_AUTO, 0)
+      if (auto.enabled) add(auto) { auto.loadIcon(pm) }
+    } catch (_: PackageManager.NameNotFoundException) {
+      // not on this device
     }
     return org.json.JSONArray(found.values)
   }

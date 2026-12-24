@@ -194,7 +194,7 @@ terminal.
 
 It's off at first. It doesn't work through Relay, whose Google fronts change and whose checks go around the tunnel
 (the ⓘ says so). On Android, use Android's own: in its VPN settings, Foxhole's **Always-on VPN** and **Block connections without
-VPN**.
+VPN** (apps that Split tunneling sends direct, Android Auto say, then don't connect at all).
 
 ## Where Firefox VPN is blocked (e.g. Iran)
 
@@ -438,6 +438,11 @@ near-root on your computer). In Iran, add
   phone sleeps. On Android, Split tunneling's **Notifications around the VPN** sends Google's push messaging directly
   where it connects that way (Google then sees your real IP), and notifications come on time; a split-tunneling rule
   that sends a site direct does the same for that site.
+- **Android Auto skips the VPN**, by itself: Android keeps an app that's in a VPN off every other network, the car's
+  Wi-Fi too, so the car's screen couldn't connect. Google sees Android Auto's connections come from your real IP; the
+  apps on the car's screen, music and maps, stay in the VPN. If you don't use it, you can put it in the VPN: in Split
+  tunneling, pick **Android Auto** under **All apps**, then tap its **Direct** to make it **VPN**. With Android's **Block
+  connections without VPN** on, no app that goes direct connects, Android Auto included.
 - Whole-system mode refuses to start next to another full-tunnel VPN, and says which (Windscribe on `tun0`, say)
   before any password: its routes would take all the traffic, and its kill switch what goes around it. The proxy
   works alongside it. `foxhole global --force` goes ahead anyway.

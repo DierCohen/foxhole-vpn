@@ -51,16 +51,24 @@ const ask = (cmd, args = {}, limit = 0) =>
 const VPN_MS = Number(process.env.FOXHOLE_VPN_MS) || 20_000;
 
 /**
- * Split tunneling's apps, as Android's VPN takes them (its packages): `skip` stay out of it; `only`, when any, are the
- * only ones in it (everything else direct, some apps via VPN). Pure.
+ * Android Auto (Phone.kt ANDROID_AUTO). Android keeps an app that's in a VPN off every other network, the car's Wi-Fi
+ * too, so the car's screen can't connect: it stays out of the VPN by itself, unless it's listed for the VPN.
+ */
+const ANDROID_AUTO = "com.google.android.projection.gearhead";
+
+/**
+ * Split tunneling's apps, as Android's VPN takes them (its packages): `skip` stay out of it, Android Auto among them;
+ * `only`, when any, are the only ones in it (everything else direct, some apps via VPN). With everything direct and no
+ * such apps, all are in it (the proxy sends them direct) but `skip`. Pure.
  */
 function vpnApps(split) {
   const apps = (via) => split.rules.filter((r) => r.via === via && appOf(r.match) !== null).map((r) => appOf(r.match));
-  return split.default === "vpn" ? { skip: apps("direct"), only: [] } : { skip: [], only: apps("vpn") };
+  const auto = apps("vpn").includes(ANDROID_AUTO) ? [] : [ANDROID_AUTO];
+  return split.default === "vpn" ? { skip: [...new Set([...apps("direct"), ...auto])], only: [] } : { skip: auto, only: apps("vpn") };
 }
 
 let vpn = null; // whole-system mode's session while Android's VPN is up: told when Android stops it
-/** Android's VPN for whole-system mode, as GlobalSession: it sends all apps' connections to the proxy (but this app's own, and split tunneling's direct apps). */
+/** Android's VPN for whole-system mode, as GlobalSession: it sends all apps' connections to the proxy (but this app's own, split tunneling's direct apps, and Android Auto). */
 function globalSession({ proxyPort }) {
   let exited = () => {};
   let apps = "";

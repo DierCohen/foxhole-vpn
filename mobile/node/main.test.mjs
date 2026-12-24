@@ -18,6 +18,7 @@ writeFileSync(join(dir, "updater.js"), "export class Updater { start() {} state(
 writeFileSync(join(dir, "controller.js"), `
 import { EventEmitter } from "node:events";
 import { useDirect } from "./dist/guardian.js";
+import { useSplit } from "./dist/split.js";
 const moment = () => new Promise((r) => setTimeout(r, 80));
 // Mozilla's account server, as the core asks it whether the sign-in page's session is confirmed (fxalogin.ts PageSignIn):
 // "yes", "no", or "down" (it doesn't say), as the test says ("mozilla:yes", below)
@@ -51,6 +52,11 @@ export class Controller extends EventEmitter {
   // "blocked:US": the location in use got blocked here, the US works (controller.js #serverTrouble's message and its button)
   checkSite(what) {
     const [hook, arg] = what.split(":");
+    if (hook === "split") { // split tunneling's settings, as JSON: changed (controller.js #saveSplit)
+      const split = JSON.parse(what.slice(6));
+      useSplit(() => split);
+      return void this.#global?.splitChanged();
+    }
     if (hook === "mozilla") return void (mozilla = arg);
     if (hook === "signIn") return void (this.#signIn = arg);
     if (hook === "bridgeOut") return void this.emit("bridgeOut", { title: "Cloudflare bridge ran out", body: arg, until: 5 });
@@ -111,6 +117,7 @@ const notes = []; // what the notification said, in order: its title (" [Resume]
 const texts = []; // and its text
 const switches = []; // and its Switch to…'s location and words, or null for none
 const vpn = []; // Android's VPN asked up and down
+const apps = []; // the apps each start kept out of it (skip), and the only ones in it (only)
 const allowed = []; // Android's question asked (vpnAllow), each before a start
 let vpnHangs = false; // vpnStart unanswered: Android's VPN never coming up (Phone.kt)
 const outs = []; // the notifications of a bridge's requests run out (FoxholeService.bridgeOut), and of Fox Knocks Hub moved (hubNote)
@@ -131,6 +138,7 @@ app.on("data", (chunk) => {
     if (m.t !== "ask") continue;
     if (m.cmd === "keepAlive") notes.push(m.args.off ? "off" : `${m.args.title}${m.args.paused ? " [Resume]" : ""}`), texts.push(m.args.text ?? ""), switches.push(m.args.switchTo ? `${m.args.switchTo}: ${m.args.switchLabel}` : null);
     if (m.cmd === "vpnStart" || m.cmd === "vpnStop") vpn.push(m.cmd);
+    if (m.cmd === "vpnStart") apps.push([m.args.skip, m.args.only]);
     if (m.cmd === "vpnAllow") allowed.push(vpn.length);
     if (m.cmd === "vpnStart" && vpnHangs) continue;
     if (m.cmd === "bridgeOut" || m.cmd === "hubNote") outs.push(m.args);
@@ -162,6 +170,32 @@ try {
   // and there's no mode to pick (the screens have no switch)
   assert.deepEqual(await act("toggleGlobal"), { error: "no such action: toggleGlobal" });
   assert.equal((await act("state")).globalOn, true);
+
+  // Android Auto's out of the VPN by itself, or the car's screen couldn't connect (vpnApps), whatever else is listed and
+  // with everything direct too (all apps are in Android's VPN then); in it only if it's listed for it. A change of apps
+  // makes Android's VPN again; one that comes to the same doesn't
+  const AUTO = "com.google.android.projection.gearhead", CHAT = "org.telegram.messenger";
+  const rules = (...list) => list.map(([id, via]) => ({ match: `app:${id}`, via }));
+  assert.deepEqual(apps, [[[AUTO], []]], "nothing listed");
+  for (const [split, want] of [
+    [{ default: "vpn", rules: rules([CHAT, "direct"]) }, [[CHAT, AUTO], []]],
+    [{ default: "vpn", rules: rules([AUTO, "direct"]) }, [[AUTO], []]],
+    [{ default: "vpn", rules: rules([AUTO, "vpn"]) }, [[], []]],
+    [{ default: "direct", rules: [] }, [[AUTO], []]],
+    [{ default: "direct", rules: rules([CHAT, "vpn"], [AUTO, "vpn"]) }, [[], [CHAT, AUTO]]],
+    [{ default: "vpn", rules: [] }, [[AUTO], []]],
+  ]) {
+    await act("checkSite", `split:${JSON.stringify(split)}`);
+    await settle();
+    assert.deepEqual(apps.at(-1), want, JSON.stringify(split));
+  }
+  const starts = apps.length;
+  await act("checkSite", `split:${JSON.stringify({ default: "vpn", rules: rules([AUTO, "direct"]) })}`);
+  await act("checkSite", `split:${JSON.stringify({ default: "vpn", rules: [] })}`);
+  await settle();
+  assert.equal(apps.length, starts, "the same apps: not made again");
+  vpn.length = 0, vpn.push("vpnStart"); // the starts after count from one, as before
+  allowed.length = 0, allowed.push(0);
 
   // Pause: Android's VPN down, the notification straight to Paused: never gone, or its icon would go with it
   let from = notes.length;

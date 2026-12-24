@@ -53,7 +53,8 @@ for (const argv of [
   [T2S], [T2S, "--device", "foxhole0", "--proxy", "socks5://1.2.3.4:1080"], [T2S, "--device", "foxhole0", "--proxy", "1080"], [T2S, "--device", "eth0", "--proxy", "socks5://127.0.0.1:1080"],
   [T2S, "--device", "foxhole0", "--proxy", "socks5://127.0.0.1:1080", "--tun-post-up", "id"], [T2S, "--tun-post-up=id", "foxhole0", "--proxy", "socks5://127.0.0.1:1080"],
   ["/home/me/tun2socks", "--device", "foxhole0", "--proxy", "socks5://127.0.0.1:1080"], ["guard"], ["guard", "- ; id", "eth0"], ["guard", "-", "-eth0"], ["version"], ["version", "0"],
-  ["ip", "route", "replace", "1.2.3.4", "dev", "eth0;id"], ["ip", "route", "replace", "1.2.3.4", "dev", "$(id)"], ["ip route add default dev foxhole0 metric 1 ;id"],
+  ["ip", "route", "replace", "1.2.3.4", "dev", "eth0;id"], ["ip", "route", "replace", "1.2.3.4", "dev", "$(id)"], ["ip route prepend 0.0.0.0/1 dev foxhole0 ;id"],
+  ["ip", "route", "prepend", "0.0.0.0/1", "dev", "eth0"], ["ip", "route", "prepend", "default", "dev", "foxhole0"], ["ip", "route", "prepend", "1.2.3.4", "dev", "eth0"],
 ]) {
   const r = sh(argv);
   assert.ok(!r.stdout.startsWith("RUN"), `ran: ${argv.join(" ")}`);

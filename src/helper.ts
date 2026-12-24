@@ -27,7 +27,7 @@ const WIN_NET = join(WIN_DIR, "net.ps1");
 const WIN_T2S = join(WIN_DIR, "tun2socks.exe");
 const IS_WIN = process.platform === "win32";
 // Each system's script's version, raised when it changes: the next whole-system mode there asks once, to put the new one in
-const VERSIONS: Record<string, string> = { linux: "3", darwin: "5", win32: "5" };
+const VERSIONS: Record<string, string> = { linux: "4", darwin: "5", win32: "5" };
 const VERSION = VERSIONS[process.platform] ?? "1";
 const SUPPORTED = process.platform === "linux" || process.platform === "darwin"; // with sudo
 
@@ -106,8 +106,8 @@ case "$*" in
   "ip addr add 198.18.0.1/15 dev foxhole0" | \\
   "ip link set dev foxhole0 up" | \\
   "ip link del foxhole0" | \\
-  "ip route add default dev foxhole0 metric 1" | \\
-  "ip route del default dev foxhole0 metric 1" | \\
+  "ip route prepend 0.0.0.0/1 dev foxhole0" | \\
+  "ip route prepend 128.0.0.0/1 dev foxhole0" | \\
   "ip -6 route replace blackhole default metric 1" | \\
   "ip -6 route del blackhole default metric 1" | \\
   "ip rule del priority 1080" | \\
@@ -138,7 +138,7 @@ case "$1" in
       "route add "*|"route replace "*|"route del "*) (shift 2; route "$@") || no ;;
       "rule add from") ip4 "$5" || no
         rest=$(shift 5; echo "$*")
-        [ "$rest" = "lookup main suppress_prefixlength 0 priority 1080" ] || [ "$rest" = "lookup 1080 priority 1081" ] || no ;;
+        [ "$rest" = "lookup main suppress_prefixlength 1 priority 1080" ] || [ "$rest" = "lookup 1080 priority 1081" ] || no ;;
       *) no ;;
     esac
     run "$@" ;;

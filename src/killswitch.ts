@@ -5,9 +5,9 @@
 // killed session (the helper's guard, macOS's relay, the Windows helper, a new session's cleanup) leaves it, and only
 // Foxhole takes it off (a disconnect, the switch, Proxy only, its next start), `foxhole restore`, or a restart.
 //
-// The firewall's, not routes: a route can't beat a metric-0 uplink (Linux) or share the one default (macOS), and taking
-// a block away never needs a route put back. iptables on Linux, a pf anchor on macOS, Windows Firewall's block rules
-// (which beat any allow rule, Store apps' and Windows' own too). On Linux and macOS the root script makes the rules
+// The firewall's, not routes: a default route can't beat a metric-0 one (Linux) or share the one there is (macOS), and
+// taking a block away never needs a route put back. iptables on Linux, a pf anchor on macOS, Windows Firewall's block
+// rules (which beat any allow rule, Store apps' and Windows' own too). On Linux and macOS the root script makes the rules
 // itself from addresses it checks (helper.ts); on Windows the helper's allow-list matches each command whole.
 import { isIPv4 } from "node:net";
 import { PRIVATE_CIDRS, type Priv } from "./global.js";

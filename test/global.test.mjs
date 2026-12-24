@@ -26,7 +26,7 @@ assert.ok(isVpnDev("tun0") && isVpnDev("wg0") && isVpnDev("proton0"), "vpn devs 
 assert.ok(!isVpnDev("wlo1") && !isVpnDev("eth0"), "real devs not flagged");
 
 // Setup pins every bypass IP (VPN server + DNS resolvers) via the real uplink,
-// then routes the default through the tun.
+// then routes the internet through the tun.
 const stages = planSetup(["151.101.1.1", "8.8.8.8"], { gw: "192.168.0.1", dev: "wlo1" });
 const setup = stages.flat();
 assert.deepEqual(
@@ -39,16 +39,15 @@ assert.deepEqual(
   ["ip", "route", "replace", "8.8.8.8", "via", "192.168.0.1", "dev", "wlo1"],
   "DNS resolver pinned via real gateway",
 );
-assert.ok(
-  setup.some((c) => c.join(" ") === "ip route add default dev foxhole0 metric 1"),
-  "default routed through tun",
-);
+// By its two halves, never a default route: an uplink's with no metric (ifupdown's, networkd's) beats any other, and all
+// went around the tunnel with whole-system mode on (2026-12-24).
+assert.ok(!setup.some((c) => c.includes("default") && c.includes("foxhole0")), "no default route of ours to lose to the uplink's");
 
-// A stage's commands run side by side: the pins are in the one before the tun's default route's, never in its own (Foxhole's
+// A stage's commands run side by side: the pins are in the one before the tun's routes', never in their own (Foxhole's
 // connection to the server would go into the tun, and round and round).
 assert.deepEqual(stages.map((s) => s.map((c) => c.slice(1).join(" "))), [
   ["addr add 198.18.0.1/15 dev foxhole0", "link set dev foxhole0 up", "route replace 151.101.1.1 via 192.168.0.1 dev wlo1", "route replace 8.8.8.8 via 192.168.0.1 dev wlo1"],
-  ["route add default dev foxhole0 metric 1", "-6 route replace blackhole default metric 1"],
+  ["route prepend 0.0.0.0/1 dev foxhole0", "route prepend 128.0.0.0/1 dev foxhole0", "-6 route replace blackhole default metric 1"],
 ], "ready first, then what sends traffic into the tun");
 
 // Gateway-less uplink pins bypass IPs by device only.
@@ -67,14 +66,14 @@ assert.ok(
 
 // The tun comes from tun2socks (gone with it, routes and all), never `ip tuntap add` (it would outlive a crash).
 assert.ok(!setup.some((c) => c.includes("tuntap")), "setup doesn't create the tun");
-assert.ok(planTeardown([]).some((c) => c.join(" ") === "ip link del foxhole0"), "teardown removes a leftover tun");
+assert.equal(planTeardown(["8.8.8.8"])[0].join(" "), "ip link del foxhole0", "teardown removes a leftover tun, its routes with it, before any pin");
 // A killed session's leftovers, cleared before a new one and by `foxhole restore`; pkill can't match its own sudo.
 const stale = planStaleCleanup().map((c) => c.join(" "));
 assert.ok(stale.includes("pkill -f -- --device foxhole[0]") && !"sudo -S -p  pkill -f -- --device foxhole[0]".match(/--device foxhole[0]/), "pkill spares its sudo");
-// Split tunneling's direct sites: dialed from the uplink's address, which skips main's default routes (the tun's)
+// Split tunneling's direct sites: dialed from the uplink's address, which skips main's routes as broad as the tun's
 assert.deepEqual(planDirect("192.168.0.23", { gw: "192.168.0.1", dev: "wlo1" }).map((c) => c.join(" ")), [
   "ip route replace default via 192.168.0.1 dev wlo1 table 1080",
-  "ip rule add from 192.168.0.23 lookup main suppress_prefixlength 0 priority 1080",
+  "ip rule add from 192.168.0.23 lookup main suppress_prefixlength 1 priority 1080",
   "ip rule add from 192.168.0.23 lookup 1080 priority 1081",
 ]);
 assert.equal(planDirect("10.0.0.5", { gw: null, dev: "ppp0" })[0].join(" "), "ip route replace default dev ppp0 table 1080", "no gateway");
@@ -126,9 +125,8 @@ const stalePins = planStaleCleanup({ gw: "192.168.0.1", dev: "wlo1" }).map((c) =
 assert.ok(stalePins.includes("ip route del 10.0.0.0/8 via 192.168.0.1 dev wlo1 proto boot metric 0"), "private pins, only as foxhole adds them");
 assert.ok(!stale.some((c) => c.startsWith("ip route del 10.")), "no uplink known: private routes left alone");
 
-// Teardown removes the default, every pin, and the IPv6 blackhole.
+// Teardown removes every pin, and the IPv6 blackhole.
 const teardown = planTeardown(["151.101.1.1", "8.8.8.8"]);
-assert.ok(teardown.some((c) => c.join(" ") === "ip route del default dev foxhole0 metric 1"), "default removed");
 assert.ok(teardown.some((c) => c.join(" ") === "ip route del 151.101.1.1"), "server pin removed");
 assert.ok(teardown.some((c) => c.join(" ") === "ip route del 8.8.8.8"), "DNS pin removed");
 assert.ok(teardown.some((c) => c.join(" ") === "ip -6 route del blackhole default metric 1"), "IPv6 restored");
@@ -142,7 +140,11 @@ assert.equal(
   "tun0",
   "0/1 split route conflicts even when default looks normal",
 );
-// Windscribe connected (Stealth over OpenVPN), as `ip route` has it: its routes beat the tun's default
+// Foxhole's own aren't another VPN's: a killed session's, there till the next one clears them
+const killed = "0.0.0.0/1 dev foxhole0 scope link \ndefault via 192.168.0.1 dev wlo1 \n128.0.0.0/1 dev foxhole0 scope link \n";
+assert.equal(conflictingVpn(killed, wlo1), null, "our own halves");
+assert.equal(conflictingVpn(`${killed}128.0.0.0/1 via 10.136.12.1 dev tun0 \n`, wlo1), "tun0", "another VPN's beside them");
+// Windscribe connected (Stealth over OpenVPN), as `ip route` has it
 const windscribe = [
   "0.0.0.0/1 via 10.146.52.1 dev tun0 ",
   "default via 192.168.0.1 dev wlo1 proto dhcp src 192.168.0.103 metric 20600 ",
@@ -173,7 +175,7 @@ assert.equal(said("0/1 split routes", ["OpenVPN"]), "Another VPN is on (OpenVPN)
 assert.equal(said("0/1 split routes", []), "Another VPN is on (0/1 split routes)");
 assert.equal(said("tun0", ["OpenVPN", "OpenConnect"]), "Another VPN is on (OpenVPN or OpenConnect, on tun0)");
 
-// After a Wi-Fi change: find the real uplink past our own tun default (metric 1, listed first).
+// The real uplink, past a killed session's default route up to 2.2.2 (metric 1, listed first).
 assert.deepEqual(
   parseDefaultRoute("default dev foxhole0 metric 1\ndefault via 10.0.0.1 dev wlo1 proto dhcp metric 600\n", "foxhole0"),
   { gw: "10.0.0.1", dev: "wlo1" },

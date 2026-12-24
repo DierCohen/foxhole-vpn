@@ -143,7 +143,11 @@ export function planSetup(bypassIps: string[], orig: DefaultRoute): [ready: stri
       ...bypassIps.map((ip) => pinCmd(ip, orig, "replace")),
     ],
     [
-      ["ip", "route", "add", "default", "dev", TUN, "metric", "1"],
+      // The internet's two halves, narrower than any default route, so they win over the uplink's: one with no metric
+      // (ifupdown's; networkd's, with a fixed address) beats any other default route. "prepend": over another VPN's
+      // halves too (--force), which are left as they are.
+      ["ip", "route", "prepend", "0.0.0.0/1", "dev", TUN],
+      ["ip", "route", "prepend", "128.0.0.0/1", "dev", TUN],
       // The upstream is IPv4-only; blackhole IPv6 so apps can't leak around it
       // over native IPv6 (they fall back to IPv4, which goes through the tun).
       ["ip", "-6", "route", "replace", "blackhole", "default", "metric", "1"],
@@ -151,13 +155,12 @@ export function planSetup(bypassIps: string[], orig: DefaultRoute): [ready: stri
   ];
 }
 
-/** Reverse of planSetup, best-effort (the tun's own routes went with it). Pure. */
+/** Reverse of planSetup, best-effort: the tun first, if it's still there, its routes with it. Pure. */
 export function planTeardown(bypassIps: string[]): string[][] {
   return [
-    ["ip", "-6", "route", "del", "blackhole", "default", "metric", "1"],
-    ["ip", "route", "del", "default", "dev", TUN, "metric", "1"],
-    ...bypassIps.map((ip) => ["ip", "route", "del", ip]),
     ["ip", "link", "del", TUN],
+    ["ip", "-6", "route", "del", "blackhole", "default", "metric", "1"],
+    ...bypassIps.map((ip) => ["ip", "route", "del", ip]),
   ];
 }
 
@@ -166,13 +169,13 @@ const DIRECT_PREF = 1080;
 
 /**
  * Split tunneling's direct sites in global mode: foxhole dials them from the uplink's address, and
- * these send that address's traffic out the uplink, past the tun's default route (main's narrower
- * routes, the LAN's and the pins, still apply). Pure.
+ * these send that address's traffic out the uplink, past the tun's routes: main's as broad as those
+ * (/1 and /0) don't count for it, its narrower ones, the LAN's and the pins, do. Pure.
  */
 export function planDirect(addr: string, orig: DefaultRoute): string[][] {
   return [
     ["ip", "route", "replace", "default", ...(orig.gw ? ["via", orig.gw] : []), "dev", orig.dev, "table", DIRECT_TABLE],
-    ["ip", "rule", "add", "from", addr, "lookup", "main", "suppress_prefixlength", "0", "priority", `${DIRECT_PREF}`],
+    ["ip", "rule", "add", "from", addr, "lookup", "main", "suppress_prefixlength", "1", "priority", `${DIRECT_PREF}`],
     ["ip", "rule", "add", "from", addr, "lookup", DIRECT_TABLE, "priority", `${DIRECT_PREF + 1}`],
   ];
 }
@@ -233,14 +236,14 @@ export function staleCleanupScript(orig?: DefaultRoute | null): string {
 }
 
 /**
- * Detects another full-tunnel VPN that would beat foxhole-vpn's default route: its device, or null.
- * Besides a VPN device on the default, many VPNs install 0.0.0.0/1 + 128.0.0.0/1
- * (more specific than 0.0.0.0/0), which win regardless of metric. Pure.
+ * Detects another full-tunnel VPN: its device, or null. Besides a VPN device on the default, many
+ * VPNs install 0.0.0.0/1 + 128.0.0.0/1 (more specific than 0.0.0.0/0), which win regardless of
+ * metric, as foxhole does (its own, a killed session's, aren't another VPN's). Pure.
  */
 export function conflictingVpn(ipRoute: string, orig: DefaultRoute): string | null {
   if (isVpnDev(orig.dev)) return orig.dev;
-  const split = /^(?:0\.0\.0\.0|128\.0\.0\.0)\/1\s(.*)$/m.exec(ipRoute);
-  return split ? (/\bdev\s+(\S+)/.exec(split[1])?.[1] ?? SPLIT_ROUTES) : null;
+  const split = ipRoute.split("\n").find((l) => /^(0|128)\.0\.0\.0\/1\s/.test(l) && !l.includes(` dev ${TUN} `));
+  return split ? (/\bdev\s+(\S+)/.exec(split)?.[1] ?? SPLIT_ROUTES) : null;
 }
 
 // Which VPN is on, where its device (tun0) says little: by its device's name, else by a process that runs only while its
@@ -1046,7 +1049,7 @@ export class GlobalSession {
     await this.#ksSync(); // the new server let out before the proxy dials it
   }
 
-  /** Moves the pins to a new uplink. The tun and its default route stay up meanwhile, so nothing leaks. */
+  /** Moves the pins to a new uplink. The tun and its routes stay up meanwhile, so nothing leaks. */
   async #repin(orig: DefaultRoute): Promise<void> {
     const { priv } = this.#o;
     // Stale pins may survive (same device, old gateway); clear them so the adds below can't collide.

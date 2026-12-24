@@ -26,7 +26,7 @@ const sh = (argv, input = "") => spawnSync("sh", [file, ...argv], { input, encod
 for (const orig of [{ gw: "192.168.0.1", dev: "wlo1" }, { gw: null, dev: "ppp0" }, { gw: "10.0.2.2", dev: "enp0s3.100" }, { gw: "172.20.0.1", dev: "br-1a2b@if3" }]) {
   const pins = ["151.101.1.1", "8.8.8.8"];
   const all = [
-    ...planSetup(pins, orig), ...planTeardown(pins), ...planDirect("192.168.0.7", orig), ...planDirectTeardown(), ...planStaleCleanup(orig), ...planStaleCleanup(),
+    ...planSetup(pins, orig).flat(), ...planTeardown(pins), ...planDirect("192.168.0.7", orig), ...planDirectTeardown(), ...planStaleCleanup(orig), ...planStaleCleanup(),
     ...PRIVATE_CIDRS.map((c) => pinCmd(c, orig)), ...PRIVATE_CIDRS.map((c) => ["ip", "route", "del", c]), pinCmd("9.9.9.9", orig, "replace"), ["ip", "route", "del", "9.9.9.9"],
     ["iptables", "-I", ...QUIC_REJECT], ["iptables", "-D", ...QUIC_REJECT], ["iptables", "-D", "OUTPUT", "-o", "foxhole0", "-p", "udp", "-j", "REJECT"],
     ["resolvectl", "dns", "foxhole0", "198.18.0.1:45123"], ["resolvectl", "domain", "foxhole0", "~."], ["resolvectl", "revert", "foxhole0"],

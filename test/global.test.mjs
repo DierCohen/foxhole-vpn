@@ -1,6 +1,12 @@
 // Pure-function checks for the global-routing planner. No root, no network.
 import assert from "node:assert";
-import { parseDefaultRoute, isVpnDev, planSetup, planTeardown, planStaleCleanup, staleCleanupScript, planDirect, planDirectTeardown, conflictingVpn, vpnAppsIn, OtherVpnError, needsRepin, pinCmd, dialHost, addressOf } from "../dist/global.js";
+import child from "node:child_process";
+import { once } from "node:events";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { parseDefaultRoute, isVpnDev, planSetup, planTeardown, planStaleCleanup, staleCleanupScript, staleLeft, planDirect, planDirectTeardown, conflictingVpn, vpnAppsIn, OtherVpnError, needsRepin, pinCmd, dialHost, addressOf, lookUpPins, together, sudoPriv, validateSudo, PRIVATE_CIDRS } from "../dist/global.js";
 import { Connection } from "../dist/connection.js";
 
 // Real-world `ip route` with a DHCP default plus extra routes.
@@ -21,7 +27,8 @@ assert.ok(!isVpnDev("wlo1") && !isVpnDev("eth0"), "real devs not flagged");
 
 // Setup pins every bypass IP (VPN server + DNS resolvers) via the real uplink,
 // then routes the default through the tun.
-const setup = planSetup(["151.101.1.1", "8.8.8.8"], { gw: "192.168.0.1", dev: "wlo1" });
+const stages = planSetup(["151.101.1.1", "8.8.8.8"], { gw: "192.168.0.1", dev: "wlo1" });
+const setup = stages.flat();
 assert.deepEqual(
   setup.find((c) => c[3] === "151.101.1.1"),
   ["ip", "route", "replace", "151.101.1.1", "via", "192.168.0.1", "dev", "wlo1"],
@@ -37,8 +44,15 @@ assert.ok(
   "default routed through tun",
 );
 
+// A stage's commands run side by side: the pins are in the one before the tun's default route's, never in its own (Foxhole's
+// connection to the server would go into the tun, and round and round).
+assert.deepEqual(stages.map((s) => s.map((c) => c.slice(1).join(" "))), [
+  ["addr add 198.18.0.1/15 dev foxhole0", "link set dev foxhole0 up", "route replace 151.101.1.1 via 192.168.0.1 dev wlo1", "route replace 8.8.8.8 via 192.168.0.1 dev wlo1"],
+  ["route add default dev foxhole0 metric 1", "-6 route replace blackhole default metric 1"],
+], "ready first, then what sends traffic into the tun");
+
 // Gateway-less uplink pins bypass IPs by device only.
-const setupNoGw = planSetup(["151.101.1.1"], { gw: null, dev: "ppp0" });
+const setupNoGw = planSetup(["151.101.1.1"], { gw: null, dev: "ppp0" }).flat();
 assert.deepEqual(
   setupNoGw.find((c) => c[3] === "151.101.1.1"),
   ["ip", "route", "replace", "151.101.1.1", "dev", "ppp0"],
@@ -65,6 +79,44 @@ assert.deepEqual(planDirect("192.168.0.23", { gw: "192.168.0.1", dev: "wlo1" }).
 ]);
 assert.equal(planDirect("10.0.0.5", { gw: null, dev: "ppp0" })[0].join(" "), "ip route replace default dev ppp0 table 1080", "no gateway");
 for (const step of planDirectTeardown().map((c) => c.join(" "))) assert.ok(stale.includes(step), `a killed session's ${step} is cleaned too`);
+// That cleanup, a dozen commands, is for a system with something of theirs on it: any one of these, as `ip` and /proc/net/dev show them.
+{
+  const orig = { gw: "192.168.0.1", dev: "wlo1" };
+  const clean = {
+    devs: "Inter-|   Receive\n face |bytes\n    lo: 1 2\n  wlo1: 3 4\ndocker0: 0 0\n",
+    routes: "default via 192.168.0.1 dev wlo1 proto dhcp src 192.168.0.103 metric 600 \n172.17.0.0/16 dev docker0 proto kernel scope link src 172.17.0.1 linkdown \n192.168.0.0/24 dev wlo1 proto kernel scope link src 192.168.0.103 metric 600 \n",
+    routes6: "fe80::/64 dev wlo1 proto kernel metric 1024 pref medium\n",
+    rules: "0:\tfrom all lookup local\n32766:\tfrom all lookup main\n32767:\tfrom all lookup default\n",
+  };
+  const left = (more = {}) => {
+    const s = Object.fromEntries(Object.entries(clean).map(([k, v]) => [k, v + (more[k] ?? "")]));
+    return staleLeft(s.devs, s.routes, s.routes6, s.rules, orig);
+  };
+  assert.ok(!left(), "nothing of a killed session's: no cleanup");
+  assert.ok(left({ devs: "foxhole0: 0 0\n" }), "its tun");
+  assert.ok(left({ routes6: "blackhole default dev lo metric 1 pref medium\n" }), "its IPv6 blackhole");
+  assert.ok(!left({ routes6: "default via fe80::1 dev wlo1 proto ra metric 100 pref medium\n" }), "the network's own IPv6");
+  for (const rule of planDirect("192.168.0.103", orig).slice(1)) assert.ok(left({ rules: `${rule.at(-1)}:\t${rule.slice(3, -2).join(" ")}\n` }), `its ${rule.join(" ")}`);
+  for (const cidr of PRIVATE_CIDRS) assert.ok(left({ routes: `${pinCmd(cidr, orig).slice(3).join(" ")} \n` }), `its pin of ${cidr}`);
+  assert.ok(!left({ routes: "10.0.0.0/8 via 192.168.0.1 dev wlo1 proto static metric 50 \n" }), "the user's own route for a private range");
+  assert.ok(!left({ routes: "10.0.0.0/8 via 192.168.0.254 dev wlo1 \n" }), "one by another gateway: the cleanup wouldn't take it either");
+}
+
+// What's run side by side is all waited for, once one's failed too (what undoes it mustn't meet one still under way)
+{
+  let done = false;
+  const slow = new Promise((r) => setTimeout(() => r((done = true)), 30));
+  await assert.rejects(together([Promise.reject(new Error("first")), slow, slow.then(() => Promise.reject(new Error("second")))]), /^Error: first$/);
+  assert.ok(done, "the slow one too");
+  assert.deepEqual(await together([Promise.resolve(1), Promise.resolve("b")]), [1, "b"]);
+}
+
+// A session that's stopped looks nothing up
+{
+  const server = { hostname: "x.invalid" };
+  await assert.rejects(lookUpPins(server, AbortSignal.abort(new Error("stopped"))), /^Error: stopped$/);
+  assert.equal(server.ip, undefined);
+}
 const script = staleCleanupScript({ gw: "192.168.0.1", dev: "wlo1" });
 assert.ok(script.startsWith("'pkill' '-f' '--' '--device foxhole[0]' 2>/dev/null; ") && script.endsWith("; true"), script);
 assert.ok(stale.includes("ip link del foxhole0") && stale.includes("ip -6 route del blackhole default metric 1"), "tun and IPv6 blackhole");
@@ -163,5 +215,41 @@ assert.equal(await addressOf({ hostname: "us.m1.fastly-masque.net", at: "23.235.
 assert.equal(await addressOf({ hostname: "muc139.m1.fastly-masque.net", via: "https://127.0.0.1:8443/abcdefgh" }), "127.0.0.1", "through a bridge: the bridge's, not the server's");
 assert.equal(await addressOf({ hostname: "p.m1.fastly-masque.net", at: "23.235.42.41", via: "https://127.0.0.1/abcdefgh" }), "127.0.0.1", "a door through a bridge: the bridge's too");
 assert.equal(await addressOf({ hostname: "localhost" }), "127.0.0.1", "else its name's, looked up");
+
+// A session starts a dozen sudos at a time (a stand-in on PATH here). Many ending at once, each still says why it failed: one's
+// exit can be noticed along with another's, whose words are yet to be read. And one can be done before its password is
+// written, on a busy computer (spawn() returns late here): writing it fails, and Foxhole goes on, with what it exited with.
+if (process.platform !== "win32") {
+  const dir = mkdtempSync(join(tmpdir(), "foxhole-sudo-"));
+  const { PATH } = process.env;
+  const { spawn } = child;
+  const sudoIs = (script) => writeFileSync(join(dir, "sudo"), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+  process.env.PATH = `${dir}:${PATH}`;
+  sudoIs("echo 'RTNETLINK answers: File exists' >&2; exit 2");
+  const said = [];
+  for (let i = 0; i < 20; i++) said.push(...(await Promise.all(Array.from({ length: 12 }, () => sudoPriv("").run(["ip", "link"]).catch((err) => err.message)))));
+  assert.deepEqual([...new Set(said)], ["ip link → RTNETLINK answers: File exists"]);
+  await sudoPriv("").run(["ip", "link"], true); // quiet: it may fail
+  child.spawn = (...args) => {
+    const p = spawn(...args);
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+    return p;
+  };
+  syncBuiltinESMExports();
+  try {
+    sudoIs("exit 0");
+    for (const password of ["", "secret"]) await sudoPriv(password).run(["ip", "link"]);
+    await once(sudoPriv("secret").spawn(["tun2socks"], true), "exit");
+    assert.equal(await validateSudo("secret"), true);
+    sudoIs("exit 1");
+    await assert.rejects(sudoPriv("secret").run(["ip", "link"]), /^Error: ip link → exit 1$/);
+    assert.equal(await validateSudo("secret"), false);
+  } finally {
+    process.env.PATH = PATH;
+    child.spawn = spawn;
+    syncBuiltinESMExports();
+    rmSync(dir, { recursive: true });
+  }
+}
 
 console.log("ok - global routing planner builds correct ip command sequences");

@@ -58,7 +58,12 @@ const doh = tls.createServer({ key: readFileSync(key), cert: readFileSync(cert) 
 const dohPort = await listen(doh);
 
 // Fake SOCKS5 proxy: no-auth, CONNECT (any addr) -> the fake DoH server.
+let dials = 0; // connections made through it so far
+const open = new Set(); // and those still there
 const socks = net.createServer((c) => {
+  dials++;
+  open.add(c);
+  c.on("close", () => open.delete(c));
   let stage = 0;
   const onData = (d) => {
     if (stage === 0) {
@@ -139,6 +144,50 @@ const hungUp = new Promise((r) => held.once("close", r));
 const closed = await Promise.race([f.close().then(() => true), new Promise((r) => setTimeout(() => r(false), 2000))]);
 assert.ok(closed, "close() doesn't wait for a TCP client that stays connected");
 await hungUp;
+
+// Connections are made before the first question, four of the eight, and it listens once `after` is done: global mode's
+// tun, whose address it's on, comes up meanwhile
+const until = async (what, ok) => {
+  for (const end = Date.now() + 5000; !ok(); ) {
+    assert.ok(Date.now() < end, `timed out: ${what}`);
+    await new Promise((r) => setTimeout(r, 5));
+  }
+};
+const eight = { socksHost: "127.0.0.1", socksPort, dohHost: "cloudflare-dns.com", host: "127.0.0.1", port: 0, connections: 8 };
+{
+  await until("the first forwarder's connections closed", () => open.size === 0);
+  dials = 0;
+  let there;
+  let listening = null;
+  void startDnsForwarder({ ...eight, after: new Promise((r) => (there = r)) }).then((g) => (listening = g));
+  await until("four connections", () => dials === 4);
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(dials, 4, "the others only when they're needed");
+  assert.equal(listening, null, "its address isn't there yet");
+  there();
+  await until("listening", () => listening);
+  const c = dgram.createSocket("udp4");
+  const answers = [];
+  c.on("message", (m) => answers.push(m));
+  for (let i = 0; i < 4; i++) c.send(QUERY, listening.port, "127.0.0.1"); // at once: whole-system mode's own check asks four
+  await until("four answers", () => answers.length === 4);
+  c.close();
+  assert.equal(dials, 4, "answered on those, no new one waited for");
+  await listening.close();
+  await until("hung up", () => open.size === 0);
+}
+// `after` failing, or a stop while a connection's still being made: none is left open
+{
+  dials = 0;
+  let fail;
+  const failed = startDnsForwarder({ ...eight, after: new Promise((_, r) => (fail = r)) });
+  await until("connecting", () => dials > 0);
+  fail(new Error("no tun"));
+  await assert.rejects(failed, /^Error: no tun$/, "its failure, and nothing listens");
+  const g = await startDnsForwarder(eight); // done at once, its connections not yet
+  await g.close();
+  await until("each hung up as it comes up", () => dials === 8 && open.size === 0);
+}
 
 socks.close();
 doh.close();

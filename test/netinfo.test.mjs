@@ -1,7 +1,7 @@
 // Wi-Fi name parsing for each OS's tool output, and the network row. No network.
 import assert from "node:assert";
 import http from "node:http";
-import { parseIwDev, parseSsid, parseNmcliWifi, unescapeIw, describeNetwork, firewallCommands, ipIn, locIn, publicExit, publicIp, windowsHidesWifi } from "../dist/netinfo.js";
+import { parseIwDev, parseSsid, parseNmcliWifi, unescapeIw, describeNetwork, firewallCommands, ipIn, locIn, publicExit, publicIp, quickestIp, windowsHidesWifi } from "../dist/netinfo.js";
 
 // Sharing the proxy: the command that opens its port in whichever firewall is on.
 assert.deepEqual(firewallCommands(true, null, 1080), ["sudo firewall-cmd --permanent --add-port=1080/tcp", "sudo firewall-cmd --reload"], "firewalld (Fedora)");
@@ -70,6 +70,36 @@ for (const bad of ["ip=1.2.3.4\nloc=XX\n", "loc=T1\n", "loc=nl\n", "loc=NLD\n", 
   assert.equal(await publicIp(at, 1), "198.51.100.1", "publicIp still asks ipify");
   assert.equal(asked.at(-1), "http://api.ipify.org/");
   proxy.close();
+}
+
+// quickestIp asks ipify and Cloudflare's trace at once (stand-ins here): the first to say an address is taken, the other left off
+{
+  const real = globalThis.fetch;
+  let leftOff = 0;
+  const says = (text) => async () => new Response(text);
+  const silent = (signal) => new Promise((_, reject) => signal.addEventListener("abort", () => (leftOff++, reject(signal.reason))));
+  const down = () => Promise.reject(new TypeError("fetch failed"));
+  const given = (ipify, trace) => {
+    leftOff = 0;
+    globalThis.fetch = (url, { signal }) => {
+      const ask = { "https://api.ipify.org/": ipify, "http://www.cloudflare.com/cdn-cgi/trace": trace }[url];
+      assert.ok(ask, `asked: ${url}`);
+      return ask(signal);
+    };
+  };
+  given(silent, says("fl=1\nip=203.0.113.7\nloc=NL\n"));
+  assert.equal(await quickestIp(1), "203.0.113.7", "ipify doesn't answer: the trace's");
+  assert.equal(leftOff, 1, "ipify's left off");
+  given(says("203.0.113.9"), silent);
+  assert.equal(await quickestIp(1), "203.0.113.9", "the trace doesn't: ipify's");
+  assert.equal(leftOff, 1);
+  given(down, says("ip=203.0.113.7\n"));
+  assert.equal(await quickestIp(1), "203.0.113.7", "one down doesn't settle it");
+  given(says("<html>sign in to this Wi-Fi</html>"), says("ip=203.0.113.7\n"));
+  assert.equal(await quickestIp(1), "203.0.113.7", "nor an answer without an address");
+  given(down, down);
+  assert.equal(await quickestIp(1), null, "neither: null");
+  globalThis.fetch = real;
 }
 
 console.log("ok - Wi-Fi name parsers, network row");

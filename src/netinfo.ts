@@ -191,6 +191,23 @@ export const publicIp = (proxy?: { host: string; port: number }, tries = 3, plai
   asked(proxy, tries, plain, (text) => ipIn(text, plain));
 
 /**
+ * The public IP the internet sees, as the system routes it: ipify and Cloudflare's trace asked at once, `tries` times
+ * each, and the first to say it is taken. Neither being slow, blocked or down holds it up; the trace, over plain HTTP,
+ * comes in fewer round trips. Null if neither can be reached.
+ */
+export async function quickestIp(tries = 3): Promise<string | null> {
+  const over = new AbortController();
+  const ask = (plain: boolean) => asked(undefined, tries, plain, (text) => ipIn(text, plain), over.signal).then((ip) => ip ?? Promise.reject(new Error("no answer")));
+  try {
+    return await Promise.any([ask(false), ask(true)]);
+  } catch {
+    return null;
+  } finally {
+    over.abort(); // the other's no longer wanted: it would go on asking, past the tunnel too once that's off
+  }
+}
+
+/**
  * The public IP and where it is, as publicIp asks for it, from Cloudflare's trace (over plain HTTP: its loc= line): for
  * "Fox Knocks Hub", which has no country of its own (serverlist.ts HUB_CODE), where its connection comes out.
  */
@@ -200,23 +217,23 @@ export const publicExit = (proxy?: { host: string; port: number }, tries = 3): P
     return ip ? { ip, country: locIn(text) } : null;
   });
 
-/** What `read` makes of the answer of ipify (Cloudflare's trace, `plain`), asked `tries` times, 1.5s apart, till it makes something; null if it never does. */
-async function asked<T>(proxy: { host: string; port: number } | undefined, tries: number, plain: boolean, read: (text: string) => T | null): Promise<T | null> {
+/** What `read` makes of the answer of ipify (Cloudflare's trace, `plain`), asked `tries` times, 1.5s apart, till it makes something or it's `over`; null if it never does. */
+async function asked<T>(proxy: { host: string; port: number } | undefined, tries: number, plain: boolean, read: (text: string) => T | null, over?: AbortSignal): Promise<T | null> {
   for (let i = 1; ; i++) {
-    const text = await askOnce(proxy, plain);
+    const text = await askOnce(proxy, plain, over);
     const got = text === null ? null : read(text);
-    if (got || i >= tries) return got;
+    if (got || i >= tries || over?.aborted) return got;
     await new Promise((r) => setTimeout(r, 1500));
   }
 }
 
-/** ipify's answer (Cloudflare's trace, `plain`), through `proxy` where given; null if it doesn't come. */
-async function askOnce(proxy?: { host: string; port: number }, plain = false): Promise<string | null> {
+/** ipify's answer (Cloudflare's trace, `plain`), through `proxy` where given; null if it doesn't come, or not before it's `over`. */
+async function askOnce(proxy?: { host: string; port: number }, plain = false, over?: AbortSignal): Promise<string | null> {
   try {
     const [host, path] = plain ? [TRACE_HOST, "/cdn-cgi/trace"] : [IP_HOST, "/"];
     if (!proxy) {
       // plain: relay mode in global mode, where HTTPS would end at relay mode's certificate, which Node doesn't trust
-      return await (await fetch(`${plain ? "http" : "https"}://${host}${path}`, { signal: AbortSignal.timeout(8000) })).text();
+      return await (await fetch(`${plain ? "http" : "https"}://${host}${path}`, { signal: over ? AbortSignal.any([AbortSignal.timeout(8000), over]) : AbortSignal.timeout(8000) })).text();
     }
     // Plain-HTTP GET in absolute form: the proxy forwards it through the tunnel.
     return await new Promise<string>((resolve, reject) => {

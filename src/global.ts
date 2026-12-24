@@ -12,7 +12,9 @@ import {
   readFileSync, writeFileSync, rmSync,
   mkdtempSync, mkdirSync, copyFileSync, chmodSync, readdirSync, existsSync,
 } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
+import { once } from "node:events";
 import { join, dirname, basename } from "node:path";
 import { tmpdir } from "node:os";
 import type { Connection } from "./connection.js";
@@ -20,7 +22,7 @@ import { startProxy, checkVpn, setDirectFrom, holdDirect, directReady, setPinDir
 import { startDnsForwarder, DOH_HOST, type DnsForwarder } from "./dns.js";
 import { GUARDIAN_HOST, pinGuardian, pinnedGuardian } from "./guardian.js";
 import { KillSwitch, killSwitchOff } from "./killswitch.js";
-import { publicExit, publicIp, ipv4Of } from "./netinfo.js";
+import { publicExit, publicIp, quickestIp, ipv4Of } from "./netinfo.js";
 import { dim, green, red, yellow, bold, verbose, hubOut } from "./ui.js";
 import { DarwinRouting, macOtherVpn } from "./global-darwin.js";
 import { WindowsRouting, isWindowsAdmin, uacPriv } from "./global-win32.js";
@@ -43,6 +45,23 @@ export async function addressOf(server: { hostname: string; at?: string; via?: s
 /** Guardian's IPv4, for a session to pin: looked up, else, where there's no DNS (as addressOf), the one pinned last. */
 export const guardianAddress = (): Promise<string> =>
   lookup(GUARDIAN_HOST, { family: 4 }).then((r) => r.address, (err) => pinnedGuardian() ?? Promise.reject(err));
+
+/**
+ * What a session pins around the tun, looked up: the VPN server's address and Guardian's, each once.
+ * The exact IPv4 the proxy will dial (`server.ip`, from here on), so its upstream can't loop back
+ * through the tun (Fastly is anycast; a second lookup could pick another IP). A door's is its own (serverlist.ts).
+ * Through a bridge (bridge.ts), the bridge's: that's what the proxy dials.
+ * Guardian too, while DNS still works: renewing the pass must not need the tunnel.
+ * `over`: the session's stopped, so a lookup still out isn't waited for.
+ */
+export async function lookUpPins(server: { hostname: string; at?: string; via?: string; ip?: string }, over: AbortSignal): Promise<string[]> {
+  over.throwIfAborted();
+  const stopped = once(over, "abort").then(() => Promise.reject(over.reason));
+  const [serverIp, guardianIp] = await Promise.race([Promise.all([addressOf(server), guardianAddress()]), stopped]);
+  server.ip = serverIp;
+  pinGuardian(guardianIp);
+  return [...new Set([serverIp, guardianIp])];
+}
 
 const exec = promisify(execFile);
 
@@ -110,20 +129,25 @@ export function isVpnDev(dev: string): boolean {
 }
 
 /**
- * Builds the `ip` command sequence to route everything through the tun. Pure.
+ * Builds the `ip` commands to route everything through the tun, in two stages: a stage's
+ * commands go side by side, the second's once the first's are done. Pure.
  * `bypassIps` (the VPN server, Guardian and the DNS resolvers) are pinned to the real
- * uplink so they don't loop through — or get refused by — the tunnel.
+ * uplink so they don't loop through — or get refused by — the tunnel: before anything goes into it.
  */
-export function planSetup(bypassIps: string[], orig: DefaultRoute): string[][] {
+export function planSetup(bypassIps: string[], orig: DefaultRoute): [ready: string[][], routes: string[][]] {
   // The tun itself comes from tun2socks (see start), so it and its routes vanish with it.
   return [
-    ["ip", "addr", "add", `${TUN_ADDR}/15`, "dev", TUN],
-    ["ip", "link", "set", "dev", TUN, "up"],
-    ...bypassIps.map((ip) => pinCmd(ip, orig, "replace")),
-    ["ip", "route", "add", "default", "dev", TUN, "metric", "1"],
-    // The upstream is IPv4-only; blackhole IPv6 so apps can't leak around it
-    // over native IPv6 (they fall back to IPv4, which goes through the tun).
-    ["ip", "-6", "route", "replace", "blackhole", "default", "metric", "1"],
+    [
+      ["ip", "addr", "add", `${TUN_ADDR}/15`, "dev", TUN],
+      ["ip", "link", "set", "dev", TUN, "up"],
+      ...bypassIps.map((ip) => pinCmd(ip, orig, "replace")),
+    ],
+    [
+      ["ip", "route", "add", "default", "dev", TUN, "metric", "1"],
+      // The upstream is IPv4-only; blackhole IPv6 so apps can't leak around it
+      // over native IPv6 (they fall back to IPv4, which goes through the tun).
+      ["ip", "-6", "route", "replace", "blackhole", "default", "metric", "1"],
+    ],
   ];
 }
 
@@ -184,6 +208,24 @@ export function planStaleCleanup(orig?: DefaultRoute | null): string[][] {
     ...(orig ? PRIVATE_CIDRS.map((cidr) => ["ip", "route", "del", ...pinCmd(cidr, orig).slice(3), "proto", "boot", "metric", "0"]) : []),
   ];
 }
+
+/**
+ * Whether a killed session left anything for planStaleCleanup, going by what any user can read: the network devices
+ * (netDevs), `ip route`, `ip -6 route` and `ip rule`. Not its iptables rules: only root can list those. Pure.
+ */
+export function staleLeft(devs: string, routes: string, routes6: string, rules: string, orig: DefaultRoute): boolean {
+  // `ip route` names the proto and metric of any route but one added as pinCmd's are
+  const plain = routes.split("\n").filter((l) => !/ (proto|metric) /.test(l));
+  return (
+    devs.includes(`${TUN}:`) ||
+    /^blackhole default .*\bmetric 1\b/m.test(routes6) ||
+    new RegExp(`^(${DIRECT_PREF}|${DIRECT_PREF + 1}):`, "m").test(rules) ||
+    PRIVATE_CIDRS.some((cidr) => plain.some((l) => `${l} `.startsWith(`${pinCmd(cidr, orig).slice(3).join(" ")} `)))
+  );
+}
+
+/** The network devices there are, each with a ":" after its name, as /proc/net/dev has them: `ip link` too, where that can't be read. */
+const netDevs = (): Promise<string> => readFile("/proc/net/dev", "utf8").catch(() => exec("ip", ["link"]).then((r) => r.stdout));
 
 /** planStaleCleanup as one shell script, so that one root shell (or one sudo) runs it all. */
 export function staleCleanupScript(orig?: DefaultRoute | null): string {
@@ -280,6 +322,12 @@ async function run(argv: string[], quiet = false): Promise<void> {
     const { stderr, stdout, message } = err as { stderr?: string; stdout?: string; message: string };
     if (!quiet) throw new Error(`${argv.join(" ")} → ${(stderr || stdout || message).trim()}`);
   }
+}
+
+/** Waits for all of `steps`, the rest too once one's failed (what undoes them mustn't meet one still under way), then throws the first failure, if any. */
+export async function together<T extends unknown[]>(steps: [...{ [K in keyof T]: Promise<T[K]> }]): Promise<T> {
+  await Promise.allSettled(steps);
+  return Promise.all(steps) as Promise<T>;
 }
 
 const GO_ARCH: Record<string, string> = { x64: "amd64", arm64: "arm64" };
@@ -565,13 +613,22 @@ export async function adminPriv(toLog = false): Promise<Priv> {
 // The password still comes on stdin (-S). Not macOS: its Touch ID prompt is left as it is.
 const SUDO_SESSION = { detached: process.platform === "linux" };
 
+/** `sudo -S <args>`, to be given its password on stdin. */
+function sudo(args: string[], stderr: "pipe" | "ignore" = "pipe"): ReturnType<typeof spawn> {
+  const p = spawn("sudo", ["-S", "-p", "", ...args], { stdio: ["pipe", "ignore", stderr], ...SUDO_SESSION });
+  // One that's done before that's written (the computer's busy, and it needed none) makes writing it fail, which would
+  // end Foxhole if nothing heard it. How it went is its exit's to say.
+  p.stdin!.on("error", () => {});
+  return p;
+}
+
 /** Runs `sudo -S <args>` with `input` on stdin; true if it succeeds. */
 function sudoOk(args: string[], input: string): Promise<boolean> {
   return new Promise((resolve) => {
-    const p = spawn("sudo", ["-S", "-p", "", ...args], { stdio: ["pipe", "ignore", "ignore"], ...SUDO_SESSION });
+    const p = sudo(args, "ignore");
     p.on("error", () => resolve(false));
     p.on("exit", (code) => resolve(code === 0));
-    p.stdin.end(input);
+    p.stdin!.end(input);
   });
 }
 
@@ -608,19 +665,19 @@ export function sudoPriv(password: string, prefix: string[] = []): Priv {
   return {
     run: (argv, quiet = false) =>
       new Promise<void>((resolve, reject) => {
-        const p = spawn("sudo", ["-S", "-p", "", ...prefix, ...argv], { stdio: ["pipe", "ignore", "pipe"], ...SUDO_SESSION });
+        const p = sudo([...prefix, ...argv]);
         let err = "";
         p.stderr!.on("data", (d) => (err += d));
         p.on("error", reject);
-        p.on("exit", (code) =>
-          code === 0 || quiet ? resolve() : reject(new Error(`${argv.join(" ")} → ${err.trim() || `exit ${code}`}`)),
-        );
+        p.on("exit", (code) => (code === 0 || quiet) && resolve());
+        // not at its exit: what it said may still be on its way
+        p.on("close", (code) => reject(new Error(`${argv.join(" ")} → ${err.trim() || `exit ${code}`}`)));
         feed(p);
       }),
     spawn: (argv, lifeline = false) => {
       // stderr goes to the in-app log (the TUI's Logs popup), not the terminal: it would
       // corrupt the screen. Always read, so a chatty child never blocks on a full pipe.
-      const p = spawn("sudo", ["-S", "-p", "", ...prefix, ...argv], { stdio: ["pipe", "ignore", "pipe"], ...SUDO_SESSION });
+      const p = sudo([...prefix, ...argv]);
       logStream(argv.includes("--input-type=module") ? "dns relay" : basename(argv[0]), p.stderr!);
       if (lifeline) p.stdin!.write(password && password + "\n");
       else feed(p);
@@ -671,8 +728,12 @@ export class GlobalSession {
   #exitCb: ((why: number | string | null) => void) | null = null;
   #netCb: ((event: "lost" | "restored", detail: string) => void) | null = null;
   #stopped = false;
+  #starting: Promise<void> | null = null; // start(), till it's done or failed
+  #stopping: Promise<void> | null = null; // stop(), likewise
+  readonly #over = new AbortController(); // stopped: a start() still under way goes no further
   #orig: DefaultRoute | null = null; // the uplink the pins currently go through
   #pinnedIps: string[] = []; // VPN server + Guardian, kept across re-pins
+  #directRules = false; // planDirect's are in
   #watchTimer: NodeJS.Timeout | null = null;
   #tick: Promise<void> | null = null;
   readonly #mac: DarwinRouting | WindowsRouting | null;
@@ -761,10 +822,16 @@ export class GlobalSession {
   }
 
   /** Sets up routing + tun2socks. Returns the pinned server IP and DNS mode. */
-  async start(): Promise<{ serverIp: string; dns: string }> {
+  start(): Promise<{ serverIp: string; dns: string }> {
+    const started = this.#start();
+    this.#starting = started.then(() => {}, () => {});
+    return started;
+  }
+
+  async #start(): Promise<{ serverIp: string; dns: string }> {
     holdDirect(); // until #direct(): the tun's routes come first
     if (this.#mac) {
-      const res = await this.#mac.start((code, signal) => this.#exitCb?.(code ?? signal));
+      const res = await this.#mac.start((code, signal) => this.#exitCb?.(code ?? signal), this.#over.signal);
       // relay mode's direct connections (what the relay can't carry) get routed around the tun first, by address
       const mac = this.#mac;
       if (mac instanceof DarwinRouting) {
@@ -778,28 +845,12 @@ export class GlobalSession {
     }
     if (process.platform !== "linux") throw new Error("global mode needs Linux, macOS or Windows; use `proxy` instead");
     const { priv, server, force } = this.#o;
-    const { stdout: routeOut } = await exec("ip", ["route"]); // reading needs no root
-    const orig = parseDefaultRoute(routeOut);
+    const read = (...args: string[]) => exec("ip", args).then((r) => r.stdout); // reading needs no root
+    const [routes, routes6, rules, devs] = await Promise.all([read("route"), read("-6", "route").catch(() => ""), read("rule").catch(() => ""), netDevs()]);
+    const orig = parseDefaultRoute(routes, TUN); // past a killed session's
     if (!orig) throw new Error("No default route found; are you online?");
-    const other = conflictingVpn(routeOut, orig);
+    const other = conflictingVpn(routes, orig);
     if (other && !force) throw new OtherVpnError(other, await runningVpnApps(other));
-    // Pin the exact IPv4 the proxy will dial, so its upstream can't loop back
-    // through the tun (Fastly is anycast; a second lookup could pick another IP). A door's is its own (serverlist.ts).
-    // Through a bridge (bridge.ts), the bridge's: that's what the proxy dials.
-    const serverIp = await addressOf(server);
-    server.ip = serverIp;
-    // Guardian too, while DNS still works: renewing the pass must not need the tunnel.
-    const guardianIp = await guardianAddress();
-    pinGuardian(guardianIp);
-    const pinned = [...new Set([serverIp, guardianIp])];
-    this.#pinnedIps = pinned;
-    this.#bypassIps = pinned;
-    this.#orig = orig;
-    for (const step of planStaleCleanup(orig)) await priv.run(step, true); // a killed earlier session must not stack under this one
-    // If foxhole itself is killed (kill -9, the OOM killer), the kernel closes its end of this root
-    // shell's stdin, and the shell undoes the session as `foxhole restore` would.
-    this.#guard = priv.guard?.(orig) ?? priv.spawn(["sh", "-c", `cat >/dev/null; ${staleCleanupScript(orig)}`], true);
-
     if (!existsSync("/dev/net/tun")) {
       throw new Error(
         existsSync("/.dockerenv")
@@ -807,28 +858,69 @@ export class GlobalSession {
           : "no /dev/net/tun: load the tun module (sudo modprobe tun)",
       );
     }
+    const over = this.#over.signal;
+    over.throwIfAborted();
+    this.#orig = orig;
+    // If foxhole itself is killed (kill -9, the OOM killer), the kernel closes its end of this root
+    // shell's stdin, and the shell undoes the session as `foxhole restore` would.
+    this.#guard = priv.guard?.(orig) ?? priv.spawn(["sh", "-c", `cat >/dev/null; ${staleCleanupScript(orig)}`], true);
+    // a killed earlier session must not stack under this one
+    if (staleLeft(devs, routes, routes6, rules, orig)) for (const step of planStaleCleanup(orig)) await priv.run(step, true);
+
     // tun2socks creates the tun itself: however it ends (a crash, the terminal closed), the device
     // and its routes go with it, never a dead default route that keeps the computer offline.
     const t2s = (this.#t2s = priv.spawn([this.#o.tun2socksPath, "--device", TUN, "--proxy", `socks5://${this.#o.proxyHost}:${this.#o.proxyPort}`]));
     t2s.on("exit", (code, signal) => this.#exitCb?.(code ?? signal)); // a signal when killed: no code
-    for (let tries = 0; !(await exec("ip", ["link", "show", TUN]).then(() => true, () => false)); tries++) {
-      // t2s, not this.#t2s: its exit callback may already have stopped the session, which clears that
-      if (tries >= 50 || t2s.exitCode !== null) throw new Error(`tun2socks didn't create ${TUN}`);
-      await new Promise((r) => setTimeout(r, 100));
-    }
-    for (const step of planSetup(pinned, orig)) await priv.run(step);
-    await this.#pinPrivate(orig);
 
-    // DNS: resolve through the tunnel via DoH so lookups aren't done on (and
-    // can't be blocked by) the local network. Point systemd-resolved at a local
-    // forwarder that speaks DoH over the proxy, set on our own tun: the uplink's
-    // DNS belongs to the network manager (reverting it there left no DNS at all
-    // until a reconnect), and ours goes away with the tun. The forwarder listens on the
-    // tun's own address: resolved before systemd 250 (Ubuntu 22.04) sends a link's lookups
-    // out that link, so a loopback one there never answers; ours is delivered locally either
-    // way. If there's no resolved, fall back to pinning the resolvers to the real uplink.
-    let dns: string;
+    // What waits for nothing goes side by side: each command is a sudo of its own (20 to 50 ms), and the thirty or so
+    // there were in a row took 3 s. Nothing goes into the tun before the pins are in, and IPv6 isn't blocked before the
+    // names are looked up: the network's DNS may be reached over it.
+    const go = (steps: string[][]) => (over.throwIfAborted(), together(steps.map((argv) => priv.run(argv))));
+    const found = lookUpPins(server, over).then((ips) => void (this.#pinnedIps = this.#bypassIps = ips));
+    const ready = (async () => {
+      await together([found, this.#tunThere(t2s), this.#pinPrivate(orig)]);
+      await go(planSetup(this.#pinnedIps, orig)[0]);
+    })();
+    const routed = (async () => {
+      await ready;
+      await go(planSetup(this.#pinnedIps, orig)[1]);
+      await this.#direct();
+    })();
+    const [dns] = await together([this.#tunnelDns(orig, found, ready), routed, this.#rejectQuic()]);
+    this.#arm({
+      uplink: async () => parseDefaultRoute((await exec("ip", ["route"])).stdout, TUN),
+      broken: (up) => this.#broken(up),
+      repin: (up) => this.#repin(up),
+      label: (up) => `${up.dev}${up.gw ? ` (${up.gw})` : ""}`,
+    });
+    await this.#ksSync(); // last: the session's up, and its pins known
+    return { serverIp: server.ip!, dns };
+  }
+
+  /** Waits for tun2socks (`t2s`) to have created the tun. */
+  async #tunThere(t2s: ReturnType<typeof spawn>): Promise<void> {
+    for (const end = Date.now() + 5000; !(await netDevs()).includes(`${TUN}:`); ) {
+      // t2s, not this.#t2s: its exit callback may already have stopped the session, which clears that
+      if (Date.now() > end || (t2s.exitCode ?? t2s.signalCode) !== null) throw new Error(`tun2socks didn't create ${TUN}`);
+      this.#over.signal.throwIfAborted();
+      await new Promise((r) => setTimeout(r, 10));
+    }
+  }
+
+  /**
+   * DNS: resolve through the tunnel via DoH so lookups aren't done on (and
+   * can't be blocked by) the local network. Point systemd-resolved at a local
+   * forwarder that speaks DoH over the proxy, set on our own tun: the uplink's
+   * DNS belongs to the network manager (reverting it there left no DNS at all
+   * until a reconnect), and ours goes away with the tun. The forwarder listens on the
+   * tun's own address (once that's `ready`): resolved before systemd 250 (Ubuntu 22.04) sends a link's lookups
+   * out that link, so a loopback one there never answers; ours is delivered locally either
+   * way. If there's no resolved, fall back to pinning the resolvers to the real uplink. Returns the DNS mode.
+   */
+  async #tunnelDns(orig: DefaultRoute, found: Promise<void>, ready: Promise<void>): Promise<string> {
+    const { priv, server } = this.#o;
     try {
+      if (server.via) await found; // a bridge's name has many addresses: its connections are to be on the pinned one
       this.#dns = await startDnsForwarder({
         socksHost: this.#o.proxyHost,
         socksPort: this.#o.proxyPort,
@@ -837,39 +929,39 @@ export class GlobalSession {
         port: 0, // a fixed port can be taken: 5353 is mDNS's (avahi)
         connections: 8, // as on macOS and Windows: one slow lookup mustn't hold up the rest
         local: () => (directReady() ? this.#localDns : null),
+        after: ready,
       });
       await this.#pointDns();
-      dns = `tunnelled (DoH via ${DOH_HOST})`;
+      return `tunnelled (DoH via ${DOH_HOST})`;
     } catch (err) {
+      await ready; // its failure is start()'s, not DNS's
       await priv.run(["resolvectl", "revert", TUN], true);
       await this.#dns?.close();
       this.#dns = null;
       const dnsIps = await dnsUpstreams();
       if (dnsIps.length === 0) dnsIps.push("1.1.1.1");
-      this.#bypassIps = [...new Set([...pinned, ...dnsIps])]; // first: stop() removes what got added if a pin fails
-      for (const ip of dnsIps) await priv.run(pinCmd(ip, orig, "replace"));
-      dns = `direct: ${dnsIps.join(", ")} (${(err as Error).message} — DNS may be visible locally)`;
+      this.#bypassIps = [...new Set([...this.#pinnedIps, ...dnsIps])]; // first: stop() removes what got added if a pin fails
+      this.#over.signal.throwIfAborted();
+      await together(dnsIps.map((ip) => priv.run(pinCmd(ip, orig, "replace"))));
+      return `direct: ${dnsIps.join(", ")} (${(err as Error).message} — DNS may be visible locally)`;
     }
+  }
 
-    // Reject QUIC into the tunnel (QUIC_REJECT): over the VPN it would crawl, and the REJECT makes Chrome's fallback to
-    // TCP immediate. Best-effort (needs iptables). DNS to the forwarder is delivered locally and LAN UDP goes out
-    // other interfaces, so they're unaffected.
+  /**
+   * Reject QUIC into the tunnel (QUIC_REJECT): over the VPN it would crawl, and the REJECT makes Chrome's fallback to
+   * TCP immediate. Best-effort (needs iptables). DNS to the forwarder is delivered locally and LAN UDP goes out
+   * other interfaces, so they're unaffected.
+   */
+  async #rejectQuic(): Promise<void> {
+    const { priv } = this.#o;
+    // a killed session's first, which only root could see is there. One by one: iptables refuses two at a time
+    for (const rule of [QUIC_REJECT, UDP_REJECT_OLD]) await priv.run(["iptables", "-D", ...rule], true);
     try {
       await priv.run(["iptables", "-I", ...QUIC_REJECT]);
       this.#udpBlocked = true;
     } catch {
       /* no iptables — users can disable QUIC in the browser instead */
     }
-
-    await this.#direct();
-    this.#arm({
-      uplink: async () => parseDefaultRoute((await exec("ip", ["route"])).stdout, TUN),
-      broken: (up) => this.#broken(up),
-      repin: (up) => this.#repin(up),
-      label: (up) => `${up.dev}${up.gw ? ` (${up.gw})` : ""}`,
-    });
-    await this.#ksSync(); // last: the session's up, and its pins known
-    return { serverIp, dns };
   }
 
   /**
@@ -878,14 +970,16 @@ export class GlobalSession {
    * teardown the ones we actually added.
    */
   async #pinPrivate(orig: DefaultRoute): Promise<void> {
-    for (const cidr of PRIVATE_CIDRS) {
-      try {
-        await this.#o.priv.run(pinCmd(cidr, orig));
-        this.#addedPrivate.push(cidr);
-      } catch {
-        /* route already present */
-      }
-    }
+    await together(
+      PRIVATE_CIDRS.map(async (cidr) => {
+        try {
+          await this.#o.priv.run(pinCmd(cidr, orig));
+          this.#addedPrivate.push(cidr);
+        } catch {
+          /* route already present */
+        }
+      }),
+    );
   }
 
   /** Checks for a network change every WATCH_MS and re-pins after one, until stop(). */
@@ -931,8 +1025,8 @@ export class GlobalSession {
 
   /** Sends every lookup to the DoH forwarder: "~." on our tun makes systemd-resolved prefer it to the uplink's DNS. */
   async #pointDns(): Promise<void> {
-    await this.#o.priv.run(["resolvectl", "dns", TUN, `${TUN_ADDR}:${this.#dns!.port}`]);
-    await this.#o.priv.run(["resolvectl", "domain", TUN, "~."]);
+    const set = (...args: string[]) => this.#o.priv.run(["resolvectl", ...args]);
+    await together([set("dns", TUN, `${TUN_ADDR}:${this.#dns!.port}`), set("domain", TUN, "~.")]);
   }
 
   /**
@@ -987,9 +1081,10 @@ export class GlobalSession {
     const from = dev ? ipv4Of(dev) : null;
     if (IS_WIN && !from) return void (setDirectFrom(null), holdDirect()); // no address to leave from: they'd go into the tun, and back here
     if (!this.#mac && this.#orig) {
-      for (const step of planDirectTeardown()) await this.#o.priv.run(step, true);
-      if (from) for (const step of planDirect(from, this.#orig)) await this.#o.priv.run(step, true);
-      const server = from && (await uplinkResolver(this.#orig.dev));
+      const run = (steps: string[][]) => together(steps.map((step) => this.#o.priv.run(step, true)));
+      if (this.#directRules) await run(planDirectTeardown());
+      this.#directRules = !!from;
+      const [server] = await together([uplinkResolver(this.#orig.dev), run(from ? planDirect(from, this.#orig) : [])]);
       this.#localDns = from && server ? { server, from } : null;
     }
     setDirectFrom(from);
@@ -1008,20 +1103,25 @@ export class GlobalSession {
 
   /** The public exit IP (confirms the tunnel works), or null if unreachable: whole-system mode doesn't stay on then. `plain`: over HTTP (relay mode). */
   async verifyExitIp(plain = false): Promise<string | null> {
-    // retries: right after start, tun2socks may not be reading the tun yet; then Cloudflare's trace, for ipify being down
-    return (await publicIp(undefined, 3, plain)) ?? (plain ? null : publicIp(undefined, 1, true));
+    // retries: right after start, tun2socks may not be reading the tun yet
+    return plain ? publicIp(undefined, 3, true) : quickestIp(3);
   }
 
   /**
-   * Restores routing and stops tun2socks. Best-effort, idempotent. The kill switch comes off too, unless
-   * `keepKillSwitch` (tun2socks died: what isn't the VPN's server or a direct site stays blocked till it's taken off:
-   * killSwitchOff); one that won't come off says why (killSwitchError).
+   * Restores routing and stops tun2socks. Best-effort, idempotent (asked again, it's done once the first is). The kill
+   * switch comes off too, unless `keepKillSwitch` (tun2socks died: what isn't the VPN's server or a direct site stays
+   * blocked till it's taken off: killSwitchOff); one that won't come off says why (killSwitchError).
    */
-  async stop({ keepKillSwitch = false } = {}): Promise<void> {
-    if (this.#stopped) return;
+  stop({ keepKillSwitch = false } = {}): Promise<void> {
+    return (this.#stopping ??= this.#stop(keepKillSwitch));
+  }
+
+  async #stop(keepKillSwitch: boolean): Promise<void> {
     this.#stopped = true;
     if (this.#watchTimer) clearTimeout(this.#watchTimer);
     await this.#tick; // a re-pin in flight would add routes after the teardown below
+    this.#over.abort(new Error("stopped"));
+    if (!IS_WIN) await this.#starting; // so would a start (Windows: its adapter can take a minute)
     holdDirect(); // until the routes are gone: a direct site dialed now would loop through the tun
     // first, while the session's privileges last (Windows' admin-prompt helper goes with its stop)
     const kept = !!this.#ks && keepKillSwitch;
@@ -1151,7 +1251,6 @@ export async function runGlobal(conn: Connection, opts: GlobalOptions): Promise<
   try {
     const { serverIp, dns } = await session.start();
     console.log(green(`\n● routing all system traffic through the VPN (${serverIp})…`));
-    await new Promise((r) => setTimeout(r, 2500));
     if (!dead) {
       const ip = await session.verifyExitIp();
       if (!ip) {

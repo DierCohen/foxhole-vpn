@@ -201,12 +201,18 @@ export class DohClient {
   readonly #socksPort: number;
   readonly #dohHost: string;
   #sock: tls.TLSSocket | null = null;
+  #closed = false;
   #chain: Promise<unknown> = Promise.resolve();
 
   constructor(socksHost: string, socksPort: number, dohHost: string) {
     this.#socksHost = socksHost;
     this.#socksPort = socksPort;
     this.#dohHost = dohHost;
+  }
+
+  /** Connects ahead of the first query, which then waits for its answer alone. A failure is that query's to find. */
+  connect(): void {
+    this.#chain = this.#chain.then(() => this.#ensure()).catch(() => {});
   }
 
   /** Resolves a raw DNS query to a raw DNS answer. Serialised. */
@@ -240,6 +246,7 @@ export class DohClient {
       sock.once("secureConnect", res);
       sock.once("error", rej);
     });
+    if (this.#closed) throw (sock.destroy(), new Error("closed"));
     this.#sock = sock;
     return sock;
   }
@@ -285,6 +292,7 @@ export class DohClient {
   }
 
   close(): void {
+    this.#closed = true;
     this.#sock?.destroy();
     this.#sock = null;
   }
@@ -301,13 +309,19 @@ export interface DnsForwarderOptions {
   dohHost: string;
   host: string;
   port: number; // 0: any port free for both UDP and TCP
-  /** Parallel DoH connections; each serialises its queries. Default 1. */
+  /** Parallel DoH connections; each serialises its queries. Default 1. The first READY are made at once. */
   connections?: number;
+  /** Listens once this is done (its address isn't there yet: global mode's tun); not at all if it fails. */
+  after?: Promise<unknown>;
   /** Split tunneling: the local network's resolver for sites that go direct, and the address to ask it from. */
   local?: () => { server: string; from: string } | null;
   /** Each answer's name and IPv4 addresses, awaited before it's returned (macOS routes direct sites then). */
   onAnswer?: (name: string, ips: string[]) => Promise<void>;
 }
+
+// Made before the first query: a new one takes 0.5 to 1 s through the VPN, an answer on one that's there 0.15 to 0.35.
+// Two names' worth, IPv4 and IPv6: what whole-system mode's own check looks up as it comes on (netinfo.ts quickestIp).
+const READY = 4;
 
 /** Starts a UDP+TCP DNS listener that forwards every query via DoH-over-SOCKS. */
 export async function startDnsForwarder(o: DnsForwarderOptions): Promise<DnsForwarder> {
@@ -315,6 +329,8 @@ export async function startDnsForwarder(o: DnsForwarderOptions): Promise<DnsForw
     doh: new DohClient(o.socksHost, o.socksPort, o.dohHost),
     busy: 0,
   }));
+  const hangUp = () => pool.forEach((c) => c.doh.close());
+  for (const c of pool.slice(0, READY)) c.doh.connect();
   // Send each query down the least-busy connection.
   const doh = async (q: Buffer): Promise<Buffer> => {
     const c = pool.reduce((a, b) => (b.busy < a.busy ? b : a));
@@ -370,6 +386,7 @@ export async function startDnsForwarder(o: DnsForwarderOptions): Promise<DnsForw
     sock.on("error", () => sock.destroy());
   };
 
+  await o.after?.catch((err) => (hangUp(), Promise.reject(err)));
   for (let attempt = 1; ; attempt++) {
     const tcp = net.createServer(onTcp);
     const udp = dgram.createSocket("udp4");
@@ -392,7 +409,7 @@ export async function startDnsForwarder(o: DnsForwarderOptions): Promise<DnsForw
       return {
         port,
         close: async () => {
-          for (const c of pool) c.doh.close();
+          hangUp();
           udp.close();
           const closed = new Promise<void>((r) => tcp.close(() => r()));
           for (const s of clients) s.destroy();
@@ -407,7 +424,7 @@ export async function startDnsForwarder(o: DnsForwarderOptions): Promise<DnsForw
         /* never bound */
       }
       // A free TCP port's UDP twin can still be taken (e.g. by mDNS on 5353): pick another.
-      if (o.port !== 0 || attempt >= 5) throw err;
+      if (o.port !== 0 || attempt >= 5) throw (hangUp(), err);
     }
   }
 }

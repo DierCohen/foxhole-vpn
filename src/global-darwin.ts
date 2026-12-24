@@ -2,13 +2,12 @@
 // tun2socks creates the utun, `route` steers traffic (0/1 + 128/1 beat the
 // default without replacing it), and networksetup points DNS at a root-run copy
 // of the DoH forwarder on 127.0.0.1:53 (the system resolver can't use a port).
-import { execFile, type spawn } from "node:child_process";
+import { type ChildProcess, execFile, type spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { connect } from "node:net";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { PRIVATE_CIDRS, DOH_HOST, isVpnDev, stopProcess, OtherVpnError, runningVpnApps, SPLIT_ROUTES, addressOf, guardianAddress, type GlobalSessionOptions, type Rerouter } from "./global.js";
-import { pinGuardian } from "./guardian.js";
+import { PRIVATE_CIDRS, DOH_HOST, isVpnDev, stopProcess, OtherVpnError, runningVpnApps, SPLIT_ROUTES, lookUpPins, together, type GlobalSessionOptions, type Rerouter } from "./global.js";
 import { NO_SPLIT, currentSplit } from "./split.js";
 import { blockerDir, currentBlocker } from "./blocker.js";
 import { userHome } from "./profile.js";
@@ -169,6 +168,9 @@ export function serviceForDevice(out: string, dev: string): string | null {
   return null;
 }
 
+/** A network service's DNS servers now, as `networksetup -getdnsservers` says them. No root needed. */
+const dnsServers = (service: string): Promise<string> => exec("networksetup", ["-getdnsservers", service]).then((r) => r.stdout);
+
 /** `networksetup -getdnsservers` output → the args that restore it. Pure. */
 export function dnsRestoreArgs(out: string): string[] {
   const ips = out.split("\n").map((s) => s.trim()).filter((s) => /^[0-9a-f.:]+$/i.test(s));
@@ -212,16 +214,22 @@ export async function macOtherVpn(): Promise<string | null> {
   return orig && macConflictingVpn((await exec("netstat", ["-rn", "-f", "inet"])).stdout, orig);
 }
 
-export async function waitFor(what: string, probe: () => Promise<unknown>, ms = 5000): Promise<void> {
-  const end = Date.now() + ms;
+/** For waitFor, on what `proc` (its `name`) brings up: why there's no use in waiting any more, `proc` having stopped or the session being `over`. */
+const goneWith = (proc: ChildProcess, name: string, over: AbortSignal) => (): string | null =>
+  over.aborted ? "stopped" : proc.exitCode === null && proc.signalCode === null ? null : `${name} stopped (${proc.exitCode ?? proc.signalCode})`;
+
+/** Tries `probe` till it goes well: for 5 s, or till there's no use in waiting (`gone`: why). */
+export async function waitFor(what: string, probe: () => Promise<unknown>, gone: () => string | null = () => null): Promise<void> {
+  const end = Date.now() + 5000;
   for (;;) {
     try {
       await probe();
       return;
     } catch {
-      if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+      const why = gone();
+      if (why || Date.now() > end) throw new Error(why ? `waiting for ${what}: ${why}` : `timed out waiting for ${what}`);
     }
-    await new Promise((r) => setTimeout(r, 200));
+    await new Promise((r) => setTimeout(r, 25));
   }
 }
 
@@ -299,58 +307,54 @@ export class DarwinRouting implements Rerouter<MacRoute> {
     this.#o = o;
   }
 
-  async start(onExit: (code: number | null, signal: NodeJS.Signals | null) => void): Promise<{ serverIp: string; dns: string }> {
+  async start(onExit: (code: number | null, signal: NodeJS.Signals | null) => void, over: AbortSignal): Promise<{ serverIp: string; dns: string }> {
     const { priv, server, force, proxyHost, proxyPort } = this.#o;
-    const orig = parseRouteGet((await exec("route", ["-n", "get", "default"])).stdout);
+    const [{ stdout: routeGet }, { stdout: netstat }] = await Promise.all([exec("route", ["-n", "get", "default"]), exec("netstat", ["-rn", "-f", "inet"])]);
+    const orig = parseRouteGet(routeGet);
     if (!orig) throw new Error("No default route found; are you online?");
-    const { stdout: netstat } = await exec("netstat", ["-rn", "-f", "inet"]);
     const other = macConflictingVpn(netstat, orig);
     if (other && !force) throw new OtherVpnError(other, await runningVpnApps(other));
-    const serverIp = await addressOf(server); // a door's is its own, a bridged one's its bridge's (serverlist.ts)
-    server.ip = serverIp;
-    // Guardian too, while DNS still works: renewing the pass must not need the tunnel.
-    const guardianIp = await guardianAddress();
-    pinGuardian(guardianIp);
-    this.#pinnedIps = [...new Set([serverIp, guardianIp])];
+    over.throwIfAborted();
     this.#orig = orig;
 
+    // What waits for nothing goes side by side, as on Linux (global.ts): tun2socks and the DNS relay, the slowest to
+    // start, come up while the names are looked up and the pins go in.
+    const t2s = priv.spawn([this.#o.tun2socksPath, "--device", UTUN, "--proxy", `socks5://${proxyHost}:${proxyPort}`]);
+    t2s.on("exit", onExit);
+    this.#procs.push(t2s);
+    const tun = (async () => {
+      await waitFor(`${UTUN} to appear`, () => exec("ifconfig", [UTUN]), goneWith(t2s, "tun2socks", over));
+      await priv.run(["ifconfig", UTUN, TUN_ADDR, TUN_ADDR, "up"]);
+    })();
+    const found = lookUpPins(server, over).then((ips) => void (this.#pinnedIps = ips));
+    let [, , dns] = await together([tun, found.then(() => this.#pin(orig)), this.#routeDns(orig, found, over)]);
+
+    // last: nothing goes into the tunnel till the pins and the DNS are in
+    over.throwIfAborted();
     const step = async (add: string[], del: string[]) => {
       await priv.run(add);
       this.#undo.push(del);
     };
-    await this.#pin(orig);
-
-    const t2s = priv.spawn([this.#o.tun2socksPath, "--device", UTUN, "--proxy", `socks5://${proxyHost}:${proxyPort}`]);
-    t2s.on("exit", onExit);
-    this.#procs.push(t2s);
-    await waitFor(`${UTUN} to appear`, () => exec("ifconfig", [UTUN]));
-    await priv.run(["ifconfig", UTUN, TUN_ADDR, TUN_ADDR, "up"]);
-
-    let dns: string;
-    try {
-      await this.#tunnelDns(orig.dev);
-      dns = `tunnelled (DoH via ${DOH_HOST})`;
-    } catch (err) {
-      // Fall back to pinning the current resolvers to the real uplink (a DNS leak).
-      this.#directDns = true;
-      const ips = await this.#pinResolvers(orig);
-      dns = `direct: ${ips.join(", ")} (${(err as Error).message} — DNS may be visible locally)`;
-    }
-
-    for (const half of ["0.0.0.0/1", "128.0.0.0/1"]) {
-      await step(["route", "-n", "add", "-net", half, TUN_ADDR], ["route", "-n", "delete", "-net", half]);
-    }
-    // The upstream is IPv4-only; reject IPv6 so apps fall back to IPv4 (the tunnel).
-    for (const half of ["::/1", "8000::/1"]) {
-      await step(
-        ["route", "-n", "add", "-inet6", "-net", half, "::1", "-reject"],
-        ["route", "-n", "delete", "-inet6", "-net", half],
-      ).catch(() => (dns += " · IPv6 NOT blocked, may bypass the VPN"));
-    }
+    await together([
+      ...["0.0.0.0/1", "128.0.0.0/1"].map((half) => step(["route", "-n", "add", "-net", half, TUN_ADDR], ["route", "-n", "delete", "-net", half])),
+      // The upstream is IPv4-only; reject IPv6 so apps fall back to IPv4 (the tunnel).
+      ...["::/1", "8000::/1"].map((half) =>
+        step(
+          ["route", "-n", "add", "-inet6", "-net", half, "::1", "-reject"],
+          ["route", "-n", "delete", "-inet6", "-net", half],
+        ).catch(() => void (dns += " · IPv6 NOT blocked, may bypass the VPN")),
+      ),
+      this.#flushDns(),
+    ]);
     // ponytail: UDP isn't rejected (no pf rules), so QUIC waits for its TCP
     // fallback instead of failing fast; add a pf anchor if that's noticeable.
     this.#guard(); // all of it in: what the relay undoes if Foxhole goes without a stop
-    return { serverIp, dns };
+    return { serverIp: server.ip!, dns };
+  }
+
+  /** Drops the answers macOS has cached. */
+  #flushDns(): Promise<void> {
+    return this.#o.priv.run(["killall", "-HUP", "mDNSResponder"], true);
   }
 
   /** Routes `dest` out the real uplink, recording how to undo it in #pinUndo. */
@@ -361,12 +365,14 @@ export class DarwinRouting implements Rerouter<MacRoute> {
 
   /** Pins the VPN server, Guardian and the private ranges to the uplink. */
   async #pin(up: MacRoute): Promise<void> {
-    for (const ip of this.#pinnedIps) await this.#pinRoute("-host", ip, up);
-    for (const cidr of PRIVATE_CIDRS) {
-      await this.#pinRoute("-net", cidr, up).catch(() => {
-        /* route already present */
-      });
-    }
+    await together([
+      ...this.#pinnedIps.map((ip) => this.#pinRoute("-host", ip, up)),
+      ...PRIVATE_CIDRS.map((cidr) =>
+        this.#pinRoute("-net", cidr, up).catch(() => {
+          /* route already present */
+        }),
+      ),
+    ]);
   }
 
   /** Pins one more VPN server (a country switch), kept across re-pins. A relay check's route for it (lend) stays, for good. */
@@ -442,58 +448,80 @@ export class DarwinRouting implements Rerouter<MacRoute> {
       if (!service) throw new Error(`no network service for ${up.dev}`);
       if (service !== this.#dnsService) {
         await this.#dnsBack();
-        await this.#pointDns(service);
+        await this.#pointDns(service, await dnsServers(service));
       }
     }
     this.#orig = up;
     this.#relay?.stdin?.write(`via ${JSON.stringify(via(up))}\n`);
     this.#guard(); // the pins moved
-    await priv.run(["killall", "-HUP", "mDNSResponder"], true); // drop answers cached while offline
+    await this.#flushDns(); // answers cached while offline
   }
 
   label(up: MacRoute): string {
     return `${up.dev}${up.gw ? ` (${up.gw})` : ""}`;
   }
 
-  /**
-   * Runs the DoH forwarder as root on :53 and points the uplink's service at it. The relay also
-   * routes split tunneling's direct sites around the tunnel as it looks them up (relay.ts); its
-   * stdin stays open for new rules and a moved uplink, and its end has it remove those routes.
-   */
-  async #tunnelDns(dev: string): Promise<void> {
-    const { priv, proxyHost, proxyPort } = this.#o;
-    const service = serviceForDevice((await exec("networksetup", ["-listnetworkserviceorder"])).stdout, dev);
-    if (!service) throw new Error(`no network service for ${dev}`);
-    const relayJs = JSON.stringify(new URL("./relay.js", import.meta.url).href);
-    // Only root may listen on 127.0.0.1:53, anyone on all addresses: without root, there, and the forwarder answers this computer only (dns.ts)
-    const dns = { socksHost: proxyHost, socksPort: proxyPort, dohHost: DOH_HOST, host: priv.relay ? "0.0.0.0" : "127.0.0.1", port: 53, connections: 8 };
-    const opts = JSON.stringify({ dns, split: this.#split(), via: via(this.#orig!), prefix: priv.relay?.via ?? [] });
-    // In the desktop app execPath is Electron's, run as plain Node (env: sudo clears the environment)
-    const node = process.versions.electron ? ["env", "ELECTRON_RUN_AS_NODE=1", process.execPath] : [process.execPath];
-    const relay = [...node, "--input-type=module", "-e", `import { relayMain } from ${relayJs}; await relayMain(${opts}); // ${DNS_MARK}`];
-    this.#relay = priv.relay?.spawn(relay) ?? priv.spawn(relay, true);
-    this.#relay.stdin?.on("error", () => {}); // a relay that's gone: what's written to it goes nowhere, not a crash
-    this.#procs.push(this.#relay);
-    await waitFor("the DNS relay", () => tcpProbe(53));
-    this.blockerChanged(); // on stdin, not in its command line (ps shows that); once sudo has read its password
-    await this.#pointDns(service);
+  /** Has DNS go through the tunnel, or where that fails, around it. Returns the DNS mode. */
+  async #routeDns(orig: MacRoute, found: Promise<void>, over: AbortSignal): Promise<string> {
+    try {
+      await this.#tunnelDns(orig.dev, found, over);
+      return `tunnelled (DoH via ${DOH_HOST})`;
+    } catch (err) {
+      await found; // its failure is start()'s, not DNS's
+      over.throwIfAborted();
+      // Fall back to pinning the current resolvers to the real uplink (a DNS leak).
+      this.#directDns = true;
+      const ips = await this.#pinResolvers(orig);
+      return `direct: ${ips.join(", ")} (${(err as Error).message} — DNS may be visible locally)`;
+    }
   }
 
   /**
-   * Points a network service's DNS at the relay, remembering what to restore: in dns-before.json too, as macOS keeps the
-   * setting across a restart, so a session that never stops (the Mac goes off with it on) is put back to it later.
+   * Runs the DoH forwarder as root on :53 and points the uplink's service at it, once the names are looked up (`found`).
+   * The relay also routes split tunneling's direct sites around the tunnel as it looks them up (relay.ts); its
+   * stdin stays open for new rules and a moved uplink, and its end has it remove those routes.
    */
-  async #pointDns(service: string): Promise<void> {
-    const { priv } = this.#o;
-    const now = dnsRestoreArgs((await exec("networksetup", ["-getdnsservers", service])).stdout);
+  async #tunnelDns(dev: string, found: Promise<void>, over: AbortSignal): Promise<void> {
+    const { priv, server, proxyHost, proxyPort } = this.#o;
+    const uplink = (async (): Promise<[service: string, now: string]> => {
+      const service = serviceForDevice((await exec("networksetup", ["-listnetworkserviceorder"])).stdout, dev);
+      if (!service) throw new Error(`no network service for ${dev}`);
+      return [service, await dnsServers(service)];
+    })();
+    const relayUp = (async () => {
+      if (server.via) await found; // a bridge's name has many addresses: its connections are to be on the pinned one
+      const relayJs = JSON.stringify(new URL("./relay.js", import.meta.url).href);
+      // Only root may listen on 127.0.0.1:53, anyone on all addresses: without root, there, and the forwarder answers this computer only (dns.ts)
+      const dns = { socksHost: proxyHost, socksPort: proxyPort, dohHost: DOH_HOST, host: priv.relay ? "0.0.0.0" : "127.0.0.1", port: 53, connections: 8 };
+      const opts = JSON.stringify({ dns, split: this.#split(), via: via(this.#orig!), prefix: priv.relay?.via ?? [] });
+      // In the desktop app execPath is Electron's, run as plain Node (env: sudo clears the environment)
+      const node = process.versions.electron ? ["env", "ELECTRON_RUN_AS_NODE=1", process.execPath] : [process.execPath];
+      const argv = [...node, "--input-type=module", "-e", `import { relayMain } from ${relayJs}; await relayMain(${opts}); // ${DNS_MARK}`];
+      const relay = (this.#relay = priv.relay?.spawn(argv) ?? priv.spawn(argv, true));
+      relay.stdin?.on("error", () => {}); // a relay that's gone: what's written to it goes nowhere, not a crash
+      this.#procs.push(relay);
+      await waitFor("the DNS relay", () => tcpProbe(53), goneWith(relay, "it", over));
+      this.blockerChanged(); // on stdin, not in its command line (ps shows that); once sudo has read its password
+    })();
+    const [[service, now]] = await together([uplink, relayUp, found]);
+    over.throwIfAborted();
+    await this.#pointDns(service, now);
+  }
+
+  /**
+   * Points a network service's DNS at the relay, remembering what to restore, its servers `now` (dnsServers): in
+   * dns-before.json too, as macOS keeps the setting across a restart, so a session that never stops (the Mac goes off
+   * with it on) is put back to it later.
+   */
+  async #pointDns(service: string, now: string): Promise<void> {
+    const servers = dnsRestoreArgs(now);
     // still on a relay that's gone (a session that never stopped, not put back yet): what was there before that one. A
     // 127.0.0.1 none was kept for is the user's own (a resolver of theirs), back to that
-    this.#dnsRestore = now.join(" ") === RELAY_DNS ? (dnsBefore()[service] ?? now) : now;
+    this.#dnsRestore = servers.join(" ") === RELAY_DNS ? (dnsBefore()[service] ?? servers) : servers;
     keepDnsBefore(service, this.#dnsRestore); // first: a session killed from here on is put back to it
-    await priv.run(["networksetup", "-setdnsservers", service, RELAY_DNS]);
+    await this.#o.priv.run(["networksetup", "-setdnsservers", service, RELAY_DNS]);
     this.#dnsService = service;
     this.#guard();
-    await priv.run(["killall", "-HUP", "mDNSResponder"], true); // flush cached answers
   }
 
   /** The service's DNS back as it was, forgotten from dns-before.json once it is. */

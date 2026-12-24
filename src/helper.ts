@@ -255,9 +255,15 @@ export function helperPriv(): Priv {
 
 export const helperInstalled = () => (IS_WIN ? existsSync(WIN_NET) : SUPPORTED && existsSync(NET));
 
-/** The helper's in, the version this Foxhole expects, and sudo lets this user run it. */
-export const helperReady = async (): Promise<boolean> =>
-  helperInstalled() && !IS_WIN && helperPriv().run(["version", VERSION]).then(() => true, () => false);
+let readyAt = -Infinity;
+/** The helper's in, the version this Foxhole expects, and sudo lets this user run it. A yes holds for five seconds: turning whole-system mode on asks twice. */
+export async function helperReady(): Promise<boolean> {
+  if (!helperInstalled() || IS_WIN) return false;
+  if (performance.now() - readyAt < 5000) return true;
+  const ready = await helperPriv().run(["version", VERSION]).then(() => true, () => false);
+  if (ready) readyAt = performance.now();
+  return ready;
+}
 
 // ── Windows: PowerShell is the one runtime here that only administrators can change, so it runs the helper. The app's
 // end is pipePriv (global-win32.ts), the same messages as the admin prompt's helper, but only the commands below.

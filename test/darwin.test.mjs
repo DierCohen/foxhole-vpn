@@ -1,6 +1,6 @@
 // Pure-function checks for the macOS global-routing parsers. No root, no network.
 import assert from "node:assert";
-import { parseRouteGet, serviceForDevice, dnsRestoreArgs, macConflictingVpn, parseNetstatDefault, macNeedsRepin, lentRoutes } from "../dist/global-darwin.js";
+import { parseRouteGet, serviceForDevice, dnsRestoreArgs, macConflictingVpn, parseNetstatDefault, macNeedsRepin, lentRoutes, waitFor } from "../dist/global-darwin.js";
 import { pamTouchId } from "../dist/global.js";
 
 const routeGet = `   route to: default
@@ -101,6 +101,16 @@ assert.equal(pamTouchId("auth       required       pam_opendirectory.so\n"), fal
   await lr.clear();
   await d();
   assert.deepEqual(ran, ["route -n add -host 142.250.1.4 192.168.1.1", "route -n change -host 142.250.1.4 -interface en1", "route -n delete -host 142.250.1.4", "route -n delete -host 142.250.1.4"], "moved, then gone (again as its check ends: quiet, for an add that came in late)");
+}
+
+// Waiting for what a process brings up (tun2socks's utun, the DNS relay): over at once when it's there, or when it can't come
+{
+  let tries = 0;
+  await waitFor("utun123 to appear", async () => assert.ok(++tries === 3, "not yet"));
+  assert.equal(tries, 3);
+  const t = performance.now();
+  await assert.rejects(waitFor("utun123 to appear", () => Promise.reject(new Error("no such interface")), () => "tun2socks stopped (1)"), /^Error: waiting for utun123 to appear: tun2socks stopped \(1\)$/);
+  assert.ok(performance.now() - t < 1000, "not the whole 5 s");
 }
 
 console.log("ok - macOS routing parsers");

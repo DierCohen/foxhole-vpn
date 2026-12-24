@@ -18,7 +18,7 @@ import { once } from "node:events";
 import { join, dirname, basename } from "node:path";
 import { tmpdir } from "node:os";
 import type { Connection } from "./connection.js";
-import { startProxy, checkVpn, setDirectFrom, holdDirect, directReady, setPinDirect, setLendDirect, setAllowDirect, PROBE, type ProxyLogin, type ProxyHandle } from "./proxy.js";
+import { startProxy, checkVpn, setDirectFrom, holdDirect, directReady, setPinDirect, setLendDirect, setAllowDirect, setRoutesIn, PROBE, type ProxyLogin, type ProxyHandle } from "./proxy.js";
 import { startDnsForwarder, DOH_HOST, type DnsForwarder } from "./dns.js";
 import { GUARDIAN_HOST, pinGuardian, pinnedGuardian } from "./guardian.js";
 import { KillSwitch, killSwitchOff } from "./killswitch.js";
@@ -1082,6 +1082,9 @@ export class GlobalSession {
     // go around the tunnel by address instead, routed by the DNS relay as it looks them up
     // (relay.ts), and one that still reaches the tun uses the VPN (left held since start()).
     setAllowDirect(this.#ks ? (ip) => this.#allowDirect(ip) : null); // the kill switch lets them out as they're dialed
+    // the server's pin goes and comes with the rest: without it, connections there leave from the tun's own address.
+    // Windows sends what leaves from the uplink's address out the uplink, whatever the routes
+    if (!IS_WIN) setRoutesIn(async () => (await addressTo(this.#o.server.ip!)) !== TUN_ADDR);
     if (this.#mac instanceof DarwinRouting) return;
     const dev = this.#mac ? this.#mac.device() : this.#orig?.dev;
     const from = dev ? ipv4Of(dev) : null;
@@ -1134,6 +1137,7 @@ export class GlobalSession {
     if (this.#ks && !kept) await this.#ksOff();
     // no relay check's route lent from now: one in flight is taken back with the rest
     setAllowDirect(null);
+    setRoutesIn(null);
     if (this.#mac) return void (setLendDirect(null), await this.#mac.stop(), setDirectFrom(null), setPinDirect(null), kept && holdDirect());
     if (this.#udpBlocked)
       await this.#o.priv.run(["iptables", "-D", ...QUIC_REJECT], true);

@@ -842,6 +842,12 @@ export function holdDirect(): void {
   directOk = false;
 }
 
+// The same with its routes around the tun gone: they go with their network, and are back up to 3 s after it is, once
+// global.ts notices. It says here whether they're in.
+let routesIn: (() => Promise<boolean>) | null = null;
+export const setRoutesIn = (fn: typeof routesIn): void => void (routesIn = fn);
+const routed = async (): Promise<boolean> => !routesIn || routesIn();
+
 /** Global mode on (`address`: the uplink's) or off (null). With an address, direct sites wait for the probe. */
 export function setDirectFrom(address: string | null): void {
   directFrom = address;
@@ -948,7 +954,8 @@ async function dialDirect(target: Target, ms = UPSTREAM_TIMEOUT_MS): Promise<net
     };
     s.setTimeout(ms, () => fail(new Error("timed out")));
     s.once("error", fail);
-    s.once("connect", () => {
+    s.once("connect", async () => {
+      if (!(await routed())) return fail(new Error("its network went")); // it's the tun that took it: no answer would come
       s.setTimeout(0);
       s.removeListener("error", fail);
       resolve(s);
@@ -975,7 +982,7 @@ async function open(conn: Connection, target: Target, name?: string, app?: strin
   // VPN, an Iranian or Russian address smart found by its range), so the address is routed out the uplink first.
   // ponytail: macOS routes by address, not app: from then on every app's connections to that address go around the
   // tun too, till global mode ends. Per-app routing without that needs a Network Extension.
-  const direct = via === "direct" && (directOk || (!!ip && !!pinDirect && !!(await pastTun(ip))));
+  const direct = via === "direct" && (directOk ? await routed() : !!ip && !!pinDirect && !!(await pastTun(ip)));
   const network = thisNetwork();
   const up = direct ? await dialDirect(target) : await dial(conn, target);
   if (!up && direct && network.aborted) return open(conn, target, name, app, hello); // the network was left meanwhile
@@ -1375,6 +1382,7 @@ async function relayDirect(conn: Pick<Connection, "relay" | "server">, target: T
 
 /** What a direct connection to `ip` needs in relay mode to get past global mode's tun (macOS: its route pinned), or null if it can't. */
 async function pastTun(ip: string): Promise<{ localAddress?: string; family?: number } | null> {
+  if (!(await routed())) return null;
   if (pinDirect) return pinDirect(ip).then(() => ({}), () => ({}));
   if (!directOk) return null;
   return directFrom ? { localAddress: directFrom, family: 4 } : {};

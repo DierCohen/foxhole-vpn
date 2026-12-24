@@ -11,7 +11,7 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { varint, readVarint, capsule, takeCapsules, parseUdpRequest, udpReply } from "../dist/udp.js";
-import { startProxy } from "../dist/proxy.js";
+import { startProxy, setRoutesIn } from "../dist/proxy.js";
 import { networkChanged } from "../dist/roam.js";
 import { useSplit } from "../dist/split.js";
 import { shouldRotate } from "../dist/guardian.js";
@@ -164,6 +164,10 @@ assert.deepEqual(replies.splice(2).map((r) => `${r.port} ${r.data}`).sort(), ["3
 assert.equal(sessions, had + 1, "on one new session");
 
 useSplit(() => ({ default: "vpn", rules: [{ match: "127.0.0.1", via: "direct" }] }));
+setRoutesIn(async () => false); // whole-system mode's way around its tunnel gone with the network
+send("127.0.0.1", echo.address().port, "dropped");
+await wait(100);
+setRoutesIn(null); // back: the same flow goes on
 send("127.0.0.1", echo.address().port, "local");
 assert.ok(await until(() => replies.length === 3), "a direct site's datagram goes straight there");
 assert.deepEqual([replies[2].host, replies[2].port, replies[2].data.toString()], ["127.0.0.1", echo.address().port, "direct:local"], "and its answer comes back from it");

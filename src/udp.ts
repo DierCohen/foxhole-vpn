@@ -307,14 +307,14 @@ export async function udpAssociate(client: net.Socket, conn: Conn, pastTun: Past
     if (shieldBlocks(name, ip)) return; // Shield: dropped (QUIC's browser then asks over TCP, refused there too)
     const via = route(name, ip);
     if (via === "direct") {
-      let how: ReturnType<PastTun> | null = null; // asked once: on macOS it routes the address around the tun
+      let how: ReturnType<PastTun> | null = null; // asked once there's a way: on macOS it routes the address around the tun
       const f: Flow = {
         at: Date.now(),
         close: () => flows.delete(key),
         send: (data) => {
           f.at = Date.now();
           void (how ??= pastTun(ip ?? d.host)).then((past) => {
-            if (!past) return;
+            if (!past) return void (how = null);
             directSocket(net.isIPv6(ip ?? "") ? "udp6" : "udp4", past.localAddress).send(data, d.port, d.host);
           });
         },

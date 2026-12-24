@@ -35,8 +35,10 @@ const key = path.join(dir, "k.pem");
 const cert = path.join(dir, "c.pem");
 execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", cert, "-days", "1", "-subj", "/CN=cloudflare-dns.com"], { stdio: "ignore" });
 
-// Fake DoH server: for each POST (keep-alive), reply 200 with ANSWER.
+// Fake DoH server: for each POST (keep-alive), reply 200 with ANSWER, under the question's ID; nothing while `mute`.
 let dohRequests = 0;
+let mute = false;
+const questions = []; // each one's last byte, to tell them apart
 const doh = tls.createServer({ key: readFileSync(key), cert: readFileSync(cert) }, (s) => {
   let buf = Buffer.alloc(0);
   s.on("data", (d) => {
@@ -46,12 +48,15 @@ const doh = tls.createServer({ key: readFileSync(key), cert: readFileSync(cert) 
       if (i < 0) return;
       const len = Number(buf.toString("latin1", 0, i).match(/content-length:\s*(\d+)/i)[1]);
       if (buf.length < i + 4 + len) return;
+      const q = buf.subarray(i + 4, i + 4 + len);
       buf = buf.subarray(i + 4 + len);
       dohRequests++;
+      questions.push(q.at(-1));
+      if (mute) continue;
       s.write(
         `HTTP/1.1 200 OK\r\nContent-Type: application/dns-message\r\nContent-Length: ${ANSWER.length}\r\nConnection: keep-alive\r\n\r\n`,
       );
-      s.write(ANSWER);
+      s.write(Buffer.concat([q.subarray(0, 2), ANSWER.subarray(2)]));
     }
   });
 });
@@ -60,6 +65,7 @@ const dohPort = await listen(doh);
 // Fake SOCKS5 proxy: no-auth, CONNECT (any addr) -> the fake DoH server.
 let dials = 0; // connections made through it so far
 const open = new Set(); // and those still there
+let refuse = 0; // the next so many are closed as they ask for the server, with no answer
 const socks = net.createServer((c) => {
   dials++;
   open.add(c);
@@ -71,6 +77,7 @@ const socks = net.createServer((c) => {
       stage = 1;
     } else {
       assert.equal(d[3], 0x03, "forwarder used a DOMAIN address (server-side resolve)");
+      if (refuse > 0) return void (refuse--, c.destroy());
       c.removeListener("data", onData); // hand the socket to the pipe
       c.write(Buffer.from([0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0]));
       const up = net.connect(dohPort, "127.0.0.1", () => {
@@ -187,6 +194,51 @@ const eight = { socksHost: "127.0.0.1", socksPort, dohHost: "cloudflare-dns.com"
   const g = await startDnsForwarder(eight); // done at once, its connections not yet
   await g.close();
   await until("each hung up as it comes up", () => dials === 8 && open.size === 0);
+}
+
+// A connection closed with a question on it (its network's been left: roam.ts), or before it's made: the question's asked
+// again at once on a new one, not once its 10 s are out, or never
+/** Asks `g` the question whose last byte is `last`, under `id`; resolves with its answer's ID. */
+const askIt = (g, id, last) => new Promise((resolve, reject) => {
+  const c = dgram.createSocket("udp4");
+  c.on("message", (m) => (c.close(), resolve(m.readUInt16BE(0))));
+  c.on("error", reject);
+  c.send(Buffer.from([id >> 8, id & 0xff, ...QUERY.subarray(2, -1), last]), g.port, "127.0.0.1");
+});
+{
+  const g = await startDnsForwarder({ ...eight, connections: 1 });
+  await until("its connection", () => open.size === 1);
+  mute = true;
+  questions.length = 0;
+  const answer = askIt(g, 7, 1);
+  await until("the question's sent", () => questions.length === 1);
+  mute = false;
+  let t = Date.now();
+  for (const c of open) c.destroy();
+  assert.equal(await answer, 7);
+  assert.ok(Date.now() - t < 2000, `answered at once on a new connection (${Date.now() - t} ms)`);
+  assert.deepEqual(questions, [1, 1]);
+
+  for (const c of open) c.destroy();
+  await until("closed", () => open.size === 0);
+  refuse = 1;
+  t = Date.now();
+  assert.equal(await askIt(g, 8, 1), 8);
+  assert.ok(refuse === 0 && Date.now() - t < 2000, `the next connection tried at once (${Date.now() - t} ms)`);
+
+  // With no network the system asks the same again and again: those still waiting their turn are answered with the first,
+  // each under its own ID. One already sent goes again: its connection may be a dead one.
+  mute = true;
+  questions.length = 0;
+  const answers = [askIt(g, 10, 1)];
+  await until("the first sent", () => questions.length === 1);
+  for (const [id, last] of [[11, 2], [12, 2], [13, 1], [14, 2], [15, 1]]) answers.push(askIt(g, id, last));
+  await new Promise((r) => setTimeout(r, 200));
+  mute = false;
+  for (const c of open) c.destroy();
+  assert.deepEqual(await Promise.all(answers), [10, 11, 12, 13, 14, 15]);
+  assert.deepEqual(questions, [1, 1, 2, 1], "six asked: the one that was sent again, then each of the two waiting once");
+  await g.close();
 }
 
 socks.close();

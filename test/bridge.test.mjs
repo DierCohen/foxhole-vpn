@@ -21,6 +21,7 @@ process.env.HOME = process.env.USERPROFILE = home; // nothing in ~/.config
 delete process.env.FOXHOLE_BRIDGE;
 const { acceptOf, askBridge, bridgeCarries, bridgeHost, bridgeKey, bridgeWorker, checkBridge, dialBridge, frame, newBridgeKey, notABridge, openBridge, parseBridge, spent, unreachable, BRIDGE_HOSTS, BRIDGE_VERSION, SPENT } = await import("../dist/bridge.js");
 const { knockServer } = await import("../dist/proxy.js");
+const { networkChanged } = await import("../dist/roam.js");
 const { pickServer, withBridge, dialled, useBridge, bridgeInUse } = await import("../dist/serverlist.js");
 const { parseSettings } = await import("../dist/settings.js");
 
@@ -253,6 +254,17 @@ const back = (s, data) =>
   assert.equal(seen.sockets.size, 1);
   s.destroy();
   assert.ok(await until(() => seen.sockets.size === 0), "destroyed, its connection to the bridge is too");
+}
+{
+  // its network left for another (roam.ts): the stream ends, as by the server; back on the same one, it goes on
+  const s = await open("echo.m1.fastly-masque.net");
+  networkChanged("127.0.0.1");
+  assert.deepEqual(await back(s, Buffer.from("still here")), Buffer.from("still here"));
+  const ended = new Promise((r) => s.once("end", r));
+  networkChanged("192.0.2.7");
+  await ended;
+  assert.ok(await until(() => seen.sockets.size === 0), "its connection to the bridge closed");
+  s.destroy();
 }
 
 // ── what a bridge refuses, and why
@@ -575,6 +587,9 @@ assert.match(await checkBridge(`https://127.0.0.1:${closedPort}/${KEY}`), /can't
   assert.match((await new Promise((r) => c.once("data", r))).toString(), /^HTTP\/1\.1 200 /, "an app's connection, through the local proxy, the bridge and the hub proxy");
   c.write("through the bridge and the hub");
   assert.equal((await new Promise((r) => c.once("data", r))).toString(), "through the bridge and the hub", "its bytes both ways");
+  const ended = new Promise((r) => c.once("end", r));
+  networkChanged("192.0.2.7");
+  await ended; // its network left: the app's connection ends, so it connects again
   c.destroy();
   await handle.close();
   assert.equal(passAsked, 0, "no pass asked for");

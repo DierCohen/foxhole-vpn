@@ -34,6 +34,7 @@ import { hot } from "./hot.js";
 import { siteOf as wholeSite } from "./smart.js"; // surer than siteOf below of what a site is (x.com)
 import { countData } from "./usage.js";
 import { SERVERLIST_URL } from "./serverlist.js";
+import { leaves } from "./roam.js";
 
 /** The TLS name every connection to Google uses: what a censor sees. */
 export const FRONT = "www.google.com";
@@ -79,10 +80,19 @@ type Conn = Pick<Connection, "relay" | "server"> & { relayWorker?: string | null
 const frontAt = (conn: Conn) => conn.server?.ip ?? conn.server?.hostname ?? FRONT_AT;
 const frontPort = (conn: Conn) => conn.server?.port ?? 443;
 
-// kept open between requests, closed after 30 s idle (before Google would, so one is never reused as it closes)
-const relayAgent = new https.Agent({ keepAlive: true, maxSockets: 16, timeout: 30_000 });
-const frontAgent = new https.Agent({ keepAlive: true, maxSockets: 48, timeout: 30_000 });
-const cacheAgent = new https.Agent({ keepAlive: true, maxSockets: 16, timeout: 30_000 });
+/** Connections kept open between requests, closed after 30 s idle (before Google would, so one is never reused as it closes), or once their network's left. */
+class Kept extends https.Agent {
+  constructor(maxSockets: number) {
+    super({ keepAlive: true, maxSockets, timeout: 30_000 });
+  }
+  override createConnection(...args: Parameters<https.Agent["createConnection"]>): ReturnType<https.Agent["createConnection"]> {
+    const s = super.createConnection(...args);
+    return s && leaves(s, false);
+  }
+}
+const relayAgent = new Kept(16);
+const frontAgent = new Kept(48);
+const cacheAgent = new Kept(16);
 
 /** Relay calls this session (each counts against the script's daily quota) and requests sent to Google directly. */
 export const relayStats = { relayed: 0, fronted: 0, fetched: 0 }; // fetched: by the Worker's /fetch, through Cloudflare
@@ -768,7 +778,7 @@ export function relayServe(conn: Conn, client: net.Socket, first: Buffer, to: { 
   client.on("error", () => client.destroy());
   if (to.tls && GOOGLE_DIRECT.has(to.host) && !conn.relayWorker) {
     // Google itself: its own TLS, untouched, to the front
-    const up = net.connect({ host: frontAt(conn), port: frontPort(conn) });
+    const up = leaves(net.connect({ host: frontAt(conn), port: frontPort(conn) }), false);
     up.once("connect", () => {
       up.write(first);
       client.pipe(up).pipe(client);
@@ -843,7 +853,7 @@ export function workerOpen(conn: Conn, host: string, port: number): Promise<Dupl
   });
 }
 
-const workerAgent = new https.Agent({ keepAlive: true, maxSockets: 32, timeout: 30_000 });
+const workerAgent = new Kept(32);
 
 /**
  * A request to the Worker's /fetch (worker.js fetchFor) for `url`: to its pinned address in global mode, else by its
@@ -959,7 +969,7 @@ function workerUpgrade(c: Ctx, req: http.IncomingMessage, client: net.Socket, he
   const url = /^https?:\/\//i.test(raw) ? raw : `${c.scheme}://${req.headers.host ?? c.host}${raw}`;
   const lines = [`${req.method ?? "GET"} ${link.pathname.replace(/\/+$/, "")}/fetch HTTP/1.1`, `Host: ${link.host}`, `Foxhole-Url: ${url}`];
   for (let i = 0; i < req.rawHeaders.length; i += 2) if (!/^(host|proxy-.*|foxhole-.*)$/i.test(req.rawHeaders[i])) lines.push(`${req.rawHeaders[i]}: ${req.rawHeaders[i + 1]}`);
-  const up = tls.connect({ host: c.conn.server?.ip ?? link.hostname, port: Number(link.port) || 443, servername: link.hostname, ALPNProtocols: ["http/1.1"] });
+  const up = leaves(tls.connect({ host: c.conn.server?.ip ?? link.hostname, port: Number(link.port) || 443, servername: link.hostname, ALPNProtocols: ["http/1.1"] }), false);
   up.once("secureConnect", () => {
     countBridge(at);
     up.write(`${lines.join("\r\n")}\r\n\r\n`);

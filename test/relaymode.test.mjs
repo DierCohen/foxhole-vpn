@@ -22,6 +22,7 @@ const { caFiles, loadCa } = await import("../dist/mitm.js");
 loadCa(); // made (and trusted) before relay mode starts, as the app does
 const { relayCheck, relayVerdict, relayTest, onRelayNotice, onRelaySplit, setDirectDial, setAroundTun, fakeName, splitCookies, fronted, untranslated, dnsAnswer, relayProblem } = await import("../dist/relaymode.js");
 const { useSplit } = await import("../dist/split.js");
+const { networkChanged } = await import("../dist/roam.js");
 const { answerAddrs } = await import("../dist/dns.js");
 
 setTimeout(() => {
@@ -87,7 +88,7 @@ const wrap = (obj) => {
 };
 const froms = []; // where each connection to it came from, and whether it's closed
 const front = tls.createServer({ key: readFileSync(path.join(dir, "k.pem")), cert: readFileSync(path.join(dir, "c.pem")) }, (s) => {
-  const from = { addr: s.remoteAddress.replace(/^::ffff:/, ""), closed: false };
+  const from = { addr: s.remoteAddress.replace(/^::ffff:/, ""), closed: false, s };
   froms.push(from);
   s.on("close", () => (from.closed = true));
   http.createServer((req, res) => {
@@ -176,6 +177,22 @@ assert.match(a.body, /ae=$/, "no accept-encoding passed on: targets answer unenc
 assert.equal(calls.length, 1, "three GETs at once go to the script in one call");
 assert.equal(calls[0].q?.length, 3, "...as a batch of three");
 assert.equal(calls[0].q[0].r, false, "redirects come back to the browser");
+
+// Another network (roam.ts): the connections kept open to Google on the one left never answer again. They're closed, and
+// a request goes on a new one at once, rather than on one of those (and wait there for its 90 s)
+{
+  const kept = froms.filter((f) => !f.closed);
+  assert.ok(kept.length >= 1, "a connection kept open for the next request");
+  for (const f of kept) f.s.pause(); // it hears nothing more
+  networkChanged("192.0.2.7");
+  const t = Date.now();
+  assert.match((await viaHttpProxy("GET", "http://origin.example/hello")).body, /^hello from origin\.example /);
+  assert.ok(Date.now() - t < 2000, `on a new connection at once (${Date.now() - t} ms)`);
+  const now = froms.filter((f) => !f.closed && !kept.includes(f)).length;
+  networkChanged("127.0.0.1");
+  assert.match((await viaHttpProxy("GET", "http://origin.example/hello")).body, /^hello from origin\.example /);
+  assert.equal(froms.filter((f) => !f.closed && !kept.includes(f)).length, now, "back on the same network, it's kept");
+}
 
 const big = await viaHttpProxy("GET", "http://origin.example/big");
 assert.equal(big.body.length, 100_000, "Code.gs's gzip undone");

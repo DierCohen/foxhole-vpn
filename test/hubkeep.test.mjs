@@ -71,6 +71,7 @@ async function hubProxy(how, place = "Germany") {
 const { HubKeeper, HubTries, GoogleRefuses, forgetHub, hubNote, stillCarries } = await import("../dist/hubkeep.js");
 const { useSplit } = await import("../dist/split.js");
 const { googleTakes, startProxy, onServerTrouble, VpnCheckError, NET_CUT } = await import("../dist/proxy.js");
+const { networkChanged } = await import("../dist/roam.js");
 const hubOf = (...its) => ({ code: "HUB", name: "Fox Knocks Hub", locked: false, available: true, servers: its.map((x) => x.server) });
 const pass = { currentPass: async () => assert.fail("a hub proxy needs no pass") };
 
@@ -336,6 +337,14 @@ const keeper = (its) => {
   await Promise.all(Array.from({ length: 3 }, () => app("hello", 11_000)));
   await settle();
   assert.equal(troubles, 3, "nothing given back in a while: it's looked at");
+  // closed as this computer left their network for another
+  skew += 31_000;
+  const cut = Promise.all(Array.from({ length: 4 }, () => app("hello", 5000)));
+  await sleep(300);
+  networkChanged("192.0.2.7");
+  await cut;
+  await settle();
+  assert.equal(troubles, 3, "a change of network: not the proxy's");
   // another in use by then: the old one's connections aren't its
   skew += 31_000;
   it.how = "mute";

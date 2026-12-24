@@ -17,6 +17,7 @@ import tls from "node:tls";
 import { fileURLToPath } from "node:url";
 import { inTurn, spareOf } from "./balance.js";
 import { count, countData, isSpent, markSpent, nextUtcMidnight, type WayKey } from "./usage.js";
+import { leaves } from "./roam.js";
 
 /** `link` as a bridge's is kept: https://name[:port]/key, nothing after; null if it isn't one. Pure. */
 export function parseBridge(link: unknown): string | null {
@@ -509,6 +510,7 @@ class BridgeSocket extends Duplex {
         );
       if (accept !== this.#accept) return void this.destroy(failed("the bridge's answer isn't a WebSocket's"));
       this.#open = true;
+      leaves(this.#out, false);
       this.#ping = setInterval(() => !this.#closing && this.#out.writable && this.#out.write(frame(9, Buffer.alloc(0))), PING_MS);
       this.#ping.unref();
       this.emit("connect");

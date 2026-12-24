@@ -17,6 +17,7 @@ import { count } from "./traffic.js";
 import { log } from "./log.js";
 import { dialFirst, passRefused } from "./guardian.js";
 import { openBridge } from "./bridge.js";
+import { leaves, thisNetwork } from "./roam.js";
 
 // ── Wire formats ────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -116,7 +117,7 @@ function sessionTo(server: Server): Promise<http2.ClientHttp2Session> {
     // through a bridge (bridge.ts): its one connection, which the bridge carries to the server
     ready: (server.via
       ? openBridge(server.via, server.at ?? server.hostname, server.port, 15_000, { ip: server.ip })
-      : dialFirst(server.ip ?? server.at ?? server.hostname, server.port, undefined, 15_000, 4)
+      : dialFirst(server.ip ?? server.at ?? server.hostname, server.port, thisNetwork(), 15_000, 4)
     ).then((socket) => {
       if (h2 !== mine) {
         socket.destroy(); // closed while it dialled
@@ -129,6 +130,7 @@ function sessionTo(server: Server): Promise<http2.ClientHttp2Session> {
       const gone = () => void (h2 === mine && (h2 = null));
       session.on("error", (e) => log(`udp: the VPN's HTTP/2 session failed: ${e.message}`)).on("close", gone).on("goaway", gone);
       session.unref(); // an idle session never keeps foxhole running
+      leaves(session, true);
       // extended CONNECT (:protocol) is only asked for once the server's SETTINGS allow it
       return new Promise<http2.ClientHttp2Session>((resolve, reject) => {
         session.once("remoteSettings", (s) => (s.enableConnectProtocol ? resolve(session) : reject(new Error("the VPN server doesn't take connect-udp"))));
@@ -162,7 +164,8 @@ export function udpPortOk(port: number, now = Date.now()): boolean {
 
 interface Flow {
   at: number; // last datagram either way
-  retryAt?: number; // a flow that failed to open: datagrams to its destination are dropped till then
+  retryAt?: number; // a flow that failed to open: datagrams to its destination are dropped till then,
+  network?: AbortSignal; // or till the network it failed on is left
   close(): void;
   send(data: Buffer): void;
 }
@@ -278,7 +281,7 @@ export async function udpAssociate(client: net.Socket, conn: Conn, pastTun: Past
     if (s) return s;
     s = direct[family] = dgram.createSocket(family);
     s.on("error", () => {}).on("message", (m, r) => toClient(r.address, r.port, m));
-    if (localAddress && family === "udp4") s.bind(0, localAddress);
+    if (localAddress && family === "udp4") s.bind(0, localAddress), leaves(client, false, { localAddress }); // the whole association starts again
     return s;
   };
 
@@ -296,7 +299,7 @@ export async function udpAssociate(client: net.Socket, conn: Conn, pastTun: Past
     if (!d || !d.port) return;
     const key = `${d.host} ${d.port}`;
     const flow = flows.get(key);
-    if (flow && !(flow.retryAt && flow.retryAt <= Date.now())) return flow.send(d.data);
+    if (flow && !(flow.retryAt && (flow.retryAt <= Date.now() || flow.network!.aborted))) return flow.send(d.data);
     if (flows.size >= MAX_FLOWS && !flow) return;
     const ip = net.isIP(d.host) ? d.host : undefined;
     const name = ip ? nameOf(ip) : d.host;
@@ -319,16 +322,13 @@ export async function udpAssociate(client: net.Socket, conn: Conn, pastTun: Past
       flows.set(key, f);
       return f.send(d.data);
     }
-    if (!udpPortOk(d.port)) {
-      // QUIC (browsers then use TCP) or a port the VPN refused lately: dropped, and looked at again after a while
-      const at = Date.now();
-      return void flows.set(key, { at, retryAt: at + RETRY_MS, close: () => flows.delete(key), send: () => {} });
-    }
+    const network = thisNetwork();
+    const putOff = () => void flows.set(key, { at: Date.now(), retryAt: Date.now() + RETRY_MS, network, close: () => flows.delete(key), send: () => {} });
+    // QUIC (browsers then use TCP) or a port the VPN refused lately: dropped, and looked at again after a while
+    if (!udpPortOk(d.port)) return putOff();
     const f = vpnFlow(conn, d.host, d.port, (data) => toClient(d.host, d.port, data), (failed) => {
       if (flows.get(key) !== f) return;
-      if (!failed) return void flows.delete(key);
-      const at = Date.now();
-      flows.set(key, { at, retryAt: at + RETRY_MS, close: () => flows.delete(key), send: () => {} });
+      failed ? putOff() : flows.delete(key);
     }, name ?? d.host);
     flows.set(key, f);
     f.send(d.data);

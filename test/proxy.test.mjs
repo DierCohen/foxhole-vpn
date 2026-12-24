@@ -11,6 +11,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { lookup } from "node:dns/promises";
 import { startProxy, setAllowDirect } from "../dist/proxy.js";
+import { networkChanged } from "../dist/roam.js";
 import { useSplit } from "../dist/split.js";
 import { shouldRotate } from "../dist/guardian.js";
 process.env.HOME = process.env.USERPROFILE = mkdtempSync(path.join(os.tmpdir(), "foxhole-home-")); // the data counts (traffic.json) go here, not in ~/.config
@@ -137,6 +138,98 @@ async function ready() {
   await handle.close();
   server.close();
   console.log("ok - tunnels open on ready connections; a silent one is raced by a new connection");
+}
+
+// Another network (roam.ts): what's connected on the one left never hears again, and nothing says so. Told of it, the proxy
+// closes the lookups' tunnels and the ready connections and starts anew at once what's still being opened; an app's own
+// tunnel goes on if the address it's on is still the one in use, else it's closed too, so the app connects again.
+async function anotherNetwork() {
+  const ups = []; // each connection to the VPN's server, and what it was asked for
+  let mute = false; // asked now, it never answers
+  const server = tls.createServer({ key: readFileSync(key), cert: readFileSync(cert) }, (s) => {
+    const up = { to: "", closed: false };
+    ups.push(up);
+    s.on("error", () => {});
+    s.on("close", () => (up.closed = true));
+    s.once("data", (d) => {
+      up.to = /^CONNECT (\S+)/.exec(d.toString("latin1"))[1];
+      if (mute) return;
+      s.write("HTTP/1.1 200 OK\r\n\r\n");
+      s.pipe(s);
+    });
+  });
+  let deaf = null; // connections made now, their TLS hello never answered
+  const door = net.createServer((raw) => (raw.on("error", () => {}), deaf ? deaf.push(raw) : server.emit("connection", raw)));
+  const conn = { server: { hostname: "127.0.0.1", port: await listen(door) }, currentPass: async () => ({ token: "faketoken", notBefore: 0, expires: 2 ** 31 }) };
+  const handle = await startProxy(conn, "127.0.0.1", 0);
+  const until = async (what, ok) => {
+    for (const end = Date.now() + 5000; !ok(); await new Promise((r) => setTimeout(r, 10))) assert.ok(Date.now() < end, `timed out: ${what}`);
+  };
+  const tunnel = async (to) => {
+    const c = net.connect(handle.port, "127.0.0.1");
+    c.on("error", () => {});
+    await write(c, `CONNECT ${to} HTTP/1.1\r\n\r\n`);
+    assert.match((await read(c)).toString(), /^HTTP\/1\.1 200 /, to);
+    return c;
+  };
+  const echoes = async (c) => (await write(c, "still here"), (await read(c)).toString() === "still here");
+
+  const site = await tunnel("site.example:443");
+  const lookups = await tunnel("cloudflare-dns.com:443");
+  await until("ready connections", () => ups.filter((u) => !u.to).length === 4);
+  mute = true;
+  const late = ["late.example:443", "later.example:443"].map(tunnel); // asked for as the network goes
+  await until("both asked of the server", () => ups.filter((u) => /^late/.test(u.to)).length === 2);
+  await new Promise((r) => setTimeout(r, 200)); // and what's ready again
+  const before = [...ups];
+  mute = false;
+  let t = Date.now();
+  networkChanged("127.0.0.1");
+  await Promise.all(late);
+  assert.ok(Date.now() - t < 1500, `tunnels being opened start again at once (${Date.now() - t} ms)`);
+  await until("the lookups' tunnel closed", () => lookups.destroyed);
+  await until("and all else but the site's", () => before.every((u) => u.closed === (u.to !== "site.example:443")));
+  assert.ok(await echoes(site), "the site's tunnel goes on: it's still on the address in use");
+
+  deaf = [];
+  networkChanged("127.0.0.1"); // none ready
+  const dialing = tunnel("dialing.example:443");
+  await until("its connections made", () => deaf.length >= 4);
+  deaf = null;
+  t = Date.now();
+  networkChanged("127.0.0.1");
+  await dialing;
+  assert.ok(Date.now() - t < 1500, `one still being connected starts again at once too (${Date.now() - t} ms)`);
+
+  networkChanged("192.0.2.7");
+  await until("the site's tunnel closed: its address was left", () => site.destroyed);
+  assert.ok(await echoes(await tunnel("site.example:443")), "and connects again");
+  await handle.close();
+  door.close();
+  console.log("ok - on another network, what was left behind on the old one starts again at once");
+}
+
+// An app's connection whose first two tries failed as its network went, on its last one as the next is there: it has all
+// its tries again on that, rather than failing with the network back
+async function lastTry() {
+  const { server } = makeUpstream(0);
+  const free = net.createServer();
+  const port = await listen(free);
+  await new Promise((r) => free.close(r)); // nothing there: a try fails at once, the next is made after 250 ms, then 500
+  const conn = { server: { hostname: "127.0.0.1", port }, currentPass: async () => ({ token: "faketoken", notBefore: 0, expires: 2 ** 31 }) };
+  const handle = await startProxy(conn, "127.0.0.1", 0);
+  const trip = roundTrip(handle.port);
+  await new Promise((r) => setTimeout(r, 450));
+  let deaf = [];
+  const door = net.createServer((raw) => (raw.on("error", () => {}), deaf ? deaf.push(raw) : server.emit("connection", raw)));
+  await new Promise((r) => door.listen(port, "127.0.0.1", r));
+  for (const end = Date.now() + 5000; !deaf.length; await new Promise((r) => setTimeout(r, 10))) assert.ok(Date.now() < end, "its last try");
+  deaf = null;
+  networkChanged("127.0.0.1");
+  await trip;
+  await handle.close();
+  door.close();
+  console.log("ok - a connection on its last try as the network changes is tried anew");
 }
 
 // HTTP proxy on the same port: CONNECT (https:// sites) and a plain http:// GET.
@@ -667,6 +760,8 @@ async function refusedPass() {
 await refusedPass();
 await scenario("SOCKS5 bridge tunnels TCP through an authenticated upstream CONNECT", 0);
 await ready();
+await anotherNetwork();
+await lastTry();
 await login();
 await closeMidDial();
 await httpScenarios();

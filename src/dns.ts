@@ -190,6 +190,7 @@ function socksConnect(socksHost: string, socksPort: number, host: string, port: 
     };
     s.on("data", onData);
     s.once("error", reject);
+    s.once("close", () => reject(new Error("the proxy closed the connection")));
     s.once("connect", () => s.write(Buffer.from([SOCKS_V, 0x01, 0x00])));
   });
 }
@@ -215,9 +216,9 @@ export class DohClient {
     this.#chain = this.#chain.then(() => this.#ensure()).catch(() => {});
   }
 
-  /** Resolves a raw DNS query to a raw DNS answer. Serialised. */
-  query(q: Buffer): Promise<Buffer> {
-    const run = () => this.#doQuery(q);
+  /** Resolves a raw DNS query to a raw DNS answer. Serialised: `begun` is called as its turn comes. */
+  query(q: Buffer, begun?: () => unknown): Promise<Buffer> {
+    const run = () => (begun?.(), this.#doQuery(q));
     const p = this.#chain.then(run, run);
     this.#chain = p.catch(() => {});
     return p;
@@ -245,6 +246,7 @@ export class DohClient {
     await new Promise<void>((res, rej) => {
       sock.once("secureConnect", res);
       sock.once("error", rej);
+      sock.once("close", () => rej(new Error("the connection closed")));
     });
     if (this.#closed) throw (sock.destroy(), new Error("closed"));
     this.#sock = sock;
@@ -261,10 +263,12 @@ export class DohClient {
         clearTimeout(timer);
         sock.removeListener("data", onData);
         sock.removeListener("error", onErr);
+        sock.removeListener("close", onClose);
         if (err) reject(err);
         else resolve(out!);
       };
       const onErr = (e: Error) => done(e);
+      const onClose = () => done(new Error("the connection closed")); // its tunnel gone (roam.ts): asked again at once
       const onData = (d: Buffer) => {
         buf = Buffer.concat([buf, d]);
         if (bodyStart < 0) {
@@ -282,6 +286,7 @@ export class DohClient {
       };
       sock.on("data", onData);
       sock.once("error", onErr);
+      sock.once("close", onClose);
       sock.write(
         `POST /dns-query HTTP/1.1\r\nHost: ${this.#dohHost}\r\n` +
           `Content-Type: application/dns-message\r\nAccept: application/dns-message\r\n` +
@@ -332,14 +337,24 @@ export async function startDnsForwarder(o: DnsForwarderOptions): Promise<DnsForw
   const hangUp = () => pool.forEach((c) => c.doh.close());
   for (const c of pool.slice(0, READY)) c.doh.connect();
   // Send each query down the least-busy connection.
-  const doh = async (q: Buffer): Promise<Buffer> => {
+  const send = async (q: Buffer, begun: () => unknown): Promise<Buffer> => {
     const c = pool.reduce((a, b) => (b.busy < a.busy ? b : a));
     c.busy++;
     try {
-      return await c.doh.query(q);
+      return await c.doh.query(q, begun);
     } finally {
       c.busy--;
     }
+  };
+  // The same question (all but its ID) asked again while it waits its turn is answered with it: with no network the
+  // system asks each every few seconds, and once it's back all of those would go before a new one. Not once it's been
+  // sent: its connection may be a dead one, and asked again it goes down another.
+  const waiting = new Map<string, Promise<Buffer>>();
+  const doh = async (q: Buffer): Promise<Buffer> => {
+    const key = q.toString("latin1", 2);
+    let answer = waiting.get(key);
+    if (!answer) waiting.set(key, (answer = send(q, () => waiting.delete(key))));
+    return Buffer.concat([q.subarray(0, 2), (await answer).subarray(2)]);
   };
   // A site that goes direct is looked up where it'll be reached, on the local network (local
   // answers, no VPN data), else through the tunnel. Every answer is remembered for the proxy.

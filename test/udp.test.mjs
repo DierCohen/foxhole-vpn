@@ -12,6 +12,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { varint, readVarint, capsule, takeCapsules, parseUdpRequest, udpReply } from "../dist/udp.js";
 import { startProxy } from "../dist/proxy.js";
+import { networkChanged } from "../dist/roam.js";
 import { useSplit } from "../dist/split.js";
 import { shouldRotate } from "../dist/guardian.js";
 import { acceptOf } from "../dist/bridge.js";
@@ -60,12 +61,16 @@ execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyo
 
 // Fake Fastly: connect-udp to port 53 is refused as Fastly does; any other port echoes each datagram back.
 const opened = [];
+let sessions = 0;
+let mute = false; // a stream opened now is never answered
 const server = http2.createSecureServer({ key: readFileSync(key), cert: readFileSync(cert), settings: { enableConnectProtocol: true } });
+server.on("session", () => sessions++);
 server.on("stream", (stream, h) => {
   stream.on("error", () => {});
   const m = /^\/\.well-known\/masque\/udp\/([^/]+)\/(\d+)\/$/.exec(h[":path"] ?? "");
   if (h[":method"] !== "CONNECT" || h[":protocol"] !== "connect-udp" || !m) return stream.respond({ ":status": 400 }, { endStream: true });
   opened.push({ host: decodeURIComponent(m[1]), port: Number(m[2]), auth: h["proxy-authorization"] });
+  if (mute) return;
   if (h["proxy-authorization"] === "Bearer old") {
     stream.respond({ ":status": 401, "x-fastly-proxy-auth-failed": "expired_token" });
     return stream.end("token expired\n");
@@ -125,6 +130,7 @@ const until = async (f, ms = 3000) => {
 send("1.2.3.4", 49152, "nobody"); // the server not there yet: that flow fails, and the next dials anew
 await wait(300);
 await new Promise((r) => server.listen(port, "127.0.0.1", r));
+send("1.2.3.4", 49152, "nobody again"); // put off: dropped for now
 send("1.2.3.4", 3478, "stun");
 send("1.2.3.4", 3478, "again"); // while the stream opens: queued, not lost
 assert.ok(await until(() => replies.length >= 2), "answers come back through the VPN");
@@ -140,6 +146,22 @@ await wait(300);
 assert.ok(!opened.some((o) => o.port === 443), "QUIC isn't sent to the VPN");
 assert.equal(opened.filter((o) => o.port === 53).length, 1, "a port the VPN refused isn't asked about again");
 assert.equal(replies.length, 2, "and nothing comes back for either");
+
+// Another network (roam.ts): the session on the one left never hears again. It's closed, and a call goes on with its next
+// datagram, on a new one; so does one that was just opening, and one that had failed there and was put off for 5 s
+const had = sessions;
+mute = true;
+send("1.2.3.4", 3481, "lost");
+assert.ok(await until(() => opened.some((o) => o.port === 3481)), "a flow opening as the network goes");
+mute = false;
+networkChanged("127.0.0.1");
+await wait(100);
+send("1.2.3.4", 3478, "goes on");
+send("1.2.3.4", 3481, "so does this");
+send("1.2.3.4", 49152, "and this");
+assert.ok(await until(() => replies.length === 5, 2000), "all answered at once");
+assert.deepEqual(replies.splice(2).map((r) => `${r.port} ${r.data}`).sort(), ["3478 echo:goes on", "3481 echo:so does this", "49152 echo:and this"]);
+assert.equal(sessions, had + 1, "on one new session");
 
 useSplit(() => ({ default: "vpn", rules: [{ match: "127.0.0.1", via: "direct" }] }));
 send("127.0.0.1", echo.address().port, "local");

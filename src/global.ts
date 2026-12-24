@@ -31,6 +31,7 @@ import { userHome } from "./profile.js";
 import { onBlockerChange } from "./blocker.js";
 import { isIP } from "node:net";
 import { dialled } from "./serverlist.js";
+import { addressTo, networkChanged } from "./roam.js";
 
 /**
  * The IPv4 address `server`'s connection is made to, which global mode pins around the tun: a door's own, its
@@ -993,15 +994,17 @@ export class GlobalSession {
       told = "";
       this.#netCb?.("restored", `via ${r.label(up)}`);
     };
+    const moved = async () => networkChanged(await addressTo(this.#o.server.ip!)); // what was connected before starts again
     const tick = async () => {
       try {
         const up = await r.uplink();
         // No network yet: the tunnel's routes stay, so traffic fails instead of leaking.
         if (!up) return tell("network down — waiting for it to come back");
-        if (!(await r.broken(up))) return void (told && fixed(up)); // a blip that left the pins intact
+        if (!(await r.broken(up))) return void (told && (await moved(), fixed(up))); // a blip that left the pins intact
         if (!told.startsWith("rerouting failed")) tell(`network changed (${r.label(up)}) — rerouting…`);
         holdDirect(); // the routes move under it
         await r.repin(up);
+        await moved(); // the VPN's server is reached again from here
         await this.#direct();
         await this.#ksSync(); // direct DNS's resolvers may be new ones
         fixed(up);

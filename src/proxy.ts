@@ -21,6 +21,7 @@ import { udpAssociate, closeUdp } from "./udp.js";
 import { passRefused, useTunnel, tunnelInUse } from "./guardian.js";
 import { dialBridge } from "./bridge.js";
 import { dialled, type HubLogin } from "./serverlist.js";
+import { leaves, thisNetwork } from "./roam.js";
 
 // Throttled stderr: a browser opens many connections, so don't repeat the same
 // failure more than once every few seconds.
@@ -273,9 +274,13 @@ async function dialServer(server: Upstream, ms: number, local: SocketOpts = {}, 
   });
 }
 
-/** A new TLS connection to the VPN server (dialServer): its pinned IP in global mode, else looked up. */
+/**
+ * A new TLS connection to the VPN server (dialServer): its pinned IP in global mode, else looked up. Foxhole's own, for
+ * roam.ts, till it's an app's (dial): its network left meanwhile, it's closed, and what's being opened on it fails at once.
+ */
 async function connectTls(server: Upstream): Promise<tls.TLSSocket> {
-  return (await dialServer(server, UPSTREAM_TIMEOUT_MS)).up;
+  const { up } = await dialServer(server, UPSTREAM_TIMEOUT_MS, {}, false, thisNetwork());
+  return leaves(up, true);
 }
 
 /**
@@ -434,10 +439,15 @@ async function openUpstreamWithRetry(
 ): Promise<tls.TLSSocket> {
   let lastErr: unknown;
   for (let attempt = 1; attempt <= UPSTREAM_ATTEMPTS; attempt++) {
+    const network = thisNetwork();
     try {
       return await open(server, passToken, target);
     } catch (err) {
       lastErr = err;
+      if (network.aborted) {
+        attempt = 0; // the network was left meanwhile: anew on this one, at once
+        continue;
+      }
       // A 4xx (bad pass, refused target) or a refused port won't change on retry.
       if (err instanceof UpstreamStatusError && (err.status < 500 || err.prohibited) && !unknownYet(server, err)) break;
       if (!(err instanceof UpstreamStatusError)) failed?.();
@@ -557,6 +567,7 @@ function heedHub(client: net.Socket, up: net.Socket): void {
   const its = hubUps.get(up);
   if (!its) return;
   let over = false;
+  const network = thisNetwork();
   const end = (gave: boolean | null) => {
     if (over) return;
     over = true;
@@ -569,7 +580,7 @@ function heedHub(client: net.Socket, up: net.Socket): void {
   timer.unref();
   up.once("data", () => end(true));
   client.once("close", () => end(null)); // the client's own doing
-  up.once("close", () => end(false));
+  up.once("close", () => end(network.aborted ? null : false)); // or the network's, left for another
 }
 
 /** Opens the VPN tunnel to `target`, or null (with a warning) if it can't. A hub proxy's (hub.ts) needs no pass: its own login. */
@@ -601,6 +612,7 @@ async function dial(conn: Connection, target: Target): Promise<tls.TLSSocket | n
     try {
       const up = await openUpstreamWithRetry(server, token, target, openUpstream, () => hubFailed(conn, server));
       dialed(true);
+      if (target.host !== DOH_HOST) leaves(up, false); // an app's from here on; a lookup's is Foxhole's own
       if (server.hub) hubUps.set(up, { inUse: () => conn.server === server, sent: up.bytesWritten });
       return up;
     } catch (err) {
@@ -927,7 +939,8 @@ async function dialDirect(target: Target, ms = UPSTREAM_TIMEOUT_MS): Promise<net
     target = { host: ip, port: target.port };
   }
   return new Promise((resolve) => {
-    const s = net.connect({ host: target.host, port: target.port, ...(directFrom ? { localAddress: directFrom, family: 4 } : {}) });
+    const s = leaves(net.connect({ host: target.host, port: target.port, ...(directFrom ? { localAddress: directFrom, family: 4 } : {}) }), false);
+    s.once("close", () => resolve(null)); // its network left before it connected
     const fail = (err: Error) => {
       warn(`direct connect failed for ${target.host}:${target.port}: ${describe(err)}`);
       s.destroy();
@@ -963,7 +976,10 @@ async function open(conn: Connection, target: Target, name?: string, app?: strin
   // ponytail: macOS routes by address, not app: from then on every app's connections to that address go around the
   // tun too, till global mode ends. Per-app routing without that needs a Network Extension.
   const direct = via === "direct" && (directOk || (!!ip && !!pinDirect && !!(await pastTun(ip))));
-  return sent(direct ? await dialDirect(target) : await dial(conn, target), site ?? target.host, direct ? "direct" : "vpn", hello);
+  const network = thisNetwork();
+  const up = direct ? await dialDirect(target) : await dial(conn, target);
+  if (!up && direct && network.aborted) return open(conn, target, name, app, hello); // the network was left meanwhile
+  return sent(up, site ?? target.host, direct ? "direct" : "vpn", hello);
 }
 
 /** Where each upstream connection goes, for its data's count by site (traffic.ts), which splice starts. */

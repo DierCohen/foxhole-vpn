@@ -12,7 +12,8 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { execFile } from "node:child_process";
 import { parseSite, parseRule, ruleFor, useSplit, route, viaOf, hits, recentSites, splitOn, splitSummary, appsOn, NO_SPLIT } from "../dist/split.js";
 import { parseLsof, parseSs, parseWin, appName, appFor, desktopIcon } from "../dist/apps.js";
-import { startProxy, sniffHost, setDirectFrom, holdDirect, onProxyWarning } from "../dist/proxy.js";
+import { startProxy, sniffHost, setAllowDirect, setDirectFrom, holdDirect, onProxyWarning } from "../dist/proxy.js";
+import { networkChanged } from "../dist/roam.js";
 import { questionName, answerAddrs } from "../dist/dns.js";
 import { directRoutes } from "../dist/relay.js";
 process.env.HOME = process.env.USERPROFILE = mkdtempSync(path.join(os.tmpdir(), "foxhole-home-")); // the data counts (traffic.json) go here, not in ~/.config
@@ -299,6 +300,18 @@ await socks(sitePort);
 assert.equal(tunnels, 7, "a loop: direct sites keep using the VPN");
 assert.ok(warnings.some((w) => /can't get past the tun/.test(w)), "and the TUI is told");
 setDirectFrom(null);
+// its network left for another as it's dialed (roam.ts): dialed again there
+const late = net.createServer((s) => s.on("error", () => {}).pipe(s));
+const latePort = await listen(late);
+await new Promise((r) => late.close(r));
+let dials = 0;
+setAllowDirect(async () => {
+  if (++dials === 1) return networkChanged("127.0.0.1"); // nobody's there yet: this one's refused
+  await new Promise((r) => late.listen(latePort, "127.0.0.1", r));
+});
+assert.deepEqual([await socks(latePort), dials, tunnels], [{ rep: 0, echoed: true }, 2, 7]);
+setAllowDirect(null);
+late.close();
 
 await proxy.close();
 for (const s of [site, upstream]) s.close();

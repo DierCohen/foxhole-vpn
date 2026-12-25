@@ -7,7 +7,8 @@ if [ "$(uname)" = Darwin ]; then
   sudo pfctl -s rules 2>/dev/null | grep -q 'anchor "com.apple/\*"' || sudo pfctl -f /etc/pf.conf 2>/dev/null
   { echo "rdr pass on lo0 inet proto tcp from any to $VPN port 443 -> 127.0.0.1 port 8443"
     for n in $NETS; do echo "rdr pass on lo0 inet proto tcp from any to $n port 80 -> 127.0.0.1 port 8080"; done
-    for n in $NETS; do echo "pass out quick on en0 route-to (lo0 127.0.0.1) inet proto tcp from any to $n flags S/SA keep state"; done; } | sudo pfctl -a $A -f - 2>&1 | grep -v ALTQ
+    for n in $NETS; do echo "pass out quick on en0 route-to (lo0 127.0.0.1) inet proto tcp from any to $n flags S/SA keep state"; done
+    while read -r ip; do echo "pass out quick on en0 inet from any to $ip flags any no state"; done < "$RUNNER_TEMP/kept.txt"; } | sudo pfctl -a $A -f - 2>&1 | grep -v ALTQ # the runner's own, which the kill switch would stop
   sudo pfctl -s info 2>/dev/null | grep -q 'Status: Enabled' || sudo pfctl -E 2>&1 | grep -v ALTQ
   sudo pfctl -a $A -s nat 2>/dev/null; sudo pfctl -a $A -s rules 2>/dev/null
 else

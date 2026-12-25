@@ -68,5 +68,6 @@ if (process.env.STRICT) { // the fix's own promises
   check(!waiting.length && most < 400, "nothing left hanging, and no loop");
 }
 app.destroy(); call.close(); await s.stop(); await proxy.close();
-if (MAC) { const table = await routes(), dns = (await out("networksetup", "-getdnsservers", SERVICE)).trim(); check(!/^(0\/1|128\.0\/1|203\.0\.113\.\S+|10\/8|10 |172\.16\/12)\s/m.test(table) && dns !== "127.0.0.1" && !(await out("ifconfig", "utun123")), "stopped: its routes, DNS and tunnel are gone", `DNS: ${dns}`); }
+if (MAC) { const left = (await routes()).split("\n").filter((l) => /^(0\/1|128\.0\/1|203\.0\.113\.\S+|10|10\/8|172\.16\/12|100\.64\/10)\s/.test(l)), dns = (await out("networksetup", "-getdnsservers", SERVICE)).trim(), tun = await out("ifconfig", "utun123"); check(!left.length && dns !== "127.0.0.1" && !tun, "stopped: its routes, DNS and tunnel are gone", [...left, `DNS: ${dns}`, tun && "utun123's there"].filter(Boolean).join(" | ")); }
+if (bad && MAC) console.log(`-- Foxhole's log\n${logLines.slice(-45).map((l) => `  | ${l.slice(0, 220)}`).join("\n")}`);
 process.exit(bad ? 1 : 0);

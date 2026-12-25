@@ -9,3 +9,4 @@ for (const kind of process.argv.slice(2)) {
   console.log(`== ${kind}`); await sleep(300); await link[kind][0](); await sleep(4000); console.log(`  ${((performance.now() - t0) / 1000).toFixed(1).padStart(5)} s  asked back`);
   await link[kind][1](); const ok = await backAgain(); await sleep(2500); look = false; await watch; if (!ok) console.log("FAIL no network");
 }
+await exec("sudo", MAC ? ["route", "-n", "delete", "-host", PROBE] : ["ip", "route", "del", PROBE]).catch(() => {});

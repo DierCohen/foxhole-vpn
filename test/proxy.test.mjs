@@ -10,7 +10,7 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { lookup } from "node:dns/promises";
-import { startProxy, setAllowDirect } from "../dist/proxy.js";
+import { startProxy, setAllowDirect, setRoutesIn } from "../dist/proxy.js";
 import { networkChanged } from "../dist/roam.js";
 import { useSplit } from "../dist/split.js";
 import { shouldRotate } from "../dist/guardian.js";
@@ -158,8 +158,8 @@ async function anotherNetwork() {
       s.pipe(s);
     });
   });
-  let deaf = null; // connections made now, their TLS hello never answered
-  const door = net.createServer((raw) => (raw.on("error", () => {}), deaf ? deaf.push(raw) : server.emit("connection", raw)));
+  let deaf = null, dialled = 0; // connections made now, their TLS hello never answered; all of them
+  const door = net.createServer((raw) => (dialled++, raw.on("error", () => {}), deaf ? deaf.push(raw) : server.emit("connection", raw)));
   const conn = { server: { hostname: "127.0.0.1", port: await listen(door) }, currentPass: async () => ({ token: "faketoken", notBefore: 0, expires: 2 ** 31 }) };
   const handle = await startProxy(conn, "127.0.0.1", 0);
   const until = async (what, ok) => {
@@ -203,6 +203,12 @@ async function anotherNetwork() {
 
   networkChanged("192.0.2.7");
   await until("the site's tunnel closed: its address was left", () => site.destroyed);
+  // whole-system mode's route to the server gone with the network: dialled then, it'd come back here through the tun
+  setRoutesIn(async () => false);
+  const at = dialled;
+  await assert.rejects(tunnel("offline.example:443"), "refused");
+  assert.equal(dialled, at, "and the server isn't dialled");
+  setRoutesIn(null);
   assert.ok(await echoes(await tunnel("site.example:443")), "and connects again");
   await handle.close();
   door.close();

@@ -13,8 +13,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15-intel]
-        what: ["same 4 5", "same 4 5 more", "same 12 4", "other 4 3"]
+        os: [macos-26, macos-15-intel]
+        what: ["same 4 2", "same 12 2", "link 5 2", "other 4 2", "same 4 ks"]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     defaults:
@@ -52,7 +52,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15-intel]
+        os: [macos-15-intel, macos-26]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     defaults:

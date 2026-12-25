@@ -1,0 +1,3 @@
+import dgram from "node:dgram";
+const s = dgram.createSocket("udp4"); s.on("message", (q, r) => { let off = 12; while (q[off]) off += 1 + q[off]; const a = q.readUInt16BE(off + 1) === 1, h = Buffer.alloc(12); q.copy(h, 0, 0, 2); h.writeUInt16BE(0x8180, 2); h.writeUInt16BE(1, 4); h.writeUInt16BE(a ? 1 : 0, 6);
+  s.send(Buffer.concat([h, q.subarray(12, off + 5), ...(a ? [Buffer.from([0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, ...(q.toString("latin1", 13, 19) === "direct" ? [203, 0, 113, 77] : [151, 101, 1, 91])])] : [])]), r.port, r.address); }); s.bind(Number(process.env.DNS53 ?? 53), process.env.DNS53 ? "0.0.0.0" : "192.168.9.53");

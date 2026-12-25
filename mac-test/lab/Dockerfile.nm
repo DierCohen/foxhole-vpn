@@ -1,0 +1,2 @@
+FROM fxbench:latest
+RUN apt-get -o Acquire::http::Timeout=20 update && apt-get install -y --no-install-recommends network-manager && rm -rf /var/lib/apt/lists/*

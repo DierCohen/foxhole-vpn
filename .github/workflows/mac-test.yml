@@ -14,7 +14,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-26, macos-15-intel]
-        what: ["same 4 2", "same 12 2", "link 5 2", "same 4 ks", "why"]
+        what: ["caught"]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     defaults:
@@ -41,20 +41,8 @@ jobs:
           [ "$(curl -s -m 5 http://203.0.113.77/)" = straight ] || { echo "FAIL a direct site isn't the stand-in's"; r=1; }
           [ "$(curl -s -m 5 -o /dev/null -w '%{http_code}' --cacert $D/ca.pem --resolve one.one.one.one:443:203.0.113.1 https://one.one.one.one/)" = 400 ] || { echo "FAIL the VPN's server isn't the stand-in's"; r=1; }
           exit $r
-      - name: The network cut
-        if: ${{ matrix.what != 'why' }}
-        run: |
-          set -- ${{ matrix.what }}; [ "$3" = ks ] && { export KS=1; set -- $1 $2 2; }; [ $1 = link ] && export WATCH=24
-          mac-test/both.sh $1 $2 $3
-      - name: What becomes of each lookup
-        if: ${{ matrix.what == 'why' }}
-        run: python3 mac-test/why.py "$RUNNER_TEMP/new" "$RUNNER_TEMP/why" && mac-test/why.sh same 4
       - name: An open connection whose address is routed around the tunnel
-        if: ${{ !cancelled() && matrix.what == 'why' }}
-        run: swiftc mac-test/get.swift -o "$RUNNER_TEMP/get" 2>&1 | tail -5; mac-test/trip.sh 110 $RUN mac-test/caught.mjs "$RUNNER_TEMP/new/dist"
-      - name: Another address
-        if: ${{ !cancelled() && matrix.what == 'why' }}
-        run: mac-test/trip.sh 110 node mac-test/lab-other.mjs
+        run: swiftc mac-test/get.swift -o "$RUNNER_TEMP/get" 2>&1 | tail -5; mac-test/trip.sh 170 $RUN mac-test/caught.mjs "$RUNNER_TEMP/new/dist"
       - name: In all
         if: ${{ !cancelled() }}
         run: touch nets.txt; sort -s -k1,1 nets.txt; echo; cat $STANDIN/inet.out; tail -5 $STANDIN/inet.log

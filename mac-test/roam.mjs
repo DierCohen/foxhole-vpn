@@ -42,6 +42,7 @@ const mon = MAC ? monitor() : null; await sleep(3000);
 const usual = gets.filter((g) => g.end).map((g) => g.end - g.t).sort((a, b) => a - b), median = usual[Math.floor(usual.length / 2)];
 const before = here(), lost = performance.now();
 await link[kind][0](); await sleep(Math.max(0, Number(gap) * 1000 - (performance.now() - lost)));
+const top = MAC ? (await out("ps", "-Aro", "pcpu=,comm=")).split("\n").slice(0, 7).map((l) => l.trim().replace(/ \S*\/([^/]+)$/, "% $1")).join(", ") : "";
 const asked = performance.now(); await link[kind][1]();
 if (!(await backAgain())) check(false, "a network again", `none after 30 s\n${await routes()}`);
 up = performance.now(); const back = here();
@@ -69,6 +70,10 @@ const inet = readFileSync(`${process.env.STANDIN}/inet.log`, "utf8").split("\n")
 const its = inet.findLast(([, w]) => w.endsWith(` to ${APP}:80`))?.[1].split(" ")[1], farEnd = its && inet.find(([, w]) => new RegExp(`^tunnel ${its} (lost|over)`).test(w));
 console.log(`  under way as the network went: ${flying.length}, still waiting: ${flying.filter((g) => !g.end).length}; the stand-in's end of the open connection: ${farEnd ? `${farEnd[1]} at ${sec(farEnd[0])}` : "open"}; the stand-in's ends lost while away: ${inet.filter(([t, w]) => /lost/.test(w) && t > lost && t < up).length}`);
 console.log(`  busy (all processors, and this process's longest stop): ${work.filter(([t]) => t > lost - 2000 && t < up + 12_000).map(([t, b, l]) => `${((t - up) / 1000).toFixed(0)} s ${b}% ${l} ms`).join(", ")}`);
+// How many connections tun2socks took each second, and those to the VPN's own server: Foxhole's, come back round
+const round = new Map(); for (const l of logLines) { const m = /^(\d\d:\d\d:\d\d) .*\[TCP\] \S+ <-> ([\d.]+):/.exec(l); if (m) { const c = round.get(m[1]) ?? [0, 0]; c[0]++; if (m[2] === VPN) c[1]++; round.set(m[1], c); } }
+if (top) console.log(`  the busiest while it's away: ${top}`);
+console.log(`  connections in the tunnel by second (and those to the VPN's own server): ${[...round].map(([t, [n, own]]) => `${t.slice(3)} ${n}${own ? ` (${own})` : ""}`).join(", ")}`);
 console.log(logLines.filter((l) => /network: changed/.test(l)).map((l) => `  log ${l}`).join("\n") || "  log -");
 check(!straight.length, "nothing went around the VPN but the direct site", straight.length ? `${straight.length}: ${straight.slice(0, 4).map((g) => `${g.what} ${sec(g.t)}`).join(", ")}` : "");
 if (MAC) check(!seen.some(([, w]) => /AROUND|GONE/.test(w)), "the tunnel keeps both halves of the internet, all along");
@@ -76,6 +81,7 @@ check(rerouted && Number.isFinite(rows.new.first) && Number.isFinite(clear), "it
 if (process.env.STRICT) { // the fix's own promises
   check(clear - again < 6000 && rows.new.first - rerouted < 5000, "soon after the way's back", `new site ${((rows.new.first - rerouted) / 1000).toFixed(1)} s, all ${((clear - again) / 1000).toFixed(1)} s after${again === rerouted ? "" : " the second time"}`);
   check(callBack && callBack - rerouted < 3000, "the call too");
+  const own = [...round.values()].reduce((n, c) => n + c[1], 0); check(own <= 20, "offline, Foxhole's own connections to the VPN's server don't come back round", `${own}`);
   if (kind === "other" || back !== before) check(appClosed > lost && appClosed - rerouted < 1500, "a program's open connection is closed: its address was left");
   else { // Foxhole leaves it alone; but in the gap before the reroute its next packet is refused by the tunnel, or this Mac's own stand-in loses its end
     const before2 = appClosed > lost && (appClosed < rerouted || farEnd?.[0] < appClosed); check(heard.some((t) => t > up) || before2, "Foxhole leaves a program's open connection alone", before2 ? `closed at ${sec(appClosed)}: ${farEnd?.[0] < appClosed ? "the stand-in's end was lost first" : "its packet came before the way was back"}` : ""); }
@@ -86,6 +92,7 @@ if (around) console.log(`-- the first that went around the VPN, ${sec(around.t)}
 const step = (g) => `${g.found ? `found after ${Math.round(g.found - g.t)} ms (${g.address}), ` : g.address === undefined && !/\d+\.\d+\.\d+\.\d+/.test(g.url) ? "not found yet, " : ""}${g.connected ? `connected after ${Math.round(g.connected - g.t)} from ${g.from}, ` : "not connected, "}${g.end ? `over after ${Math.round(g.end - g.t)}${g.note ? `: ${g.note}` : ""}` : "still waiting"}`;
 const slow = gets.filter((g) => g.t > lost && (g.end ?? Infinity) > up + 200 && (g.end ?? Infinity) - g.t > 1500 || g.end && !g.ok && g.t > up); if (slow.length) console.log(`-- slow or failed: ${slow.length}`);
 for (const g of [...slow.slice(0, 24), ...slow.slice(24).slice(-24)]) console.log(`  ${sec(g.t).padStart(7)}  ${g.what.padEnd(7)} ${new URL(g.url).hostname.padEnd(15)} ${step(g)}`);
+if (!MAC && waiting.length) console.log(`-- sockets\n${await out("ss", "-tanpo", "state", "syn-sent")}\n${await out("ss", "-tano", "dst", "198.51.100.96")}\n${await out("ip", "route", "get", "198.51.100.96")}`);
 if (MAC && waiting.length) console.log(`-- pf\n${(await out("sudo", "-n", "pfctl", "-si")).split("\n").filter((l) => /current entries|inserts|removals|memory|limit|mismatch|insert/.test(l)).join("\n")}\n${await out("sudo", "-n", "pfctl", "-sm")}`);
 programs.kill(); app.destroy(); call.close(); await s.stop(); await proxy.close();
 if (MAC) { const left = (await routes()).split("\n").filter((l) => /^(0\/1|128\.0\/1|203\.0\.113\.\S+|10|10\/8|172\.16\/12|100\.64\/10)\s/.test(l)), dns = (await out("networksetup", "-getdnsservers", SERVICE)).trim(), tun = await out("ifconfig", "utun123"); check(!left.length && dns !== "127.0.0.1" && !tun, "stopped: its routes, DNS and tunnel are gone", [...left, `DNS: ${dns}`, tun && "utun123's there"].filter(Boolean).join(" | ")); }

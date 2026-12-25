@@ -7,7 +7,7 @@ permissions:
   contents: read
 env:
   BASE: 2aa8119
-  NEW: 58d0dbd
+  NEW: 310ebb2
 jobs:
   network:
     strategy:

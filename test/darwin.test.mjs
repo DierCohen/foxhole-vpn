@@ -100,7 +100,11 @@ assert.equal(pamTouchId("auth       required       pam_opendirectory.so\n"), fal
   await lr.move(["-interface", "en1"]);
   await lr.clear();
   await d();
-  assert.deepEqual(ran, ["route -n add -host 142.250.1.4 192.168.1.1", "route -n change -host 142.250.1.4 -interface en1", "route -n delete -host 142.250.1.4", "route -n delete -host 142.250.1.4"], "moved, then gone (again as its check ends: quiet, for an add that came in late)");
+  assert.deepEqual(
+    ran,
+    ["add -host 142.250.1.4 192.168.1.1", "delete -host 142.250.1.4", "add -host 142.250.1.4 -interface en1", "delete -host 142.250.1.4", "delete -host 142.250.1.4"].map((r) => `route -n ${r}`),
+    "moved (never `route change`: macOS dropped it with its network, and would change the tunnel's own), then gone (again as its check ends: quiet, for an add that came in late)",
+  );
 }
 
 // Waiting for what a process brings up (tun2socks's utun, the DNS relay): over at once when it's there, or when it can't come

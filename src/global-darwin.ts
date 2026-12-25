@@ -276,9 +276,14 @@ export function lentRoutes(run: (argv: string[], quiet?: boolean) => Promise<voi
     has(ip: string): Promise<boolean> | null {
       return held.get(ip)?.added.then(() => true, () => false) ?? null;
     },
-    /** The uplink moved: the routes go its new way. */
+    /** The uplink moved: the routes go its new way, put in again, not `route change`d (relay.ts move). */
     async move(via: string[]): Promise<void> {
-      for (const ip of held.keys()) if (!kept(ip)) await run(["route", "-n", "change", "-host", ip, ...via], true);
+      for (const ip of held.keys()) {
+        if (kept(ip)) continue;
+        await remove(ip);
+        if (held.has(ip)) await run(["route", "-n", "add", "-host", ip, ...via], true);
+        if (!held.has(ip)) await remove(ip); // its check ended meanwhile
+      }
     },
     /** Removes them all (global mode's end): a check still on one goes on through the tunnel. */
     async clear(): Promise<void> {

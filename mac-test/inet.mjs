@@ -31,7 +31,7 @@ const page = (how) => (req, res) => {
   const ip = how === "vpn" ? "203.0.113.9" : "192.0.2.55", body = req.url === "/cdn-cgi/trace" ? `ip=${ip}\nloc=NL\n` : host === "api.ipify.org" ? ip : `${how}\n`;
   res.writeHead(200, { "content-length": Buffer.byteLength(body), "content-type": "text/plain" }).end(body);
 };
-const up = []; const at = (server, port) => up.push(new Promise((r) => server.listen(port, "127.0.0.1", r)));
+const up = []; const at = (server, port) => (server.keepAliveTimeout = 300_000, up.push(new Promise((r) => server.listen(port, "127.0.0.1", r)))); // Node hangs up on an open connection after 5 quiet seconds otherwise
 at(http.createServer(page("straight")), 8080); at(http.createServer(page("vpn")), 8081); at(https.createServer(tlsOf, page("vpn")), 8444);
 
 // The VPN's server: a CONNECT with a pass opens a tunnel. A new connection's is answered after three round trips (its own,

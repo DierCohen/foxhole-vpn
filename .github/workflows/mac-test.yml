@@ -45,6 +45,9 @@ jobs:
         run: |
           set -- ${{ matrix.what }}; [ "$3" = ks ] && { export KS=1; set -- $1 $2; }
           mac-test/both.sh $1 $2 $3
+      - name: What the route command does here
+        if: ${{ !cancelled() && matrix.what == 'link 5 2' }}
+        run: node mac-test/change.mjs "$RUNNER_TEMP/new/dist"
       - name: In all
         if: ${{ !cancelled() }}
         run: touch nets.txt; sort -s -k1,1 nets.txt; echo; cat $STANDIN/inet.out; tail -5 $STANDIN/inet.log

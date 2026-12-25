@@ -211,7 +211,42 @@ assert.equal(ran.length, 5, "foxhole's own exit-IP check never goes around the t
 await routes.answer("z.ir", ["185.4.4.4"]);
 await routes.move(["-interface", "ppp0"]);
 await routes.clear();
-assert.deepEqual(ran.slice(-3), ["route -n add -host 185.4.4.4 192.168.0.1", "route -n change -host 185.4.4.4 -interface ppp0", "route -n delete -host 185.4.4.4"], "moved with the uplink, then cleared");
+assert.deepEqual(
+  ran.slice(-4),
+  ["route -n add -host 185.4.4.4 192.168.0.1", "route -n delete -host 185.4.4.4", "route -n add -host 185.4.4.4 -interface ppp0", "route -n delete -host 185.4.4.4"],
+  "moved with the uplink, then cleared",
+);
+
+// The same against macOS's own routing table: a network that goes takes its host routes along, and `route change` of one
+// that isn't there changes the route that covers its address
+{
+  const table = new Map([["0.0.0.0/1", "tunnel"], ["128.0.0.0/1", "tunnel"]]);
+  let during = null; // what happens while a route goes in
+  const mr = directRoutes(["192.168.0.1"], async ([, , verb, , ip, ...way]) => {
+    const covering = table.has(ip) ? ip : Number(ip.split(".")[0]) < 128 ? "0.0.0.0/1" : "128.0.0.0/1";
+    if (verb === "add" && during) await during(...[ip, (during = null)]);
+    if (verb === "add" && table.has(ip)) return false; // File exists
+    if (verb === "delete") return table.delete(ip);
+    table.set(verb === "change" ? covering : ip, way.at(-1));
+    return true;
+  });
+  const hosts = () => Object.fromEntries([...table].filter(([dest]) => !dest.endsWith("/1")));
+  mac = { default: "vpn", rules: [{ match: "*.ir", via: "direct" }] };
+  await mr.answer("a.ir", ["185.7.7.1"]);
+  await mr.answer("b.ir", ["77.7.7.2"]);
+  for (const ip of ["185.7.7.1", "77.7.7.2"]) table.delete(ip); // the network went
+  await mr.move(["10.0.0.1"]);
+  assert.deepEqual([table.get("0.0.0.0/1"), table.get("128.0.0.0/1")], ["tunnel", "tunnel"], "a new network: the tunnel keeps its halves of the internet");
+  assert.deepEqual(hosts(), { "185.7.7.1": "10.0.0.1", "77.7.7.2": "10.0.0.1" }, "and direct sites go its way");
+  await mr.move(["10.0.0.2"]); // moved with the old network still there
+  assert.deepEqual(hosts(), { "185.7.7.1": "10.0.0.2", "77.7.7.2": "10.0.0.2" });
+  during = () => mr.answer("www.bbc.co.uk", ["185.7.7.1"]); // a VPN site turns out to be on it just then
+  await mr.move(["10.0.0.3"]);
+  assert.deepEqual(hosts(), { "77.7.7.2": "10.0.0.3" }, "a VPN site's address never stays around the tunnel");
+  await Promise.all([mr.answer("c.ir", ["185.7.7.3"]), mr.answer("www.c.ir", ["185.7.7.3"])]); // looked up twice at once: the second add fails
+  await mr.clear();
+  assert.deepEqual(hosts(), {}, "none left behind");
+}
 
 // Through the proxy: a fake VPN upstream that counts its tunnels, and an echo "site"
 const listen = (srv) => new Promise((r) => srv.listen(0, "127.0.0.1", () => r(srv.address().port)));

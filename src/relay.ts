@@ -31,8 +31,13 @@ export function directRoutes(via: string[], run: (argv: string[]) => Promise<boo
   // An app listed for the VPN must reach the tun whatever the site: then nothing's routed around it by name, and the
   // proxy takes direct connections out by address instead (proxy.ts open)
   const direct = (name: string) => !OWN_HOSTS.has(name) && viaOf(name) === "direct" && !currentSplit().rules.some((r) => appOf(r.match) !== null && r.via === "vpn");
-  const allDirect = (ip: string) => [...names.get(ip)!].every(direct);
+  const allDirect = (ip: string) => [...(names.get(ip) ?? [])].every(direct);
   const unroute = async (ip: string) => void (routed.delete(ip) && (await run(["route", "-n", "delete", "-host", ip])));
+  const route = async (ip: string) => {
+    if (!(await run(["route", "-n", "add", "-host", ip, ...via]))) return;
+    routed.add(ip);
+    if (!allDirect(ip)) await unroute(ip); // a VPN site turned out to use it meanwhile
+  };
   return {
     async answer(name, ips) {
       for (const ip of ips) {
@@ -40,7 +45,7 @@ export function directRoutes(via: string[], run: (argv: string[]) => Promise<boo
         if (!names.has(ip) && names.size >= 50_000) for (const old of names.keys()) if (!routed.has(old)) names.delete(old); // a long session's
         names.set(ip, (names.get(ip) ?? new Set()).add(name));
         if (!allDirect(ip)) await unroute(ip);
-        else if (!routed.has(ip) && (await run(["route", "-n", "add", "-host", ip, ...via]))) routed.add(ip);
+        else if (!routed.has(ip)) await route(ip);
       }
     },
     async recheck() {
@@ -48,7 +53,12 @@ export function directRoutes(via: string[], run: (argv: string[]) => Promise<boo
     },
     async move(next) {
       via = next;
-      for (const ip of routed) await run(["route", "-n", "change", "-host", ip, ...via]);
+      // Taken out and put in again, never `route change`: macOS drops these with the network, and changes the route that
+      // covers the address then, the tunnel's own, and half the internet would go around the VPN
+      for (const ip of [...routed]) {
+        await run(["route", "-n", "delete", "-host", ip]);
+        if (routed.delete(ip)) await route(ip);
+      }
     },
     async clear() {
       await Promise.all([...routed].map(unroute));

@@ -105,7 +105,7 @@ useSplit(() => ({ default: "direct", rules: [] }));
 await routes.answer("example.com", ["93.184.216.34"]);
 await routes.move(["-interface", "en0"]);
 await routes.clear();
-assert.equal(relayRoutes.length, 3, "the relay added, moved and removed its route");
+assert.equal(relayRoutes.length, 4, "the relay added, moved and removed its route");
 for (const argv of [
   ...relayRoutes,
   ...["0.0.0.0/1", "128.0.0.0/1"].flatMap((h) => [["route", "-n", "add", "-net", h, "198.18.0.1"], ["route", "-n", "delete", "-net", h]]),

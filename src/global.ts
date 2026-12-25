@@ -84,6 +84,7 @@ export const TELEGRAM_CIDRS = ["91.108.56.0/22", "91.108.4.0/22", "91.108.8.0/22
 // forwarder listens on a free port it picks; systemd-resolved is pointed at it.
 export { DOH_HOST }; // lives in dns.ts, where the proxy can reach it
 const WATCH_MS = 3000; // how often global mode checks for a network change (Wi-Fi switch)
+const AWAY_MS = 1000; // the same with no network, till it's back (not on Windows, where a check takes a PowerShell)
 
 export interface DefaultRoute {
   gw: string | null;
@@ -699,8 +700,11 @@ export interface Rerouter<U> {
   uplink(): Promise<U | null>;
   /** True when the bypass routes (or DNS) no longer lead out through `uplink`. */
   broken(uplink: U): Promise<boolean>;
-  /** Moves the bypass routes (and DNS where it's per-network) to `uplink`. The tunnel stays up, so nothing leaks. */
-  repin(uplink: U): Promise<void>;
+  /**
+   * Moves the bypass routes (and DNS where it's per-network) to `uplink`. The tunnel stays up, so nothing leaks. `moved`
+   * is called as soon as the VPN's server is reached by it, before what can wait.
+   */
+  repin(uplink: U, moved: () => Promise<void>): Promise<void>;
   /** "en0 (192.168.1.1)", for messages. */
   label(uplink: U): string;
 }
@@ -894,7 +898,7 @@ export class GlobalSession {
     this.#arm({
       uplink: async () => parseDefaultRoute((await exec("ip", ["route"])).stdout, TUN),
       broken: (up) => this.#broken(up),
-      repin: (up) => this.#repin(up),
+      repin: (up, moved) => this.#repin(up, moved),
       label: (up) => `${up.dev}${up.gw ? ` (${up.gw})` : ""}`,
     });
     await this.#ksSync(); // last: the session's up, and its pins known
@@ -986,7 +990,7 @@ export class GlobalSession {
     );
   }
 
-  /** Checks for a network change every WATCH_MS and re-pins after one, until stop(). */
+  /** Checks for a network change every WATCH_MS (AWAY_MS while there's no network) and re-pins after one, until stop(). */
   #arm<U>(r: Rerouter<U>): void {
     let told = ""; // the last problem reported, so each is told once
     const tell = (msg: string) => void (msg !== told && this.#netCb?.("lost", (told = msg)));
@@ -995,16 +999,17 @@ export class GlobalSession {
       this.#netCb?.("restored", `via ${r.label(up)}`);
     };
     const moved = async () => networkChanged(await addressTo(this.#o.server.ip!)); // what was connected before starts again
+    let away = false;
     const tick = async () => {
       try {
         const up = await r.uplink();
+        away = !up;
         // No network yet: the tunnel's routes stay, so traffic fails instead of leaking.
         if (!up) return tell("network down — waiting for it to come back");
         if (!(await r.broken(up))) return void (told && (await moved(), fixed(up))); // a blip that left the pins intact
         if (!told.startsWith("rerouting failed")) tell(`network changed (${r.label(up)}) — rerouting…`);
         holdDirect(); // the routes move under it
-        await r.repin(up);
-        await moved(); // the VPN's server is reached again from here
+        await r.repin(up, moved);
         await this.#direct();
         await this.#ksSync(); // direct DNS's resolvers may be new ones
         fixed(up);
@@ -1017,7 +1022,7 @@ export class GlobalSession {
       if (this.#stopped) return;
       this.#tick = tick().finally(() => {
         this.#tick = null;
-        if (!this.#stopped) this.#watchTimer = setTimeout(loop, WATCH_MS);
+        if (!this.#stopped) this.#watchTimer = setTimeout(loop, away && !IS_WIN ? AWAY_MS : WATCH_MS);
       });
     };
     this.#watchTimer = setTimeout(loop, WATCH_MS);
@@ -1053,23 +1058,22 @@ export class GlobalSession {
   }
 
   /** Moves the pins to a new uplink. The tun and its routes stay up meanwhile, so nothing leaks. */
-  async #repin(orig: DefaultRoute): Promise<void> {
+  async #repin(orig: DefaultRoute, moved: () => Promise<void>): Promise<void> {
     const { priv } = this.#o;
     // Stale pins may survive (same device, old gateway); clear them so the adds below can't collide.
-    for (const ip of this.#bypassIps) await priv.run(["ip", "route", "del", ip], true);
-    for (const cidr of this.#addedPrivate) await priv.run(["ip", "route", "del", cidr], true);
+    await together([...this.#bypassIps, ...this.#addedPrivate].map((ip) => priv.run(["ip", "route", "del", ip], true)));
     this.#addedPrivate = [];
-    if (this.#dns) {
-      await this.#pointDns(); // in case the network manager reset our tun's DNS
-    } else {
+    if (!this.#dns) {
       // Direct DNS: the new network brings its own resolvers.
       const dnsIps = await dnsUpstreams();
       if (dnsIps.length === 0) dnsIps.push("1.1.1.1");
       this.#bypassIps = [...new Set([...this.#pinnedIps, ...dnsIps])];
     }
-    for (const ip of this.#bypassIps) await priv.run(pinCmd(ip, orig, "replace"));
-    await this.#pinPrivate(orig);
+    await together(this.#bypassIps.map((ip) => priv.run(pinCmd(ip, orig, "replace"))));
     this.#orig = orig;
+    await moved();
+    // the tun's DNS too: the network manager may have reset it
+    await together([this.#pinPrivate(orig), ...(this.#dns ? [this.#pointDns()] : [])]);
   }
 
   /**

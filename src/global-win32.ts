@@ -635,14 +635,15 @@ export class WindowsRouting implements Rerouter<WinWatch> {
   }
 
   // DNS needs nothing here: the NRPT rule and the firewall rules aren't tied to an adapter.
-  async repin({ up }: WinWatch): Promise<void> {
+  async repin({ up }: WinWatch, moved: () => Promise<void>): Promise<void> {
     const { priv } = this.#o;
     // Stale pins may survive (same adapter, old gateway); clear them so the adds below can't collide.
     for (const argv of this.#pinUndo.reverse()) await priv.run(argv, true);
     this.#pinUndo = [];
     await this.#pin(up);
-    if (this.#directDns) await this.#pinResolvers(up);
     this.#orig = up;
+    await moved();
+    if (this.#directDns) await this.#pinResolvers(up);
     await priv.run(ps(DNS_FLUSH), true); // drop failures cached while offline
   }
 

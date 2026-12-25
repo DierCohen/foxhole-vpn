@@ -740,6 +740,7 @@ export class GlobalSession {
   #stopping: Promise<void> | null = null; // stop(), likewise
   readonly #over = new AbortController(); // stopped: a start() still under way goes no further
   #orig: DefaultRoute | null = null; // the uplink the pins currently go through
+  #moving = false; // to another network (#repin), or it failed midway: #broken has it done again
   #pinnedIps: string[] = []; // VPN server + Guardian, kept across re-pins
   #directRules = false; // planDirect's are in
   #watchTimer: NodeJS.Timeout | null = null;
@@ -1029,6 +1030,7 @@ export class GlobalSession {
   }
 
   async #broken(uplink: DefaultRoute): Promise<boolean> {
+    if (this.#moving) return true;
     const serverRoute = (await exec("ip", ["route", "get", this.#pinnedIps[0]])).stdout;
     const linkDns = this.#dns ? await exec("resolvectl", ["dns", TUN]).then((r) => r.stdout, () => "") : null;
     return needsRepin(this.#orig!, uplink, serverRoute, linkDns, this.#dns?.port ?? 0);
@@ -1060,6 +1062,7 @@ export class GlobalSession {
   /** Moves the pins to a new uplink. The tun and its routes stay up meanwhile, so nothing leaks. */
   async #repin(orig: DefaultRoute, moved: () => Promise<void>): Promise<void> {
     const { priv } = this.#o;
+    this.#moving = true;
     // Stale pins may survive (same device, old gateway); clear them so the adds below can't collide.
     await together([...this.#bypassIps, ...this.#addedPrivate].map((ip) => priv.run(["ip", "route", "del", ip], true)));
     this.#addedPrivate = [];
@@ -1074,6 +1077,7 @@ export class GlobalSession {
     await moved();
     // the tun's DNS too: the network manager may have reset it
     await together([this.#pinPrivate(orig), ...(this.#dns ? [this.#pointDns()] : [])]);
+    this.#moving = false;
   }
 
   /**

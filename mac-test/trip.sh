@@ -3,7 +3,7 @@
 # the network's brought home (on, by DHCP), with the runner's own routes, and it says whether all's as it should be
 here=$(cd "$(dirname "$0")" && pwd)
 # should anything here hang: the kill switch off, the network on
-(sleep $(($1 + 60)); echo "FAIL still not back"; sudo pfctl -a com.apple/foxhole -F all; sudo networksetup -setdhcp Ethernet; sudo networksetup -setnetworkserviceenabled Ethernet on; sudo pkill -f utun12[3]; sleep 3; "$here/keep-runner.sh" again) 2>&1 & dog=$!
+(sleep $(($1 + 60)) && { echo "FAIL still not back"; sudo pfctl -a com.apple/foxhole -F all; sudo networksetup -setdhcp Ethernet; sudo networksetup -setnetworkserviceenabled Ethernet on; sudo pkill -f utun12[3]; sleep 3; "$here/keep-runner.sh" again; }) 2>&1 & dog=$!
 over() { pkill -P $dog 2>/dev/null; kill $dog 2>/dev/null; wait $dog 2>/dev/null; exit $1; }
 perl -e 'alarm shift; exec @ARGV or die "exec: $!"' "$@"; r=$?
 [ $r = 142 ] && echo "FAIL out of time"

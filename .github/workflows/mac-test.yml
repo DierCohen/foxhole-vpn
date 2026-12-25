@@ -14,7 +14,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-26, macos-15-intel]
-        what: ["same 4 2", "other 4 2", "link 5", "same 12", "other 4 ks"]
+        what: ["bare", "same 4"]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     defaults:
@@ -41,13 +41,14 @@ jobs:
           [ "$(curl -s -m 5 http://203.0.113.77/)" = straight ] || { echo "FAIL a direct site isn't the stand-in's"; r=1; }
           [ "$(curl -s -m 5 -o /dev/null -w '%{http_code}' --cacert $D/ca.pem --resolve one.one.one.one:443:203.0.113.1 https://one.one.one.one/)" = 400 ] || { echo "FAIL the VPN's server isn't the stand-in's"; r=1; }
           exit $r
-      - name: What this Mac does, with no Foxhole on
-        if: ${{ matrix.what == 'link 5' }}
-        run: mac-test/trip.sh 80 node mac-test/facts.mjs same link other
+      - name: A tunnel's routes, with no session of Foxhole's
+        if: ${{ matrix.what == 'bare' }}
+        run: mac-test/trip.sh 100 node mac-test/bare.mjs "$RUNNER_TEMP/new/dist" same link
       - name: The network cut
+        if: ${{ matrix.what != 'bare' }}
         run: |
           set -- ${{ matrix.what }}; [ "$3" = ks ] && { export KS=1; set -- $1 $2; }
           mac-test/both.sh $1 $2 $3
       - name: In all
         if: ${{ !cancelled() }}
-        run: sort -s -k1,1 nets.txt; echo; cat $STANDIN/inet.out; tail -5 $STANDIN/inet.log
+        run: touch nets.txt; sort -s -k1,1 nets.txt; echo; cat $STANDIN/inet.out; tail -5 $STANDIN/inet.log

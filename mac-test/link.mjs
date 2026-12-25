@@ -1,6 +1,6 @@
 // The computer's network taken away and brought back, and what its routes say. The Mac's: its network service turned off
 // and on, as in System Settings (the same service after, as when a Wi-Fi's back); "link": the interface itself down and up.
-// "other": back with another address and gateway, as on another Wi-Fi. (Linux: the same, to try these scripts there.)
+// "other": back with another address, as on another Wi-Fi. (Linux: the same, to try these scripts there.)
 import { execFile } from "node:child_process"; import { networkInterfaces } from "node:os"; import { promisify } from "node:util";
 export const MAC = process.platform === "darwin", DEV = MAC ? "en0" : "eth0";
 export const exec = promisify(execFile), sleep = (ms) => new Promise((r) => setTimeout(r, ms)), out = (cmd, ...args) => exec(cmd, args).then((r) => r.stdout, (e) => e.stdout ?? "");
@@ -11,7 +11,7 @@ const gone = MAC ? () => service("-setnetworkserviceenabled", "off") : async () 
 const linux = (addr, gw) => async () => { await ip(`addr add ${addr}/24 dev eth0`); await ip("link set eth0 up"); await ip(`route add default via ${gw} dev eth0 proto dhcp metric 600`); };
 export const link = {
   same: [gone, MAC ? () => service("-setnetworkserviceenabled", "on") : linux("192.168.9.2", "192.168.9.1")],
-  other: [gone, MAC ? async () => { await service("-setmanual", "10.77.0.5", "255.255.255.0", "10.77.0.1"); await service("-setnetworkserviceenabled", "on"); } : linux("10.77.0.5", "10.77.0.1")],
+  other: [gone, MAC ? async () => { await service("-setmanual", "192.168.64.253", "255.255.255.0", "192.168.64.1"); /* a gateway that isn't there wouldn't do: macOS asks for it first */ await service("-setnetworkserviceenabled", "on"); } : linux("10.77.0.5", "10.77.0.1")],
   link: MAC ? [() => sudo("ifconfig", DEV, "down"), () => sudo("ifconfig", DEV, "up")] : [() => ip("link set eth0 down"), async () => { await ip("link set eth0 up"); await ip("route add default via 192.168.9.1 dev eth0 proto dhcp metric 600"); }],
 };
 export const routes = () => (MAC ? out("netstat", "-rn", "-f", "inet") : out("ip", "route"));

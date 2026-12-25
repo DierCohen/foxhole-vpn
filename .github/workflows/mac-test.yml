@@ -14,7 +14,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-15-intel]
-        what: ["same 4 2", "other 4 2"]
+        what: ["same 4 5", "same 4 5 more", "same 12 4", "other 4 3"]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     defaults:

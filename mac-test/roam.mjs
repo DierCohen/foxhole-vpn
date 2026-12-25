@@ -25,7 +25,7 @@ if (exit !== "203.0.113.9") { console.log(`FAIL not up: ${exit}\n${logLines.slic
 // Programs (programs.mjs), an open connection that asks something every second, and a call, a datagram each 100 ms
 const gets = []; let around = null; const here0 = (clock) => clock - performance.timeOrigin; // their clock, as this process has it
 const programs = fork(fileURLToPath(new URL("programs.mjs", import.meta.url)), { execArgv: [], env: { ...process.env, UV_THREADPOOL_SIZE: "256" } }); let stopped; const quiet = new Promise((r) => (stopped = r));
-programs.on("message", (m) => { if (m.stopped) return stopped(); const g = (gets[m.g] ??= {}); for (const k of ["t", "found", "connected", "end"]) if (m[k]) m[k] = here0(m[k]); Object.assign(g, m); if (!m.end) return; g.ok = g.by === "vpn" || (g.what === "direct" && g.by === "straight");
+const still = []; programs.on("message", (m) => { if (m.stopped) return stopped(); if (m.still) return still.push([here0(m.t), `the programs stood still for ${m.still} ms`]); const g = (gets[m.g] ??= {}); for (const k of ["t", "found", "connected", "end"]) if (m[k]) m[k] = here0(m[k]); Object.assign(g, m); if (!m.end) return; g.ok = g.by === "vpn" || (g.what === "direct" && g.by === "straight");
   if (g.by === "straight" && g.what !== "direct" && !around) around = { t: g.end }, void (async () => Object.assign(around, { table: await routes(), tun: await out("ifconfig", "utun123"), get: await out("route", "-n", "get", "198.51.100.9") }))(); });
 const APP = "198.51.100.250", app = net.connect(80, APP); let appClosed = 0; const heard = [], said = [];
 app.on("error", () => {}).on("close", () => (appClosed = performance.now())).on("data", () => heard.push(performance.now()));
@@ -34,7 +34,10 @@ const call = dgram.createSocket("udp4").on("message", () => said.push(performanc
 const speak = setInterval(() => call.send("x", 3478, "198.51.100.9", () => {}), 100);
 // What the system does about it, every 100 ms, told as it changes; and how many connections there are
 const seen = [], toProxy = new RegExp(`127\\.0\\.0\\.1[.:]${proxy.port}\\s+127\\.0\\.0\\.1[.:]\\d+\\s`); let last = "", most = 0, look = true; // open connections to Foxhole's proxy, its end of each
+const tops = [], ways = []; let way; // the busiest processes each 2 s or so; and the address connections to the VPN's server leave from, as Foxhole asks it (routed()), as it changes
+const wayEye = setInterval(async () => { const a = await addressTo(VPN); if (a !== way) ways.push([performance.now(), `to the VPN's server from ${(way = a)}`]); }, 40);
 const sampler = (async () => { let tun = "", t2s = ""; for (let i = 0; look; i++) { if (i % 5 === 0) [tun, t2s] = await Promise.all([MAC ? out("ifconfig", "utun123") : "", MAC ? out("pgrep", "-f", "tun2socks --device") : ""]); const [table, from] = await Promise.all([routes(), addressTo(VPN)]), now = `${MAC ? `tunnel ${/<([^>]*)>/.exec(tun)?.[1] ?? "GONE"}, tun2socks ${t2s.trim() ? "runs" : "GONE"}, its halves ${["0/1", "128.0/1"].map((x) => { const g = new RegExp(`^${x.replace(".", "\\.")}\\s+(\\S+)`, "m").exec(table)?.[1]; return g === "198.18.0.1" || /^link/.test(g ?? "") ? "in" : g ? `${x} AROUND by ${g}` : `${x} GONE`; }).join(" ")}; ` : ""}default ${uplink(table) ?? "none"}, ${DEV} ${here() ?? "no address"}, routes around the tunnel: server ${has(table, VPN) ? "in" : "gone"}, direct site ${has(table, DIRECT) ? "in" : "gone"}; to the server from ${from}`; if (now !== last) seen.push([performance.now(), (last = now)]);
+  if (MAC && i % 10 === 9) tops.push([performance.now(), `the busiest: ${(await out("ps", "-Aro", "pcpu=,comm=")).split("\n").slice(0, 6).map((l) => l.trim().replace(/ \S*\/([^/]+)$/, "% $1")).join(", ")}`]);
   if (i % 5 === 0) most = Math.max(most, (MAC ? await out("netstat", "-an", "-p", "tcp") : await out("ss", "-tan")).split("\n").filter((l) => /ESTAB/.test(l) && toProxy.test(l)).length); await sleep(200); } })();
 const work = [], lag = monitorEventLoopDelay({ resolution: 10 }); lag.enable(); let cpus = os.cpus();
 const busy = setInterval(() => { const now = os.cpus(), sum = (k) => now.reduce((n, c, i) => n + c.times[k] - cpus[i].times[k], 0), idle = sum("idle"), all = idle + sum("user") + sum("sys") + sum("nice") + sum("irq"); work.push([performance.now(), Math.round((1 - idle / all) * 100), Math.round(lag.max / 1e6)]); cpus = now; lag.reset(); }, 1000);
@@ -47,7 +50,7 @@ const asked = performance.now(); await link[kind][1]();
 if (!(await backAgain())) check(false, "a network again", `none after 30 s\n${await routes()}`);
 up = performance.now(); const back = here();
 if (MAC) spawn(fileURLToPath(new URL("keep-runner.sh", import.meta.url)), ["again"], { stdio: "ignore" });
-await sleep(WATCH * 1000); look = false; clearInterval(talk); clearInterval(speak); clearInterval(busy); programs.send("stop"); await Promise.race([quiet, sleep(3000)]); await sampler; const over = performance.now();
+await sleep(WATCH * 1000); look = false; clearInterval(wayEye); clearInterval(talk); clearInterval(speak); clearInterval(busy); programs.send("stop"); await Promise.race([quiet, sleep(3000)]); await sampler; const over = performance.now();
 
 const late = gets.filter((g) => g.t > up && g.t < over - 2000), rows = {};
 for (const k of ["new", "same", "address", "direct"]) {
@@ -92,6 +95,16 @@ if (around) console.log(`-- the first that went around the VPN, ${sec(around.t)}
 const step = (g) => `${g.found ? `found after ${Math.round(g.found - g.t)} ms (${g.address}), ` : g.address === undefined && !/\d+\.\d+\.\d+\.\d+/.test(g.url) ? "not found yet, " : ""}${g.connected ? `connected after ${Math.round(g.connected - g.t)} from ${g.from}, ` : "not connected, "}${g.end ? `over after ${Math.round(g.end - g.t)}${g.note ? `: ${g.note}` : ""}` : "still waiting"}`;
 const slow = gets.filter((g) => g.t > lost && (g.end ?? Infinity) > up + 200 && (g.end ?? Infinity) - g.t > 1500 || g.end && !g.ok && g.t > up); if (slow.length) console.log(`-- slow or failed: ${slow.length}`);
 for (const g of [...slow.slice(0, 24), ...slow.slice(24).slice(-24)]) console.log(`  ${sec(g.t).padStart(7)}  ${g.what.padEnd(7)} ${new URL(g.url).hostname.padEnd(15)} ${step(g)}`);
+// Slow again long after it all worked: whose doing? The direct site's go straight to the stand-in, Foxhole not in between
+const hiccup = gets.filter((g) => again && g.t > again + 2500 && g.t < over - 2000 && !((g.end ?? Infinity) - g.t < 1000));
+if (hiccup.length) {
+  const a = Math.min(...hiccup.map((g) => g.t)) - 1200, b = Math.min(a + 5000, Math.max(...hiccup.map((g) => g.end ?? Infinity)) + 400), day = (t) => new Date(performance.timeOrigin + t).toTimeString().slice(0, 8);
+  const its = [...gets.filter((g) => g.t).map((g) => [g.t, `asked: ${g.what.padEnd(7)} ${step(g)}`]), ...inet.map(([t, w]) => [t, `stand-in: ${w}`]), ...still, ...ways, ...tops, ...seen, ...events.map(([t, e, d]) => [t, `${e}: ${d}`]), ...work.map(([t, c, l]) => [t, `all processors ${c}% busy; Foxhole's process stood still for ${l} ms at most in the second before`])].filter(([t]) => t > a && t < b).sort((x, y) => x[0] - y[0]);
+  console.log(`-- slow long after, from ${sec(a + 1200)}: ${hiccup.length}. All around then (${its.length}):`); const lines = []; for (const [t, w] of its) { const l = lines.at(-1); if (l && l.w === w) l.n++; else lines.push({ t, w, n: 1 }); }
+  for (const { t, w, n } of lines.slice(0, 400)) console.log(`  ${((t - up) / 1000).toFixed(2).padStart(7)} s  ${w}${n > 1 ? `, ${n} times` : ""}`);
+  if (mon) console.log((await mon.lines((t) => `${((t - up) / 1000).toFixed(2)} s`, (x) => x.t > a && x.t < b)).slice(0, 80).join("\n"));
+  console.log(logLines.filter((l) => l.slice(0, 8) >= day(a) && l.slice(0, 8) <= day(b)).slice(0, 90).map((l) => `  | ${l.slice(0, 160)}`).join("\n"));
+}
 if (!MAC && waiting.length) console.log(`-- sockets\n${await out("ss", "-tanpo", "state", "syn-sent")}\n${await out("ss", "-tano", "dst", "198.51.100.96")}\n${await out("ip", "route", "get", "198.51.100.96")}`);
 if (MAC && waiting.length) console.log(`-- pf\n${(await out("sudo", "-n", "pfctl", "-si")).split("\n").filter((l) => /current entries|inserts|removals|memory|limit|mismatch|insert/.test(l)).join("\n")}\n${await out("sudo", "-n", "pfctl", "-sm")}`);
 programs.kill(); app.destroy(); call.close(); await s.stop(); await proxy.close();

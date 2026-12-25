@@ -5,11 +5,12 @@
 // 8443 is the VPN's server (203.0.113.1:443); 8081 and 8444 answer what came through it ("vpn"), 8080 what went around
 // it ("straight"). LAG: a round trip's ms.
 import dgram from "node:dgram"; import http from "node:http"; import http2 from "node:http2"; import https from "node:https"; import net from "node:net";
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs"; import { monitorEventLoopDelay } from "node:perf_hooks";
 const [dir, resolver] = process.argv.slice(2), LAG = Number(process.env.LAG ?? 0);
 const later = (ms, fn) => (ms > 0 ? setTimeout(fn, ms) : fn());
 writeFileSync(`${dir}/inet.log`, "");
 const say = (s) => appendFileSync(`${dir}/inet.log`, `${Date.now()} ${s}\n`);
+const still = monitorEventLoopDelay({ resolution: 10 }); still.enable(); setInterval(() => { const ms = Math.round(still.max / 1e6); if (ms > 100) say(`stood still for ${ms} ms`); still.reset(); }, 500).unref();
 const tlsOf = { key: readFileSync(`${dir}/srv.key`), cert: readFileSync(`${dir}/srv.pem`) };
 const IPS = { "direct.example": "203.0.113.77", "api.ipify.org": "198.51.100.201", "www.cloudflare.com": "198.51.100.202" };
 const kept = existsSync(`${dir}/kept.json`) ? JSON.parse(readFileSync(`${dir}/kept.json`, "utf8")) : {}; // the runner's own, looked up before
@@ -40,7 +41,7 @@ at(http.createServer(page("straight")), 8080); at(http.createServer(page("vpn"))
 // The VPN's server: a CONNECT with a pass opens a tunnel. A new connection's is answered after three round trips (its own,
 // TCP's and TLS's), one's made ahead after one; what comes back through a tunnel takes one more
 const vpn = http2.createSecureServer({ ...tlsOf, allowHTTP1: true, settings: { enableConnectProtocol: true } }, (req, res) => req.httpVersion !== "2.0" && res.writeHead(400).end());
-vpn.on("secureConnection", (s) => (s.madeAt = Date.now()));
+vpn.on("connection", () => say("a connection")).on("secureConnection", (s) => ((s.madeAt = Date.now()), say("its TLS done")));
 let tunnels = 0, flows = 0;
 vpn.on("connect", (req, s, head) => {
   if (req.httpVersion === "2.0") return; // a UDP flow: "stream", below

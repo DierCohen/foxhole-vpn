@@ -56,7 +56,8 @@ if (process.env.WHY) { // each slow one, and what the build with time stamps not
   console.log("-- slow ones"); for (const g of gets.filter((g) => (g.end ?? Infinity) > up && (g.end ?? Infinity) - g.t > 1000)) console.log(`  ${sec(g.t).padStart(7)}  ${g.what.padEnd(7)} ${(/http:..([^/]+)/.exec(g.url)?.[1] ?? "").padEnd(16)} done ${sec(g.end).padStart(6)}  ${/TIMES (.*)/.exec(g.log ?? "")?.[1] ?? "-"}`);
   console.log("-- lookups"); for (const l of readFileSync("/tmp/fx-why.log", "utf8").split("\n")) { const [, ms, pid, what] = /^(\d+) (\d+) (.*)/.exec(l) ?? []; const t = (Number(ms) - wall - up) / 1000; if (what && t > -((up - lost) / 1000) - 1.5 && t < 12) console.log(`  ${at(Number(ms))}  ${pid === String(process.pid) ? "app  " : "relay"} ${what}`); }
 }
-const rerouted = events.find(([, e]) => e === "restored")?.[0], clear = Math.max(...["new", "same", "address"].map((k) => rows[k].clear));
+// a Mac may lose its address once more by itself, some 10 s after its interface comes up: "again", the last way back
+const rerouted = events.find(([, e]) => e === "restored")?.[0], again = events.findLast(([, e]) => e === "restored")?.[0], clear = Math.max(...["new", "same", "address"].map((k) => rows[k].clear));
 const straight = gets.filter((g) => g.what !== "direct" && g.by === "straight"), waiting = gets.filter((g) => !g.end && g.t < over - 2000), callBack = said.find((t) => t > up + 100 && t > lost + 1000);
 console.log(`net ${kind} ${gap}s${KS ? " ks" : ""} | rerouted ${sec(rerouted)} | new site first ${sec(rows.new.first)} | all usual ${sec(clear)} | direct first ${sec(rows.direct.first)}, usual ${sec(rows.direct.clear)} | call ${sec(callBack)} | open connection ${appClosed > lost ? `closed ${sec(appClosed)}` : heard.some((t) => t > up) ? `went on ${sec(heard.find((t) => t > up))}` : "hanging"} | open at the proxy at most ${most} | waiting at the end ${waiting.length}`);
 console.log(`  a site opened in ${Math.round(median)} ms before; the network was asked back ${((asked - lost) / 1000).toFixed(1)} s after it went, there ${((up - asked) / 1000).toFixed(1)} s later; ${DEV}: ${before}, then ${back}`);
@@ -68,7 +69,7 @@ check(!straight.length, "nothing went around the VPN but the direct site", strai
 if (MAC) check(!seen.some(([, w]) => /AROUND|GONE/.test(w)), "the tunnel keeps both halves of the internet, all along");
 check(rerouted && Number.isFinite(rows.new.first) && Number.isFinite(clear), "it all works again");
 if (process.env.STRICT) { // the fix's own promises
-  check(clear - rerouted < 6000 && rows.new.first - rerouted < 5000, "soon after the way's back", `new site ${((rows.new.first - rerouted) / 1000).toFixed(1)} s, all ${((clear - rerouted) / 1000).toFixed(1)} s after`);
+  check(clear - again < 6000 && rows.new.first - rerouted < 5000, "soon after the way's back", `new site ${((rows.new.first - rerouted) / 1000).toFixed(1)} s, all ${((clear - again) / 1000).toFixed(1)} s after${again === rerouted ? "" : " the second time"}`);
   check(callBack && callBack - rerouted < 3000, "the call too");
   check(kind === "other" || back !== before ? appClosed > lost && appClosed - rerouted < 1500 : heard.some((t) => t > up), kind === "other" ? "a program's open connection is closed: its address was left" : "a program's open connection goes on");
   check(!waiting.length && most < 400, "nothing left hanging, and no loop", waiting.slice(0, 6).map((g) => `${g.what} asked ${sec(g.t)}`).join(", "));

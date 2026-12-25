@@ -279,6 +279,7 @@ async function dialServer(server: Upstream, ms: number, local: SocketOpts = {}, 
  * roam.ts, till it's an app's (dial): its network left meanwhile, it's closed, and what's being opened on it fails at once.
  */
 async function connectTls(server: Upstream): Promise<tls.TLSSocket> {
+  if (!(await routed())) throw new Error("no network"); // its route went with it: the tun would only bring this back here
   const { up } = await dialServer(server, UPSTREAM_TIMEOUT_MS, {}, false, thisNetwork());
   return leaves(up, true);
 }

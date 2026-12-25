@@ -304,6 +304,7 @@ export class DarwinRouting implements Rerouter<MacRoute> {
   #dnsRestore: string[] = [];
   #directDns = false; // DNS not tunnelled: the resolvers are pinned too
   #orig: MacRoute | null = null;
+  #moving = false; // to another network (repin), or it failed midway: broken() has it done again
   #pinnedIps: string[] = []; // VPN server + Guardian, kept across re-pins
   #resolvers: string[] = []; // direct DNS's, pinned too
   #lent = lentRoutes((argv, quiet) => this.#o.priv.run(argv, quiet), (ip) => this.#pinnedIps.includes(ip)); // relay checks' (lend)
@@ -434,16 +435,22 @@ export class DarwinRouting implements Rerouter<MacRoute> {
   }
 
   async broken(up: MacRoute): Promise<boolean> {
+    if (this.#moving) return true;
     const { stdout } = await exec("route", ["-n", "get", this.#pinnedIps[0]]);
     return macNeedsRepin(this.#orig!, up, stdout);
   }
 
-  async repin(up: MacRoute): Promise<void> {
+  async repin(up: MacRoute, moved: () => Promise<void>): Promise<void> {
     const { priv } = this.#o;
+    this.#moving = true;
     // Stale pins may survive (same device, old gateway); clear them so the adds below can't collide.
-    for (const argv of this.#pinUndo.reverse()) await priv.run(argv, true);
+    const stale = this.#pinUndo;
     this.#pinUndo = [];
+    await together(stale.map((argv) => priv.run(argv, true)));
     await this.#pin(up);
+    this.#orig = up; // first: what starts again may pin a direct site's address
+    this.#relay?.stdin?.write(`via ${JSON.stringify(via(up))}\n`);
+    await moved();
     await this.#lent.move(via(up));
     if (this.#directDns) await this.#pinResolvers(up);
     // The DNS setting belongs to the network service ("Wi-Fi"), so it survives a Wi-Fi
@@ -456,10 +463,9 @@ export class DarwinRouting implements Rerouter<MacRoute> {
         await this.#pointDns(service, await dnsServers(service));
       }
     }
-    this.#orig = up;
-    this.#relay?.stdin?.write(`via ${JSON.stringify(via(up))}\n`);
     this.#guard(); // the pins moved
     await this.#flushDns(); // answers cached while offline
+    this.#moving = false;
   }
 
   label(up: MacRoute): string {

@@ -1,6 +1,6 @@
 // Pure-function checks for the macOS global-routing parsers. No root, no network.
 import assert from "node:assert";
-import { parseRouteGet, serviceForDevice, dnsRestoreArgs, macConflictingVpn, parseNetstatDefault, macNeedsRepin, lentRoutes, waitFor } from "../dist/global-darwin.js";
+import { parseRouteGet, serviceForDevice, dnsRestoreArgs, macConflictingVpn, parseNetstatDefault, macNeedsRepin, lentRoutes, waitFor, DarwinRouting } from "../dist/global-darwin.js";
 import { pamTouchId } from "../dist/global.js";
 
 const routeGet = `   route to: default
@@ -66,6 +66,26 @@ assert.equal(macNeedsRepin(home, home, viaTun), true, "pin gone: server routes i
 assert.equal(pamTouchId("# sudo: auth account password session\nauth       sufficient     pam_tid.so\nauth       include        sudo_local\n"), true, "Touch ID in /etc/pam.d/sudo");
 assert.equal(pamTouchId("# uncomment following line to enable Touch ID for sudo\n#auth       sufficient     pam_tid.so\n"), false, "commented out (sudo_local.template)");
 assert.equal(pamTouchId("auth       required       pam_opendirectory.so\n"), false, "password only");
+
+// To another network (repin): the old routes out, then the new ones in, and at once what was connected before starts again
+// (`moved`), a direct site's address pinned from there on going the new network's way; what can wait comes after
+{
+  const ran = [];
+  const mac = new DarwinRouting({ priv: { run: async (argv) => void ran.push(argv.join(" ")) } });
+  const nets = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10"], flush = "killall -HUP mDNSResponder";
+  const move = async (up, moved) => (ran.splice(0), await mac.repin(up, moved), ran.splice(0));
+  assert.deepEqual(
+    await move(en0, async () => (ran.push("moved"), await mac.pin("203.0.113.9"))),
+    [...nets.map((n) => `route -n add -net ${n} 192.168.0.1`), "moved", "route -n add -host 203.0.113.9 192.168.0.1", flush],
+  );
+  const second = await move({ gw: null, dev: "en6" }, async () => (ran.push("moved"), await mac.pin("203.0.113.10")));
+  assert.deepEqual(second.slice(0, 5).sort(), [...nets.map((n) => `route -n delete -net ${n}`), "route -n delete -host 203.0.113.9"].sort());
+  assert.deepEqual(second.slice(5, 10).sort(), [...nets.map((n) => `route -n add -net ${n} -interface en6`), "route -n add -host 203.0.113.9 -interface en6"].sort());
+  assert.deepEqual(second.slice(10), ["moved", "route -n add -host 203.0.113.10 -interface en6", flush]);
+  // one that fails midway isn't done: the next look moves all of it again, whatever the routes say by then
+  await assert.rejects(mac.repin(en0, async () => { throw new Error("no"); }));
+  assert.equal(await mac.broken(en0), true);
+}
 
 // A relay check's routes around the tunnel (lentRoutes): one for the checks on an address, gone as the last ends
 {

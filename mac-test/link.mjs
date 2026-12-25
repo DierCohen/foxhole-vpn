@@ -10,6 +10,7 @@ const service = (...args) => sudo("networksetup", args[0], SERVICE, ...args.slic
 const gone = MAC ? () => service("-setnetworkserviceenabled", "off") : async () => { await ip("addr flush dev eth0"); await ip("link set eth0 down"); };
 const linux = (addr, gw) => async () => { await ip(`addr add ${addr}/24 dev eth0`); await ip("link set eth0 up"); await ip(`route add default via ${gw} dev eth0 proto dhcp metric 600`); };
 export const link = {
+  none: [async () => {}, async () => {}], // the network left alone, to compare
   same: [gone, MAC ? () => service("-setnetworkserviceenabled", "on") : linux("192.168.9.2", "192.168.9.1")],
   other: [gone, MAC ? async () => { await service("-setmanual", "192.168.64.253", "255.255.255.0", "192.168.64.1"); /* a gateway that isn't there wouldn't do: macOS asks for it first */ await service("-setnetworkserviceenabled", "on"); } : linux("10.77.0.5", "10.77.0.1")],
   link: MAC ? [() => sudo("ifconfig", DEV, "down"), () => sudo("ifconfig", DEV, "up")] : [() => ip("link set eth0 down"), async () => { await ip("link set eth0 up"); await ip("route add default via 192.168.9.1 dev eth0 proto dhcp metric 600"); }],

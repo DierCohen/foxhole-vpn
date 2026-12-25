@@ -25,7 +25,7 @@ if (exit !== "203.0.113.9") { console.log(`FAIL not up: ${exit}\n${logLines.slic
 // Programs: each 300 ms a new site, one looked up again and again, one by its address, and a direct one; an open connection
 // that asks something every second; and a call, a datagram each 100 ms
 const gets = []; let n = 0, on = true, around = null;
-const get = async (what, url) => { const g = { what, t: performance.now() }; gets.push(g); const r = await exec("curl", ["-4", "-s", "-m", "30", url]).catch(() => null); g.end = performance.now(); g.by = r?.stdout.trim(); if (g.by === "straight" && what !== "direct" && !around) (around = {}), (around = { t: g.end, table: await routes(), tun: await out("ifconfig", "utun123"), get: await out("route", "-n", "get", "198.51.100.9") }); g.ok = g.by === "vpn" || (what === "direct" && g.by === "straight"); };
+const get = async (what, url) => { const g = { what, url, t: performance.now() }; gets.push(g); const c = exec("curl", ["-4", "-s", "-v", "-w", "%{stderr}TIMES lookup %{time_namelookup} connect %{time_connect} all %{time_total}\n", "-m", "30", url]); c.child.stderr.on("data", (d) => (g.log = (g.log ?? "") + d)); const r = await c.catch(() => null); g.end = performance.now(); g.by = r?.stdout.trim(); if (g.by === "straight" && what !== "direct" && !around) (around = {}), (around = { t: g.end, table: await routes(), tun: await out("ifconfig", "utun123"), get: await out("route", "-n", "get", "198.51.100.9") }); g.ok = g.by === "vpn" || (what === "direct" && g.by === "straight"); };
 const load = (async () => { while (on) { get("new", `http://n${++n}.example/`); get("same", "http://mail.example/"); get("address", `http://198.51.100.${2 + (n % 190)}/`); get("direct", "http://direct.example/"); await sleep(300); } })();
 const app = net.connect(80, "198.51.100.9"); let appClosed = 0; const heard = [], said = [];
 app.on("error", () => {}).on("close", () => (appClosed = performance.now())).on("data", () => heard.push(performance.now()));
@@ -51,6 +51,11 @@ for (const k of ["new", "same", "address", "direct"]) {
   const x = late.filter((g) => g.what === k), slow = x.filter((g) => !g.end || !g.ok || g.end - g.t > 1500);
   rows[k] = { first: Math.min(...x.filter((g) => g.ok).map((g) => g.end)), clear: slow.length ? Math.max(...slow.map((g) => g.end ?? Infinity)) : up, failed: x.filter((g) => g.end && !g.ok).length, of: x.length };
 }
+if (process.env.WHY) { // each slow one, and what the build with time stamps noted (why.py)
+  const { readFileSync } = await import("node:fs"), wall = Date.now() - performance.now(), at = (ms) => `${((ms - wall - up) / 1000).toFixed(2).padStart(7)} s`;
+  console.log("-- slow ones"); for (const g of gets.filter((g) => (g.end ?? Infinity) > up && (g.end ?? Infinity) - g.t > 1000)) console.log(`  ${sec(g.t).padStart(7)}  ${g.what.padEnd(7)} ${(/http:..([^/]+)/.exec(g.url)?.[1] ?? "").padEnd(16)} done ${sec(g.end).padStart(6)}  ${/TIMES (.*)/.exec(g.log ?? "")?.[1] ?? "-"}`);
+  console.log("-- lookups"); for (const l of readFileSync("/tmp/fx-why.log", "utf8").split("\n")) { const [, ms, pid, what] = /^(\d+) (\d+) (.*)/.exec(l) ?? []; const t = (Number(ms) - wall - up) / 1000; if (what && t > -((up - lost) / 1000) - 1.5 && t < 12) console.log(`  ${at(Number(ms))}  ${pid === String(process.pid) ? "app  " : "relay"} ${what}`); }
+}
 const rerouted = events.find(([, e]) => e === "restored")?.[0], clear = Math.max(...["new", "same", "address"].map((k) => rows[k].clear));
 const straight = gets.filter((g) => g.what !== "direct" && g.by === "straight"), waiting = gets.filter((g) => !g.end && g.t < over - 2000), callBack = said.find((t) => t > up + 100 && t > lost + 1000);
 console.log(`net ${kind} ${gap}s${KS ? " ks" : ""} | rerouted ${sec(rerouted)} | new site first ${sec(rows.new.first)} | all usual ${sec(clear)} | direct first ${sec(rows.direct.first)}, usual ${sec(rows.direct.clear)} | call ${sec(callBack)} | open connection ${appClosed > lost ? `closed ${sec(appClosed)}` : heard.some((t) => t > up) ? `went on ${sec(heard.find((t) => t > up))}` : "hanging"} | open at the proxy at most ${most} | waiting at the end ${waiting.length}`);
@@ -70,6 +75,7 @@ if (process.env.STRICT) { // the fix's own promises
 }
 if (mon) { mon.stop(); const at = (t) => sec(t).padStart(7), m = await mon.lines(at, (x) => x.t > lost - 300 && x.t < up + 4000 && !/HOST/.test(x.flags) || /utun123/.test(x.addrs) && !/HOST/.test(x.flags)); console.log(`-- routes (not single hosts') as they changed: ${m.length}\n${m.slice(0, 90).join("\n")}`); }
 if (around) console.log(`-- the first that went around the VPN, ${sec(around.t)}\n${around.table}\n${around.tun}\n${around.get}`);
+for (const g of waiting.slice(0, 4)) console.log(`-- waiting still: ${g.what} asked ${sec(g.t)}\n${(g.log ?? "nothing said").trim().split("\n").slice(0, 12).map((l) => `  | ${l.trim()}`).join("\n")}`);
 app.destroy(); call.close(); await s.stop(); await proxy.close();
 if (MAC) { const left = (await routes()).split("\n").filter((l) => /^(0\/1|128\.0\/1|203\.0\.113\.\S+|10|10\/8|172\.16\/12|100\.64\/10)\s/.test(l)), dns = (await out("networksetup", "-getdnsservers", SERVICE)).trim(), tun = await out("ifconfig", "utun123"); check(!left.length && dns !== "127.0.0.1" && !tun, "stopped: its routes, DNS and tunnel are gone", [...left, `DNS: ${dns}`, tun && "utun123's there"].filter(Boolean).join(" | ")); }
 if (bad && MAC) console.log(`-- Foxhole's log\n${logLines.slice(-45).map((l) => `  | ${l.slice(0, 220)}`).join("\n")}`);

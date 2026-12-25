@@ -44,9 +44,9 @@ vpn.on("secureConnection", (s) => (s.madeAt = Date.now()));
 let tunnels = 0, flows = 0;
 vpn.on("connect", (req, s, head) => {
   if (req.httpVersion === "2.0") return; // a UDP flow: "stream", below
-  s.on("error", () => {});
+  const n = ++tunnels; s.on("error", (e) => say(`tunnel ${n} lost ${e.code}`)).on("close", () => say(`tunnel ${n} over`));
   if (!/^Bearer ./.test(req.headers["proxy-authorization"] ?? "")) return void s.end("HTTP/1.1 407 No\r\n\r\n");
-  say(`tunnel ${++tunnels} to ${req.url}`);
+  say(`tunnel ${n} to ${req.url}`);
   const far = net.connect(Number(req.url.split(":").pop()) === 443 ? 8444 : 8081, "127.0.0.1", () => later(Math.max(LAG, (s.madeAt ?? 0) + 3 * LAG - Date.now()), () => { s.write("HTTP/1.1 200 OK\r\n\r\n"); if (head.length) far.write(head); s.pipe(far); far.on("data", (d) => later(LAG, () => s.writable && s.write(d))).on("end", () => later(LAG, () => s.end())); }));
   far.on("error", () => s.destroy()); s.on("close", () => far.destroy()); far.on("close", () => later(LAG + 50, () => s.destroy()));
 });

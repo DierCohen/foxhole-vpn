@@ -7,14 +7,14 @@ permissions:
   contents: read
 env:
   BASE: 2aa8119
-  NEW: afc42b8
+  NEW: 49f2f65
 jobs:
   network:
     strategy:
       fail-fast: false
       matrix:
         os: [macos-26, macos-15-intel]
-        what: ["bare"]
+        what: ["same 4 2", "other 4 2", "link 5 2", "same 12 2", "other 4 ks"]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     defaults:
@@ -41,14 +41,59 @@ jobs:
           [ "$(curl -s -m 5 http://203.0.113.77/)" = straight ] || { echo "FAIL a direct site isn't the stand-in's"; r=1; }
           [ "$(curl -s -m 5 -o /dev/null -w '%{http_code}' --cacert $D/ca.pem --resolve one.one.one.one:443:203.0.113.1 https://one.one.one.one/)" = 400 ] || { echo "FAIL the VPN's server isn't the stand-in's"; r=1; }
           exit $r
-      - name: A tunnel's routes, with no session of Foxhole's
-        if: ${{ matrix.what == 'bare' }}
-        run: node mac-test/change.mjs "$RUNNER_TEMP/new/dist"
       - name: The network cut
-        if: ${{ matrix.what != 'bare' }}
         run: |
           set -- ${{ matrix.what }}; [ "$3" = ks ] && { export KS=1; set -- $1 $2; }
           mac-test/both.sh $1 $2 $3
       - name: In all
         if: ${{ !cancelled() }}
         run: touch nets.txt; sort -s -k1,1 nets.txt; echo; cat $STANDIN/inet.out; tail -5 $STANDIN/inet.log
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 30
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Both builds
+        run: mac-test/builds.sh electron && mac-test/keep-runner.sh
+      - name: One session each, before and after the change
+        if: ${{ !cancelled() }}
+        run: |
+          r=0
+          for v in base new; do echo "== $v"; mac-test/try.sh 100 $RUN mac-test/live.mjs "$RUNNER_TEMP/$v/dist" order "$RUNNER_TEMP/$v.txt" || r=1; done
+          diff "$RUNNER_TEMP/base.txt" "$RUNNER_TEMP/new.txt" && echo "same commands and same state on both" || r=1
+          exit $r
+      - name: Times
+        if: ${{ !cancelled() }}
+        run: |
+          r=0
+          for i in 1 2 3 4 5; do for v in base new; do mac-test/try.sh 60 $RUN mac-test/live.mjs "$RUNNER_TEMP/$v/dist" time > one.txt || r=1; sed "s/^/$v  /" one.txt | tee -a times.txt; done; done
+          mac-test/medians.sh times.txt; exit $r
+      - name: Killed, stopped midway
+        if: ${{ !cancelled() }}
+        run: |
+          r=0
+          mac-test/try.sh 60 $RUN mac-test/live.mjs "$RUNNER_TEMP/new/dist" killed || r=1
+          mac-test/try.sh 150 $RUN mac-test/live.mjs "$RUNNER_TEMP/new/dist" stopped 12 || r=1
+          exit $r
+      - name: The kill switch
+        if: ${{ !cancelled() }}
+        run: |
+          r=0
+          for v in base new; do echo "== $v"; KS=1 mac-test/try.sh 100 $RUN mac-test/live.mjs "$RUNNER_TEMP/$v/dist" order "$RUNNER_TEMP/ks-$v.txt" || r=1; done
+          diff "$RUNNER_TEMP/ks-base.txt" "$RUNNER_TEMP/ks-new.txt" && echo "same commands and same state on both" || r=1
+          exit $r
+      - name: The core's tests
+        if: ${{ !cancelled() }}
+        run: mac-test/core.sh "$RUNNER_TEMP/new" "$RUNNER_TEMP/base"

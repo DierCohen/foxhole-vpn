@@ -43,7 +43,7 @@ await link[kind][0](); await sleep(Math.max(0, Number(gap) * 1000 - (performance
 const asked = performance.now(); await link[kind][1]();
 if (!(await backAgain())) check(false, "a network again", `none after 30 s\n${await routes()}`);
 up = performance.now(); const back = here();
-if (MAC && kind !== "other") spawn(fileURLToPath(new URL("keep-runner.sh", import.meta.url)), ["again"], { stdio: "ignore" });
+if (MAC) spawn(fileURLToPath(new URL("keep-runner.sh", import.meta.url)), ["again"], { stdio: "ignore" });
 await sleep(WATCH * 1000); on = false; look = false; clearInterval(talk); clearInterval(speak); await load; await sampler; const over = performance.now();
 
 const late = gets.filter((g) => g.t > up && g.t < over - 2000), rows = {};
@@ -60,6 +60,7 @@ for (const [t, what] of seen) console.log(`  ${sec(t).padStart(7)}  ${what}`);
 for (const [t, e, d] of events) console.log(`  ${sec(t).padStart(7)}  ${e}: ${d}`);
 console.log(logLines.filter((l) => /network: changed/.test(l)).map((l) => `  log ${l}`).join("\n") || "  log -");
 check(!straight.length, "nothing went around the VPN but the direct site", straight.length ? `${straight.length}: ${straight.slice(0, 4).map((g) => `${g.what} ${sec(g.t)}`).join(", ")}` : "");
+if (MAC) check(!seen.some(([, w]) => /AROUND|GONE/.test(w)), "the tunnel keeps both halves of the internet, all along");
 check(rerouted && Number.isFinite(rows.new.first) && Number.isFinite(clear), "it all works again");
 if (process.env.STRICT) { // the fix's own promises
   check(clear - rerouted < 6000 && rows.new.first - rerouted < 5000, "soon after the way's back", `new site ${((rows.new.first - rerouted) / 1000).toFixed(1)} s, all ${((clear - rerouted) / 1000).toFixed(1)} s after`);

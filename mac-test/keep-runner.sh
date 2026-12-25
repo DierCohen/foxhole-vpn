@@ -1,8 +1,8 @@
 #!/bin/bash
 # The runner's own connections to GitHub kept on the network as it is, whatever the tests route: host routes for where
-# it's connected to now, and for the names it uses. "again": the same once more, after a network change took them
+# it's connected to now, and for the names it uses. "again": the same once more, after a network change took them, or left them by the other network's router
 gw=$(netstat -rn -f inet | awk '$1=="default" && $4 !~ /utun/ {print $2; exit}'); list=$RUNNER_TEMP/kept.txt
-if [ "$1" = again ]; then while read -r ip; do sudo route -n add -host "$ip" "$gw" >/dev/null 2>&1; done < "$list"; exit 0; fi
+if [ "$1" = again ]; then while read -r ip; do sudo route -n delete -host "$ip" >/dev/null 2>&1; sudo route -n add -host "$ip" "$gw" >/dev/null 2>&1; done < "$list"; exit 0; fi
 hosts="github.com api.github.com codeload.github.com pipelines.actions.githubusercontent.com broker.actions.githubusercontent.com results-receiver.actions.githubusercontent.com vstoken.actions.githubusercontent.com run-actions-1-azure-eastus.actions.githubusercontent.com productionresultssa0.blob.core.windows.net hosted-compute-request-orchestrator-prod-iad-02.githubapp.com hosted-compute-watchdog-prod-iad-02.githubapp.com hosted-compute-watchdog-prod-eus-01.githubapp.com"
 of() { dscacheutil -q host -a name $1 | awk '/^ip_address:/{print $2}' | grep -E '^[0-9.]+$'; }
 { sudo lsof -nP -iTCP -sTCP:ESTABLISHED | awk '/Runner|provjob|hosted/{split($9,a,"->"); sub(/:[0-9]+$/,"",a[2]); print a[2]}'

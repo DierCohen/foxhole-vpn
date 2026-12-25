@@ -40,8 +40,8 @@ const work = [], lag = monitorEventLoopDelay({ resolution: 10 }); lag.enable(); 
 const busy = setInterval(() => { const now = os.cpus(), sum = (k) => now.reduce((n, c, i) => n + c.times[k] - cpus[i].times[k], 0), idle = sum("idle"), all = idle + sum("user") + sum("sys") + sum("nice") + sum("irq"); work.push([performance.now(), Math.round((1 - idle / all) * 100), Math.round(lag.max / 1e6)]); cpus = now; lag.reset(); }, 1000);
 const mon = MAC ? monitor() : null; await sleep(3000);
 const usual = gets.filter((g) => g.end).map((g) => g.end - g.t).sort((a, b) => a - b), median = usual[Math.floor(usual.length / 2)];
-const before = here(), lost = performance.now();
-await link[kind][0](); await sleep(Math.max(0, Number(gap) * 1000 - (performance.now() - lost)));
+const before = here(), lost = performance.now(); let cut = 0; const eye = setInterval(() => here() || (cut ||= performance.now()), 20); // when it really went: the command takes a while
+await link[kind][0](); clearInterval(eye); cut ||= performance.now(); await sleep(Math.max(0, Number(gap) * 1000 - (performance.now() - lost)));
 const top = MAC ? (await out("ps", "-Aro", "pcpu=,comm=")).split("\n").slice(0, 7).map((l) => l.trim().replace(/ \S*\/([^/]+)$/, "% $1")).join(", ") : "";
 const asked = performance.now(); await link[kind][1]();
 if (!(await backAgain())) check(false, "a network again", `none after 30 s\n${await routes()}`);
@@ -60,7 +60,7 @@ if (process.env.WHY) { // what the build with time stamps noted (why.py)
 }
 // a Mac may lose its address once more by itself, some 10 s after its interface comes up: "again", the last way back
 const rerouted = events.find(([, e]) => e === "restored")?.[0], again = events.findLast(([, e]) => e === "restored")?.[0], clear = Math.max(...["new", "same", "address"].map((k) => rows[k].clear));
-const straight = gets.filter((g) => g.what !== "direct" && g.by === "straight"), open = gets.filter((g) => !g.end && g.t < over - 2000), waiting = open.filter((g) => g.t > lost), flying = gets.filter((g) => g.t < lost && !(g.end < lost)), callBack = said.find((t) => t > up + 100 && t > lost + 1000);
+const straight = gets.filter((g) => g.what !== "direct" && g.by === "straight"), open = gets.filter((g) => !g.end && g.t < over - 2000), waiting = open.filter((g) => g.t > cut), flying = gets.filter((g) => g.t <= cut && !(g.end < cut)), callBack = said.find((t) => t > up + 100 && t > lost + 1000);
 console.log(`net ${kind} ${gap}s${KS ? " ks" : ""} | rerouted ${sec(rerouted)} | new site first ${sec(rows.new.first)} | all usual ${sec(clear)} | direct first ${sec(rows.direct.first)}, usual ${sec(rows.direct.clear)} | call ${sec(callBack)} | open connection ${appClosed > lost ? `closed ${sec(appClosed)}` : heard.some((t) => t > up) ? `went on ${sec(heard.find((t) => t > up))}` : "hanging"} | open at the proxy at most ${most} | waiting at the end ${waiting.length}`);
 console.log(`  a site opened in ${Math.round(median)} ms before; the network was asked back ${((asked - lost) / 1000).toFixed(1)} s after it went, there ${((up - asked) / 1000).toFixed(1)} s later; ${DEV}: ${before}, then ${back}`);
 for (const k in rows) console.log(`  ${k.padEnd(7)} first ${sec(rows[k].first).padStart(7)}  usual ${sec(rows[k].clear).padStart(7)}  failed ${rows[k].failed} of ${rows[k].of}${k === "direct" ? `, around the VPN ${late.filter((g) => g.what === k && g.by === "straight").length}` : ""}`);
@@ -68,7 +68,7 @@ for (const [t, what] of seen) console.log(`  ${sec(t).padStart(7)}  ${what}`);
 for (const [t, e, d] of events) console.log(`  ${sec(t).padStart(7)}  ${e}: ${d}`);
 const inet = readFileSync(`${process.env.STANDIN}/inet.log`, "utf8").split("\n").map((l) => /^(\d+) (.*)/.exec(l)).filter(Boolean).map(([, ms, what]) => [here0(Number(ms)), what]);
 const its = inet.findLast(([, w]) => w.endsWith(` to ${APP}:80`))?.[1].split(" ")[1], farEnd = its && inet.find(([, w]) => new RegExp(`^tunnel ${its} (lost|over)`).test(w));
-console.log(`  under way as the network went: ${flying.length}, still waiting: ${flying.filter((g) => !g.end).length}; the stand-in's end of the open connection: ${farEnd ? `${farEnd[1]} at ${sec(farEnd[0])}` : "open"}; the stand-in's ends lost while away: ${inet.filter(([t, w]) => /lost/.test(w) && t > lost && t < up).length}`);
+console.log(`  under way as the network went: ${flying.length}, still waiting: ${flying.filter((g) => !g.end).length}${flying.map((g) => ` ${g.what}${g.end ? "" : " (waiting)"}`).join(",")}; the stand-in's end of the open connection: ${farEnd ? `${farEnd[1]} at ${sec(farEnd[0])}` : "open"}; the stand-in's ends lost while away: ${inet.filter(([t, w]) => /lost/.test(w) && t > lost && t < up).length}`);
 console.log(`  busy (all processors, and this process's longest stop): ${work.filter(([t]) => t > lost - 2000 && t < up + 12_000).map(([t, b, l]) => `${((t - up) / 1000).toFixed(0)} s ${b}% ${l} ms`).join(", ")}`);
 // How many connections tun2socks took each second, and those to the VPN's own server: Foxhole's, come back round
 const round = new Map(); for (const l of logLines) { const m = /^(\d\d:\d\d:\d\d) .*\[TCP\] \S+ <-> ([\d.]+):/.exec(l); if (m) { const c = round.get(m[1]) ?? [0, 0]; c[0]++; if (m[2] === VPN) c[1]++; round.set(m[1], c); } }

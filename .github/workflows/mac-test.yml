@@ -14,6 +14,8 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-26, macos-15-intel]
+        # too: "none 4 6", the network left alone. An Intel runner starved by its own services has slow moments there as well:
+        # compare before taking one for Foxhole's (WATCH=25 looks on longer; roam.mjs prints all that was going on around the worst)
         what: ["same 4 2", "same 12 2", "link 5 2", "other 4 2", "same 4 ks"]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12

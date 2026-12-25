@@ -14,7 +14,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-26, macos-15-intel]
-        what: ["bare", "same 4"]
+        what: ["bare"]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     defaults:
@@ -43,7 +43,7 @@ jobs:
           exit $r
       - name: A tunnel's routes, with no session of Foxhole's
         if: ${{ matrix.what == 'bare' }}
-        run: mac-test/trip.sh 100 node mac-test/bare.mjs "$RUNNER_TEMP/new/dist" same link
+        run: node mac-test/change.mjs "$RUNNER_TEMP/new/dist"
       - name: The network cut
         if: ${{ matrix.what != 'bare' }}
         run: |

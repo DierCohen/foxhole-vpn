@@ -117,10 +117,14 @@ const out = (m) => app.write(`${JSON.stringify(m)}\n`);
 const notes = []; // what the notification said, in order: its title (" [Resume]" when paused), or "off"
 const texts = []; // and its text
 const switches = []; // and its Switch to…'s location and words, or null for none
+const steps = []; // and what it shows moving: "on", "off", or null for nothing
+const byes = []; // what it says as it goes ("Disconnected"), or null where it just goes
+const nexts = []; // and what its buttons make it say as they're tapped, by their action
 const vpn = []; // Android's VPN asked up and down
 const apps = []; // the apps each start kept out of it (skip), and the only ones in it (only)
 const allowed = []; // Android's question asked (vpnAllow), each before a start
 let onDone = () => {}; // alwaysOnDone: Android's Always-on start is over (FoxholeService)
+let vpnSlow = 0; // ms Android's VPN takes to come up
 let vpnHangs = false; // vpnStart unanswered: Android's VPN never coming up (Phone.kt)
 const outs = []; // the notifications of a bridge's requests run out (FoxholeService.bridgeOut), and of Fox Knocks Hub moved (hubNote)
 const disguises = []; // disguise mode's codes, as the app was told them (Disguise.kt)
@@ -138,12 +142,17 @@ app.on("data", (chunk) => {
     if (m.t === "signIn") pages.push(m.open !== false);
     if (m.t === "signInPage") covers.push(m.state === "none" ? `none ${m.n}` : m.state);
     if (m.t !== "ask") continue;
-    if (m.cmd === "keepAlive") notes.push(m.args.off ? "off" : `${m.args.title}${m.args.paused ? " [Resume]" : ""}`), texts.push(m.args.text ?? ""), switches.push(m.args.switchTo ? `${m.args.switchTo}: ${m.args.switchLabel}` : null);
+    if (m.cmd === "keepAlive") notes.push(m.args.off ? "off" : `${m.args.title}${m.args.paused ? " [Resume]" : ""}`), texts.push(m.args.text ?? ""), switches.push(m.args.switchTo ? `${m.args.switchTo}: ${m.args.switchLabel}` : null), steps.push(m.args.step ?? null), nexts.push(Object.fromEntries(Object.entries(m.args.next ?? {}).map(([k, v]) => [k, `${v.title}${v.paused ? " [Resume]" : ""}`])));
+    if (m.cmd === "keepAlive" && m.args.off) byes.push(m.args.title ? `${m.args.title}: ${m.args.text}` : null);
     if (m.cmd === "vpnStart" || m.cmd === "vpnStop") vpn.push(m.cmd);
     if (m.cmd === "vpnStart") apps.push([m.args.skip, m.args.only]);
     if (m.cmd === "alwaysOnDone") onDone();
     if (m.cmd === "vpnAllow") allowed.push(vpn.length);
     if (m.cmd === "vpnStart" && vpnHangs) continue;
+    if (m.cmd === "vpnStart" && vpnSlow) {
+      setTimeout(() => out({ t: "answer", id: m.id, v: null }), vpnSlow);
+      continue;
+    }
     if (m.cmd === "bridgeOut" || m.cmd === "hubNote") outs.push(m.args);
     if (m.cmd === "disguise") disguises.push(m.args.code);
     out({ t: "answer", id: m.id, v: null });
@@ -153,6 +162,7 @@ let seq = 0;
 /** A screen's action, as the app passes it on; resolves with its answer once done (`{ error }` if it's refused). */
 const act = (name, ...args) => new Promise((resolve) => (replies.set(++seq, resolve), out({ t: "act", id: seq, name, args })));
 const settle = () => new Promise((r) => setTimeout(r, 500)); // the notification follows the state within 50 ms
+const said = () => new Promise((r) => setTimeout(r, 1300)); // "Pausing…" and the notification's "Disconnecting…" stay a second at least
 
 try {
   // connecting, the power button is its Cancel (controller.js cancelConnect): it stops, and nothing's connected
@@ -170,6 +180,7 @@ try {
   assert.deepEqual(vpn, ["vpnStart"]);
   assert.equal((await act("state")).globalOn, true);
   assert.deepEqual(notes, ["Whole system · Germany"]);
+  assert.deepEqual(nexts, [{ pause: "Pausing… · Germany", disconnect: "Disconnecting… · Germany" }], "what a tap says, before the core hears of it");
   // and there's no mode to pick (the screens have no switch)
   assert.deepEqual(await act("toggleGlobal"), { error: "no such action: toggleGlobal" });
   assert.equal((await act("state")).globalOn, true);
@@ -203,16 +214,20 @@ try {
   // Pause: Android's VPN down, the notification straight to Paused: never gone, or its icon would go with it
   let from = notes.length;
   out({ t: "pause" });
-  await settle();
+  await said();
   assert.deepEqual(vpn, ["vpnStart", "vpnStop"]);
   assert.ok(!notes.slice(from).includes("off"), `the notification went away: ${notes.slice(from)}`);
-  assert.equal(notes.at(-1), "Paused · Germany [Resume]");
+  assert.deepEqual([...new Set(notes.slice(from))], ["Pausing… · Germany", "Paused · Germany [Resume]"], "said at once, and nothing in between");
+  assert.deepEqual([steps[from], steps.at(-1)], ["off", null]);
+  assert.deepEqual(nexts.at(-1), { resume: "Connecting… · Germany [Resume]" });
 
   // Resume: as it was, whole-system mode too
   from = notes.length;
   out({ t: "resume" });
   await settle();
   assert.ok(notes.slice(from).includes("Connecting… · Germany [Resume]"));
+  assert.equal(steps[from], "on");
+  assert.equal(steps.at(-1), null);
   assert.ok(!notes.slice(from).includes("off"));
   assert.deepEqual(vpn, ["vpnStart", "vpnStop", "vpnStart"]);
   assert.equal(notes.at(-1), "Whole system · Germany");
@@ -220,7 +235,7 @@ try {
   // Paused, the app's power button resumes as the notification's Resume does, whole-system mode too; meanwhile the
   // state says paused
   out({ t: "pause" });
-  await settle();
+  await said();
   assert.deepEqual((await act("state")).paused, { code: "DE" });
   assert.equal(texts.at(-1), "Apps go direct until you resume");
   await act("power");
@@ -231,23 +246,23 @@ try {
 
   // ...and so does a country picked while paused: there
   out({ t: "pause" });
-  await settle();
+  await said();
   await act("connect", "US");
   await settle();
   assert.equal(notes.at(-1), "Whole system · United States");
 
   // Disconnect while paused: the notification goes
   out({ t: "pause" });
-  await settle();
+  await said();
   assert.equal(notes.at(-1), "Paused · United States [Resume]");
   out({ t: "disconnect" });
-  await settle();
+  await said();
   assert.equal(notes.at(-1), "off");
 
   // Paused, resumed in the app, then disconnected there: Paused doesn't come back
   await act("connect", "DE");
   out({ t: "pause" });
-  await settle();
+  await said();
   assert.equal(notes.at(-1), "Paused · Germany [Resume]");
   await act("power");
   await settle();
@@ -262,7 +277,7 @@ try {
   await settle();
   assert.equal(notes.at(-1), "Whole system · United States");
   out({ t: "pause" });
-  await settle();
+  await said();
   assert.equal(notes.at(-1), "Paused · United States [Resume]");
   await act("checkSite", "connectTo:DE");
   await settle();
@@ -278,7 +293,7 @@ try {
   assert.equal(notes.at(-1), "Whole system · Germany");
   // a network's rule pauses as the notification's Pause does, saying where; leaving it (or the tile) resumes
   await act("checkSite", "pause:Wi-Fi · Home");
-  await settle();
+  await said();
   assert.equal(notes.at(-1), "Paused · Germany [Resume]");
   assert.equal(texts.at(-1), "On Wi-Fi · Home: back on when you leave it");
   assert.equal(await act("checkSite", "netPaused"), true);
@@ -287,7 +302,7 @@ try {
   assert.equal(notes.at(-1), "Whole system · Germany");
   assert.equal(await act("checkSite", "netPaused"), false);
   out({ t: "disconnect" });
-  await settle();
+  await said();
   assert.equal(notes.at(-1), "off");
 
   // Android's Always-on VPN started it (FoxholeService): it connects, and says once it's over; on already, it says so at once
@@ -303,8 +318,66 @@ try {
   assert.equal(over.length, 2);
   assert.equal(notes.length, told, "connected already: nothing changes");
   out({ t: "disconnect" });
-  await settle();
+  await said();
   assert.equal(notes.at(-1), "off");
+
+  // Disconnect, from the notification: said from the tap till it's over, and "Disconnected" as it goes; from the app,
+  // whose screen says it, and paused (above), it just goes
+  await act("connect", "DE");
+  await settle();
+  from = notes.length;
+  out({ t: "disconnect" });
+  out({ t: "disconnect" }); // tapped twice
+  await said();
+  assert.deepEqual(notes.slice(from), ["Disconnecting… · Germany", "off"]);
+  assert.equal(steps[from], "off");
+  assert.equal(byes.at(-1), "Disconnected: Apps go direct now");
+  await act("connect", "DE");
+  await settle();
+  from = notes.length;
+  await act("power");
+  await settle();
+  assert.deepEqual(notes.slice(from), ["Disconnecting… · Germany", "off"]);
+  assert.equal(byes.at(-1), null);
+
+  // tapped while Android's VPN is still coming up, when the controller turns nothing off: not lost, it's off once it can be
+  vpnSlow = 700;
+  const slow = act("connect", "DE");
+  await new Promise((r) => setTimeout(r, 300));
+  assert.deepEqual([notes.at(-1), steps.at(-1)], ["Connecting… · Germany", "on"]);
+  out({ t: "disconnect" });
+  await settle();
+  assert.equal(notes.at(-1), "Disconnecting… · Germany");
+  await slow;
+  await said();
+  vpnSlow = 0;
+  assert.equal(notes.at(-1), "off");
+  assert.equal(vpn.at(-1), "vpnStop");
+  assert.equal((await act("state")).active, null);
+
+  // a Pause that can't be (whole-system mode on its way up): the notification, which said "Pausing…" from the tap, hears how it is
+  vpnSlow = 700;
+  const late = act("connect", "DE");
+  await new Promise((r) => setTimeout(r, 300));
+  from = notes.length;
+  out({ t: "pause" });
+  await new Promise((r) => setTimeout(r, 100));
+  assert.deepEqual(notes.slice(from), ["Connecting… · Germany"]);
+  await late;
+  await settle();
+  vpnSlow = 0;
+  assert.equal(notes.at(-1), "Whole system · Germany");
+  out({ t: "disconnect" });
+  await said();
+
+  // a Disconnect while it's pausing (the tile's): off, not paused
+  await act("connect", "DE");
+  await settle();
+  out({ t: "pause" });
+  out({ t: "disconnect" });
+  await said();
+  assert.equal(notes.at(-1), "off");
+  assert.equal((await act("state")).paused, null);
 
   // Fox Knocks Hub says where it comes out while it's connected, as the tray does (tray.js withExit)
   await act("connect", "HUB");
@@ -321,12 +394,15 @@ try {
   await settle();
   assert.equal(texts.at(-1), "Blocked on this network · United States works here");
   assert.equal(switches.at(-1), "US: Switch to United States");
+  assert.equal(nexts.at(-1).switch, "Connecting… · United States");
+  from = notes.length;
   out({ t: "switch", code: "US" });
   await settle();
+  assert.deepEqual([notes[from], steps[from]], ["Connecting… · United States", "on"]);
   assert.equal(notes.at(-1), "Whole system · United States");
   assert.equal(switches.at(-1), null, "there: nothing offered");
   out({ t: "disconnect" });
-  await settle();
+  await said();
   assert.equal(notes.at(-1), "off");
 
   // a bridge's requests run out for the day (controller.js #usageSaid): a notification of its own, as the core words it

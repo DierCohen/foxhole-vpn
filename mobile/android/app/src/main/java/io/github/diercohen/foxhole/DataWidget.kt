@@ -29,7 +29,7 @@ class DataWidget : AppWidgetProvider() {
         setImageViewBitmap(R.id.ring, ring(s.fraction, s.on))
         setTextViewText(R.id.left, s.left.ifEmpty { "Foxhole" })
         val w = Status.words(ctx)
-        setTextViewText(R.id.state, w.getString(if (s.busy) R.string.connecting else if (s.on) R.string.on_at else if (s.paused) R.string.paused else R.string.widget_off, s.where))
+        setTextViewText(R.id.state, w.getString(s.leaving ?: if (s.busy) R.string.connecting else if (s.on) R.string.on_at else if (s.paused) R.string.paused else R.string.widget_off, s.where))
         setOnClickPendingIntent(R.id.widget, PendingIntent.getActivity(ctx, 0, Intent(ctx, FoxholeActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
       }
     }

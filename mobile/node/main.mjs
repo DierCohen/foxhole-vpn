@@ -189,6 +189,9 @@ let timer = null;
 let kept = "";
 let told = ""; // the tile's and the widget's status, as last sent (Status.kt)
 let paused = null; // paused from the notification: { code, net? }, what its Resume connects to again (net: by that network's rule)
+const SEEN_MS = 1000; // "Disconnecting…" and "Pausing…" stay at least this long, to be read: it may be over in a blink
+const seen = (since) => new Promise((r) => setTimeout(r, since + SEEN_MS - Date.now()));
+let leaving = null; // on the way off, said by the notification, the tile and the widget till it's over: { how: "pause" or "off", code }
 
 /**
  * Android has no Proxy only, on a phone as on a TV: connected, it goes on to whole-system mode (Android's VPN), and if
@@ -206,6 +209,36 @@ async function connect(code) {
   await whole();
 }
 
+/**
+ * Disconnect: the notification's, the tile's, the app's. Said at once ("Disconnecting…"), till it's over. The controller
+ * turns nothing off while whole-system mode is on its way up (busy): that's waited for, so the tap isn't lost. `bye`: the
+ * notification ends on "Disconnected", for a moment (the app's own screen says it itself).
+ */
+async function off(bye) {
+  if (leaving?.how === "off") return;
+  const was = controller.state();
+  paused = null;
+  if (!was.active) { // connecting, or waiting for the internet (a Cancel), or paused: nothing to say, it just goes
+    controller.emit("change");
+    await controller.disconnect();
+    if (!controller.state().active) return; // it hadn't connected just then
+  }
+  leaving = { how: "off", code: controller.state().active };
+  const since = Date.now();
+  push();
+  try {
+    await controller.disconnect();
+    while (controller.state().active && controller.state().busy) {
+      await new Promise((r) => setTimeout(r, 100));
+      await controller.disconnect();
+    }
+    if (bye) await seen(since);
+  } finally {
+    leaving = null;
+    push(bye && !controller.state().active);
+  }
+}
+
 /** The state, with the notification's pause in it (the screens say so). */
 function view() {
   const s = controller.state();
@@ -221,7 +254,9 @@ async function disguise(code) {
   return true;
 }
 
-function push() {
+/** `bye`: the notification, going, says "Disconnected" first (off). */
+function push(bye = false) {
+  clearTimeout(timer);
   timer = null;
   const s = view();
   if (shown) send({ t: "state", s });
@@ -245,33 +280,49 @@ function push() {
   const moved = s.active && a?.kind === "connect" && a.from === s.active && a.code !== s.active ? a.code : null;
   // with no internet: connected, it carries on by itself once it's back (s.lost); a connect waits for it (s.offline),
   // kept running meanwhile, its Resume a Try again and its Disconnect a Cancel
-  const note = s.active
-    ? JSON.stringify({
-        // what's on: Android's VPN, or on its way (Android's question up, maybe), or, for a moment on the way off, the proxy
-        title: `${s.globalOn ? t`Whole system` : s.busy ? t`Connecting…` : t`Proxy`} · ${s.busy ? place(s.global ?? s.active) : placeOn(s.global ?? s.active)}`,
+  // `step`: something's under way, which the notification shows moving (FoxholeService): "on" connecting, "off" on the
+  // way off, or to Paused. `next`: what each of its buttons makes it say, which it does as it's tapped, before this hears
+  const still = !!s.motion?.reduced && { still: true }; // Settings → Reduce Motion: said without the moving parts
+  const going = (how, code) => ({ title: `${how === "pause" ? t`Pausing…` : t`Disconnecting…`} · ${place(code)}`, text: t`Turning the VPN off`, step: "off", ...still });
+  const coming = (code, more) => ({ title: `${t`Connecting…`} · ${place(code)}`, text: "", step: "on", ...still, ...more });
+  const say = leaving
+    ? going(leaving.how, leaving.code)
+    // to another location (the notification's Switch to…, or the app's), or Android's VPN on its way (its question up, maybe)
+    : s.active && (s.connecting || (s.busy && !s.globalOn))
+    ? coming(s.connecting ?? s.active, { next: { disconnect: going("off", s.active) } })
+    : s.active
+    ? {
+        // what's on: Android's VPN, or, for a moment on the way off, the proxy
+        title: `${s.globalOn ? t`Whole system` : t`Proxy`} · ${s.busy ? place(s.global ?? s.active) : placeOn(s.global ?? s.active)}`,
         text: s.lost === "cut" ? t`International internet cut off · reconnects by itself once it's back` : s.lost ? t`Offline · reconnects by itself once you're back online`
           : moved ? t`Blocked on this network · ${place(moved)} works here` : s.proxy ? `${s.proxy.addr} · SOCKS5 + HTTP` : "",
         ...(moved && { switchTo: moved, switchLabel: t`Switch to ${place(moved)}` }),
-      })
+        next: { pause: going("pause", s.active), disconnect: going("off", s.active), ...(moved && { switch: coming(moved) }) },
+      }
     : s.offline
-      ? JSON.stringify({
-          title: s.offline.code ? `${t`Waiting for the internet`} · ${place(s.offline.code)}` : t`Waiting for the internet`,
-          text: s.offline.why === "cut" ? t`International internet cut off · connects by itself once it's back` : t`Offline · connects by itself once you're back online`,
-          paused: true,
-        })
+    ? {
+        title: s.offline.code ? `${t`Waiting for the internet`} · ${place(s.offline.code)}` : t`Waiting for the internet`,
+        text: s.offline.why === "cut" ? t`International internet cut off · connects by itself once it's back` : t`Offline · connects by itself once you're back online`,
+        paused: true,
+      }
+    : paused && s.connecting
+    ? coming(paused.code, { paused: true })
     : paused
-      ? JSON.stringify({
-          title: `${s.connecting ? t`Connecting…` : t`Paused`} · ${place(paused.code)}`,
-          text: s.connecting ? "" : paused.net ? t`On ${paused.net}: back on when you leave it` : t`Apps go direct until you resume`,
-          paused: true,
-        })
-      : "";
+    ? {
+        title: `${t`Paused`} · ${place(paused.code)}`,
+        text: paused.net ? t`On ${paused.net}: back on when you leave it` : t`Apps go direct until you resume`,
+        paused: true,
+        next: { resume: coming(paused.code, { paused: true }) },
+      }
+    : null;
+  const note = say ? JSON.stringify(say) : "";
   if (process.platform === "android") {
     const u = s.usage;
     const status = JSON.stringify({
       on: !!s.active,
       busy: !!s.connecting || !!s.offline, // waiting for the internet to connect: a tap cancels it
       paused: !!paused,
+      leaving: leaving?.how ?? "",
       where: s.active ? placeOn(s.global ?? s.active) : place(s.connecting ?? s.offline?.code ?? paused?.code),
       left: !u ? "" : u.unlimited ? t`Unlimited` : t`${u.left} left`,
       fraction: !u ? -1 : u.unlimited ? 1 : u.fraction,
@@ -286,8 +337,14 @@ function push() {
   // after the status: the notification's buttons are in its language
   if (note !== kept) {
     kept = note;
-    void ask("keepAlive", note ? JSON.parse(note) : { off: true }).catch((err) => log(`notification: ${err.message}`));
+    void ask("keepAlive", note ? JSON.parse(note) : { off: true, ...(bye && { title: t`Disconnected`, text: t`Apps go direct now`, ...still }) }).catch((err) => log(`notification: ${err.message}`));
   }
+}
+
+/** What the notification says, said again though it's the same: a button of its, tapped, had it say what comes next (`next`), which didn't come to be. */
+function sayAgain() {
+  kept = null;
+  push();
 }
 
 /** The notification's Pause (or a network's rule, `net`): disconnects, remembering how for its Resume, the notification (and its icon) kept. */
@@ -296,9 +353,18 @@ async function pause(net) {
   if (!s.active || s.busy) return;
   // through "Fastest here": its Resume picks anew, as the network may block its pick by then
   const was = { code: s.selected === FASTEST ? FASTEST : s.active, ...(net && { net }) };
-  await controller.disconnect();
-  if (!controller.state().active) paused = was; // before push() runs: it would take the notification away
-  controller.emit("change");
+  const mine = (leaving = { how: "pause", code: s.active });
+  const since = Date.now();
+  push(); // "Pausing…", till it's over
+  try {
+    await controller.disconnect();
+    if (leaving === mine && !controller.state().active) paused = was; // not after a Disconnect meanwhile (the tile's)
+    controller.emit("change"); // the screens say so at once
+    await seen(since);
+  } finally {
+    if (leaving === mine) leaving = null;
+    controller.emit("change");
+  }
 }
 
 /** The notification's Resume, and the screens' connect while paused (to `code`): connected as before, the whole system. */
@@ -341,6 +407,7 @@ function handle(msg) {
           if (paused && (msg.name === "power" || msg.name === "connect")) return resume(args[0]);
           if (msg.name === "disguise") return disguise(args[0]);
           if ((msg.name === "power" || msg.name === "connect") && !controller.state().active) return connect(args[0]);
+          if (msg.name === "power" || msg.name === "disconnect") return off();
           return controller[msg.name](...args);
         })
         .then((v) => (controller.did(msg.name, Array.isArray(msg.args) ? msg.args : [], v), v)) // counted, with usage reports on (src/reports.ts)
@@ -372,9 +439,9 @@ function handle(msg) {
       return vpn?.exit("another VPN app, or Settings");
     // the notification's buttons (FoxholeService)
     case "pause":
-      return void pause();
+      return void pause().catch((err) => log(`pause: ${err.message}`)).finally(sayAgain);
     case "resume": // waiting for the internet: a look at once
-      return void (controller.state().offline ? controller.retryOffline() : resume());
+      return void (controller.state().offline ? controller.retryOffline() : resume().catch((err) => log(`resume: ${err.message}`)).finally(sayAgain));
     case "tile": // Quick Settings' tile (FoxholeTile.kt), maybe as it started the core: once it's ready, as the power button
       return void started
         .then(() => (paused ? resume() : connect()))
@@ -394,11 +461,9 @@ function handle(msg) {
         .finally(() => (push(), ask("alwaysOnDone")))
         .catch((err) => log(`always-on: ${err.message}`));
     case "switch": // the notification's Switch to…: the location in use got blocked here, and this one works
-      return void (typeof msg.code === "string" && connect(msg.code));
-    case "disconnect": // paused, the notification just goes
-      paused = null;
-      controller.emit("change");
-      return void controller.disconnect();
+      return void (typeof msg.code === "string" && connect(msg.code).catch((err) => log(`switch: ${err.message}`)).finally(sayAgain));
+    case "disconnect":
+      return void off(true).catch((err) => log(`disconnect: ${err.message}`));
     case "ui": // the app came to the screen or left it
       shown = !!msg.on;
       controller.onScreen(shown);

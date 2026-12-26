@@ -10,6 +10,9 @@
     <string name="pause">مکث</string>
     <string name="resume">ادامه</string>
     <string name="disconnect">قطع اتصال</string>
+    <string name="disconnecting">در حال قطع اتصال…</string>
+    <string name="pausing">در حال مکث…</string>
+    <string name="kill_switch_blocks">قطع اضطراری اینترنت را مسدود کرده است</string>
     <string name="starting">در حال شروع…</string>
     <string name="channel">اتصال</string>
     <string name="alerts">هشدارها</string>

@@ -48,10 +48,10 @@ class FoxholeTile : TileService() {
   private fun draw() {
     val tile = qsTile ?: return
     val s = Status.read(this)
-    tile.state = if (s.on || s.busy) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+    tile.state = if (s.leaving == null && (s.on || s.busy)) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
     tile.label = "Foxhole"
     val w = Status.words(this)
-    if (Build.VERSION.SDK_INT >= 29) tile.subtitle = if (s.on && !s.busy) s.where else w.getString(if (s.busy) R.string.connecting else if (s.paused) R.string.paused else R.string.widget_off)
+    if (Build.VERSION.SDK_INT >= 29) tile.subtitle = if (s.on && !s.busy && s.leaving == null) s.where else w.getString(s.leaving ?: if (s.busy) R.string.connecting else if (s.paused) R.string.paused else R.string.widget_off)
     tile.updateTile()
   }
 

@@ -15,6 +15,7 @@ object Status {
     val on: Boolean, // connected
     val busy: Boolean, // connecting
     val paused: Boolean, // from the notification, or a network's rule
+    val leaving: Int?, // on the way off, or to paused: its word (R.string)
     val where: String, // the location's name
     val left: String, // "20 GB left", "Unlimited", or "" before it's known
     val fraction: Float, // of the data left, 0 to 1; under 0: not known
@@ -32,6 +33,11 @@ object Status {
         live && getBoolean("on", false),
         live && getBoolean("busy", false),
         live && getBoolean("paused", false),
+        when (if (live) getString("leaving", "") else "") {
+          "off" -> R.string.disconnecting
+          "pause" -> R.string.pausing
+          else -> null
+        },
         getString("where", "") ?: "",
         getString("left", "") ?: "",
         getFloat("fraction", -1f),
@@ -51,6 +57,7 @@ object Status {
       .putBoolean("on", o.optBoolean("on"))
       .putBoolean("busy", o.optBoolean("busy"))
       .putBoolean("paused", o.optBoolean("paused"))
+      .putString("leaving", o.optString("leaving"))
       .putString("where", o.optString("where"))
       .putString("left", o.optString("left"))
       .putFloat("fraction", o.optDouble("fraction", -1.0).toFloat())

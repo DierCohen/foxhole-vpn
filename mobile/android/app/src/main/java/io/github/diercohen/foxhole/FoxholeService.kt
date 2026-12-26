@@ -13,6 +13,8 @@ import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.util.Log
+import android.view.View
+import android.widget.RemoteViews
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -31,9 +33,35 @@ import kotlin.concurrent.thread
 /**
  * The notification's words, as the core says them (node/main.mjs push): its title and text, whether it's paused
  * (Resume in place of Pause), and when the location in use got blocked here, a button to the one that works
- * (`switchTo`, its code, and its words).
+ * (`switchTo`, its code, and its words). `step`: something's under way, which it shows moving (card): Shade.ON
+ * connecting, Shade.OFF on the way off, or Shade.BYE, off, as it goes; `still`: with Reduce Motion, nothing moves.
+ * `next`: what it says from the tap on a button, by the button's action, till the core says how it is.
  */
-data class Shade(val title: String, val text: String, val paused: Boolean, val switchTo: String? = null, val switchLabel: String? = null)
+data class Shade(
+  val title: String,
+  val text: String,
+  val paused: Boolean = false,
+  val switchTo: String? = null,
+  val switchLabel: String? = null,
+  val step: String? = null,
+  val still: Boolean = false,
+  val next: Map<String, Shade> = emptyMap(),
+) {
+  companion object {
+    /** As the core says it (JSON). */
+    fun of(o: JSONObject, step: String? = o.word("step")): Shade =
+      Shade(
+        o.getString("title"), o.optString("text"), o.optBoolean("paused"), o.word("switchTo"), o.word("switchLabel"), step, o.optBoolean("still"),
+        o.optJSONObject("next")?.let { n -> n.keys().asSequence().associateWith { of(n.getJSONObject(it)) } }.orEmpty(),
+      )
+
+    private fun JSONObject.word(key: String) = optString(key).ifEmpty { null }
+
+    const val ON = "on"
+    const val OFF = "off"
+    const val BYE = "bye"
+  }
+}
 
 class FoxholeService : VpnService() {
   @Volatile private var tun: ParcelFileDescriptor? = null
@@ -50,6 +78,7 @@ class FoxholeService : VpnService() {
       return START_NOT_STICKY
     }
     running = this
+    note?.next?.get(intent?.action)?.let { note = it } // a button of the notification's: it says so at once, the core a moment later
     ServiceCompat.startForeground(this, NOTE_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
     when (val action = intent?.action) {
       // Android itself, for its Always-on VPN: as the phone starts, or as it's turned on. The core connects, started for
@@ -72,11 +101,19 @@ class FoxholeService : VpnService() {
     return START_NOT_STICKY
   }
 
-  /** Stops once there's nothing to keep running for: disconnected, and no VPN. */
+  /**
+   * Stops once there's nothing to keep running for: disconnected, and no VPN. Its notification goes with it, or, with
+   * `bye`, stays a moment more to say so, and goes by itself.
+   */
   @Synchronized
-  private fun idle() {
+  private fun idle(bye: Shade? = null) {
     if (note != null || tun != null || alwaysOn) return
-    ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+    ServiceCompat.stopForeground(this, if (bye == null) ServiceCompat.STOP_FOREGROUND_REMOVE else ServiceCompat.STOP_FOREGROUND_DETACH)
+    if (bye != null) {
+      // Android's own kill switch on: apps don't go direct
+      val said = if (KillSwitch.state.value?.on == true) bye.copy(text = Status.words(this).getString(R.string.kill_switch_blocks)) else bye
+      getSystemService(NotificationManager::class.java).notify(NOTE_ID, notification(said))
+    }
     stopSelf()
     running = null
   }
@@ -179,28 +216,50 @@ class FoxholeService : VpnService() {
   private fun openApp() =
     PendingIntent.getActivity(this, 0, Intent(this, FoxholeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
 
-  private fun notification(): Notification {
+  /**
+   * The notification's middle while something's under way, or as it goes: `n`'s words, light running along a bar, and
+   * the fox, looking about while it connects and falling asleep on the way off. Folded (not `tall`), the bar's there in
+   * the text's place.
+   */
+  private fun card(n: Shade, tall: Boolean) = RemoteViews(packageName, R.layout.note_step).apply {
+    val on = n.step == Shade.ON
+    val bar = n.step != Shade.BYE && !n.still
+    fun show(id: Int, yes: Boolean) = setViewVisibility(id, if (yes) View.VISIBLE else View.GONE)
+    setTextViewText(R.id.title, n.title)
+    setTextViewText(R.id.text, n.text)
+    show(R.id.text, n.text.isNotEmpty() && (tall || !bar))
+    show(R.id.bar_on, bar && on)
+    show(R.id.bar_off, bar && !on)
+    show(R.id.fox_on, !n.still && on)
+    show(R.id.fox_off, !n.still && !on) // asleep since it began, as it says goodbye too
+    show(R.id.fox_still, n.still)
+    if (n.still) setImageViewResource(R.id.fox_still, if (on) R.drawable.note_fox else R.drawable.note_fox_asleep)
+  }
+
+  private fun notification(n: Shade = note ?: Shade("Foxhole", Status.words(this).getString(R.string.starting))): Notification {
     val w = Status.words(this)
     channel(this, CHANNEL)
-    val n = note ?: Shade("Foxhole", w.getString(R.string.starting), false)
     val button = { action: String -> PendingIntent.getService(this, 1, Intent(this, FoxholeService::class.java).setAction(action), PendingIntent.FLAG_IMMUTABLE) }
     // the location in use got blocked here: a button to the one that works (its own request code, as its intent has the code)
     val switch = n.switchTo?.let {
       PendingIntent.getService(this, 2, Intent(this, FoxholeService::class.java).setAction(SWITCH).putExtra("code", it), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
-    val (title, text, paused) = Triple(n.title, n.text, n.paused)
     return NotificationCompat.Builder(this, CHANNEL)
       .setSmallIcon(R.drawable.ic_notify)
       .setColor(0xFFFF7A1A.toInt())
-      .setContentTitle(title)
-      .setContentText(text)
-      .setOngoing(true)
+      .setContentTitle(n.title)
+      .setContentText(n.text)
+      .setOngoing(n.step != Shade.BYE)
       .setShowWhen(false)
       .setContentIntent(openApp())
-      .apply { if (switch != null) addAction(0, n.switchLabel ?: n.switchTo, switch) }
-      .addAction(0, w.getString(if (paused) R.string.resume else R.string.pause), button(if (paused) RESUME else PAUSE))
-      .addAction(0, w.getString(R.string.disconnect), button(DISCONNECT))
       .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+      .apply {
+        if (switch != null) addAction(0, n.switchLabel ?: n.switchTo, switch)
+        if (n.step == null) addAction(0, w.getString(if (n.paused) R.string.resume else R.string.pause), button(if (n.paused) RESUME else PAUSE))
+        if (n.step == null || n.step == Shade.ON) addAction(0, w.getString(R.string.disconnect), button(DISCONNECT)) // on the way off, there's nothing to tap
+        if (n.step != null) setStyle(NotificationCompat.DecoratedCustomViewStyle()).setCustomContentView(card(n, false)).setCustomBigContentView(card(n, true))
+        if (n.step == Shade.BYE) setTimeoutAfter(BYE_MS).setAutoCancel(true)
+      }
       .build()
   }
 
@@ -208,6 +267,7 @@ class FoxholeService : VpnService() {
     private const val CHANNEL = "connection"
     private const val ALERTS = "alerts"
     private const val NOTE_ID = 1
+    private const val BYE_MS = 5000L // how long the notification says "Disconnected"
     private const val BRIDGE_ID = 2
     private const val HUB_ID = 3
     private const val VPN_ON = "vpn-on"
@@ -262,14 +322,15 @@ class FoxholeService : VpnService() {
       if (Phone.isTv(ctx) && FoxholeActivity.shown == null) Toast.makeText(ctx, "$title\n$text", Toast.LENGTH_LONG).show()
     }
 
-    /** Connected or paused (`what`: the notification, Shade), or neither. */
-    fun keep(ctx: Context, what: Shade?) {
-      note = what
+    /** Connected or paused (`what`: the notification, Shade), or neither: it goes, saying `bye` first where there's one. */
+    fun keep(ctx: Context, what: Shade?, bye: Shade? = null) {
       val service = running
+      if (service != null && what != null && what == note) return // said already, from the tap
+      note = what
       when {
         service == null && what != null -> ContextCompat.startForegroundService(ctx, Intent(ctx, FoxholeService::class.java))
         service != null && what != null -> service.show()
-        service != null -> service.idle()
+        service != null -> service.idle(bye)
       }
     }
 

@@ -1,0 +1,15 @@
+<resources>
+    <!-- a notification's title and text as Android 12 and later draw them (values/styles.xml). Not by the theme's colors
+         (?android:attr): Android draws notifications in one of its own, whose colors are the light ones in the dark too -->
+    <style name="NoteTitle" parent="TextAppearance.Compat.Notification.Title">
+        <item name="android:textSize">16sp</item>
+        <item name="android:textStyle">normal</item>
+        <item name="android:textFontWeight">400</item>
+        <item name="android:textColor">@color/note_title</item>
+    </style>
+    <style name="NoteText" parent="TextAppearance.Compat.Notification">
+        <item name="android:textSize">14sp</item>
+        <item name="android:textColor">@color/note_text</item>
+        <item name="android:layout_marginTop">4dp</item>
+    </style>
+</resources>

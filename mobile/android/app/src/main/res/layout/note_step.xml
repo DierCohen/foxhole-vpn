@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The connection's notification while something's under way, and as it says goodbye (FoxholeService.card): what, light
+     running along a bar, and the fox at the end. Each way (connecting, on the way off) has a bar and a fox of its own; one
+     of them shows. Android draws the header around it and the buttons under it -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:gravity="center_vertical"
+    android:orientation="horizontal">
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/title"
+            style="@style/NoteTitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textAlignment="viewStart" />
+
+        <TextView
+            android:id="@+id/text"
+            style="@style/NoteText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textAlignment="viewStart" />
+
+        <ProgressBar
+            android:id="@+id/bar_on"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="4dp"
+            android:layout_marginTop="8dp"
+            android:layout_marginBottom="4dp"
+            android:importantForAccessibility="no"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/note_sweep_on"
+            android:minHeight="4dp" />
+
+        <ProgressBar
+            android:id="@+id/bar_off"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="4dp"
+            android:layout_marginTop="8dp"
+            android:layout_marginBottom="4dp"
+            android:importantForAccessibility="no"
+            android:indeterminate="true"
+            android:indeterminateDrawable="@drawable/note_sweep_off"
+            android:minHeight="4dp" />
+    </LinearLayout>
+
+    <FrameLayout
+        android:layout_width="44dp"
+        android:layout_height="40dp"
+        android:layout_marginStart="12dp">
+
+        <ProgressBar
+            android:id="@+id/fox_on"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:importantForAccessibility="no"
+            android:indeterminateDrawable="@drawable/note_looking"
+            android:indeterminateOnly="true" />
+
+        <ProgressBar
+            android:id="@+id/fox_off"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:importantForAccessibility="no"
+            android:indeterminateDrawable="@drawable/note_dozing"
+            android:indeterminateOnly="true" />
+
+        <!-- with Reduce Motion -->
+        <ImageView
+            android:id="@+id/fox_still"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:contentDescription="@null" />
+    </FrameLayout>
+</LinearLayout>

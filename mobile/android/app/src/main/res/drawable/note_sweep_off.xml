@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- On the way off (FoxholeService): light running back along the notification's bar -->
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt">
+  <aapt:attr name="android:drawable">
+    <vector android:width="320dp" android:height="4dp" android:viewportWidth="320" android:viewportHeight="4" android:autoMirrored="true">
+      <clip-path android:pathData="M2,0h316a2,2 0 0 1 0,4h-316a2,2 0 0 1 0,-4z" />
+      <path android:pathData="M0,0h320v4h-320z" android:fillColor="#33808080" />
+      <group android:name="light" android:translateX="320">
+        <path android:pathData="M2,0h136a2,2 0 0 1 0,4h-136a2,2 0 0 1 0,-4z">
+          <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="140" android:startY="0" android:endX="0" android:endY="0">
+              <item android:offset="0" android:color="#00FF7A1A" />
+              <item android:offset="0.55" android:color="#FFFF7A1A" />
+              <item android:offset="1" android:color="#FFFFC635" />
+            </gradient>
+          </aapt:attr>
+        </path>
+      </group>
+    </vector>
+  </aapt:attr>
+  <target android:name="light">
+    <aapt:attr name="android:animation">
+      <objectAnimator android:propertyName="translateX" android:valueFrom="320" android:valueTo="-140" android:valueType="floatType" android:duration="1300" android:repeatCount="infinite" android:interpolator="@android:interpolator/fast_out_slow_in" />
+    </aapt:attr>
+  </target>
+</animated-vector>

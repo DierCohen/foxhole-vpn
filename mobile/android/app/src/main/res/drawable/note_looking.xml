@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Connecting (FoxholeService): the notification's fox looks from side to side, blinking, as the home screen's does -->
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt" android:drawable="@drawable/note_fox">
+  <target android:name="head">
+    <aapt:attr name="android:animation">
+      <set>
+      <objectAnimator android:duration="2400" android:repeatCount="infinite" android:interpolator="@android:interpolator/linear">
+        <propertyValuesHolder android:propertyName="translateX" android:valueType="floatType">
+          <keyframe android:fraction="0" android:value="0" />
+          <keyframe android:fraction="0.2" android:value="-2.5" />
+          <keyframe android:fraction="0.45" android:value="-2.5" />
+          <keyframe android:fraction="0.65" android:value="2.5" />
+          <keyframe android:fraction="0.9" android:value="2.5" />
+          <keyframe android:fraction="1" android:value="0" />
+        </propertyValuesHolder>
+      </objectAnimator>
+      <objectAnimator android:duration="2400" android:repeatCount="infinite" android:interpolator="@android:interpolator/linear">
+        <propertyValuesHolder android:propertyName="rotation" android:valueType="floatType">
+          <keyframe android:fraction="0" android:value="0" />
+          <keyframe android:fraction="0.2" android:value="-4" />
+          <keyframe android:fraction="0.45" android:value="-4" />
+          <keyframe android:fraction="0.65" android:value="4" />
+          <keyframe android:fraction="0.9" android:value="4" />
+          <keyframe android:fraction="1" android:value="0" />
+        </propertyValuesHolder>
+      </objectAnimator>
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="eyes">
+    <aapt:attr name="android:animation">
+      <set>
+      <objectAnimator android:duration="2400" android:repeatCount="infinite" android:interpolator="@android:interpolator/linear">
+        <propertyValuesHolder android:propertyName="translateX" android:valueType="floatType">
+          <keyframe android:fraction="0" android:value="0" />
+          <keyframe android:fraction="0.15" android:value="-2" />
+          <keyframe android:fraction="0.45" android:value="-2" />
+          <keyframe android:fraction="0.6" android:value="2" />
+          <keyframe android:fraction="0.9" android:value="2" />
+          <keyframe android:fraction="1" android:value="0" />
+        </propertyValuesHolder>
+      </objectAnimator>
+      <objectAnimator android:duration="2400" android:repeatCount="infinite" android:interpolator="@android:interpolator/linear">
+        <propertyValuesHolder android:propertyName="scaleY" android:valueType="floatType">
+          <keyframe android:fraction="0" android:value="1" />
+          <keyframe android:fraction="0.5" android:value="1" />
+          <keyframe android:fraction="0.54" android:value="0.08" />
+          <keyframe android:fraction="0.58" android:value="1" />
+          <keyframe android:fraction="1" android:value="1" />
+        </propertyValuesHolder>
+      </objectAnimator>
+      </set>
+    </aapt:attr>
+  </target>
+</animated-vector>

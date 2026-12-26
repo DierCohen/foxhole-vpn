@@ -1,0 +1,5 @@
+<resources>
+    <!-- a notification's words, in the dark (values-v31: by day) -->
+    <color name="note_title">@android:color/system_neutral1_50</color>
+    <color name="note_text">@android:color/system_neutral2_200</color>
+</resources>

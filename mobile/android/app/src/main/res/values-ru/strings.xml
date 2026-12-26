@@ -10,6 +10,9 @@
     <string name="pause">Пауза</string>
     <string name="resume">Продолжить</string>
     <string name="disconnect">Отключить</string>
+    <string name="disconnecting">Отключение…</string>
+    <string name="pausing">Приостановка…</string>
+    <string name="kill_switch_blocks">Аварийный выключатель блокирует интернет</string>
     <string name="starting">Запуск…</string>
     <string name="channel">Подключение</string>
     <string name="alerts">Оповещения</string>

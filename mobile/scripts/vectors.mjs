@@ -1,8 +1,8 @@
 // The native screens' pictures as Android vector drawables (res/drawable): the window's icons and fox (index.html's
 // sprite, <symbol>s) as ic_<name>.xml and fox.xml, its flags (gui/renderer/flags/*.svg) as flag_<code>.xml, and the
 // foxes of its pictures (gui/renderer/img: Firefox's curious fox and Kit's head and tail) as fox_curious.xml,
-// kit_head.xml and kit_tail.xml; and the fox in one color, for the status bar (ic_notify.xml) and the launcher's themed
-// icons (ic_launcher_monochrome.xml). Run it again after changing them: node scripts/vectors.mjs
+// kit_head.xml and kit_tail.xml; the fox in one color, for the status bar (ic_notify.xml) and the launcher's themed
+// icons (ic_launcher_monochrome.xml); and in parts, for the notification (note_fox*.xml). Run it again after changing them: node scripts/vectors.mjs
 //
 // The SVG here is simple, and so is this: shapes (path, rect, circle, ellipse, line, polygon, polyline) become paths;
 // groups and nested <svg>s become <group>s (a nested one clipped to its view box); fills and strokes are inherited as
@@ -292,6 +292,23 @@ for (const s of all(sprite, "symbol")) {
   // the launcher's 108 dp, the fox across 58 of them (as gui/app-icons.mjs has it)
   const k = 58 / 62;
   writeFileSync(join(out, "ic_launcher_monochrome.xml"), one(108, `  <group android:scaleX="${fmt(k)}" android:scaleY="${fmt(k)}" android:translateX="${fmt(54 - 32 * k)}" android:translateY="${fmt(54 - 32 * k)}">\n${shape.map((p) => "    " + p).join("")}  </group>\n`));
+}
+
+// the notification's fox (FoxholeService), in parts that move: its head, its eyes, their lids, and the z's of its sleep.
+// Awake (note_fox.xml, which note_dozing.xml and note_looking.xml bring to life), and asleep (note_fox_asleep.xml)
+{
+  const [cheeks, fur, muzzle, eyes, glint, glint2, nose] = all(sprite, "symbol").find((s) => s.attrs.id === "fox").kids;
+  const paths = (list, pad) => list.map((k) => draw(k, {}, gradients, pad)).join("");
+  const line = (name, d, color, width, alpha, pad) => `${pad}<path android:name="${name}" android:pathData="${d}" android:strokeColor="${color}" android:strokeWidth="${width}" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeAlpha="${alpha}" />\n`;
+  const fox = (asleep) => {
+    const z = (name, x, y, k) =>
+      `  <group android:name="${name}" android:translateX="${x}" android:translateY="${y}" android:scaleX="${k}" android:scaleY="${k}">\n${line(`${name}_line`, "M0,0h6l-6,7h6", "#FFFF9319", 2.2, asleep ? 1 : 0, "    ")}  </group>\n`;
+    const open = `      <group android:name="eyes" android:pivotX="32" android:pivotY="35.4"${asleep ? ' android:scaleY="0"' : ""}>\n${paths([eyes, glint, glint2], "        ")}      </group>\n`;
+    const lids = line("lids", "M20.9,35.4Q23.88,38.6 26.9,35.4M37.1,35.4Q40.12,38.6 43.1,35.4", "#FF3A1668", 1.7, asleep ? 1 : 0, "      ");
+    return `${HEAD("gui/renderer/index.html")}<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"\n    android:width="44dp" android:height="40dp"\n    android:viewportWidth="70.4" android:viewportHeight="64">\n  <group android:translateY="4">\n    <group android:name="head" android:pivotX="32" android:pivotY="54">\n${paths([cheeks, fur, muzzle], "      ")}${open}${lids}${paths([nose], "      ")}    </group>\n  </group>\n${z("z1", 53, 13, 0.8)}${z("z2", 60, 3, 1.1)}</vector>\n`;
+  };
+  writeFileSync(join(out, "note_fox.xml"), fox(false));
+  writeFileSync(join(out, "note_fox_asleep.xml"), fox(true));
 }
 
 // the window's pictures of foxes (gui/renderer/img): Firefox's curious fox (Settings' Mozilla accounts), and Kit's head

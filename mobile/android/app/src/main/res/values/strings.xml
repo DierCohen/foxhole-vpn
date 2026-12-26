@@ -10,6 +10,9 @@
     <string name="pause">Pause</string>
     <string name="resume">Resume</string>
     <string name="disconnect">Disconnect</string>
+    <string name="disconnecting">Disconnecting…</string>
+    <string name="pausing">Pausing…</string>
+    <string name="kill_switch_blocks">The kill switch is blocking the internet</string>
     <string name="starting">Starting…</string>
     <string name="widget_description">The month\'s VPN data left, and whether Foxhole is on</string>
     <!-- the notification's channel, as Android's settings name it -->

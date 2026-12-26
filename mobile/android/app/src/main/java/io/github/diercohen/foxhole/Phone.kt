@@ -64,11 +64,8 @@ object Phone {
           Core.answer(id, null)
         }
         "keepAlive" -> {
-          FoxholeService.keep(
-            ctx,
-            if (args.optBoolean("off")) null
-            else Shade(args.getString("title"), args.getString("text"), args.optBoolean("paused"), args.optString("switchTo").ifEmpty { null }, args.optString("switchLabel").ifEmpty { null }),
-          )
+          if (args.optBoolean("off")) FoxholeService.keep(ctx, null, bye = if (args.has("title")) Shade.of(args, Shade.BYE) else null)
+          else FoxholeService.keep(ctx, Shade.of(args))
           Core.answer(id, null)
         }
         "bridgeOut" -> main.post { // on the main thread, for a TV's toast

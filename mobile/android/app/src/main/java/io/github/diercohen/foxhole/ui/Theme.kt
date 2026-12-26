@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -63,13 +64,14 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.sin
 
-// The window's look on Android (gui/renderer/style.css, its .android rules: solid panels, no blur): its colors, its
-// type, and CSS's gradients and box shadows as Compose draws them.
+// The window's look on Android (gui/renderer/style.css, its .android rules: solid panels, no blur): its colors, by night
+// and by day (the light theme: Look.kt), its type, and CSS's gradients and box shadows as Compose draws them.
 
 /**
- * style.css's :root colors; the account without Firefox's VPN turned on has them all in dark red (body[data-unentitled]).
- * The phase's two colors glide from one phase's to the next: they're read where they're drawn, so only what draws them
- * is drawn again as they do, not the screens.
+ * style.css's :root colors, and in the light theme (`light`) its [data-theme="light"] ones, under the names they have there;
+ * the account without Firefox's VPN turned on has them all in dark red (body[data-unentitled]). The phase's colors glide
+ * from one phase's to the next: they're read where they're drawn, so only what draws them is drawn again as they do, not
+ * the screens.
  */
 @Stable
 class Palette(
@@ -77,32 +79,109 @@ class Palette(
   a1: androidx.compose.runtime.State<Color> = mutableStateOf(Color(0xFF8B5CFF)),
   a2: androidx.compose.runtime.State<Color> = mutableStateOf(Color(0xFF45B6FF)),
   onInk: androidx.compose.runtime.State<Color> = mutableStateOf(Color.White),
+  val light: Boolean = false,
+  d1: androidx.compose.runtime.State<Color> = a1,
+  d2: androidx.compose.runtime.State<Color> = a2,
 ) {
   private val g1 = a1
   private val g2 = a2
+  private val g3 = d1
+  private val g4 = d2
   private val on = onInk
-  val bg = if (unentitled) Color(0xFF0C0507) else Color(0xFF07060C)
-  val ink = Color(0xFFF6F3FB)
-  val fox = if (unentitled) Color(0xFFC0182F) else Color(0xFFFF7A1A)
-  val fox2 = if (unentitled) Color(0xFF8E1024) else Color(0xFFFF3D6E)
-  val mint = if (unentitled) Color(0xFFE0384F) else Color(0xFF2EF2B0)
-  val sky = if (unentitled) Color(0xFFA3142A) else Color(0xFF45B6FF)
-  val violet = if (unentitled) Color(0xFF8E1024) else Color(0xFF8B5CFF)
-  val amber = if (unentitled) Color(0xFFD9364A) else Color(0xFFFFC247)
-  val rose = if (unentitled) Color(0xFFE0384F) else Color(0xFFFF5A76)
+
+  /** What's one color by night and another by day. */
+  fun by(night: Color, day: Color) = if (light) day else night
+
+  private fun by(night: Long, day: Long) = Color(if (light) day else night)
+
+  /** The same, for the account without Firefox's VPN turned on in reds of its own. */
+  private fun by(night: Long, day: Long, nightRed: Long, dayRed: Long) = if (unentitled) by(nightRed, dayRed) else by(night, day)
+
+  val bg = by(0xFF07060C, 0xFFF3F0FA, 0xFF0C0507, 0xFFFAF0F1)
+  val ink = by(0xFFF6F3FB, 0xFF1D1631)
+  val fox = by(0xFFFF7A1A, 0xFFFF7A1A, 0xFFC0182F, 0xFFC0182F)
+  val fox2 = by(0xFFFF3D6E, 0xFFFF3D6E, 0xFF8E1024, 0xFF8E1024)
+  val mint = by(0xFF2EF2B0, 0xFF14C795, 0xFFE0384F, 0xFFD8304A)
+  val sky = by(0xFF45B6FF, 0xFF2F9DFF, 0xFFA3142A, 0xFFA3142A)
+  val violet = by(0xFF8B5CFF, 0xFF7C4DFF, 0xFF8E1024, 0xFF8E1024)
+  val amber = by(0xFFFFC247, 0xFFFFB21A, 0xFFD9364A, 0xFFD9364A)
+  val rose = by(0xFFFF5A76, 0xFFEE3560, 0xFFE0384F, 0xFFD8304A)
+
+  // The accents as words and icons: as they are by night, deeper by day, where a neon can't be read. The pale ones: paler
+  // still by night, for a badge's few letters on its own tint.
+  val mintInk = if (light) by(0, 0xFF05724F, 0, 0xFFB0162C) else mint
+  val amberInk = if (light) by(0, 0xFF8A5200, 0, 0xFFB0162C) else amber
+  val roseInk = if (light) by(0, 0xFFC01F3F, 0, 0xFFB0162C) else rose
+  val foxInk = if (light) by(0, 0xFFB34A00, 0, 0xFFB0162C) else fox
+  val cfInk = by(0xFFF38020, 0xFFA34F00) // Cloudflare's orange
+  val cf2Ink = by(0xFFFAAE40, 0xFFA34F00) // and its amber
+  val relayInk = by(0xFFD9A0FF, 0xFF7A2FD0) // Relay's purple
+  val mintPale = by(0xFF79FFCF, 0xFF05724F, 0xFF79FFCF, 0xFFB0162C)
+  val rosePale = by(0xFFFF8A99, 0xFFC01F3F)
+  val amberPale = by(0xFFFFD27A, 0xFF8A5200)
+  val foxPale = by(0xFFFFB27A, 0xFFB34A00)
+  val relayPale = by(0xFFE6C2FF, 0xFF7A2FD0)
+  val cfPale = by(0xFFFFE2C4, 0xFF8F4500)
 
   /** The phase's two colors (body[data-phase]), gliding from one phase's to the next. */
   val a1: Color get() = g1.value
   val a2: Color get() = g2.value
 
+  /** The same two for words, icons and lines: by day deeper, as on white the bright ones can't be read. */
+  val d1: Color get() = g3.value
+  val d2: Color get() = g4.value
+
   /** Text on the lit mode switch. */
   val onInk: Color get() = on.value
 
-  val ink2 get() = ink.copy(alpha = 0.7f)
-  val ink3 get() = ink.copy(alpha = 0.46f)
-  val ink4 get() = ink.copy(alpha = 0.22f)
-  val line get() = Color.White.copy(alpha = 0.075f)
-  val line2 get() = Color.White.copy(alpha = 0.14f)
+  val ink2 = ink.copy(alpha = if (light) 0.74f else 0.7f)
+  val ink3 = ink.copy(alpha = if (light) 0.64f else 0.46f)
+  val ink4 = ink.copy(alpha = if (light) 0.44f else 0.22f)
+
+  // What's neutral.
+  private val veil = by(0xFFFFFFFF, 0xFF341C68)
+  private val shade = by(0xFF000000, 0xFFC2BBD2)
+  private val well = by(0xFF000000, 0xFFCBBFE6)
+  private val page = by(0xFF07060C, 0xFFF6F3FC, 0xFF07060C, 0xFFFCF4F5)
+  private val dim = by(0xFF07060C, 0xFFB8A8E0)
+
+  /** A tint over whatever's under it (a row, a track, a line): white by night, ink by day. */
+  fun veil(a: Float) = veil.copy(alpha = a)
+
+  /** What's raised on a panel (a card, a button): a paler dark by night, white by day. */
+  fun raised(a: Float) = if (light) Color.White.copy(alpha = 0.72f) else Color.White.copy(alpha = a)
+
+  /** A shadow: by day light itself, so that the same strengths are as soft as they should be there. */
+  fun shade(a: Float) = shade.copy(alpha = a)
+
+  /** What's cut into a panel (a box to type in, a switch's groove). */
+  fun well(a: Float) = well.copy(alpha = a)
+
+  /** The screens' own color again, over them (a bar, a full screen). */
+  fun page(a: Float = 1f) = page.copy(alpha = a)
+
+  /** Over the screens, behind a dialog or a sheet. */
+  fun dim(a: Float) = dim.copy(alpha = a)
+
+  /** A light edge: along a panel's top and round it by night; by day the panels are white, and so are their edges. */
+  fun edge(a: Float) = Color.White.copy(alpha = if (light) minOf(1f, a * 12f) else a)
+
+  val line = veil(if (light) 0.1f else 0.075f)
+  val line2 = veil(if (light) 0.17f else 0.14f)
+
+  /** What a color leans to, to be read. */
+  val toward = by(0xFFFFFFFF, 0xFF1D1631)
+
+  // The surfaces: a sheet, a dialog's box, a popover, what's behind a flag, and round each of a stack of flags.
+  val sheet: Brush = linear(160f, by(0xFF221B32, 0xFFFFFFFF), by(0xFF100D1A, 0xFFF6F2FD))
+  val box: Brush = linear(160f, by(0xFF261E38, 0xFFFFFFFF, 0xFF361119, 0xFFFFFCFC), by(0xFF110E1C, 0xFFF6F2FD, 0xFF15070B, 0xFFFCEEF0))
+  val pop = by(0xFF120E1D, 0xFFFFFFFF)
+  val plain: Brush = linear(135f, by(0xFF2E2545, 0xFFF1EBFD), by(0xFF171222, 0xFFDCD2F2)) // a country's code, where it has no flag
+  val bead = by(0xFF1C1628, 0xFFE9E3F6)
+  val rim = by(0xFF1A1424, 0xFFFFFFFF)
+
+  /** An accent as words on its own dark tint: toward white by night (color-mix(in oklab, c p, #fff)), `day` by day. */
+  fun lit(c: Color, p: Float, day: Color) = if (light) day else lerpWhite(c, p)
 }
 
 val LocalPalette = staticCompositionLocalOf { Palette() }
@@ -112,24 +191,18 @@ val LocalPalette = staticCompositionLocalOf { Palette() }
 
 val LocalType = staticCompositionLocalOf { Type(FontFamily.Default, false) }
 
-/** The relay's purples, the window's .relay-zone and its buttons. */
+/** The relay's purples, its buttons' (by night and by day; its words' and icons': Palette.relayInk, relayPale). */
 object RelayColors {
   val a = Color(0xFFB76BFF)
   val b = Color(0xFFFF6BD6)
-  val light = Color(0xFFE6B3FF)
-  val ink = Color(0xFFD9A0FF)
-  val text = Color(0xFFE6C2FF)
 }
 
-/** The bridge's own colors (style.css .bridge-zone, .bridge-send): Cloudflare's orange, its amber. */
+/** The bridge's own colors, its buttons' (as the relay's: its words' are Palette.cfInk, cf2Ink): Cloudflare's orange, its amber. */
 object BridgeOrange {
   val a = Color(0xFFF38020)
   val b = Color(0xFFFAAE40)
-  val ink = Color(0xFFFAAE40)
   val orb = listOf(Color(0xFFFFD29A), Color(0xFFF38020), Color(0xFFFAAE40)) // .bridge-send .lock-orb
 }
-
-val MintText = Color(0xFF79FFCF)
 
 /** CSS's cubic-bezier(0.16, 1, 0.3, 1), the window's --out, and its --spring. */
 val Out = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
@@ -154,29 +227,53 @@ fun familyFor(lang: String) = when (lang) {
 
 val Mono = FontFamily.Monospace
 
-/** The phase's colors (style.css body[data-phase], data-relay, data-lost, data-unentitled), each gliding over 1.4 s. */
-@Composable
-fun phasePalette(s: State?): Palette {
+/** A phase's colors: its two, the words' on them, and by day its two deeper ones, for words, icons and lines. */
+@Immutable data class Tones(val a1: Color, val a2: Color, val onInk: Color, val d1: Color = a1, val d2: Color = a2)
+
+private fun tones(a1: Long, a2: Long, onInk: Long) = Tones(Color(a1), Color(a2), Color(onInk))
+private fun tones(a1: Long, a2: Long, onInk: Long, d1: Long, d2: Long) = Tones(Color(a1), Color(a2), Color(onInk), Color(d1), Color(d2))
+
+/** The colors of the phase the state's in (style.css body[data-phase], data-relay, data-lost, data-unentitled), by night or by day. */
+fun tonesFor(s: State?, light: Boolean): Tones {
   val ph = s?.phase ?: Phase.OFF
   val lost = s?.lost != null && ph != Phase.BUSY
-  val unentitled = s?.entitled == false
   val relay = s?.relayOn == true
-  val (a1, a2, on) = when {
-    unentitled -> Triple(Color(0xFFC0182F), Color(0xFF7A0F1F), Color.White)
-    lost -> Triple(Color(0xFFFFC247), Color(0xFFFF9F1A), Color(0xFF1D1200))
-    ph == Phase.BUSY -> Triple(Color(0xFFFFC247), Color(0xFFFF7A1A), Color(0xFF1D1200))
-    ph == Phase.ON && relay -> Triple(Color(0xFFB76BFF), Color(0xFFFF6BD6), Color(0xFF1A0326))
-    ph == Phase.GLOBAL && relay -> Triple(Color(0xFFD35CFF), Color(0xFF7C5CFF), Color.White)
-    ph == Phase.ON -> Triple(Color(0xFF2EF2B0), Color(0xFF45B6FF), Color(0xFF03150F))
-    ph == Phase.GLOBAL -> Triple(Color(0xFFFF8A2A), Color(0xFFFF3D6E), Color.White)
-    else -> Triple(Color(0xFF8B5CFF), Color(0xFF45B6FF), Color.White)
+  return if (light) when {
+    s?.entitled == false -> tones(0xFFD8304A, 0xFFA3142A, 0xFFFFFFFF, 0xFFB0162C, 0xFF8E1024)
+    lost -> tones(0xFFFFB21A, 0xFFFF9F1A, 0xFF1D1200, 0xFFA86200, 0xFFB06400)
+    ph == Phase.BUSY -> tones(0xFFFFB21A, 0xFFFF7A1A, 0xFF1D1200, 0xFFA86200, 0xFFCF4A06)
+    ph == Phase.ON && relay -> tones(0xFFB066FF, 0xFFFF62D2, 0xFF1A0326, 0xFF8A35E6, 0xFFC92C9A)
+    ph == Phase.GLOBAL && relay -> tones(0xFFC955FF, 0xFF7C5CFF, 0xFFFFFFFF, 0xFF9A2FDC, 0xFF5F3BE6)
+    ph == Phase.ON -> tones(0xFF17CF9B, 0xFF2F9DFF, 0xFF03150F, 0xFF008160, 0xFF1470CC)
+    ph == Phase.GLOBAL -> tones(0xFFFF7F22, 0xFFFF3D6E, 0xFFFFFFFF, 0xFFCF4A06, 0xFFD81F56)
+    else -> tones(0xFF8F63FF, 0xFF3AA5FF, 0xFF1D1631, 0xFF6A35E8, 0xFF1F78D8) // its switch's thumb is white
+  } else when {
+    s?.entitled == false -> tones(0xFFC0182F, 0xFF7A0F1F, 0xFFFFFFFF)
+    lost -> tones(0xFFFFC247, 0xFFFF9F1A, 0xFF1D1200)
+    ph == Phase.BUSY -> tones(0xFFFFC247, 0xFFFF7A1A, 0xFF1D1200)
+    ph == Phase.ON && relay -> tones(0xFFB76BFF, 0xFFFF6BD6, 0xFF1A0326)
+    ph == Phase.GLOBAL && relay -> tones(0xFFD35CFF, 0xFF7C5CFF, 0xFFFFFFFF)
+    ph == Phase.ON -> tones(0xFF2EF2B0, 0xFF45B6FF, 0xFF03150F)
+    ph == Phase.GLOBAL -> tones(0xFFFF8A2A, 0xFFFF3D6E, 0xFFFFFFFF)
+    else -> tones(0xFF8B5CFF, 0xFF45B6FF, 0xFFFFFFFF)
   }
+}
+
+/** The colors the screens are in: the phase's, each gliding over 1.4 s, by night or by day (`light`: Look.kt), at once as that changes. */
+@Composable
+fun phasePalette(s: State?, light: Boolean): Palette {
+  val t = tonesFor(s, light)
+  val unentitled = s?.entitled == false
   // with Reduce Motion a little quicker, eased out (style.css's still body)
   val glide = tween<Color>(1400, easing = Out)
-  val g1 = keptColorAsState(a1, glide, stillTween(500))
-  val g2 = keptColorAsState(a2, glide, stillTween(500))
-  val ink = rememberUpdatedState(on)
-  return remember(unentitled) { Palette(unentitled, g1, g2, ink) }
+  return key(light) {
+    val g1 = keptColorAsState(t.a1, glide, stillTween(500))
+    val g2 = keptColorAsState(t.a2, glide, stillTween(500))
+    val g3 = if (light) keptColorAsState(t.d1, glide, stillTween(500)) else g1
+    val g4 = if (light) keptColorAsState(t.d2, glide, stillTween(500)) else g2
+    val ink = rememberUpdatedState(t.onInk)
+    remember(unentitled) { Palette(unentitled, g1, g2, ink, light, g3, g4) }
+  }
 }
 
 /** The window's text as it's set: 14px, 1.45 high, the line's room shared above and below as CSS does. */
@@ -317,6 +414,23 @@ fun linear(angle: Float, vararg stops: Stop): Brush = object : ShaderBrush() {
 }
 
 fun linear(angle: Float, a: Color, b: Color) = linear(angle, Stop(a), Stop(b))
+
+/** CSS's backgrounds over each other, the first on top, as one brush. */
+fun layers(vararg over: Brush): Brush = object : ShaderBrush() {
+  override fun createShader(size: Size): Shader =
+    over.map { (it as ShaderBrush).createShader(size) }.reduceRight { top, under -> android.graphics.ComposeShader(under, top, android.graphics.PorterDuff.Mode.SRC_OVER) }
+}
+
+/** A way's ground (style.css .relay-zone, .bridge-zone): `ground`, a glow at its top end (`end`) and one at its bottom start (`start`) over it. */
+fun wayGround(end: Color, start: Color, ground: Brush): Brush = layers(
+  radial(1f, 0f, Stop(end), Stop(Color.Transparent, 0.58f), rx = 1.2f, ry = 0.8f),
+  radial(0f, 1f, Stop(start), Stop(Color.Transparent, 0.62f), rx = 1f, ry = 0.7f),
+  ground,
+)
+
+/** By day the bridge's and the relay's, pastels: their cards' in Settings and their dialogs'. */
+val BRIDGE_DAY = wayGround(Color(0x4DFAAE40), Color(0x2EF38020), linear(160f, Stop(Color(0xFFFFF1E2)), Stop(Color(0xFFFFEEDD), 0.52f), Stop(Color(0xFFFFEAD5))))
+val RELAY_DAY = wayGround(Color(0x33FF62D2), Color(0x337C5CFF), linear(160f, Stop(Color(0xFFF3E8FF)), Stop(Color(0xFFF0E6FF), 0.52f), Stop(Color(0xFFECE3FF))))
 
 /**
  * radial-gradient(circle at x y, …) or an ellipse's (`rx`, `ry`: its radii, as fractions of the box; by default the

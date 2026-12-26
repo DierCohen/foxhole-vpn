@@ -45,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -139,9 +140,10 @@ true;"""
 
   /**
    * Foxhole's word to its part in the page (signinpage.js foxholeSignInPage): the cover's words in the screens'
-   * language, Reduce Motion (`calm`), and what the core has it show (`cover`: Client.signInCover's line), if anything.
+   * language, Reduce Motion (`calm`), the theme (`light`), and what the core has it show (`cover`: Client.signInCover's
+   * line), if anything.
    */
-  fun say(cover: String?, w: Words, calm: Boolean): String {
+  fun say(cover: String?, w: Words, calm: Boolean, light: Boolean): String {
     val m = JSONObject()
     if (cover != null) try {
       val line = JSONObject(cover)
@@ -151,7 +153,7 @@ true;"""
       // not a line of the core's: its words only
     }
     m.put("words", JSONObject().put("wait", w.t("One moment…")).put("done", w.t("Signed in")).put("doneText", w.t("Foxhole is finishing up. This page closes by itself.")))
-    m.put("rtl", w.rtl).put("calm", calm)
+    m.put("rtl", w.rtl).put("calm", calm).put("light", light)
     return "window.foxholeSignInPage && window.foxholeSignInPage($m);"
   }
 
@@ -227,7 +229,7 @@ fun SignInPage(nav: Nav) {
   Column(
     Modifier.fillMaxSize()
       .graphicsLayer { translationY = (1f - slide.value) * size.height }
-      .background(Color(0xFF100C1A))
+      .background(p.by(Color(0xFF100C1A), Color(0xFFF6F2FD)))
       .pointerInput(Unit) { detectTapGestures { } }
       .windowInsetsPadding(WindowInsets.safeDrawing)
       .layer(nav, Layer.PAGE),
@@ -243,11 +245,11 @@ fun SignInPage(nav: Nav) {
       if (old != null) OldWebView(old, nav)
       else {
         AndroidView(
-          factory = { c -> signInView(c, onLoaded = { loading = false; loaded++ }, onFailed = { failed = true }, onBroken = if (unsure) ({ tooOld = version }) else null).also { web = it } },
+          factory = { c -> signInView(c, p.page().toArgb(), onLoaded = { loading = false; loaded++ }, onFailed = { failed = true }, onBroken = if (unsure) ({ tooOld = version }) else null).also { web = it } },
           modifier = Modifier.fillMaxSize(),
           onRelease = { it.destroy() },
         )
-        if (loading) Box(Modifier.fillMaxSize().background(Color(0xFF07060C)), contentAlignment = Alignment.Center) { Spinner(36.dp, p.fox) }
+        if (loading) Box(Modifier.fillMaxSize().background(p.page()), contentAlignment = Alignment.Center) { Spinner(36.dp, p.fox) }
         else if (failed) NoPage(nav) {
           failed = false
           loading = true
@@ -258,8 +260,8 @@ fun SignInPage(nav: Nav) {
   }
   // Foxhole's part in the page: its words, and what the core has it show over Mozilla's; to each page loaded, anew
   val still = Motion.still
-  LaunchedEffect(cover, web, loaded, w, still) {
-    if (loaded > 0) web?.evaluateJavascript(Fxa.say(cover, w, still), null)
+  LaunchedEffect(cover, web, loaded, w, still, p.light) {
+    if (loaded > 0) web?.evaluateJavascript(Fxa.say(cover, w, still, p.light), null)
   }
   // a TV: the remote goes into the page once it's there
   val tv = LocalTv.current
@@ -268,9 +270,9 @@ fun SignInPage(nav: Nav) {
   }
 }
 
-/** The page's WebView: as Firefox, nothing kept from before, Mozilla's sites only, its channel there before the page's scripts. */
+/** The page's WebView, on `ground` till it has drawn: as Firefox, nothing kept from before, Mozilla's sites only, its channel there before the page's scripts. */
 @SuppressLint("SetJavaScriptEnabled")
-private fun signInView(ctx: Context, onLoaded: () -> Unit, onFailed: () -> Unit, onBroken: (() -> Unit)?): WebView {
+private fun signInView(ctx: Context, ground: Int, onLoaded: () -> Unit, onFailed: () -> Unit, onBroken: (() -> Unit)?): WebView {
   // a fresh sign-in each time (to switch accounts too), nothing left behind: it's the app's only WebView
   CookieManager.getInstance().removeAllCookies(null)
   CookieManager.getInstance().flush()
@@ -279,7 +281,7 @@ private fun signInView(ctx: Context, onLoaded: () -> Unit, onFailed: () -> Unit,
   v.clearCache(true)
   v.clearFormData()
   v.clearHistory()
-  v.setBackgroundColor(android.graphics.Color.rgb(7, 6, 12))
+  v.setBackgroundColor(ground)
   with(v.settings) {
     javaScriptEnabled = true
     domStorageEnabled = true
@@ -368,7 +370,7 @@ private fun NoPage(nav: Nav, retry: () -> Unit) {
   val p = LocalPalette.current
   val w = LocalWords.current
   Column(
-    Modifier.fillMaxSize().background(Color(0xFF07060C)).pointerInput(Unit) { detectTapGestures { } }
+    Modifier.fillMaxSize().background(p.page()).pointerInput(Unit) { detectTapGestures { } }
       .scrolls(androidx.compose.foundation.rememberScrollState()).padding(28.dp),
     verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterVertically),
   ) {
@@ -402,7 +404,7 @@ private fun OldWebView(old: Pair<String, Int?>, nav: Nav) {
   val (pkg, major) = old
   val app = WEBVIEWS[pkg] ?: pkg.ifEmpty { "WebView" }
   Column(
-    Modifier.fillMaxSize().background(Color(0xFF07060C)).scrolls(androidx.compose.foundation.rememberScrollState()).padding(28.dp),
+    Modifier.fillMaxSize().background(p.page()).scrolls(androidx.compose.foundation.rememberScrollState()).padding(28.dp),
     verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterVertically),
   ) {
     CssText(w.t("Update {}", app), style = baseText().css(24f, 800, p.ink, lineHeight = 1.25f))

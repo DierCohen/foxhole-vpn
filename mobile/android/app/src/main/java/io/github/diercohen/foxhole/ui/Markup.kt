@@ -245,7 +245,7 @@ fun Rich(
             val corner = with(d) { bg.radius.sp.toPx() }.coerceAtMost(h / 2f)
             val topLeft = Offset(box.left, mid - h / 2f)
             val area = Size(box.width, h)
-            drawRoundRect(Color.White.copy(alpha = bg.fill), topLeft, area, CornerRadius(corner))
+            drawRoundRect(p.veil(bg.fill), topLeft, area, CornerRadius(corner))
             if (bg.edge) {
               val w = with(d) { 1.sp.toPx() }
               drawRoundRect(p.line, Offset(topLeft.x + w / 2, topLeft.y + w / 2), Size(area.width - w, area.height - w), CornerRadius(corner - w / 2), style = Stroke(w))

@@ -99,8 +99,8 @@ fun Backdrop(phase: Phase, modifier: Modifier = Modifier) {
       Modifier.fillMaxSize().drawWithCache {
         val w = size.width
         val h = size.height
-        val top = if (p.unentitled) Color(0xFF2E0A12) else Color(0xFF1B1131)
-        val bottom = if (p.unentitled) Color(0xFF24070D) else Color(0xFF0F1730)
+        val top = if (p.unentitled) p.by(Color(0xFF2E0A12), Color(0xFFF7CCD2)) else p.by(Color(0xFF1B1131), Color(0xFFDDD0FF))
+        val bottom = if (p.unentitled) p.by(Color(0xFF24070D), Color(0xFFF9DADD)) else p.by(Color(0xFF0F1730), Color(0xFFCFE4FF))
         val g1 = radial(0.18f, -0.12f, Stop(top), Stop(Color.Transparent, 0.62f), rx = 1100 * d / w, ry = 760 * d / h)
         val g2 = radial(1.12f, 1.12f, Stop(bottom), Stop(Color.Transparent, 0.6f), rx = 900 * d / w, ry = 700 * d / h)
         // the dots, by how far the mask (an ellipse 65% by 60% at 32% 42%: whole to 15%, gone at 72%) lets them show
@@ -124,7 +124,7 @@ fun Backdrop(phase: Phase, modifier: Modifier = Modifier) {
           drawRect(g1)
           drawRect(g2)
           buckets.forEachIndexed { i, pts ->
-            if (pts.isNotEmpty()) drawPoints(pts, PointMode.Points, Color.White.copy(alpha = 0.075f * (i + 0.5f) / 8f), 2.3f * d, StrokeCap.Round)
+            if (pts.isNotEmpty()) drawPoints(pts, PointMode.Points, p.veil(0.075f * (i + 0.5f) / 8f), 2.3f * d, StrokeCap.Round)
           }
         }
       },
@@ -133,10 +133,10 @@ fun Backdrop(phase: Phase, modifier: Modifier = Modifier) {
     Canvas(Modifier.fillMaxSize().graphicsLayer()) {
       val t = clock.value
       val v = max(size.width, size.height)
-      blob(t, Offset(15 * v / 100, 5 * v / 100), 58 * v / 100, p.a1, 0.42f, 28f) { f -> Triple(16 * f, 10 * f, 1f + 0.15f * f) }
-      blob(t, Offset(size.width - 12 * v / 100, size.height), 56 * v / 100, p.a2, 0.38f, 34f) { f -> Triple(-14 * f, -12 * f, 1f + 0.1f * f) }
+      blob(t, Offset(15 * v / 100, 5 * v / 100), 58 * v / 100, p.a1, if (p.light) 0.36f else 0.42f, 28f) { f -> Triple(16 * f, 10 * f, 1f + 0.15f * f) }
+      blob(t, Offset(size.width - 12 * v / 100, size.height), 56 * v / 100, p.a2, if (p.light) 0.3f else 0.38f, 34f) { f -> Triple(-14 * f, -12 * f, 1f + 0.1f * f) }
       val c3 = Offset(0.3f * size.width + 18 * v / 100, 0.26f * size.height + 18 * v / 100)
-      blob(t, c3, 36 * v / 100, if (p.unentitled) Color(0xFF8E1024) else Color(0xFF7A3CFF), 0.2f, 42f, ease = { it }) { f ->
+      blob(t, c3, 36 * v / 100, if (p.unentitled) Color(0xFF8E1024) else Color(0xFF7A3CFF), if (p.light) 0.12f else 0.2f, 42f, ease = { it }) { f ->
         // 0 → 50%: (-10, 8) ×1.25 → 100%: (12, -6) ×0.9, each half eased
         if (f < 0.5f) {
           val e = EaseInOut.transform(f * 2)
@@ -150,7 +150,9 @@ fun Backdrop(phase: Phase, modifier: Modifier = Modifier) {
     // the embers, rising (fainter while off); none with Reduce Motion, nor grain
     if (!Motion.still) Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = if (phase == Phase.OFF) 0.45f else 1f }) {
       val t = clock.value
-      val core = lerpWhite(p.a1, 0.75f)
+      val core = p.lit(p.a1, 0.75f, p.a1)
+      val shine = if (p.light) 0.45f else 0.65f // round each, on white only a little
+      val reach = if (p.light) 8 * d else 12 * d
       for (e in embers) {
         val f = cycle(t, e.t, e.d)
         val o = when {
@@ -161,14 +163,14 @@ fun Backdrop(phase: Phase, modifier: Modifier = Modifier) {
         if (o <= 0.01f) continue
         val r = e.s * d / 2
         val c = Offset(e.x * size.width + e.dx * d * f + r, size.height + 12 * d - r - f * 1.02f * size.height)
-        val glow = r + 12 * d
-        drawCircle(Brush.radialGradient(0f to p.a1.copy(alpha = 0.65f), (r + 2 * d) / glow to p.a1.copy(alpha = 0.65f * 0.8f), 1f to Color.Transparent, center = c, radius = glow), glow, c, alpha = o)
+        val glow = r + reach
+        drawCircle(Brush.radialGradient(0f to p.a1.copy(alpha = shine), (r + 2 * d) / glow to p.a1.copy(alpha = shine * 0.8f), 1f to Color.Transparent, center = c, radius = glow), glow, c, alpha = o)
         drawCircle(core, r, c, alpha = o)
       }
     }
     // grain
     val brush = remember { ShaderBrush(ImageShader(grain, TileMode.Repeated, TileMode.Repeated)) }
-    if (!Motion.still) Canvas(Modifier.fillMaxSize()) { drawRect(brush, alpha = 0.06f) }
+    if (!Motion.still) Canvas(Modifier.fillMaxSize()) { drawRect(brush, alpha = if (p.light) 0.04f else 0.06f) }
   }
 }
 

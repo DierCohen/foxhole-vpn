@@ -103,8 +103,8 @@ import kotlinx.coroutines.launch
 
 // The screens' frame: the backdrop, the home screen, a sheet over it (one at a time, as the window's), and Back.
 
-/** The status bar's glass, the title bar's and the navigation buttons' (style.css body.android::before, ::after). */
-val BAR = Color(0xF507060C)
+/** The status bar's glass, the title bar's and the navigation buttons' (style.css body.android::before, ::after): how much of the screens' color (Palette.page). */
+const val BAR = 0.96f
 
 /** The screen's measures and kind, for style.css's layouts. */
 @Stable
@@ -385,13 +385,15 @@ class Nav(val tv: Boolean = false) {
 fun App() {
   val state by Client.state.collectAsState()
   val words by Client.language.collectAsState()
-  val palette = phasePalette(state)
+  val palette = phasePalette(state, Look.light)
   val clock = rememberClock(Motion.still)
   val context = LocalContext.current
   val activity = LocalActivity.current
   // a TV (Android TV): its remote's focus shows, it signs in from another device
   val tv = remember { (context.getSystemService(Context.UI_MODE_SERVICE) as UiModeManager).currentModeType == Configuration.UI_MODE_TYPE_TELEVISION }
   val nav = remember { Nav(tv) }
+  // the theme (Look.kt): drawn from the first frame as it was kept here, and as the core says once it's up
+  LaunchedEffect(state?.settings?.theme) { Look.follow(activity, state?.settings?.theme) }
   // Reduce Motion (Motion.kt): drawn as the core says; the device told to it once a start
   LaunchedEffect(state?.motion) {
     Motion.follow(state?.motion)
@@ -425,11 +427,12 @@ fun App() {
         // gesture bar has none, and stays clear
         Box(Modifier.fillMaxSize()) {
           val bars = WindowInsets.tappableElement
-          Spacer(Modifier.align(Alignment.BottomCenter).fillMaxWidth().windowInsetsBottomHeight(bars).background(BAR))
-          Spacer(Modifier.align(Alignment.CenterStart).fillMaxHeight().windowInsetsStartWidth(bars).background(BAR))
-          Spacer(Modifier.align(Alignment.CenterEnd).fillMaxHeight().windowInsetsEndWidth(bars).background(BAR))
+          Spacer(Modifier.align(Alignment.BottomCenter).fillMaxWidth().windowInsetsBottomHeight(bars).background(palette.page(BAR)))
+          Spacer(Modifier.align(Alignment.CenterStart).fillMaxHeight().windowInsetsStartWidth(bars).background(palette.page(BAR)))
+          Spacer(Modifier.align(Alignment.CenterEnd).fillMaxHeight().windowInsetsEndWidth(bars).background(palette.page(BAR)))
         }
         SetupFloating(nav) // the window as the setup's small one, over the browser
+        LookOpens() // another theme picked: the screens as they were, till it has opened over them
       }
     }
   }
@@ -554,10 +557,11 @@ private fun WaitFor(s: State, nav: Nav, tv: Boolean) {
 
 // ── Sheets ─────────────────────────────────────────────────────────────────────────────────────
 
-/** The glass's lit edge (style.css .glass::before): 1 px, white at the top start, the phase's color at the bottom end. */
+/** The glass's lit edge (style.css .glass::before): 1 px, white at the top start (by day, on white, a faint line further on), the phase's color at the bottom end. */
 fun Modifier.litEdge(p: Palette, shape: Shape): Modifier = drawWithCache {
   val path = Path().apply { addOutline(shape.createOutline(size, layoutDirection, this@drawWithCache)) }
-  val brush = linear(145f, Stop(Color.White.copy(alpha = 0.24f)), Stop(Color.Transparent, 0.28f), Stop(Color.Transparent, 0.66f), Stop(mix(p.a1, 0.5f)))
+  val brush = if (p.light) linear(145f, Stop(Color.White), Stop(Color.White.copy(alpha = 0.5f), 0.3f), Stop(p.veil(0.09f), 0.64f), Stop(mix(p.a1, 0.6f)))
+  else linear(145f, Stop(Color.White.copy(alpha = 0.24f)), Stop(Color.Transparent, 0.28f), Stop(Color.Transparent, 0.66f), Stop(mix(p.a1, 0.5f)))
   val w = 1.dp.toPx()
   onDrawWithContent {
     drawContent()
@@ -590,13 +594,12 @@ private fun Sheets(s: State, nav: Nav, over: Boolean) {
   }
   Box(
     Modifier.fillMaxSize().graphicsLayer { alpha = scrim }
-      .background(radial(0.7f, 0.5f, Stop(Color(0x5907060C)), Stop(Color(0x9907060C))))
+      .background(radial(0.7f, 0.5f, Stop(p.dim(0.35f)), Stop(p.dim(0.6f))))
       .then(if (open != null) Modifier.pointerInput(Unit) { detectTapGestures { nav.close() } } else Modifier),
   )
   val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
   val wide = showing == SheetId.LOGS
   val trap = Modifier.layer(nav, showing)
-  val bg = linear(160f, Color(0xFF221B32), Color(0xFF100D1A))
   if (screen.phone) {
     val top = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
     val shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
@@ -608,10 +611,10 @@ private fun Sheets(s: State, nav: Nav, over: Boolean) {
             alpha = fade
           }
           .then(trap)
-          .boxShadow(shape, 0.dp, 90.dp, (-30).dp, Color.Black.copy(alpha = 0.9f), x = (-30).dp)
-          .background(bg, shape)
-          .insetShadow(shape, 1.dp, 0.dp, 0.dp, Color.White.copy(alpha = 0.07f))
-          .insetShadow(shape, 0.dp, 0.dp, 1.dp, Color.White.copy(alpha = 0.06f))
+          .boxShadow(shape, 0.dp, 90.dp, (-30).dp, p.shade(0.9f), x = (-30).dp)
+          .background(p.sheet, shape)
+          .insetShadow(shape, 1.dp, 0.dp, 0.dp, p.edge(0.07f))
+          .insetShadow(shape, 0.dp, 0.dp, 1.dp, p.edge(0.06f))
           .litEdge(p, shape)
           .pointerInput(Unit) { detectTapGestures { } } // a tap inside isn't the scrim's
           // above the keyboard too, as the window's page: its scroll keeps the field typed in in view
@@ -631,10 +634,10 @@ private fun Sheets(s: State, nav: Nav, over: Boolean) {
             alpha = fade
           }
           .then(trap)
-          .boxShadow(shape, 0.dp, 90.dp, (-30).dp, Color.Black.copy(alpha = 0.9f), x = if (rtl) 30.dp else (-30).dp)
-          .background(bg, shape)
-          .insetShadow(shape, 1.dp, 0.dp, 0.dp, Color.White.copy(alpha = 0.07f))
-          .insetShadow(shape, 0.dp, 0.dp, 1.dp, Color.White.copy(alpha = 0.06f))
+          .boxShadow(shape, 0.dp, 90.dp, (-30).dp, p.shade(0.9f), x = if (rtl) 30.dp else (-30).dp)
+          .background(p.sheet, shape)
+          .insetShadow(shape, 1.dp, 0.dp, 0.dp, p.edge(0.07f))
+          .insetShadow(shape, 0.dp, 0.dp, 1.dp, p.edge(0.06f))
           .litEdge(p, shape)
           .pointerInput(Unit) { detectTapGestures { } },
       ) { Sheet(showing, s, nav) }

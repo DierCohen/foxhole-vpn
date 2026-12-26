@@ -1,5 +1,6 @@
 package io.github.diercohen.foxhole.ui
 
+import androidx.activity.compose.LocalActivity
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.unit.LayoutDirection
@@ -41,7 +42,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -134,6 +138,7 @@ fun ColumnScope.Settings(s: State, nav: Nav) {
         families = LANGS.map { if (it == "en") null else familyFor(it) }, // فارسی and Русский in their own fonts, as the window's
       )
     }
+    Group(i++, key) { Themes() }
     s.motion?.let { m -> Group(i++, key) { ReduceMotion(m) } }
     if (SHOW_NET && !tv) Group(i++, key) { Net(s) }
     val share = s.settings.share
@@ -169,6 +174,29 @@ fun IconLabel(icon: Int, text: String, tint: Color = LocalPalette.current.ink3, 
     CssText(text, Modifier.weight(1f, fill = false), style = baseText().css(14f, 680), maxLines = 1)
     after()
   }
+}
+
+/** Theme (index.html #theme-group, app.js renderTheme): dark, light, or as the device is; another opens from its button (Look.kt). */
+@Composable
+private fun Themes() {
+  val w = LocalWords.current
+  val window = LocalActivity.current ?: return
+  val at = remember { arrayOfNulls<LayoutCoordinates>(1) }
+  IconLabel(R.drawable.ic_theme, w.t("Theme"))
+  Seg(
+    listOf(R.drawable.ic_moon to w.t("Dark"), R.drawable.ic_sun to w.t("Light"), null to w.t("System")),
+    Look.ALL.indexOf(Look.picked),
+    { i -> Look.pick(window, Look.ALL[i], at[0]?.takeIf { it.isAttached }?.let { c -> optionAt(c, i, Look.ALL.size, w.rtl) }) },
+    Modifier.onGloballyPositioned { at[0] = it },
+    padX = 16.dp, padY = 7.dp, size = 12.5f,
+  )
+}
+
+/** The middle of a Seg's option `i` of `n`, in the window (in Persian the first is on the right). */
+private fun optionAt(seg: LayoutCoordinates, i: Int, n: Int, rtl: Boolean): Offset {
+  val b = seg.boundsInWindow()
+  val k = (i + 0.5f) / n
+  return Offset(b.left + b.width * (if (rtl) 1f - k else k), b.center.y)
 }
 
 /** Reduce Motion (index.html #motion-group, app.js renderMotion): on or off from now on, whatever the device or Android say. */
@@ -279,7 +307,7 @@ private fun ColumnScope.Share(s: State) {
       for (c in cmds) Cmd(c)
     }
     if (s.settings.username.isNotEmpty() || s.settings.password.isNotEmpty()) Hint(plain(w.t("""<div class="hint">Devices sign in with the username and password below.</div>""")))
-    else CssText(plain(w.t("""<div class="warn-line">No password: anyone on this network can use it. Set one below.</div>""")), style = baseText().css(12.5f, 400, p.amber))
+    else CssText(plain(w.t("""<div class="warn-line">No password: anyone on this network can use it. Set one below.</div>""")), style = baseText().css(12.5f, 400, p.amberInk))
   }
 }
 
@@ -302,25 +330,27 @@ private fun CopyMini(text: String, label: String) {
 /** The address to set on the other device (style.css .addr): in mono, mint on a mint glow, with its copy. */
 @Composable
 private fun Addr(addr: String, label: String) {
+  val p = LocalPalette.current
   val shape = RoundedCornerShape(14.dp)
   Row(
-    Modifier.fillMaxWidth().background(linear(135f, Color(0x1A2EF2B0), Color(0x0F45B6FF)), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, Color(0x3D2EF2B0))
+    Modifier.fillMaxWidth().background(linear(135f, p.by(Color(0x1A2EF2B0), Color(0x2114C795)), p.by(Color(0x0F45B6FF), Color(0x142F9DFF))), shape)
+      .insetShadow(shape, 0.dp, 0.dp, 1.dp, p.by(Color(0x3D2EF2B0), Color(0x3805724F)))
       .padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(10.dp),
   ) {
-    CssText(addr, Modifier.weight(1f), style = baseText().css(14f, 600, Color(0xFFB8FFE6)).copy(fontFamily = Mono, textDirection = androidx.compose.ui.text.style.TextDirection.Ltr))
+    CssText(addr, Modifier.weight(1f), style = baseText().css(14f, 600, p.by(Color(0xFFB8FFE6), p.mintInk)).copy(fontFamily = Mono, textDirection = androidx.compose.ui.text.style.TextDirection.Ltr))
     CopyMini(addr, label)
   }
 }
 
-/** A command to paste (style.css .cmd): in mono, on black, with its copy. */
+/** A command to paste (style.css .cmd): in mono, cut into the sheet, with its copy. */
 @Composable
 private fun Cmd(cmd: String) {
   val p = LocalPalette.current
   val shape = RoundedCornerShape(12.dp)
   Row(
-    Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.3f), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line)
+    Modifier.fillMaxWidth().background(p.well(0.3f), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line)
       .padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -448,11 +478,12 @@ private enum class Zone { BRIDGE, RELAY, ACCOUNTS }
 
 /**
  * A section of Settings in a card (style.css .relay-zone): Relay's, in its deep purple; the Bridge's (.bridge-zone),
- * in Cloudflare's deep orange; Mozilla accounts' (.accounts-zone), in the dark purple of Firefox's pages. A little
- * wider than the groups, its own group in it.
+ * in Cloudflare's deep orange; Mozilla accounts' (.accounts-zone), in the dark purple of Firefox's pages; by day, each in
+ * a pastel of its color. A little wider than the groups, its own group in it.
  */
 @Composable
 private fun RelayZone(modifier: Modifier, zone: Zone, top: Dp = 14.dp, content: @Composable ColumnScope.() -> Unit) {
+  val c = LocalPalette.current
   val shape = RoundedCornerShape(22.dp)
   Column(
     modifier.padding(top = top, bottom = 14.dp)
@@ -464,71 +495,48 @@ private fun RelayZone(modifier: Modifier, zone: Zone, top: Dp = 14.dp, content: 
       }
       .dropShadow(shape) {
         radius = 50.dp.toPx()
-        spread = (-26).dp.toPx()
+        spread = (if (c.light) -30 else -26).dp.toPx()
         offset = Offset(0f, 22.dp.toPx())
         color = when (zone) {
-          Zone.BRIDGE -> Color(0x8CF38020)
-          Zone.RELAY -> Color(0xB39B4DFF)
-          Zone.ACCOUNTS -> Color(0xBF7543E3)
+          Zone.BRIDGE -> c.by(Color(0x8CF38020), Color(0x99F38020))
+          Zone.RELAY -> c.by(Color(0xB39B4DFF), Color(0x999B4DFF))
+          Zone.ACCOUNTS -> c.by(Color(0xBF7543E3), Color(0xA67543E3))
         }
       }
-      .background(when (zone) { Zone.BRIDGE -> BRIDGE_ZONE; Zone.RELAY -> ZONE; Zone.ACCOUNTS -> ACCOUNTS_ZONE }, shape)
+      .background(
+        when (zone) {
+          Zone.BRIDGE -> if (c.light) BRIDGE_DAY else BRIDGE_ZONE
+          Zone.RELAY -> if (c.light) RELAY_DAY else ZONE
+          Zone.ACCOUNTS -> if (c.light) ACCOUNTS_DAY else ACCOUNTS_ZONE
+        },
+        shape,
+      )
       .insetShadow(
         shape, 0.dp, 0.dp, 1.dp,
         when (zone) {
-          Zone.BRIDGE -> Color(0x47FAAE40)
-          Zone.RELAY -> Color(0x3DC996FF)
-          Zone.ACCOUNTS -> Color(0x38C7A8FF)
+          Zone.BRIDGE -> c.by(Color(0x47FAAE40), Color(0x47E27818))
+          Zone.RELAY -> c.by(Color(0x3DC996FF), Color(0x3D9650F0))
+          Zone.ACCOUNTS -> c.by(Color(0x38C7A8FF), Color(0x387543E3))
         },
       )
-      .insetShadow(shape, 1.dp, 0.dp, 0.dp, Color.White.copy(alpha = 0.1f))
+      .insetShadow(shape, 1.dp, 0.dp, 0.dp, c.edge(0.1f))
       .padding(horizontal = 18.dp),
     content = content,
   )
 }
 
 /** The bridge zone's ground (style.css .bridge-zone, the Manage card it had): amber and orange glows on a deep orange. */
-private val BRIDGE_ZONE = object : androidx.compose.ui.graphics.ShaderBrush() {
-  override fun createShader(size: androidx.compose.ui.geometry.Size): android.graphics.Shader {
-    val shaders = listOf(
-      radial(1f, 0f, Stop(Color(0x33FAAE40)), Stop(Color.Transparent, 0.58f), rx = 1.2f, ry = 0.8f),
-      radial(0f, 1f, Stop(Color(0x38F38020)), Stop(Color.Transparent, 0.62f), rx = 1f, ry = 0.7f),
-      linear(160f, Stop(Color(0xFF4A1D06)), Stop(Color(0xFF2A1004), 0.52f), Stop(Color(0xFF170802))),
-    ).map { (it as androidx.compose.ui.graphics.ShaderBrush).createShader(size) }
-    return android.graphics.ComposeShader(
-      android.graphics.ComposeShader(shaders[2], shaders[1], android.graphics.PorterDuff.Mode.SRC_OVER),
-      shaders[0],
-      android.graphics.PorterDuff.Mode.SRC_OVER,
-    )
-  }
-}
+private val BRIDGE_ZONE = wayGround(Color(0x33FAAE40), Color(0x38F38020), linear(160f, Stop(Color(0xFF4A1D06)), Stop(Color(0xFF2A1004), 0.52f), Stop(Color(0xFF170802))))
 
-/** Mozilla accounts' ground (style.css .accounts-zone): Firefox's dark purple, a violet light from above. */
-private val ACCOUNTS_ZONE = object : androidx.compose.ui.graphics.ShaderBrush() {
-  override fun createShader(size: androidx.compose.ui.geometry.Size): android.graphics.Shader {
-    val shaders = listOf(
-      linear(180f, Color(0xFF210340), Color(0xFF210340)),
-      radial(0.5f, -0.18f, Stop(Color(0x8C7543E3)), Stop(Color.Transparent, 0.72f), rx = 0.74f, ry = 1.18f),
-    ).map { (it as androidx.compose.ui.graphics.ShaderBrush).createShader(size) }
-    return android.graphics.ComposeShader(shaders[0], shaders[1], android.graphics.PorterDuff.Mode.SRC_OVER)
-  }
-}
+/** Mozilla accounts' ground (style.css .accounts-zone): Firefox's dark purple, by day a pale one, a violet light from above. */
+private val ACCOUNTS_ZONE = accountsGround(Color(0x8C7543E3), Color(0xFF210340))
+private val ACCOUNTS_DAY = accountsGround(Color(0x578C5CF6), Color(0xFFEFE6FF))
+
+private fun accountsGround(light: Color, ground: Color) =
+  layers(radial(0.5f, -0.18f, Stop(light), Stop(Color.Transparent, 0.72f), rx = 0.74f, ry = 1.18f), linear(180f, ground, ground))
 
 /** The relay zone's ground: pink and violet glows on a deep purple. */
-private val ZONE = object : androidx.compose.ui.graphics.ShaderBrush() {
-  override fun createShader(size: androidx.compose.ui.geometry.Size): android.graphics.Shader {
-    val shaders = listOf(
-      radial(1f, 0f, Stop(Color(0x29FF6BD6)), Stop(Color.Transparent, 0.58f), rx = 1.2f, ry = 0.8f),
-      radial(0f, 1f, Stop(Color(0x3D7C5CFF)), Stop(Color.Transparent, 0.62f), rx = 1f, ry = 0.7f),
-      linear(160f, Stop(Color(0xFF2B1158)), Stop(Color(0xFF1B0B3A), 0.52f), Stop(Color(0xFF12072A))),
-    ).map { (it as androidx.compose.ui.graphics.ShaderBrush).createShader(size) }
-    return android.graphics.ComposeShader(
-      android.graphics.ComposeShader(shaders[2], shaders[1], android.graphics.PorterDuff.Mode.SRC_OVER),
-      shaders[0],
-      android.graphics.PorterDuff.Mode.SRC_OVER,
-    )
-  }
-}
+private val ZONE = wayGround(Color(0x29FF6BD6), Color(0x3D7C5CFF), linear(160f, Stop(Color(0xFF2B1158)), Stop(Color(0xFF1B0B3A), 0.52f), Stop(Color(0xFF12072A))))
 
 /** The latest answer under Check (#relay-check-state), till the fields are typed over (app.js renderRelayTest). */
 @Composable
@@ -583,13 +591,13 @@ private fun StepMark(tone: String) {
     }
     "wait" -> Box(Modifier.padding(top = 1.dp).size(18.dp), contentAlignment = Alignment.Center) { Box(Modifier.size(6.dp).background(p.ink4, CircleShape)) }
     else -> {
-      val (c, mark) = when (tone) {
-        "ok" -> p.mint to "✓"
-        "warn" -> p.amber to "!"
-        else -> p.rose to "✕"
+      val (c, ink, mark) = when (tone) {
+        "ok" -> Triple(p.mint, p.mintInk, "✓")
+        "warn" -> Triple(p.amber, p.amberInk, "!")
+        else -> Triple(p.rose, p.roseInk, "✕")
       }
       Box(Modifier.padding(top = 1.dp).size(18.dp).background(c.copy(alpha = 0.22f), CircleShape), contentAlignment = Alignment.Center) {
-        CssText(mark, style = baseText().css(11f, 800, c, lineHeight = 1f).copy(textAlign = TextAlign.Center))
+        CssText(mark, style = baseText().css(11f, 800, ink, lineHeight = 1f).copy(textAlign = TextAlign.Center))
       }
     }
   }
@@ -601,12 +609,12 @@ fun ColumnScope.Cert(s: State) {
   val w = LocalWords.current
   val p = LocalPalette.current
   val ok = s.caOk == true
-  IconLabel(R.drawable.ic_lock, w.t("Relay certificate"), tint = RelayColors.ink)
+  IconLabel(R.drawable.ic_lock, w.t("Relay certificate"), tint = p.relayInk)
   Hint(page("The relay can only fetch web pages, so Foxhole opens each site's encryption on this computer, with certificates from its own authority: made here, and never sent anywhere. Browsers and apps trust it once."))
   Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
     CssText(
       if (ok) w.t("Trusted on this {}", deviceWord()) else w.t("Not trusted yet: sites won't open through the relay"),
-      Modifier.weight(1f), style = baseText().css(14f, 600, if (ok) MintText else p.amber),
+      Modifier.weight(1f), style = baseText().css(14f, 600, if (ok) p.mintPale else p.amberInk),
     )
     if (ok) Btn(w.t("Remove")) { Client.fire("untrustCa") } else Btn(w.t("Trust it"), primary = true, relay = true) { Client.fire("trustCa") }
   }
@@ -620,7 +628,7 @@ fun ColumnScope.Cert(s: State) {
 private fun ColumnScope.Accounts(s: State, nav: Nav, d: SettingsDraft) {
   val w = LocalWords.current
   val tv = LocalTv.current
-  IconLabel(R.drawable.ic_user, w.t("Mozilla accounts"), tint = Color(0xFFC7A8FF))
+  IconLabel(R.drawable.ic_user, w.t("Mozilla accounts"), tint = LocalPalette.current.by(Color(0xFFC7A8FF), Color(0xFF6A35E8)))
   Hint(w.t("The VPN uses the one in use, from now on too. Tap another to switch to it."))
   if (s.accounts.isEmpty()) Hint(plain(w.t("""<div class="hint">None yet.</div>""")))
   else Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {

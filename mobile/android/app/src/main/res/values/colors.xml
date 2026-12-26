@@ -1,4 +1,11 @@
 <resources>
+    <!-- the screens' background, dark and light (ui/Theme.kt Palette.bg), and as the phone is (values-night: in the dark) -->
     <color name="bg">#07060C</color>
+    <color name="bg_light">#F3F0FA</color>
+    <color name="bg_system">@color/bg_light</color>
     <color name="calculator_background">#2B2F36</color>
+    <!-- the home screen's widget in Foxhole's System theme (layout/data_widget_system.xml), by day -->
+    <color name="widget_bg_system">#F5FBF9FF</color>
+    <color name="widget_ink_system">#FF1D1631</color>
+    <color name="widget_ink2_system">#FF5A5270</color>
 </resources>

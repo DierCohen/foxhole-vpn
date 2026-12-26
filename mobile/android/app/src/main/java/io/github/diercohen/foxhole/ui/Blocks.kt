@@ -115,7 +115,7 @@ fun ColumnScope.Blocks(
 fun blockText(look: BlockLook, e: El?): TextStyle {
   val p = LocalPalette.current
   return when (look) {
-    BlockLook.OVERLAY -> baseText().css(14f, color = if (e?.has("warn") == true) p.amber else p.ink2, lineHeight = 1.6f)
+    BlockLook.OVERLAY -> baseText().css(14f, color = if (e?.has("warn") == true) p.amberInk else p.ink2, lineHeight = 1.6f)
     BlockLook.DIALOG -> baseText().css(13.5f, color = p.ink2, lineHeight = 1.55f)
   }
 }
@@ -124,18 +124,20 @@ fun blockText(look: BlockLook, e: El?): TextStyle {
 fun pMargin(look: BlockLook, e: El): Modifier = if (look == BlockLook.DIALOG && e.has("fine")) Modifier.padding(top = 16.dp) else Modifier
 
 /**
- * A title: the overlay's, big, white into the fox's peach (.overlay h2); a dialog's (.modal h2). Both are as high as
+ * A title: the overlay's, big, white (by day, ink) into the fox's peach (.overlay h2); a dialog's (.modal h2). Both are as high as
  * the body's lines (1.45), and in Persian, not drawn tighter (letter-spacing: normal).
  */
 @Composable
 fun Title(html: String, look: BlockLook, modifier: Modifier = Modifier) {
   val screen = LocalScreen.current
+  val p = LocalPalette.current
   val text = plain(html)
   if (look == BlockLook.DIALOG) {
     CssText(text, modifier, style = baseText().css(20f, 760).copy(textAlign = TextAlign.Center))
     return
   }
-  val brush = linear(92f, Stop(Color.White, 0.2f), Stop(Color(0xFFFFC79E), 0.6f), Stop(Color(0xFFFF8B6B)))
+  val brush = if (p.light) linear(92f, Stop(Color(0xFF1D1631), 0.2f), Stop(Color(0xFFB0470C), 0.62f), Stop(Color(0xFFE0431F)))
+  else linear(92f, Stop(Color.White, 0.2f), Stop(Color(0xFFFFC79E), 0.6f), Stop(Color(0xFFFF8B6B)))
   CssText(
     text, modifier,
     style = baseText().css(if (screen.phone) 23f else 26f, 780, spacing = if (LocalType.current.rtl) 0f else -0.025f).copy(brush = brush, textAlign = TextAlign.Center),
@@ -145,12 +147,13 @@ fun Title(html: String, look: BlockLook, modifier: Modifier = Modifier) {
 /** An error, in a rose box (.err-box): its lines as they are. */
 @Composable
 fun ErrBox(text: String, modifier: Modifier = Modifier) {
+  val p = LocalPalette.current
   val shape = RoundedCornerShape(14.dp)
   CssText(
     text,
     modifier.fillMaxWidth().background(Color(0x14FF5A76), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, Color(0x40FF5A76))
       .padding(horizontal = 14.dp, vertical = 12.dp),
-    style = baseText().css(12.5f, color = Color(0xFFFFB3C0), lineHeight = 1.5f),
+    style = baseText().css(12.5f, color = p.by(Color(0xFFFFB3C0), p.roseInk), lineHeight = 1.5f),
   )
 }
 
@@ -166,7 +169,7 @@ fun Waiting(html: String, modifier: Modifier = Modifier, color: Color = LocalPal
 
 /** The window's spinner (.spin): a ring, its top in `color`, turning (with Reduce Motion too: rememberSpinClock). */
 @Composable
-fun Spinner(size: Dp = 16.dp, color: Color = LocalPalette.current.fox, track: Color = Color.White.copy(alpha = 0.14f)) {
+fun Spinner(size: Dp = 16.dp, color: Color = LocalPalette.current.fox, track: Color = LocalPalette.current.line2) {
   val clock = rememberSpinClock()
   Canvas(Modifier.size(size).graphicsLayer { rotationZ = 360f * cycle(clock.value, 0.8f) }) {
     val w = 2.dp.toPx()
@@ -233,7 +236,7 @@ fun LinkPill(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
   CssText(
     text,
     modifier.tap(999.dp, pressed = 0.97f, onClick = onClick)
-      .background(Color.White.copy(alpha = 0.06f), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line)
+      .background(p.veil(0.06f), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line)
       .padding(horizontal = 14.dp, vertical = 6.dp),
     style = baseText().css(14f, 650, p.ink2),
   )

@@ -176,12 +176,12 @@ private fun Pic(d: Drawable, modifier: Modifier = Modifier) {
   Canvas(modifier.graphicsLayer { alpha = shown.value }.clipToBounds()) { cover(d, frame) }
 }
 
-/** A picture on its way (style.css .pic.wait): a band of light going across its place; with Reduce Motion it stands. */
+/** A picture on its way (style.css .pic.wait): a band of light (`band`) going across its place; with Reduce Motion it stands. */
 @Composable
-private fun Modifier.shimmer(): Modifier {
+private fun Modifier.shimmer(band: Color): Modifier {
   val clock = LocalClock.current
-  val dim = Color.White.copy(alpha = 0.04f)
-  val lit = Color.White.copy(alpha = 0.1f)
+  val dim = band.copy(alpha = 0.04f)
+  val lit = band.copy(alpha = 0.1f)
   return drawBehind {
     val at = 2f * size.width * cycle(clock.value, 1.6f)
     drawRect(Brush.horizontalGradient(listOf(dim, lit, dim), startX = at, endX = at + 2f * size.width, tileMode = TileMode.Repeated))
@@ -266,9 +266,9 @@ fun PostDialog(s: State, nav: Nav, first: FocusRequester) {
         // .kicker: News, and its day
         val rtl = LocalType.current.rtl
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-          Ico(R.drawable.ic_news, size = 15.dp, tint = Color(0xFFFFB27A))
+          Ico(R.drawable.ic_news, size = 15.dp, tint = p.foxPale)
           val news = w.t("News")
-          CssText(if (rtl) news else news.uppercase(), style = baseText().css(11f, 700, Color(0xFFFFB27A), lineHeight = 1.2f, spacing = if (rtl) 0f else 0.12f), maxLines = 1)
+          CssText(if (rtl) news else news.uppercase(), style = baseText().css(11f, 700, p.foxPale, lineHeight = 1.2f, spacing = if (rtl) 0f else 0.12f), maxLines = 1)
           CssText("· " + postDay(post.date, w.lang), style = baseText().css(11f, 600, p.ink3, lineHeight = 1.2f, spacing = if (rtl) 0f else 0.02f), maxLines = 1)
         }
         InPost(post) {
@@ -286,7 +286,7 @@ fun PostDialog(s: State, nav: Nav, first: FocusRequester) {
             if (qr != null) QrCode(qr, 104.dp, label = w.t("The QR code of this address"), radius = 10.dp, glow = false)
             val align = if (qr != null) TextAlign.Start else TextAlign.Center
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-              CssText(w.t("No app on this device opens this address:"), Modifier.fillMaxWidth(), style = baseText().css(12.5f, 400, p.amber, lineHeight = 1.45f).copy(textAlign = align))
+              CssText(w.t("No app on this device opens this address:"), Modifier.fillMaxWidth(), style = baseText().css(12.5f, 400, p.amberInk, lineHeight = 1.45f).copy(textAlign = align))
               // an address reads left to right, whichever way the screens' words run
               CssText(url, Modifier.fillMaxWidth(), style = baseText().css(12.5f, 600, p.ink, lineHeight = 1.45f).copy(textAlign = align, textDirection = TextDirection.Ltr))
               if (qr != null) CssText(w.t("Or point your phone's camera at this code."), Modifier.fillMaxWidth(), style = baseText().css(12.5f, 400, p.ink3, lineHeight = 1.45f).copy(textAlign = align))
@@ -416,7 +416,7 @@ private fun Picture(b: Block, pic: Drawable?, waiting: Boolean, top: Int, open: 
       // .pic.none
       CssText(
         b.alt.orEmpty(),
-        Modifier.fillMaxWidth().then(link).background(Color.White.copy(alpha = 0.05f), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line).padding(horizontal = 16.dp, vertical = 18.dp),
+        Modifier.fillMaxWidth().then(link).background(p.veil(0.05f), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line).padding(horizontal = 16.dp, vertical = 18.dp),
         style = baseText().css(12.5f, 400, p.ink3).copy(textAlign = TextAlign.Center),
       )
       return@Box
@@ -424,8 +424,8 @@ private fun Picture(b: Block, pic: Drawable?, waiting: Boolean, top: Int, open: 
     val ratio = if (b.w > 0 && b.h > 0) b.w.toFloat() / b.h else 16f / 9f
     val widest = minOf(if (b.w > 0) b.w.dp else Dp.Infinity, 340.dp * ratio)
     Box(
-      Modifier.widthIn(max = widest).fillMaxWidth().aspectRatio(ratio).then(link).clip(shape).background(Color.White.copy(alpha = 0.05f))
-        .then(if (waiting) Modifier.shimmer() else Modifier).insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line),
+      Modifier.widthIn(max = widest).fillMaxWidth().aspectRatio(ratio).then(link).clip(shape).background(p.veil(0.05f))
+        .then(if (waiting) Modifier.shimmer(p.veil(1f)) else Modifier).insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line),
     ) {
       if (pic != null) Pic(pic, Modifier.fillMaxSize())
     }
@@ -434,7 +434,7 @@ private fun Picture(b: Block, pic: Drawable?, waiting: Boolean, top: Int, open: 
 
 /**
  * A video (style.css .video): its poster, if it has one, under its site's name and a play button; a tap opens it on its
- * own site. Under it, what it is (its alt) and the same way there in words: the screens' own, so their way and type
+ * own site, dark by day too. Under it, what it is (its alt) and the same way there in words: the screens' own, so their way and type
  * (`ownWay`, `ownType`), not the post's.
  */
 @Composable
@@ -448,7 +448,7 @@ private fun Video(b: Block, poster: Drawable?, waiting: Boolean, site: String, t
     Modifier.padding(top = top.dp).fillMaxWidth().aspectRatio(16f / 9f).tap(12.dp, pressed = 0.99f, label = watch) { open(page) }
       .clip(shape).background(Color(0xFF0B0912))
       .background(radial(0.5f, 0.4f, Stop(Color(0x38FF7A1A)), Stop(Color(0x14FF3D6E), 0.45f), Stop(Color.Transparent, 0.75f), rx = 1.2f, ry = 0.9f))
-      .then(if (waiting) Modifier.shimmer() else Modifier).insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line),
+      .then(if (waiting) Modifier.shimmer(Color.White) else Modifier).insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line),
     contentAlignment = Alignment.Center,
   ) {
     if (poster != null) Pic(poster, Modifier.fillMaxSize())
@@ -472,7 +472,7 @@ private fun Video(b: Block, poster: Drawable?, waiting: Boolean, site: String, t
         val pill = RoundedCornerShape(999.dp)
         Row(
           // the poster's is the same button, and says so: a screen reader hears one
-          Modifier.clearAndSetSemantics { }.tap(999.dp, pressed = 0.97f) { open(page) }.background(Color.White.copy(alpha = 0.06f), pill).insetShadow(pill, 0.dp, 0.dp, 1.dp, p.line)
+          Modifier.clearAndSetSemantics { }.tap(999.dp, pressed = 0.97f) { open(page) }.background(p.veil(0.06f), pill).insetShadow(pill, 0.dp, 0.dp, 1.dp, p.line)
             .padding(horizontal = 10.dp, vertical = 4.dp),
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -531,7 +531,7 @@ fun NewsCard(n: Posts, nav: Nav) {
   val p = LocalPalette.current
   val latest = n.latest ?: return
   Card(
-    { CardIcon(R.drawable.ic_news, FOX, FOX2) },
+    { CardIcon(R.drawable.ic_news, FOX, FOX2, LocalPalette.current.foxInk) },
     w.t("News"),
     { InPost(latest) { Line(latest.title, baseText().css(15f, 680), Modifier.fillMaxWidth()) } },
     { Line("${postDay(latest.date, w.lang)} · ${if (n.count == 1) w.t("{} post", n.count) else w.t("{} posts", n.count)}", baseText().css(12f, 400, p.ink3)) },
@@ -570,7 +570,7 @@ private fun PostRow(post: Post, onClick: () -> Unit) {
   val shape = RoundedCornerShape(16.dp)
   Row(
     Modifier.fillMaxWidth().tap(16.dp, pressed = 0.99f, onClick = onClick)
-      .background(if (post.fresh) Color(0x12FF7A1A) else Color.White.copy(alpha = 0.035f), shape)
+      .background(if (post.fresh) p.by(Color(0x12FF7A1A), Color(0xFFFFF4EA)) else p.veil(0.035f), shape)
       .insetShadow(shape, 0.dp, 0.dp, 1.dp, if (post.fresh) Color(0x4DFF7A1A) else p.line)
       .padding(start = 16.dp, end = 12.dp, top = 13.dp, bottom = 13.dp),
     verticalAlignment = Alignment.CenterVertically,

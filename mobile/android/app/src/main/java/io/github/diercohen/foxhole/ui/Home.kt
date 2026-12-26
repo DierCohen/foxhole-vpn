@@ -153,10 +153,14 @@ fun FlagText(text: AnnotatedString, style: TextStyle, modifier: Modifier = Modif
 fun Modifier.glass(p: Palette, radius: Dp = 28.dp): Modifier {
   val shape = RoundedCornerShape(radius)
   return this
-    .boxShadow(shape, 40.dp, 90.dp, (-40).dp, Color.Black.copy(alpha = 0.85f))
-    .background(linear(160f, Stop(Color.White.copy(alpha = 0.075f)), Stop(Color.White.copy(alpha = 0.02f), 0.42f), Stop(Color.White.copy(alpha = 0.04f))), shape)
-    .insetShadow(shape, 1.dp, 0.dp, 0.dp, Color.White.copy(alpha = 0.07f))
-    .insetShadow(shape, 0.dp, 0.dp, 1.dp, Color.White.copy(alpha = 0.06f))
+    .boxShadow(shape, 40.dp, 90.dp, (-40).dp, p.shade(0.85f))
+    .background(
+      if (p.light) linear(160f, Stop(Color.White.copy(alpha = 0.74f)), Stop(Color.White.copy(alpha = 0.46f), 0.42f), Stop(Color.White.copy(alpha = 0.6f)))
+      else linear(160f, Stop(Color.White.copy(alpha = 0.075f)), Stop(Color.White.copy(alpha = 0.02f), 0.42f), Stop(Color.White.copy(alpha = 0.04f))),
+      shape,
+    )
+    .insetShadow(shape, 1.dp, 0.dp, 0.dp, p.edge(0.07f))
+    .insetShadow(shape, 0.dp, 0.dp, 1.dp, p.edge(0.06f))
     .litEdge(p, shape)
 }
 
@@ -179,6 +183,7 @@ private class HomeSize(screen: Screen) {
 @Composable
 fun Home(s: State, nav: Nav) {
   val screen = LocalScreen.current
+  val p = LocalPalette.current
   val scroll = rememberScrollState()
   val orbFocus = remember { FocusRequester() }
   var focused by remember { mutableStateOf(false) }
@@ -216,10 +221,10 @@ fun Home(s: State, nav: Nav) {
       }
       val d = LocalDensity.current.density
       Column(Modifier.fillMaxWidth()) {
-        Spacer(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.safeDrawing).background(BAR))
+        Spacer(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.safeDrawing).background(p.page(BAR)))
         Box(
           Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
-            .drawBehind { drawRect(BAR, alpha = (scroll.value / (40f * d)).coerceIn(0f, 1f)) },
+            .drawBehind { drawRect(p.page(BAR), alpha = (scroll.value / (40f * d)).coerceIn(0f, 1f)) },
         ) { TitleBar(s, nav, pill, brand) { verOpen.value = !verOpen.value } }
       }
       UpdateTip(s, nav, pill.value, toasting.value, aside = verOpen.value || ksOpen.value)
@@ -317,6 +322,7 @@ private fun BarItems(
 private fun Brand(phone: Boolean, word: Boolean, bounds: MutableState<Rect?>? = null, onTap: (() -> Unit)? = null) {
   val clock = LocalClock.current
   val w = LocalWords.current
+  val p = LocalPalette.current
   var m: Modifier = Modifier
   if (bounds != null && onTap != null) {
     DisposableEffect(bounds) { onDispose { bounds.value = null } } // the bar too narrow for it: no popover
@@ -335,7 +341,7 @@ private fun Brand(phone: Boolean, word: Boolean, bounds: MutableState<Rect?>? = 
     if (word) {
       CssText(
         "Foxhole",
-        style = TextStyle(brush = linear(90f, Stop(Color.White), Stop(Color(0xFFFFD2B0), 0.55f), Stop(Color(0xFFFF9F6B))))
+        style = TextStyle(brush = if (p.light) linear(90f, Stop(p.ink), Stop(Color(0xFFA8430C), 0.62f), Stop(Color(0xFFEC5A14))) else linear(90f, Stop(Color.White), Stop(Color(0xFFFFD2B0), 0.55f), Stop(Color(0xFFFF9F6B))))
           .css(if (phone) 18f else 19f, 750, spacing = -0.02f, lineHeight = 1.2f),
       )
     }
@@ -358,9 +364,9 @@ private fun DataChip(s: State, phone: Boolean, words: Boolean, nav: Nav) {
         val k = size.width / 36f
         val sw = 3.4f * k
         val rad = 15f * k
-        drawCircle(Color.White.copy(alpha = 0.08f), rad, style = Stroke(sw))
+        drawCircle(p.veil(0.08f), rad, style = Stroke(sw))
         if (shown > 0.001f) {
-          val brush = if (p.unentitled) androidx.compose.ui.graphics.SolidColor(Color(0xFFE0384F)) else linear(135f, Color(0xFF2EF2B0), Color(0xFF45B6FF))
+          val brush = if (p.unentitled) androidx.compose.ui.graphics.SolidColor(p.mint) else linear(135f, p.mint, p.sky)
           drawArc(brush, -90f, 360f * shown, false, Offset(center.x - rad, center.y - rad), Size(2 * rad, 2 * rad), style = Stroke(sw, cap = StrokeCap.Round))
         }
       }
@@ -520,9 +526,6 @@ private fun updateWords(up: Update, w: Words, get: String): String = when {
 /** The version whose popover was closed (Foxhole's preferences): a newer one's shows again. */
 private const val TIP_CLOSED = "updateTipClosed"
 
-/** The popover's ground, the arrow's too: solid, so where they meet doesn't show. */
-private val TIP_BG = Color(0xFF120E1D)
-
 /** Its corners' radius: the arrow keeps clear of them (Radix's arrowPadding). */
 private val TIP_RADIUS = 16.dp
 
@@ -573,7 +576,7 @@ private fun UpdateTip(s: State, nav: Nav, pill: Rect?, toasting: Boolean, aside:
     ) { Ico(R.drawable.ic_up, size = 17.dp, tint = Color.White) }
     Column(Modifier.weight(1f, fill = false)) {
       CssText(title, style = baseText().css(13.5f, 700, p.ink, lineHeight = 1.3f))
-      CssText(action, style = baseText().css(12.5f, 650, Color(0xFFFFB27A), lineHeight = 1.3f).merge(TextStyle(fontFeatureSettings = "tnum")), maxLines = 1)
+      CssText(action, style = baseText().css(12.5f, 650, p.foxPale, lineHeight = 1.3f).merge(TextStyle(fontFeatureSettings = "tnum")), maxLines = 1)
     }
     Box(
       Modifier.size(36.dp).tap(12.dp, enabled = on, label = w.t("Close")) {
@@ -659,17 +662,17 @@ private fun Popover(anchor: Rect?, on: Boolean, k: Float, inner: Modifier, tone:
     content = {
       val shape = RoundedCornerShape(TIP_RADIUS)
       Row(
-        Modifier.boxShadow(shape, 18.dp, 40.dp, (-18).dp, Color.Black.copy(alpha = 0.9f))
+        Modifier.boxShadow(shape, 18.dp, 40.dp, (-18).dp, p.shade(0.9f))
           .boxShadow(shape, 0.dp, 30.dp, (-14).dp, (tone ?: p.fox2).copy(alpha = 0.7f))
-          .background(TIP_BG, shape)
-          .insetShadow(shape, 0.dp, 0.dp, 1.dp, tipEdge(tone ?: p.fox))
+          .background(p.pop, shape)
+          .insetShadow(shape, 0.dp, 0.dp, 1.dp, tipEdge(tone ?: p.fox, p.pop))
           .then(inner),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         content = content,
       )
-      val edge = tipEdge(tone ?: p.fox)
-      Canvas(Modifier.size(ARROW_W, ARROW_H)) { tipArrow(edge) }
+      val edge = tipEdge(tone ?: p.fox, p.pop)
+      Canvas(Modifier.size(ARROW_W, ARROW_H)) { tipArrow(p.pop, edge) }
     },
     modifier = Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInRoot() },
   ) { ms, c ->
@@ -711,14 +714,14 @@ private fun Popover(anchor: Rect?, on: Boolean, k: Float, inner: Modifier, tone:
   }
 }
 
-/** The popover's edge (style.css .popover's border): its color, faint. */
-private fun tipEdge(tone: Color) = mix(tone, 0.4f, TIP_BG)
+/** The popover's edge (style.css .popover's border): its color, faint, on its `ground`. */
+private fun tipEdge(tone: Color, ground: Color) = mix(tone, 0.4f, ground)
 
 /**
  * The popover's arrow (style.css .popover-arrow, the same path): a triangle up to a rounded tip, its sides curving into the
  * box's top edge. Its bottom lies over that edge, which it hides there; its sides carry the edge on.
  */
-private fun DrawScope.tipArrow(edge: Color) {
+private fun DrawScope.tipArrow(ground: Color, edge: Color) {
   val u = size.width / 20f // the path's units: 20 by 9
   val side = Path().apply {
     moveTo(0f, 8.5f * u)
@@ -735,7 +738,7 @@ private fun DrawScope.tipArrow(edge: Color) {
     lineTo(0f, 10.5f * u)
     close()
   }
-  drawPath(fill, TIP_BG)
+  drawPath(fill, ground) // solid, as the popover's own: where they meet doesn't show
   drawPath(side, edge, style = Stroke(1.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
 }
 
@@ -867,7 +870,7 @@ private fun Status(title: String, sub: String, screen: Screen, up: Boolean?, cut
         translationY = (1f - moved(swap.value)) * 10.dp.toPx()
       },
       style = TextStyle(
-        brush = linear(92f, Stop(Color.White, 0.08f), Stop(lerpWhite(p.a1, 0.75f), 0.58f), Stop(lerpWhite(p.a2, 0.8f), 1f)),
+        brush = linear(92f, Stop(p.toward, 0.08f), Stop(p.lit(p.a1, 0.75f, p.d1), 0.58f), Stop(p.lit(p.a2, 0.8f, p.d2), 1f)),
         textAlign = TextAlign.Center,
       ).css(27f, 780, spacing = if (rtl) 0f else -0.03f, lineHeight = 1.15f).merge(TextStyle(fontFamily = LocalType.current.family)),
       maxLines = 2,
@@ -883,7 +886,7 @@ private fun Status(title: String, sub: String, screen: Screen, up: Boolean?, cut
       FlagText(
         if (!none) AnnotatedString(sub)
         else buildAnnotatedString {
-          withStyle(SpanStyle(color = p.amber, fontWeight = FontWeight(650))) { append(if (cut) w.t("International internet cut off") else w.t("No internet")) }
+          withStyle(SpanStyle(color = p.amberInk, fontWeight = FontWeight(650))) { append(if (cut) w.t("International internet cut off") else w.t("No internet")) }
           append(" · ${w.t("Foxhole can't connect yet")}")
         },
         line, Modifier.weight(1f, fill = false), maxLines = if (none) 2 else 1, align = TextAlign.Center,
@@ -953,14 +956,14 @@ private fun Cards(s: State, c: Country?, nav: Nav, m: HomeSize) {
           val bridged = via?.here?.ok == true && via.here.bridge
           val updating = locUpdating(s, w) // in its place, while they are: their head, which says it, is in the sheet, closed
           if (updating != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Spinner(11.dp, color = p.a1)
+            Spinner(11.dp, color = p.d1)
             Line(updating, small.merge(TextStyle(fontFeatureSettings = "tnum")))
           }
           else Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f, fill = false)) {
               when {
                 l?.code == FASTEST -> FlagText(fastestLine(l, s, w), small)
-                l?.here?.blocked == true && l.code != s.active -> Line(w.t("Blocked on this network"), small.copy(color = BlockedText))
+                l?.here?.blocked == true && l.code != s.active -> Line(w.t("Blocked on this network"), small.copy(color = p.rosePale))
                 l?.code == HUB && l.exit != null -> FlagText(hubLine(l.exit, w), small) // where it comes out, as its row has it
                 else -> Line(w.t("Tap to change"), small)
               }
@@ -1117,9 +1120,9 @@ private fun Toast(s: State, nav: Nav, modifier: Modifier, toasting: MutableState
       scaleX = sc
       scaleY = sc
     }
-      .boxShadow(shape, 18.dp, 40.dp, (-18).dp, Color.Black.copy(alpha = 0.9f))
+      .boxShadow(shape, 18.dp, 40.dp, (-18).dp, p.shade(0.9f))
       .boxShadow(shape, 0.dp, 30.dp, (-14).dp, tone)
-      .background(Color(0xF5100C1A), shape)
+      .background(p.by(Color(0xF5100C1A), Color(0xF5FFFFFF)), shape)
       .insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line2)
       .tap(16.dp, enabled = on && !(tv && said != null)) {
         on = false

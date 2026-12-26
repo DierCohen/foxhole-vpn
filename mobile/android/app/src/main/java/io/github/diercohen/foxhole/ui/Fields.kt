@@ -141,7 +141,7 @@ fun TextBox(
       visualTransformation = visual ?: if (hidden) PasswordVisualTransformation() else VisualTransformation.None,
       keyboardActions = KeyboardActions(onAny = { action() }),
       interactionSource = source,
-      cursorBrush = SolidColor(p.a1),
+      cursorBrush = SolidColor(p.d1),
       decorationBox = { inner ->
         FieldLook(value, placeholder, hint, icon, height, lit = focused, ring = focused && tv, Modifier, end, center) {
           // as wide as the field, so what's typed lines up as it reads: a site at the left in Persian too (style.css
@@ -154,7 +154,7 @@ fun TextBox(
 }
 
 /**
- * How a field looks (style.css input, input:focus, .search): dark, an icon at its start if it has one, the placeholder
+ * How a field looks (style.css input, input:focus, .search): cut in, dark (by day white once focused), an icon at its start if it has one, the placeholder
  * while it's empty; `lit`, focused, in the phase's color; `ring`, a TV's focus.
  */
 @Composable
@@ -176,11 +176,11 @@ private fun FieldLook(
   Row(
     modifier.fillMaxWidth().height(height)
       .then(if (lit) Modifier.boxShadow(shape, 0.dp, 26.dp, (-8).dp, p.a1).boxShadow(shape, 0.dp, 0.dp, 4.dp, mix(p.a1, 0.14f)) else Modifier)
-      .background(Color.Black.copy(alpha = if (lit) 0.34f else 0.26f), shape)
+      .background(if (lit && p.light) Color.White else p.well(if (lit) 0.34f else 0.26f), shape)
       .insetShadow(shape, 0.dp, 0.dp, 1.dp, if (lit) mix(p.a1, 0.6f) else p.line)
       .drawWithContent {
         drawContent()
-        if (ring) focusRing(14.dp)
+        if (ring) focusRing(14.dp, p)
       },
     verticalAlignment = Alignment.CenterVertically,
   ) {

@@ -281,7 +281,7 @@ fun AccountRow(x: Account, remove: (() -> Unit)? = null, purple: Boolean = false
       // the one in use lit in the fox's orange; in Settings' card, in its soft purple (.accounts-zone .acct-row.current)
       .then(
         if (!x.current) Modifier
-        else if (purple) Modifier.background(Color(0x1AC7A8FF), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, Color(0x5CC7A8FF))
+        else if (purple) Modifier.background(p.by(Color(0x1AC7A8FF), Color(0x99FFFFFF)), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, p.by(Color(0x5CC7A8FF), Color(0x4D7543E3)))
         else Modifier.background(Color(0x14FF7A1A), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, Color(0x52FF7A1A)),
       )
       .tap(14.dp, enabled = !x.current, pressed = 0.99f, onClick = onClick)
@@ -312,9 +312,9 @@ fun Gauge(u: Usage, modifier: Modifier = Modifier, size: androidx.compose.ui.uni
     val k = this.size.width / 36f
     val sw = 3.4f * k
     val rad = 15f * k
-    drawCircle(Color.White.copy(alpha = 0.08f), rad, style = Stroke(sw))
+    drawCircle(p.veil(0.08f), rad, style = Stroke(sw))
     if (shown > 0.001f) {
-      val brush = if (p.unentitled) androidx.compose.ui.graphics.SolidColor(Color(0xFFE0384F)) else linear(135f, Color(0xFF2EF2B0), Color(0xFF45B6FF))
+      val brush = if (p.unentitled) androidx.compose.ui.graphics.SolidColor(p.mint) else linear(135f, p.mint, p.sky)
       drawArc(brush, -90f, 360f * shown, false, Offset(center.x - rad, center.y - rad), Size(2 * rad, 2 * rad), style = Stroke(sw, cap = StrokeCap.Round))
     }
   }

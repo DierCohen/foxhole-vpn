@@ -116,7 +116,7 @@ fun ColumnScope.Data(s: State, nav: Nav) {
         else -> ""
       }
       // an empty hint is still there, as the window's empty div: the group's gap stays
-      if (pace.isEmpty()) Spacer(Modifier) else CssText(pace, style = baseText().css(12.5f, 400, if (u?.runsOut != null) p.amber else p.ink3))
+      if (pace.isEmpty()) Spacer(Modifier) else CssText(pace, style = baseText().css(12.5f, 400, if (u?.runsOut != null) p.amberInk else p.ink3))
     }
     // ── the sites, while they're counted
     if (tf?.on != false) Group(1, key) {
@@ -190,7 +190,7 @@ private fun SiteRow(x: SiteUse, top: Double, canSend: Boolean, direct: () -> Uni
   val shape = RoundedCornerShape(14.dp)
   val faint = if (x.hidden) 0.45f else 1f
   Row(
-    Modifier.fillMaxWidth().heightIn(min = 46.dp).background(Color.White.copy(alpha = 0.035f), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line)
+    Modifier.fillMaxWidth().heightIn(min = 46.dp).background(p.veil(0.035f), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line)
       .padding(start = if (phone) 12.dp else 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(if (phone) 8.dp else 10.dp),
@@ -201,7 +201,7 @@ private fun SiteRow(x: SiteUse, top: Double, canSend: Boolean, direct: () -> Uni
       maxLines = 1, overflow = TextOverflow.Ellipsis,
     )
     val share = maxOf(3, Math.round(x.vpn / top * 100).toInt()).coerceAtMost(100) / 100f
-    Box(Modifier.width(if (phone) 40.dp else 90.dp).height(6.dp).alpha(faint).clip(RoundedCornerShape(3.dp)).background(Color.White.copy(alpha = 0.06f))) {
+    Box(Modifier.width(if (phone) 40.dp else 90.dp).height(6.dp).alpha(faint).clip(RoundedCornerShape(3.dp)).background(p.veil(0.06f))) {
       Box(Modifier.fillMaxHeight().fillMaxWidth(share).align(Alignment.CenterStart).clip(RoundedCornerShape(3.dp)).background(Brush.horizontalGradient(listOf(p.mint, p.sky))))
     }
     CssText(
@@ -231,7 +231,7 @@ private fun SiteRow(x: SiteUse, top: Double, canSend: Boolean, direct: () -> Uni
 /** A word in the action's place (style.css .site-row .tag-direct): amber. */
 @Composable
 private fun Tag(text: String) {
-  CssText(text, Modifier.padding(horizontal = 6.dp), style = baseText().css(12f, 400, LocalPalette.current.amber), maxLines = 1)
+  CssText(text, Modifier.padding(horizontal = 6.dp), style = baseText().css(12f, 400, LocalPalette.current.amberInk), maxLines = 1)
 }
 
 /**

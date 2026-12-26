@@ -3,6 +3,14 @@
     <style name="AppTheme" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/bg</item>
     </style>
+    <!-- the light theme's (FoxholeActivity.dress), and for the first picture Android 12 and later draw of a start, the
+         System one's: as the phone is -->
+    <style name="AppTheme.Light" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/bg_light</item>
+    </style>
+    <style name="AppTheme.System" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/bg_system</item>
+    </style>
     <!-- the connection's notification while something's under way (layout/note_step.xml): its words as Android's own
          notifications have them; Android 12's and later in values-v31 -->
     <style name="NoteTitle" parent="TextAppearance.Compat.Notification.Title" />

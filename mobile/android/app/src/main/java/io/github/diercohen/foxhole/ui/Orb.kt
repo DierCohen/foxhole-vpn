@@ -47,7 +47,8 @@ import kotlin.math.sin
 // while connected, a dial of 72 ticks that sweeps like a radar while busy (and slowly while the internet's gone), the
 // comet circling it while busy, and a shock ring at each tap. Android's look: no blurred glows, no inner swirl.
 // On it, the fox in 3D (Fox.kt), the orb gone to dark glass behind it with the phase's light glowing up to its chin;
-// where OpenGL can't start, the power sign.
+// where OpenGL can't start, the power sign. In the light theme it's a pearl the phase's light shines in; connected with
+// no fox on it, it's colored through as by night.
 
 private val POWER = listOf(PathParser().parsePathString("M12 3v8.5").toPath(), PathParser().parsePathString("M6.3 6.8a8 8 0 1 0 11.4 0").toPath())
 
@@ -84,7 +85,8 @@ fun Orb(
       val breathe = cycle(t, haloPeriod / 2, alternate = true) { EaseInOut.transform(it) }
       val hr = 1.84f * d * 0.7071f * (0.9f + 0.17f * breathe)
       val haloAlpha = when {
-        lost && !busy -> 0.45f
+        lost && !busy -> if (p.light) 0.4f else 0.45f
+        p.light -> if (off) 0.24f else if (phase == Phase.ON) 0.4f else 0.5f
         off -> 0.26f
         busy -> 0.75f
         phase == Phase.GLOBAL -> 0.85f
@@ -102,7 +104,7 @@ fun Orb(
           val r = d / 2 * s
           val glow = 11.dp.toPx() * s
           drawCircle(Brush.radialGradient(0f to Color.Transparent, ((r - glow) / (r + glow)).coerceAtLeast(0f) to Color.Transparent, r / (r + glow) to p.a1.copy(alpha = 0.32f), 1f to Color.Transparent, center = c, radius = r + glow), r + glow, c, alpha = a)
-          drawCircle(mix(p.a1, 0.85f), r - 0.75.dp.toPx() * s, c, alpha = a, style = Stroke(1.5.dp.toPx() * s))
+          drawCircle(mix(if (p.light) p.d1 else p.a1, if (p.light) 0.6f else 0.85f), r - 0.75.dp.toPx() * s, c, alpha = a, style = Stroke(1.5.dp.toPx() * s))
         }
       }
       // the dial: 72 ticks, every 6th longer; while busy it turns, a light sweeping it, and while lost the light sweeps slowly
@@ -114,13 +116,14 @@ fun Orb(
           val major = i % 6 == 0
           val r1 = (if (major) 128f else 132f) * k
           val r2 = 140f * k
-          var alpha = if (major) 0.2f else 0.12f
+          var alpha = if (p.light) (if (major) 0.34f else 0.2f) else if (major) 0.2f else 0.12f
           var color = p.ink
           if (sweep > 0f) {
             val f = (t / sweep - i / 72f).let { it - floor(it) }
             val q = (f / 0.35f).coerceAtMost(1f)
-            alpha = 1f + (0.14f - 1f) * q
-            color = lerp(p.a1, p.ink, q)
+            val rest = if (p.light) 0.22f else 0.14f
+            alpha = 1f + (rest - 1f) * q
+            color = lerp(p.d1, p.ink, q)
           }
           val dir = Offset(sin(a), -cos(a))
           drawLine(color, c + dir * r1, c + dir * r2, (if (major) 2.4f else 1.6f) * k, StrokeCap.Round, alpha = alpha)
@@ -141,7 +144,7 @@ fun Orb(
         val a = 0.9f * (1f - e)
         val glow = 30.dp.toPx()
         drawCircle(Brush.radialGradient(0f to Color.Transparent, ((r - glow) / (r + glow)) to Color.Transparent, r / (r + glow) to p.a1.copy(alpha = 0.5f), 1f to Color.Transparent, center = c, radius = r + glow), r + glow, c, alpha = a)
-        drawCircle(p.a1, r - 1.dp.toPx(), c, alpha = a, style = Stroke(2.dp.toPx()))
+        drawCircle(p.d1, r - 1.dp.toPx(), c, alpha = a, style = Stroke(2.dp.toPx()))
       }
     }
     // the shocks that are over go
@@ -154,11 +157,15 @@ fun Orb(
     // the orb itself
     val unentitled = p.unentitled
     // how brightly it glows behind the fox, up to its chin (style.css --lit)
-    val lit by animateFloatAsState(if (off) 0.45f else 0.95f, tween(1400, easing = Out), label = "lit")
+    val lit by animateFloatAsState(if (off) (if (p.light) 0.55f else 0.45f) else 0.95f, tween(1400, easing = Out), label = "lit")
+    // by day a pearl; colored through, with a white sign and word, where it's on and there's no fox on it
+    val pearl = p.light && (off || fox)
     Box(
       Modifier.fillMaxSize()
         .then(
-          if (off) Modifier.boxShadow(CircleShape, 30.dp, 70.dp, (-26).dp, if (unentitled) Color(0x8CC0182F) else Color(0x8C8B5CFF))
+          if (p.light) Modifier.boxShadow(CircleShape, 34.dp, 70.dp, (-18).dp, mix(p.a1, 0.75f)).boxShadow(CircleShape, 0.dp, 100.dp, (-16).dp, mix(p.a2, 0.5f))
+            .boxShadow(CircleShape, 0.dp, 0.dp, 1.dp, mix(p.a1, 0.22f, Color(0xFFEAE5F4)))
+          else if (off) Modifier.boxShadow(CircleShape, 30.dp, 70.dp, (-26).dp, if (unentitled) Color(0x8CC0182F) else Color(0x8C8B5CFF))
           else Modifier.boxShadow(CircleShape, 34.dp, 80.dp, if (fox) (-16).dp else (-20).dp, if (fox) p.a1 else mix(p.a1, 0.8f)).boxShadow(CircleShape, 0.dp, 110.dp, (-14).dp, mix(p.a2, 0.6f)),
         )
         .focusRequester(focus)
@@ -176,7 +183,15 @@ fun Orb(
         Modifier.fillMaxSize()
           .drawBehind {
             val d = this.size.width
-            if (fox && !(off && unentitled)) {
+            if (pearl) {
+              drawCircle(linear(160f, Color.White, mix(p.a1, 0.16f, Color(0xFFE9E2F7))))
+              drawCircle(radial(0.5f, 0.71f, Stop(mix(p.a1, lit)), Stop(mix(p.a1, lit), 0.26f), Stop(Color.Transparent), rx = 0.82f, ry = 0.47f))
+              drawCircle(radialFar(0.32f, 0.22f, d, Stop(Color.White), Stop(Color.White.copy(alpha = 0.5f), 0.28f), Stop(Color.Transparent, 0.54f)))
+            } else if (p.light) {
+              drawCircle(linear(150f, mix(p.a1, 0.8f, p.d1), mix(p.a2, 0.55f, p.d2)))
+              drawCircle(radialFar(0.5f, 1.25f, d, Stop(mix(p.d2, 0.7f)), Stop(Color.Transparent, 0.62f)))
+              drawCircle(radialFar(0.32f, 0.24f, d, Stop(Color.White.copy(alpha = 0.62f)), Stop(Color.White.copy(alpha = 0.14f), 0.27f), Stop(Color.Transparent, 0.52f)))
+            } else if (fox && !(off && unentitled)) {
               drawCircle(linear(160f, Color(0xFF261C3B), Color(0xFF0C0915)))
               drawCircle(radial(0.5f, 0.71f, Stop(mix(p.a1, lit)), Stop(mix(p.a1, lit), 0.26f), Stop(Color.Transparent), rx = 0.82f, ry = 0.47f))
               drawCircle(radialFar(0.32f, 0.22f, d, Stop(Color.White.copy(alpha = 0.2f)), Stop(Color.White.copy(alpha = 0.03f), 0.28f), Stop(Color.Transparent, 0.52f)))
@@ -190,12 +205,13 @@ fun Orb(
               drawCircle(radialFar(0.32f, 0.24f, d, Stop(Color.White.copy(alpha = 0.42f)), Stop(Color.White.copy(alpha = 0.08f), 0.26f), Stop(Color.Transparent, 0.5f)))
             }
           }
-          .insetShadow(CircleShape, 0.dp, 0.dp, 1.dp, Color.White.copy(alpha = if (off) 0.12f else 0.16f))
+          .insetShadow(CircleShape, 0.dp, 0.dp, 1.dp, Color.White.copy(alpha = if (p.light) 0.9f else if (off) 0.12f else 0.16f))
           .then(
-            if (fox && !off) Modifier.insetShadow(CircleShape, (-16).dp, 28.dp, (-14).dp, Color.Black.copy(alpha = 0.4f))
+            if (p.light) Modifier.insetShadow(CircleShape, (-18).dp, 30.dp, (-16).dp, mix(p.d1, 0.34f))
+            else if (fox && !off) Modifier.insetShadow(CircleShape, (-16).dp, 28.dp, (-14).dp, Color.Black.copy(alpha = 0.4f))
             else Modifier.insetShadow(CircleShape, (-26).dp, 46.dp, (-14).dp, Color.Black.copy(alpha = if (off) 0.6f else 0.55f)),
           )
-          .insetShadow(CircleShape, 16.dp, 30.dp, (-12).dp, Color.White.copy(alpha = if (off) 0.12f else 0.22f)),
+          .insetShadow(CircleShape, 16.dp, 30.dp, (-12).dp, Color.White.copy(alpha = if (pearl) 1f else if (off) 0.12f else 0.22f)),
       )
       // the power sign: throbbing while busy
       if (!fox) Canvas(
@@ -210,15 +226,15 @@ fun Orb(
       ) {
         val s = this.size.width / 24f
         scale(s, s, Offset.Zero) {
-          for (path in POWER) drawPath(path, Color.White.copy(alpha = if (off) 0.78f else 1f), style = Stroke(2.1f, cap = StrokeCap.Round))
+          for (path in POWER) drawPath(path, if (pearl) p.d1 else Color.White.copy(alpha = if (off) 0.78f else 1f), style = Stroke(2.1f, cap = StrokeCap.Round))
         }
       }
       val rtl = LocalType.current.rtl
       CssText(
         if (rtl) label else label.uppercase(),
         Modifier.align(Alignment.BottomCenter).padding(bottom = if (fox) size.labelFox else size.labelBottom),
-        style = baseText().css(size.label, 700, Color.White.copy(alpha = if (fox) 0.88f else 0.75f), spacing = if (rtl) 0f else 0.26f)
-          .let { if (fox) it.copy(shadow = with(LocalDensity.current) { Shadow(Color.Black.copy(alpha = 0.5f), Offset(0f, 1.dp.toPx()), 5.dp.toPx()) }) else it },
+        style = baseText().css(size.label, 700, if (pearl) mix(p.d1, 0.4f, p.ink) else Color.White.copy(alpha = if (fox) 0.88f else if (p.light) 1f else 0.75f), spacing = if (rtl) 0f else 0.26f)
+          .let { if (fox && !p.light) it.copy(shadow = with(LocalDensity.current) { Shadow(Color.Black.copy(alpha = 0.5f), Offset(0f, 1.dp.toPx()), 5.dp.toPx()) }) else it },
         maxLines = 1,
       )
       // over it all, its ears out over the rim; a press on it is the orb's
@@ -273,7 +289,7 @@ private fun Zzz(modifier: Modifier) {
             else -> 0.6f * (1f - EaseInOut.transform((f - 0.7f) / 0.3f))
           }
         },
-        style = baseText().css(px, 800, lerp(Color.White, p.a1, 0.4f), lineHeight = 1f).copy(shadow = Shadow(p.a1, Offset.Zero, glow)),
+        style = baseText().css(px, 800, p.lit(p.a1, 0.4f, p.d1), lineHeight = 1f).copy(shadow = if (p.light) null else Shadow(p.a1, Offset.Zero, glow)),
         maxLines = 1,
       )
     }

@@ -127,14 +127,17 @@ fun SetupFloating(nav: Nav) {
   val look = remember(d.bridge) { SetupLook(d.bridge) }
   val g = d.guide
   Column(
-    Modifier.fillMaxSize().background(if (d.bridge) linear(160f, Color(0xFF4A1D06), Color(0xFF1C0A03)) else linear(160f, Color(0xFF2B1158), Color(0xFF12072A)))
+    Modifier.fillMaxSize().background(
+      if (d.bridge) linear(160f, p.by(Color(0xFF4A1D06), Color(0xFFFFF1E2)), p.by(Color(0xFF1C0A03), Color(0xFFFFEAD5)))
+      else linear(160f, p.by(Color(0xFF2B1158), Color(0xFFF3E8FF)), p.by(Color(0xFF12072A), Color(0xFFECE3FF))),
+    )
       .pointerInput(Unit) { detectTapGestures { } },
   ) {
     if (g != null) {
       // how far along: a line of it along the top
       val parts = g.steps.size
       Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 6.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-        for (i in 0 until parts) Box(Modifier.weight(1f).height(3.dp).background(if (i < d.step) SolidColor(p.mint) else if (i == d.step) look.fill else SolidColor(Color.White.copy(alpha = 0.16f)), RoundedCornerShape(2.dp)))
+        for (i in 0 until parts) Box(Modifier.weight(1f).height(3.dp).background(if (i < d.step) SolidColor(p.mint) else if (i == d.step) look.fill else SolidColor(p.veil(0.16f)), RoundedCornerShape(2.dp)))
       }
       val text = if (copied) w.t("Copied") else w.t(g.steps[d.step].lines[d.said])
       Row(
@@ -142,11 +145,12 @@ fun SetupFloating(nav: Nav) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(9.dp),
       ) {
-        if (copied) Ico(R.drawable.ic_check, size = 22.dp, tint = p.mint)
+        if (copied) Ico(R.drawable.ic_check, size = 22.dp, tint = p.mintInk)
         Column(Modifier.weight(1f)) {
-          val said = remember(text, look) { markup(lineHtml(text), Mono, SpanStyle(), null, SpanStyle(fontWeight = FontWeight(760), color = if (look.bridge) Color(0xFFFFD9A8) else Color(0xFFF0D2FF))) }
+          val bold = if (look.bridge) p.by(Color(0xFFFFD9A8), p.cfInk) else p.by(Color(0xFFF0D2FF), p.relayInk)
+          val said = remember(text, bold) { markup(lineHtml(text), Mono, SpanStyle(), null, SpanStyle(fontWeight = FontWeight(760), color = bold)) }
           BasicText(
-            said, Modifier.weight(1f, fill = false), style = baseText().css(16f, 600, Color.White, lineHeight = 1.3f), overflow = TextOverflow.Ellipsis,
+            said, Modifier.weight(1f, fill = false), style = baseText().css(16f, 600, p.toward, lineHeight = 1.3f), overflow = TextOverflow.Ellipsis,
             autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 22.sp, stepSize = 0.5.sp),
           )
           // the last of it: what's copied is pasted in the setup

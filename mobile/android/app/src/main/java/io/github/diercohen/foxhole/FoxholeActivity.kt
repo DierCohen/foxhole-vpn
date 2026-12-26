@@ -1,6 +1,10 @@
 package io.github.diercohen.foxhole
 
 import android.content.Intent
+import android.content.res.Configuration
+import android.content.res.Resources
+import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -10,6 +14,7 @@ import androidx.compose.ui.platform.createLifecycleAwareWindowRecomposer
 import io.github.diercohen.foxhole.ui.App
 import io.github.diercohen.foxhole.ui.Client
 import io.github.diercohen.foxhole.ui.Floating
+import io.github.diercohen.foxhole.ui.Look
 import io.github.diercohen.foxhole.ui.Motion
 import io.github.diercohen.foxhole.ui.MotionScale
 
@@ -20,8 +25,8 @@ import io.github.diercohen.foxhole.ui.MotionScale
  */
 class FoxholeActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
-    // dark bars, whatever the phone's theme: the screens' background behind them
-    enableEdgeToEdge(SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
+    Look.init(this)
+    dress()
     super.onCreate(savedInstanceState)
     Client.start(this)
     Motion.init(this)
@@ -32,6 +37,33 @@ class FoxholeActivity : ComponentActivity() {
     @Suppress("DEPRECATION")
     val recomposer = window.decorView.createLifecycleAwareWindowRecomposer(MotionScale, lifecycle)
     setContent(recomposer) { App() }
+  }
+
+  /**
+   * What's around the screens, in the theme they're in (ui/Look.kt) whatever the phone's: the bars' icons, the screens'
+   * background behind them, and what Android draws of its own over them (a text field's Cut and Paste).
+   */
+  fun dress() {
+    val light = Look.light
+    setTheme(if (light) R.style.AppTheme_Light else R.style.AppTheme)
+    window.setBackgroundDrawableResource(if (light) R.color.bg_light else R.color.bg)
+    val bars = if (light) SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT) else SystemBarStyle.dark(Color.TRANSPARENT)
+    enableEdgeToEdge(bars, bars)
+    // the next start's first picture, which Android draws before Foxhole runs: Android 12's and later in the theme too,
+    // an older one's dark; disguised, the calculator's own, which is what's started then
+    if (Build.VERSION.SDK_INT >= 31) splashScreen.setSplashScreenTheme(
+      when {
+        Disguise.code(this) != null || Look.picked == "dark" -> Resources.ID_NULL // the manifest's
+        Look.picked == "light" -> R.style.AppTheme_Light
+        else -> R.style.AppTheme_System
+      },
+    )
+  }
+
+  // the phone's own theme changed, with Foxhole's as the system's
+  override fun onConfigurationChanged(newConfig: Configuration) {
+    super.onConfigurationChanged(newConfig)
+    Look.device(this, newConfig)
   }
 
   // where a finger is, anywhere: the fox looks toward it

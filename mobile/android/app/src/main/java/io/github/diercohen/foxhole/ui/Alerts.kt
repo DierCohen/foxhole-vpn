@@ -273,6 +273,7 @@ private fun Notes(notes: List<Notes>) {
 @Composable
 fun Modifier.remoteScrolls(scroll: ScrollState, always: Boolean = false, stops: Stops? = null): Modifier {
   val tv = LocalTv.current
+  val p = LocalPalette.current
   val scope = rememberCoroutineScope()
   val source = remember { MutableInteractionSource() }
   val focused by source.collectIsFocusedAsState()
@@ -308,7 +309,7 @@ fun Modifier.remoteScrolls(scroll: ScrollState, always: Boolean = false, stops: 
     .focusable(interactionSource = source)
     .drawWithContent {
       drawContent()
-      if (focused) focusRing(8.dp)
+      if (focused) focusRing(8.dp, p)
     }
 }
 
@@ -342,7 +343,7 @@ fun NoteBlock(b: Block, body: TextStyle, top: Int, head: TextStyle = body, wrapL
   when (b.kind) {
     "h" -> NoteLine("<b>$html</b>", head, top, p.ink, wrapLinks, tap)
     "pre" -> CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-      Box(Modifier.padding(top = top.dp).fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Color.White.copy(alpha = 0.06f)).padding(horizontal = 10.dp, vertical = 8.dp)) {
+      Box(Modifier.padding(top = top.dp).fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(p.veil(0.06f)).padding(horizontal = 10.dp, vertical = 8.dp)) {
         Rich(
           html, style = body.copy(fontFamily = Mono, fontSize = baseText().css(13f).fontSize, textAlign = TextAlign.Left, textDirection = TextDirection.Ltr),
           bold = p.ink, onTap = tap,
@@ -428,7 +429,7 @@ fun ColumnScope.OfflineDialog(s: State, nav: Nav, first: FocusRequester) {
   } else if (where.isNotEmpty()) w.t("Foxhole connects to {} as soon as you're back online.", where) else w.t("Foxhole connects as soon as you're back online.")
   // .waiting: centered, its words from the start; the spinner amber
   Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-    Spinner(color = p.amber)
+    Spinner(color = p.amberInk)
     FlagText(if (o.checking) w.t("Checking…") else "$still $then", baseText().css(13f, 400, p.ink3), maxLines = Int.MAX_VALUE)
   }
   Actions { m ->
@@ -479,7 +480,7 @@ fun ColumnScope.UnentitledDialog(s: State, nav: Nav) {
     Image(
       painterResource(R.drawable.firefox_vpn),
       w.t("Firefox's VPN panel, opened from the VPN button at the toolbar's right, with its Get started button"),
-      Modifier.width(minOf(240.dp, maxWidth * 0.7f)).boxShadow(shape, 10.dp, 40.dp, 0.dp, Color.Black.copy(alpha = 0.5f)).clip(shape),
+      Modifier.width(minOf(240.dp, maxWidth * 0.7f)).boxShadow(shape, 10.dp, 40.dp, 0.dp, p.shade(0.5f)).clip(shape),
       contentScale = ContentScale.FillWidth,
     )
   }
@@ -570,7 +571,7 @@ fun ColumnScope.FirefoxHowTo(s: State, nav: Nav, first: FocusRequester) {
       val done = i < step
       val shape = RoundedCornerShape(12.dp)
       Row(
-        Modifier.weight(1f).background(if (on) Color(0x1AE0384F) else Color.White.copy(alpha = 0.03f), shape)
+        Modifier.weight(1f).background(if (on) Color(0x1AE0384F) else p.veil(0.03f), shape)
           .insetShadow(shape, 0.dp, 0.dp, 1.dp, if (on) Color(0x73E0384F) else p.line)
           .padding(horizontal = if (phone) 6.dp else 10.dp, vertical = if (phone) 6.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -582,7 +583,7 @@ fun ColumnScope.FirefoxHowTo(s: State, nav: Nav, first: FocusRequester) {
             when {
               on -> linear(135f, p.fox, p.fox2)
               done -> androidx.compose.ui.graphics.SolidColor(p.mint)
-              else -> androidx.compose.ui.graphics.SolidColor(Color.White.copy(alpha = 0.07f))
+              else -> androidx.compose.ui.graphics.SolidColor(p.veil(0.07f))
             },
             dot,
           ),
@@ -591,7 +592,7 @@ fun ColumnScope.FirefoxHowTo(s: State, nav: Nav, first: FocusRequester) {
           if (done) Ico(R.drawable.ic_check, size = 13.dp, tint = Color.White)
           else CssText("${i + 1}", style = baseText().css(11.5f, 800, if (on) Color.White else p.ink3, lineHeight = 1f))
         }
-        if (!phone) CssText(w.t(x.short), Modifier.weight(1f), style = baseText().css(12.5f, 650, if (on) p.ink else if (done) p.mint else p.ink3), maxLines = 1)
+        if (!phone) CssText(w.t(x.short), Modifier.weight(1f), style = baseText().css(12.5f, 650, if (on) p.ink else if (done) p.mintInk else p.ink3), maxLines = 1)
       }
     }
   }
@@ -611,7 +612,7 @@ fun ColumnScope.FirefoxHowTo(s: State, nav: Nav, first: FocusRequester) {
         val ratio = bmp.width.toFloat() / bmp.height
         Image(
           bmp, w.t("Step {}", step + 1),
-          Modifier.width(minOf(room, 340.dp * ratio)).aspectRatio(ratio).boxShadow(shape, 16.dp, 34.dp, (-18).dp, Color.Black.copy(alpha = 0.9f)).clip(shape)
+          Modifier.width(minOf(room, 340.dp * ratio)).aspectRatio(ratio).boxShadow(shape, 16.dp, 34.dp, (-18).dp, p.shade(0.9f)).clip(shape)
             .insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line2),
           contentScale = ContentScale.FillWidth,
         )
@@ -626,7 +627,7 @@ fun ColumnScope.FirefoxHowTo(s: State, nav: Nav, first: FocusRequester) {
       picture(room)
     }
   }
-  note?.let { CssText(it, Modifier.fillMaxWidth(), style = baseText().css(12.5f, 600, p.rose).copy(textAlign = TextAlign.Center)) }
+  note?.let { CssText(it, Modifier.fillMaxWidth(), style = baseText().css(12.5f, 600, p.roseInk).copy(textAlign = TextAlign.Center)) }
   Actions { m ->
     Btn(w.t("Previous"), m, enabled = step > 0) { step--; note = null }
     if (!last) Btn(w.t("Next"), m.focusRequester(first), primary = true) { step++ }
@@ -734,10 +735,10 @@ fun ColumnScope.ReportsDialog(nav: Nav, first: FocusRequester) {
   Para(w.t("Help us decide what to improve next. While you're connected, Foxhole can send small usage reports to Google Analytics, through the VPN."))
   Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
     WhatSent(
-      R.drawable.ic_check, p.mint, w.t("What it sends"),
+      R.drawable.ic_check, p.mint, p.mintInk, w.t("What it sends"),
       w.t("Foxhole's version, your device and system, which features you use, how often and for how long, and how well it works, such as failed connections or crashes."),
     )
-    WhatSent(R.drawable.ic_close, p.rose, w.t("What it never sends"), w.t("The sites you visit, your account or your real IP address."))
+    WhatSent(R.drawable.ic_close, p.rose, p.roseInk, w.t("What it never sends"), w.t("The sites you visit, your account or your real IP address."))
   }
   Actions { m ->
     Btn(w.t("No thanks"), m.focusRequester(first)) { reportsAnswer(nav, false) }
@@ -750,17 +751,17 @@ fun ColumnScope.ReportsDialog(nav: Nav, first: FocusRequester) {
   }
 }
 
-/** What's sent, or never is (style.css .what-sent): its icon in its color, its name, and what it is. */
+/** What's sent, or never is (style.css .what-sent): its icon in its color (`ink` on `color`'s tint), its name, and what it is. */
 @Composable
-private fun WhatSent(icon: Int, color: Color, name: String, text: String) {
+private fun WhatSent(icon: Int, color: Color, ink: Color, name: String, text: String) {
   val p = LocalPalette.current
   val shape = RoundedCornerShape(16.dp)
   Row(
-    Modifier.fillMaxWidth().background(Color.White.copy(alpha = 0.045f), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line).padding(horizontal = 14.dp, vertical = 12.dp),
+    Modifier.fillMaxWidth().background(p.veil(0.045f), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line).padding(horizontal = 14.dp, vertical = 12.dp),
     horizontalArrangement = Arrangement.spacedBy(12.dp),
   ) {
     Box(Modifier.padding(top = 1.dp).size(26.dp).background(color.copy(alpha = 0.16f), RoundedCornerShape(9.dp)), contentAlignment = Alignment.Center) {
-      Ico(icon, size = 14.dp, tint = color)
+      Ico(icon, size = 14.dp, tint = ink)
     }
     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
       CssText(name, style = baseText().css(13f, 700))
@@ -804,7 +805,7 @@ fun ColumnScope.RelayTestDialog(s: State, nav: Nav, first: FocusRequester) {
   val shape = RoundedCornerShape(18.dp)
   RelaySteps(
     r,
-    Modifier.padding(vertical = 2.dp).background(Color.White.copy(alpha = 0.035f), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line)
+    Modifier.padding(vertical = 2.dp).background(p.veil(0.035f), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line)
       .padding(horizontal = 14.dp, vertical = 12.dp),
   )
   val text = when {

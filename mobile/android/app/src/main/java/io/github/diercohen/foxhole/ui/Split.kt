@@ -96,9 +96,9 @@ private fun verdictIcon(v: String) = when (v) {
 fun toneColor(tone: String?): Color? {
   val p = LocalPalette.current
   return when (tone) {
-    "error", "blocked" -> p.rose
-    "warn", "sanctioned", "partly" -> p.amber
-    "ok", "open" -> p.mint
+    "error", "blocked" -> p.roseInk
+    "warn", "sanctioned", "partly" -> p.amberInk
+    "ok", "open" -> p.mintInk
     else -> null
   }
 }
@@ -237,11 +237,11 @@ private fun Smart(s: State, modifier: Modifier) {
   val w = LocalWords.current
   val sp = s.split
   val shape = RoundedCornerShape(18.dp)
-  val dot = Modifier.size(36.dp).background(p.amber.copy(alpha = 0.12f), CircleShape)
+  val dot = Modifier.size(36.dp).background(p.amber.copy(alpha = if (p.light) 0.2f else 0.12f), CircleShape)
   Column(
     modifier.fillMaxWidth().boxShadow(shape, 16.dp, 40.dp, (-26).dp, p.amber)
-      .background(linear(135f, p.amber.copy(alpha = 0.1f), Color(0xFFFF7A1A).copy(alpha = 0.06f)), shape)
-      .insetShadow(shape, 0.dp, 0.dp, 1.dp, p.amber.copy(alpha = 0.2f))
+      .background(linear(135f, p.amber.copy(alpha = if (p.light) 0.14f else 0.1f), Color(0xFFFF7A1A).copy(alpha = if (p.light) 0.08f else 0.06f)), shape)
+      .insetShadow(shape, 0.dp, 0.dp, 1.dp, p.by(p.amber.copy(alpha = 0.2f), Color(0x33A86200)))
       .padding(horizontal = 16.dp, vertical = 14.dp),
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
@@ -264,7 +264,7 @@ private fun Smart(s: State, modifier: Modifier) {
           ) {
             val c = sp.smart
             if (c != null) Flag(c.uppercase(), 36.dp)
-            else Box(dot, contentAlignment = Alignment.Center) { Ico(R.drawable.ic_globe, tint = p.amber) }
+            else Box(dot, contentAlignment = Alignment.Center) { Ico(R.drawable.ic_globe, tint = p.amberInk) }
           }
         },
         w.t("Your country's sites direct"),
@@ -286,7 +286,7 @@ private fun Smart(s: State, modifier: Modifier) {
     }
     if (sp.smart == "ir") {
       SmartRow(
-        { Box(dot, contentAlignment = Alignment.Center) { Ico(R.drawable.ic_spark, tint = p.amber) } },
+        { Box(dot, contentAlignment = Alignment.Center) { Ico(R.drawable.ic_spark, tint = p.amberInk) } },
         w.t("Save data"),
         w.t("Other sites go direct too where they open; blocked ones use the VPN. Your internet provider sees which sites you visit."),
         null, sp.probe,
@@ -295,7 +295,7 @@ private fun Smart(s: State, modifier: Modifier) {
       // with Russia's, greyed and without its switch, saying why: Russia slows sites down, which a try can't see (smart.ts)
       SmartRow(
         {
-          Box(Modifier.size(36.dp).background(Color.White.copy(alpha = 0.06f), CircleShape), contentAlignment = Alignment.Center) {
+          Box(Modifier.size(36.dp).background(p.veil(0.06f), CircleShape), contentAlignment = Alignment.Center) {
             Ico(R.drawable.ic_spark, tint = p.ink3)
           }
         },
@@ -310,7 +310,7 @@ private fun Smart(s: State, modifier: Modifier) {
     // make it again; with everything direct already, there's nothing to pick.
     if (!LocalTv.current && sp.default == "vpn") {
       SmartRow(
-        { Box(dot, contentAlignment = Alignment.Center) { Ico(R.drawable.ic_phone, tint = p.amber) } },
+        { Box(dot, contentAlignment = Alignment.Center) { Ico(R.drawable.ic_phone, tint = p.amberInk) } },
         w.t("Notifications around the VPN"),
         w.t("Android's notifications skip the VPN where they can: through it their connection is closed every few minutes, and they come late while the phone sleeps. Google sees your real IP."),
         null, sp.push,
@@ -427,7 +427,7 @@ fun ChipBtn(text: String, icon: ImageBitmap? = null, more: Boolean = false, onCl
   val shape = RoundedCornerShape(999.dp)
   Row(
     Modifier.height(28.dp).tap(999.dp, pressed = 0.97f, label = text, onClick = onClick)
-      .background(Color.White.copy(alpha = if (more) 0.09f else 0.05f), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line)
+      .background(p.raised(if (more) 0.09f else 0.05f), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line)
       .padding(start = if (icon != null) 6.dp else 11.dp, end = 11.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -477,7 +477,7 @@ private fun CheckBox(c: Check, s: State, draft: SplitDraft) {
     val html = w.t("<span class=\"spin\"></span><div><b>Checking {}</b><span>{}: a few seconds.</span></div>", esc(c.text.ifEmpty { "…" }), how)
     val div = parseHtml(html).filterIsInstance<El>().firstOrNull { it.tag == "div" }
     Row(box, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-      Spinner(16.dp, Color.White, Color.White.copy(alpha = 0.25f))
+      Spinner(16.dp, p.toward, p.veil(0.25f))
       Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         for (e in div?.elements.orEmpty()) {
           if (e.tag == "b") CssText(plain(e.inner), style = baseText().css(14f, 700, tone))
@@ -560,7 +560,7 @@ private fun CheckBox(c: Check, s: State, draft: SplitDraft) {
 @Composable
 private fun ShieldSays(by: String, onLet: () -> Unit) {
   val w = LocalWords.current
-  val ink = Color(0xFFFF9AAA)
+  val ink = LocalPalette.current.run { by(Color(0xFFFF9AAA), roseInk) }
   val why = if (by == "rule") w.t("Shield blocks it: one of your own rules.") else w.t("Shield blocks it: it's on the {} list.", blockedBy(by))
   Row(Modifier.padding(top = 3.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
     Ico(R.drawable.ic_shield, Modifier.padding(top = 1.dp), size = 15.dp, tint = ink)
@@ -593,7 +593,7 @@ private fun Rules(s: State, nav: Nav, what: String) {
             val tagShape = RoundedCornerShape(6.dp)
             CssText(
               if (rtl) w.t("App") else w.t("App").uppercase(),
-              Modifier.padding(end = 7.dp).background(Color.White.copy(alpha = 0.08f), tagShape).padding(horizontal = 6.dp, vertical = 1.dp),
+              Modifier.padding(end = 7.dp).background(p.veil(0.08f), tagShape).padding(horizontal = 6.dp, vertical = 1.dp),
               style = baseText().css(10f, 700, p.ink3, spacing = if (rtl) 0f else 0.04f), maxLines = 1,
             )
           }
@@ -688,7 +688,7 @@ fun RuleRow(mod: RuleMod, way: @Composable () -> Unit, what: @Composable RowScop
         scaleX = k
         scaleY = k
       }
-      .background(Color.White.copy(alpha = 0.035f), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line)
+      .background(p.veil(0.035f), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line)
       .absolutePadding(left = 14.dp, right = 8.dp, top = 8.dp, bottom = 8.dp), // style.css's 8px 8px 8px 14px: the left's, in Persian too
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -705,14 +705,18 @@ fun Via(text: String, vpn: Boolean, onClick: () -> Unit, ink: Color? = null, ton
   val p = LocalPalette.current
   val rtl = LocalType.current.rtl
   val c = tone ?: if (vpn) p.mint else p.amber
+  val words = ink ?: if (vpn) p.mintPale else p.amberPale
+  // its ground and edge: the way's color, by day its words' round a stronger tint
+  val ground = c.copy(alpha = if (!p.light) 0.12f else if (vpn) 0.14f else if (tone != null) 0.1f else 0.17f)
+  val edge = p.by(c, words).copy(alpha = if (vpn) 0.3f else 0.32f)
   val shape = RoundedCornerShape(999.dp)
   CssText(
     if (rtl) text else text.uppercase(),
     Modifier.height(26.dp).tap(999.dp, pressed = 0.94f, label = text, onClick = onClick)
       .boxShadow(shape, 0.dp, 16.dp, (-8).dp, c)
-      .background(c.copy(alpha = 0.12f), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, c.copy(alpha = if (vpn) 0.3f else 0.32f))
+      .background(ground, shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, edge)
       .padding(horizontal = 12.dp).wrapContentHeight(Alignment.CenterVertically),
-    style = baseText().css(11f, 800, ink ?: if (vpn) MintText else Color(0xFFFFD27A), lineHeight = 1.2f, spacing = if (rtl) 0f else 0.08f),
+    style = baseText().css(11f, 800, words, lineHeight = 1.2f, spacing = if (rtl) 0f else 0.08f),
     maxLines = 1,
   )
 }
@@ -724,7 +728,7 @@ fun Empty(html: String, modifier: Modifier = Modifier) {
   val (head, rest) = Regex("<b>(.*?)</b>(.*?)</div>", RegexOption.DOT_MATCHES_ALL).find(html)?.destructured?.let { (a, b) -> a to b } ?: ("" to "")
   val shape = RoundedCornerShape(16.dp)
   Column(
-    modifier.fillMaxWidth().background(Color.White.copy(alpha = 0.025f), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line)
+    modifier.fillMaxWidth().background(p.veil(0.025f), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line)
       .padding(horizontal = 16.dp, vertical = 22.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
@@ -845,21 +849,21 @@ private fun AppRow(a: App, icon: ImageBitmap?, q: String, way: String, modifier:
     modifier.fillMaxWidth().heightIn(min = 48.dp)
       .onFocusChanged { focused = it.hasFocus }
       .tap(14.dp, label = a.name, onClick = onClick)
-      .then(if (focused && tv) Modifier.background(Color.White.copy(alpha = 0.08f), shape).insetShadow(shape, 0.dp, 0.dp, 2.dp, p.fox) else Modifier)
+      .then(if (focused && tv) Modifier.background(p.veil(0.08f), shape).insetShadow(shape, 0.dp, 0.dp, 2.dp, p.fox) else Modifier)
       .padding(horizontal = 12.dp, vertical = 8.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(12.dp),
   ) {
     if (icon != null) AppIcon(icon, 30.dp)
     else {
-      Box(Modifier.size(30.dp).background(Color.White.copy(alpha = 0.08f), RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
+      Box(Modifier.size(30.dp).background(p.veil(0.08f), RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
         CssText(a.name.take(1).uppercase(), style = baseText().css(13f, 700, p.ink2, lineHeight = 1.2f))
       }
     }
     Column(Modifier.weight(1f)) {
-      CssText(marked(a.name, q, p.fox), style = baseText().css(14f, 600), maxLines = 1, overflow = TextOverflow.Ellipsis)
+      CssText(marked(a.name, q, p.foxInk), style = baseText().css(14f, 600), maxLines = 1, overflow = TextOverflow.Ellipsis)
       if (a.id != a.name) {
-        CssText(marked(a.id, q, p.fox), style = baseText().css(11.5f, 500, p.ink3).copy(textDirection = TextDirection.Ltr), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        CssText(marked(a.id, q, p.foxInk), style = baseText().css(11.5f, 500, p.ink3).copy(textDirection = TextDirection.Ltr), maxLines = 1, overflow = TextOverflow.Ellipsis)
       }
     }
     // a finger: where it goes always shows (no hover); a remote: on the one focused

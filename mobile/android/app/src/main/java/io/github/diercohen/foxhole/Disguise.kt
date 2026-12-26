@@ -24,7 +24,10 @@ object Disguise {
   fun set(ctx: Context, code: String?) {
     require(code == null || Regex("""\d{4,12}""").matches(code)) { "The code is 4 to 12 digits" }
     prefs(ctx).edit().putString("code", code).commit()
-    FoxholeActivity.shown?.let(::recents)
+    FoxholeActivity.shown?.let {
+      recents(it)
+      it.runOnUiThread { (it as? FoxholeActivity)?.dress() } // the next start's first picture: the calculator's, or Foxhole's
+    }
   }
 
   /**

@@ -62,16 +62,16 @@ fun KillSwitchPill(k: KillSwitch.Now, tone: KsTone, modifier: Modifier = Modifie
   val context = LocalContext.current
   val shape = RoundedCornerShape(999.dp)
   val blocking = tone == KsTone.BLOCKING
-  val pale = Color(0xFFFFD0D8)
+  val pale = p.by(Color(0xFFFFD0D8), Color(0xFFA3142F))
   val ink = if (blocking) pale else if (k.on) p.ink else p.ink3
   Row(
     modifier.height(48.dp)
       .semantics { toggleableState = ToggleableState(k.on) }
       .tap(999.dp, pressed = 0.98f, label = w.t("Kill switch"), role = Role.Switch) { Phone.killSwitch(context, k.on) }
-      .then(if (blocking) Modifier.boxShadow(shape, 0.dp, 24.dp, (-8).dp, Color(0xFFFF4D6D)) else Modifier)
-      .background(if (blocking) Color(0x24FF4D6D) else Color.Black.copy(alpha = 0.22f), shape)
-      .insetShadow(shape, 0.dp, 0.dp, 1.dp, if (blocking) Color(0x66FF6E82) else p.line)
-      .then(if (blocking) Modifier else Modifier.insetShadow(shape, 2.dp, 6.dp, 0.dp, Color.Black.copy(alpha = 0.35f)))
+      .then(if (blocking) Modifier.boxShadow(shape, 0.dp, 24.dp, (-8).dp, p.by(Color(0xFFFF4D6D), Color(0xFFEE3560))) else Modifier)
+      .background(if (blocking) p.by(Color(0x24FF4D6D), Color(0x1FEE3560)) else p.well(0.22f), shape)
+      .insetShadow(shape, 0.dp, 0.dp, 1.dp, if (blocking) p.by(Color(0x66FF6E82), Color(0x66D8264C)) else p.line)
+      .then(if (blocking) Modifier else Modifier.insetShadow(shape, 2.dp, 6.dp, 0.dp, p.well(0.35f)))
       .padding(start = 16.dp, end = 8.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(9.dp),
@@ -79,9 +79,9 @@ fun KillSwitchPill(k: KillSwitch.Now, tone: KsTone, modifier: Modifier = Modifie
     Ico(
       R.drawable.ic_lock, size = 17.dp,
       tint = when (tone) {
-        KsTone.BLOCKING -> Color(0xFFFF8A99)
-        KsTone.ARMED -> p.mint
-        KsTone.WARN -> p.amber
+        KsTone.BLOCKING -> p.rosePale
+        KsTone.ARMED -> p.mintInk
+        KsTone.WARN -> p.amberInk
         KsTone.NONE -> ink
       },
     )
@@ -105,13 +105,13 @@ private fun Knob(on: Boolean) {
   Box(
     Modifier.size(38.dp, 24.dp)
       .then(if (on) Modifier.boxShadow(shape, 0.dp, 16.dp, (-4).dp, p.mint) else Modifier)
-      .background(Color.White.copy(alpha = 0.1f), shape)
+      .background(p.veil(0.1f), shape)
       .drawBehind { if (lit > 0f) drawRoundRect(linear(135f, p.mint, p.sky), alpha = lit.coerceAtMost(1f), cornerRadius = CornerRadius(size.height / 2)) }
       .insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line2.copy(alpha = p.line2.alpha * (1f - lit.coerceIn(0f, 1f)))),
   ) {
     Box(
       Modifier.padding(3.dp).graphicsLayer { translationX = at * 14.dp.toPx() * (if (rtl) -1f else 1f) }
-        .size(18.dp).boxShadow(CircleShape, 2.dp, 6.dp, 0.dp, Color.Black.copy(alpha = 0.45f)).background(Color.White, CircleShape),
+        .size(18.dp).boxShadow(CircleShape, 2.dp, 6.dp, 0.dp, p.by(Color.Black.copy(alpha = 0.45f), p.veil(0.3f))).background(Color.White, CircleShape),
     )
   }
 }
@@ -122,7 +122,7 @@ fun KillSwitchNote(tone: KsTone, now: String) {
   val p = LocalPalette.current
   val w = LocalWords.current
   Column {
-    CssText(w.t("What's the kill switch?"), style = baseText().css(13f, 700, Color(0xFFC8FFE9), lineHeight = 1.3f))
+    CssText(w.t("What's the kill switch?"), style = baseText().css(13f, 700, p.by(Color(0xFFC8FFE9), p.mintInk), lineHeight = 1.3f))
     CssText(
       w.t("While it's on, this phone has no internet outside the VPN, even if the VPN drops or is off. The switch opens Android's VPN settings."),
       Modifier.padding(top = 3.dp), style = baseText().css(12f, 500, p.ink2),
@@ -133,9 +133,9 @@ fun KillSwitchNote(tone: KsTone, now: String) {
         style = baseText().css(
           12f, 500,
           when (tone) {
-            KsTone.BLOCKING -> Color(0xFFFF8A99)
-            KsTone.WARN -> p.amber
-            KsTone.ARMED -> p.mint
+            KsTone.BLOCKING -> p.rosePale
+            KsTone.WARN -> p.amberInk
+            KsTone.ARMED -> p.mintInk
             KsTone.NONE -> p.ink
           },
         ),

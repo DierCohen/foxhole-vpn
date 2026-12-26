@@ -55,6 +55,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -79,7 +80,7 @@ import io.github.diercohen.foxhole.R
 // switch, cards and their badges, and what the remote's focus looks like on a TV.
 
 /** The text's color where it's drawn: an icon in it takes it, as CSS's currentColor. */
-val LocalInk = staticCompositionLocalOf { Color.White }
+val LocalInk = staticCompositionLocalOf { Color.Unspecified }
 
 /** A TV, driven by a remote: its focus is shown (style.css body.tv :focus). */
 val LocalTv = staticCompositionLocalOf { false }
@@ -109,20 +110,20 @@ val LocalStops = staticCompositionLocalOf<Stops?> { null }
  * run (style.css's [dir="rtl"] rule for #i-news; the chevron's is Chevron's).
  */
 @Composable
-fun Ico(res: Int, modifier: Modifier = Modifier, size: Dp = 18.dp, tint: Color = LocalInk.current) {
+fun Ico(res: Int, modifier: Modifier = Modifier, size: Dp = 18.dp, tint: Color = LocalInk.current.takeOrElse { LocalPalette.current.toward }) {
   val turned = res == R.drawable.ic_news && LocalLayoutDirection.current == LayoutDirection.Rtl
   Image(painterResource(res), null, (if (turned) modifier.graphicsLayer { scaleX = -1f } else modifier).size(size), colorFilter = ColorFilter.tint(tint))
 }
 
-/** The window's focus on a TV: a pale orange outline 3 px out, in a soft orange band (body.tv :focus). */
-fun DrawScope.focusRing(radius: Dp) {
+/** The window's focus on a TV: a pale orange outline (by day a deep one) 3 px out, in a soft orange band (body.tv :focus). */
+fun DrawScope.focusRing(radius: Dp, p: Palette) {
   val o = 3.dp.toPx()
   val w = 3.dp.toPx()
   val band = 7.dp.toPx()
   val r = radius.toPx().coerceAtMost(minOf(size.width, size.height) / 2)
   // the band: box-shadow 0 0 0 7px, round the box
   drawRoundRect(Color(0x59FF7A1A), Offset(-band / 2, -band / 2), Size(size.width + band, size.height + band), CornerRadius(r + band / 2), style = Stroke(band))
-  drawRoundRect(Color(0xFFFFD2A8), Offset(-o - w / 2, -o - w / 2), Size(size.width + 2 * o + w, size.height + 2 * o + w), CornerRadius(r + o + w / 2), style = Stroke(w))
+  drawRoundRect(p.by(Color(0xFFFFD2A8), Color(0xFFD95A00)), Offset(-o - w / 2, -o - w / 2), Size(size.width + 2 * o + w, size.height + 2 * o + w), CornerRadius(r + o + w / 2), style = Stroke(w))
 }
 
 /**
@@ -143,6 +144,7 @@ fun Modifier.tap(
   val down by source.collectIsPressedAsState()
   val focused by source.collectIsFocusedAsState()
   val tv = LocalTv.current
+  val p = LocalPalette.current
   // in words the remote scrolls (LocalStops): one of their controls
   val stops = if (tv) LocalStops.current else null
   val stop = remember(stops) { stops?.let { Stops.Stop(me) } }
@@ -162,9 +164,9 @@ fun Modifier.tap(
       drawContent()
       if (lit > 0f) {
         val r = radius.toPx().coerceAtMost(minOf(size.width, size.height) / 2)
-        drawRoundRect(Color.White.copy(alpha = 0.06f * lit), cornerRadius = CornerRadius(r))
+        drawRoundRect(p.veil(0.06f * lit), cornerRadius = CornerRadius(r))
       }
-      if (focused && tv) focusRing(radius)
+      if (focused && tv) focusRing(radius, p)
     }
     .focusRequester(me)
     // one turned off while the remote's on it (Try again, checking) keeps it, doing nothing: else the focus would fall
@@ -198,17 +200,17 @@ fun Flag(code: String?, size: Dp = 36.dp, active: Boolean = false, modifier: Mod
   val p = LocalPalette.current
   val res = code?.let { FLAGS[it.uppercase()] }
   val ring = if (active) Modifier.boxShadow(CircleShape, 0.dp, 20.dp, (-2).dp, p.a1).boxShadow(CircleShape, 0.dp, 0.dp, 2.dp, p.a1)
-  else Modifier.boxShadow(CircleShape, 0.dp, 0.dp, 1.5.dp, Color.White.copy(alpha = 0.14f))
+  else Modifier.boxShadow(CircleShape, 0.dp, 0.dp, 1.5.dp, p.veil(0.14f))
   Box(
-    modifier.size(size).boxShadow(CircleShape, 8.dp, 18.dp, (-8).dp, Color.Black.copy(alpha = 0.95f)).then(ring).clip(CircleShape)
+    modifier.size(size).boxShadow(CircleShape, 8.dp, 18.dp, (-8).dp, p.shade(0.95f)).then(ring).clip(CircleShape)
       .background(
         when {
           // Relay: its purple (style.css .flag.relay)
           code == RELAY -> linear(135f, Stop(Color(0xFFD9A0FF)), Stop(Color(0xFF9B4DFF), 0.55f), Stop(Color(0xFFFF5AD8)))
           code == FASTEST -> linear(135f, p.mint, p.sky) // the Fastest sort's colors (Locations.kt SortSeg)
           code == HUB -> androidx.compose.ui.graphics.SolidColor(Color(0xFF321A69)) // Firefox's logo's own dark purple (style.css .flag.hub)
-          res == null -> linear(135f, Color(0xFF2E2545), Color(0xFF171222))
-          else -> androidx.compose.ui.graphics.SolidColor(Color(0xFF1C1628))
+          res == null -> p.plain
+          else -> androidx.compose.ui.graphics.SolidColor(p.bead)
         },
       ),
     contentAlignment = Alignment.Center,
@@ -226,10 +228,10 @@ fun Flag(code: String?, size: Dp = 36.dp, active: Boolean = false, modifier: Mod
         Box(
           Modifier.fillMaxSize()
             .background(radial(0.32f, 0.10f, Stop(Color.White.copy(alpha = 0.62f)), Stop(Color.White.copy(alpha = 0.1f), 0.46f), Stop(Color.Transparent, 0.62f), rx = 0.9f, ry = 0.6f))
-            .background(radial(0.5f, 1.18f, Stop(Color.Black.copy(alpha = 0.5f)), Stop(Color.Transparent, 0.6f), rx = 1.2f, ry = 0.7f))
+            .background(radial(0.5f, 1.18f, Stop(Color.Black.copy(alpha = if (p.light) 0.3f else 0.5f)), Stop(Color.Transparent, 0.6f), rx = 1.2f, ry = 0.7f))
             .insetShadow(CircleShape, 0.dp, 0.dp, 1.dp, Color.White.copy(alpha = 0.3f))
             .insetShadow(CircleShape, 2.dp, 3.dp, 0.dp, Color.White.copy(alpha = 0.3f))
-            .insetShadow(CircleShape, (-3).dp, 6.dp, 0.dp, Color.Black.copy(alpha = 0.4f)),
+            .insetShadow(CircleShape, (-3).dp, 6.dp, 0.dp, Color.Black.copy(alpha = if (p.light) 0.22f else 0.4f)),
         )
       }
     }
@@ -251,9 +253,11 @@ const val HUB = "HUB"
 @Composable
 fun FlagInline(code: String, size: Dp) {
   val res = FLAGS[code.uppercase()] ?: return
+  val p = LocalPalette.current
   Image(
     painterResource(res), null,
-    Modifier.size(size).boxShadow(CircleShape, 2.dp, 8.dp, 0.dp, Color.Black.copy(alpha = 0.55f)).boxShadow(CircleShape, 0.dp, 0.dp, 1.dp, Color.White.copy(alpha = 0.28f)).clip(CircleShape),
+    Modifier.size(size).boxShadow(CircleShape, 2.dp, if (p.light) 6.dp else 8.dp, 0.dp, p.by(Color.Black.copy(alpha = 0.55f), p.veil(0.22f)))
+      .boxShadow(CircleShape, 0.dp, 0.dp, 1.dp, p.veil(if (p.light) 0.16f else 0.28f)).clip(CircleShape),
   )
 }
 
@@ -269,7 +273,7 @@ fun IconBtn(
   val p = LocalPalette.current
   val shape = RoundedCornerShape(radius)
   Box(
-    Modifier.size(size).tap(radius, label = label, onClick = onClick).background(Color.White.copy(alpha = 0.045f), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line),
+    Modifier.size(size).tap(radius, label = label, onClick = onClick).background(p.raised(0.045f), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line),
     contentAlignment = Alignment.Center,
   ) { Ico(res, tint = p.ink2) }
 }
@@ -282,7 +286,7 @@ fun Chip(label: String, start: Dp, end: Dp, onClick: () -> Unit, content: @Compo
   val r = if (phone) 13.dp else 14.dp
   val shape = RoundedCornerShape(r)
   Row(
-    Modifier.height(if (phone) 38.dp else 40.dp).tap(r, label = label, onClick = onClick).background(Color.White.copy(alpha = 0.045f), shape)
+    Modifier.height(if (phone) 38.dp else 40.dp).tap(r, label = label, onClick = onClick).background(p.raised(0.045f), shape)
       .insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line).padding(start = start, end = end),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(if (phone) 6.dp else 10.dp),
@@ -300,12 +304,12 @@ enum class TierKind { FREE, ON, RELAY, OFF, NEW, SOS, PAID, NONE }
 fun Tier(text: String, kind: TierKind, modifier: Modifier = Modifier) {
   val p = LocalPalette.current
   val (ink, bg, edge) = when (kind) {
-    TierKind.FREE -> if (p.unentitled) Triple(Color(0xFFFF8A99), Color(0x1AE0384F), Color(0x47E0384F)) else Triple(MintText, Color(0x1A2EF2B0), Color(0x3D2EF2B0))
-    TierKind.ON -> Triple(MintText, Color(0x1A2EF2B0), Color(0x3D2EF2B0))
-    TierKind.RELAY -> Triple(RelayColors.text, Color(0x1FB76BFF), Color(0x4DB76BFF))
-    TierKind.OFF -> Triple(p.ink3, Color.White.copy(alpha = 0.05f), p.line2)
-    TierKind.NEW -> Triple(Color(0xFFFFB27A), Color(0xFF2A1810), Color(0x52FF7A1A))
-    TierKind.SOS -> Triple(Color(0xFFFFD27A), Color(0x1FFFC247), Color(0x57FFC247))
+    TierKind.FREE -> if (p.unentitled) Triple(p.by(Color(0xFFFF8A99), p.roseInk), p.by(Color(0x1AE0384F), Color(0x1AD8304A)), p.by(Color(0x47E0384F), Color(0x4DD8304A))) else mintTier(p)
+    TierKind.ON -> mintTier(p)
+    TierKind.RELAY -> Triple(p.relayPale, p.by(Color(0x1FB76BFF), Color(0x24B066FF)), p.by(Color(0x4DB76BFF), Color(0x427A2FD0)))
+    TierKind.OFF -> Triple(p.ink3, p.veil(0.05f), p.line2)
+    TierKind.NEW -> Triple(p.foxPale, p.by(Color(0xFF2A1810), Color(0xFFFFF1E4)), p.by(Color(0x52FF7A1A), Color(0x73FF7A1A)))
+    TierKind.SOS -> Triple(p.amberPale, p.by(Color(0x1FFFC247), Color(0x2EFFB21A)), p.by(Color(0x57FFC247), Color(0x5CA86200)))
     TierKind.PAID, TierKind.NONE -> Triple(p.ink3, Color.Transparent, Color.Transparent)
   }
   val shape = RoundedCornerShape(999.dp)
@@ -330,6 +334,9 @@ fun Tier(text: String, kind: TierKind, modifier: Modifier = Modifier) {
     maxLines = 1, softWrap = false,
   )
 }
+
+/** The words, ground and edge of a badge in mint (style.css .tier.free, .tier.on). */
+private fun mintTier(p: Palette) = Triple(p.mintPale, p.by(Color(0x1A2EF2B0), Color(0x2114C795)), p.by(Color(0x3D2EF2B0), Color(0x3D05724F)))
 
 /** A label above a value (style.css .k): small capitals, spaced (Persian's letters aren't spaced: they join). */
 @Composable
@@ -376,7 +383,8 @@ fun Seg(
       Box(
         Modifier.graphicsLayer { alpha = shown }
           .then(
-            if (dim) Modifier.background(Color.White.copy(alpha = 0.1f), shape).insetShadow(shape, 1.dp, 0.dp, 0.dp, Color.White.copy(alpha = 0.12f))
+            if (dim && p.light) Modifier.boxShadow(shape, 3.dp, 10.dp, (-3).dp, p.veil(0.28f)).background(Color.White, shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, p.veil(0.06f))
+            else if (dim) Modifier.background(Color.White.copy(alpha = 0.1f), shape).insetShadow(shape, 1.dp, 0.dp, 0.dp, Color.White.copy(alpha = 0.12f))
             else Modifier.dropShadow(shape) {
               radius = glowBlur.toPx()
               spread = (-6).dp.toPx()
@@ -405,8 +413,8 @@ fun Seg(
     },
     // a remote coming into it lands on the one picked, as a radio group's does (not on the nearest: OK there would change it)
     modifier = modifier.focusProperties { onEnter = { if (picked in each.indices) runCatching { each[picked].requestFocus() } } }.focusGroup()
-      .graphicsLayer { alpha = if (enabled) 1f else 0.6f }.background(Color.Black.copy(alpha = 0.22f), shape)
-      .insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line).insetShadow(shape, 2.dp, 6.dp, 0.dp, Color.Black.copy(alpha = 0.35f)).padding(4.dp),
+      .graphicsLayer { alpha = if (enabled) 1f else 0.6f }.background(p.well(0.22f), shape)
+      .insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line).insetShadow(shape, 2.dp, 6.dp, 0.dp, p.well(0.35f)).padding(4.dp),
   ) { all, c ->
     val opts = all.drop(1)
     val room = if (c.hasBoundedWidth) c.maxWidth / opts.size else Int.MAX_VALUE
@@ -437,7 +445,8 @@ fun Card(
   Row(
     modifier
       .then(if (onClick != null) Modifier.tap(18.dp, onClick = onClick) else Modifier)
-      .background(linear(160f, Color.White.copy(alpha = 0.05f), Color.White.copy(alpha = 0.02f)), shape)
+      .lifted(p, shape, 14.dp, 30.dp, (-22).dp, 0.42f)
+      .background(linear(160f, p.raised(0.05f), p.raised(0.02f)), shape)
       .insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line)
       .padding(horizontal = 14.dp, vertical = LocalCardPad.current),
     verticalAlignment = Alignment.CenterVertically,
@@ -456,15 +465,21 @@ fun Card(
 /** The cards' room above and below their words (a TV's and a short screen's is less). */
 val LocalCardPad = staticCompositionLocalOf { 12.dp }
 
-/** A card's icon (style.css .card .ico): in a tile of the phase's colors, or of the card's own (`a1`, `a2`: the news'). */
+/** By day, the soft shadow under what's raised on a panel (style.css .card, .btn); by night a paler ground is enough. */
+fun Modifier.lifted(p: Palette, shape: Shape, y: Dp, blur: Dp, spread: Dp, alpha: Float): Modifier =
+  if (p.light) boxShadow(shape, y, blur, spread, p.veil(alpha)) else this
+
+/** A card's icon (style.css .card .ico): in a tile of the phase's colors, or of the card's own (`a1`, `a2`, and by day its `ink`: the news'). */
 @Composable
-fun CardIcon(res: Int, a1: Color = LocalPalette.current.a1, a2: Color = LocalPalette.current.a2) {
+fun CardIcon(res: Int, a1: Color = LocalPalette.current.a1, a2: Color = LocalPalette.current.a2, ink: Color = LocalPalette.current.d1) {
+  val p = LocalPalette.current
   val shape = RoundedCornerShape(13.dp)
   Box(
     Modifier.size(40.dp).boxShadow(shape, 10.dp, 24.dp, (-12).dp, a1)
-      .background(linear(135f, mix(a1, 0.3f), mix(a2, 0.14f)), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, Color.White.copy(alpha = 0.08f)),
+      .background(if (p.light) linear(135f, mix(a1, 0.26f, Color.White), mix(a2, 0.16f, Color.White)) else linear(135f, mix(a1, 0.3f), mix(a2, 0.14f)), shape)
+      .insetShadow(shape, 0.dp, 0.dp, 1.dp, p.veil(0.08f)),
     contentAlignment = Alignment.Center,
-  ) { Ico(res, size = 19.dp, tint = lerpWhite(a1, 0.55f)) }
+  ) { Ico(res, size = 19.dp, tint = p.lit(a1, 0.55f, ink)) }
 }
 
 /** color-mix(in oklab, c p, #fff): `c` lightened toward white. */
@@ -478,10 +493,10 @@ fun Mini(res: Int, label: String, done: Boolean = false, modifier: Modifier = Mo
   Box(
     modifier.size(32.dp).tap(10.dp, label = label, onClick = onClick)
       .then(if (done) Modifier.boxShadow(shape, 0.dp, 16.dp, (-4).dp, p.mint) else Modifier)
-      .background(Color.White.copy(alpha = 0.05f), shape)
+      .background(p.raised(0.05f), shape)
       .insetShadow(shape, 0.dp, 0.dp, 1.dp, if (done) p.mint.copy(alpha = 0.4f) else p.line),
     contentAlignment = Alignment.Center,
-  ) { Ico(if (done) R.drawable.ic_check else res, size = 16.dp, tint = if (done) p.mint else p.ink2) }
+  ) { Ico(if (done) R.drawable.ic_check else res, size = 16.dp, tint = if (done) p.mintInk else p.ink2) }
 }
 
 /** The window's chevron, pointing the way the text runs. */
@@ -541,7 +556,7 @@ fun Btn(
           done -> Modifier.boxShadow(shape, 10.dp, 28.dp, (-12).dp, p.mint).background(linear(135f, p.mint, p.sky), shape)
           primary -> Modifier.boxShadow(shape, 12.dp, 30.dp, (-12).dp, glow ?: p.fox2).background(fill ?: if (relay) linear(135f, RelayColors.a, RelayColors.b) else linear(135f, p.fox, p.fox2), shape)
             .insetShadow(shape, 1.dp, 0.dp, 0.dp, Color.White.copy(alpha = 0.35f))
-          else -> Modifier.background(Color.White.copy(alpha = 0.06f), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line2)
+          else -> Modifier.lifted(p, shape, 4.dp, 12.dp, (-8).dp, 0.4f).background(p.raised(0.06f), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line2)
         },
       )
       .padding(horizontal = padX, vertical = if (wrap) 8.dp else 0.dp),
@@ -579,14 +594,14 @@ fun Switch(on: Boolean, label: String, modifier: Modifier = Modifier, enabled: B
     modifier.size(50.dp, 30.dp).graphicsLayer { alpha = if (enabled) 1f else 0.55f }
       .tap(999.dp, enabled = enabled, label = label, role = Role.Switch, onClick = onClick)
       .then(if (on) Modifier.boxShadow(shape, 0.dp, 22.dp, (-4).dp, p.mint) else Modifier)
-      .background(Color.White.copy(alpha = 0.1f), shape)
+      .background(p.veil(0.1f), shape)
       // the relay's (#tvsend-relay.on): violet to pink
       .drawBehind { if (lit > 0f) drawRoundRect(if (relay) linear(135f, RelayColors.a, RelayColors.b) else linear(135f, p.mint, p.sky), alpha = lit, cornerRadius = CornerRadius(size.height / 2)) }
       .insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line2.copy(alpha = p.line2.alpha * (1f - lit))),
   ) {
     Box(
       Modifier.padding(4.dp).graphicsLayer { translationX = at * 20.dp.toPx() * (if (rtl) -1f else 1f) }
-        .size(22.dp).boxShadow(CircleShape, 3.dp, 8.dp, 0.dp, Color.Black.copy(alpha = 0.45f)).background(Color.White, CircleShape),
+        .size(22.dp).boxShadow(CircleShape, 3.dp, 8.dp, 0.dp, p.by(Color.Black.copy(alpha = 0.45f), p.veil(0.3f))).background(Color.White, CircleShape),
     )
   }
 }

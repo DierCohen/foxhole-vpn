@@ -165,6 +165,7 @@ data class Settings(
   val relayOn: Boolean = false, // Relay's switch (Settings → Relay → Manage), as it's in force (httprelay.ts relayEnabled)
   val bridges: List<BridgeKept> = emptyList(), // all the bridges kept, the one in use first (controller.js setBridge)
   val relays: List<RelayKept> = emptyList(), // all the relays kept (controller.js setRelays)
+  val theme: String? = null, // the theme picked (theme.ts; Look.kt): "dark", "light" or "system"
 )
 
 @Immutable data class ShareTg(val link: String, val qr: Qr?)
@@ -492,6 +493,7 @@ data class State(
           st.optBoolean("relayOn"),
           st.optJSONArray("bridges").map { b -> BridgeKept(b.optString("link"), b.optString("host"), b.str("account")?.ifEmpty { null }, b.optBoolean("old"), Day.of(b), b.str("need"), b.str("fault"), b.optBoolean("paste")) },
           st.optJSONArray("relays").map { r -> RelayKept(r.optString("deploymentId"), r.optString("authKey"), Day.of(r)) },
+          st.str("theme"),
         ),
         lanIp = o.str("lanIp"),
         shareTg = o.obj("shareTg")?.let { ShareTg(it.optString("link"), Qr.of(it.obj("qr"))) },

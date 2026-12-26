@@ -427,12 +427,12 @@ private fun Progress(g: SetupGuide, d: SetupDraft, look: SetupLook) {
         verticalArrangement = Arrangement.spacedBy(6.dp),
       ) {
         val bar = RoundedCornerShape(2.dp)
-        Box(Modifier.fillMaxWidth().height(4.dp).background(Color.White.copy(alpha = 0.1f), bar)) {
+        Box(Modifier.fillMaxWidth().height(4.dp).background(p.veil(0.1f), bar)) {
           Box(Modifier.fillMaxWidth(part.coerceIn(0f, 1f)).height(4.dp).background(if (done) SolidColor(p.mint) else linear(90f, look.a, look.b), bar))
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)) {
-          if (done) Ico(R.drawable.ic_check, size = 11.dp, tint = p.mint)
-          CssText(name, Modifier.weight(1f, fill = false), style = baseText().css(11f, if (on) 700 else 600, if (on) p.ink else if (done) MintText else p.ink4, lineHeight = 1.3f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+          if (done) Ico(R.drawable.ic_check, size = 11.dp, tint = p.mintInk)
+          CssText(name, Modifier.weight(1f, fill = false), style = baseText().css(11f, if (on) 700 else 600, if (on) p.ink else if (done) p.mintPale else p.ink4, lineHeight = 1.3f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
       }
     }
@@ -672,7 +672,7 @@ private fun Lines(st: HowToStep, d: SetupDraft, look: SetupLook) {
             when {
               done -> Modifier.background(p.mint, dot)
               on || !many -> Modifier.boxShadow(dot, 6.dp, 16.dp, (-6).dp, look.a).background(look.fill, dot)
-              else -> Modifier.background(Color.White.copy(alpha = 0.08f), dot)
+              else -> Modifier.background(p.veil(0.08f), dot)
             },
           ),
           contentAlignment = Alignment.Center,
@@ -700,12 +700,12 @@ private fun Limits(limits: Triple<String, String, String>, d: SetupDraft) {
   val (title, text, check) = limits
   val shape = RoundedCornerShape(14.dp)
   Column(
-    Modifier.fillMaxWidth().shake(d.shakes).background(Color(0x12FFC247), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, Color(0x4DFFC247)).padding(start = 15.dp, end = 15.dp, top = 13.dp, bottom = 8.dp),
+    Modifier.fillMaxWidth().shake(d.shakes).background(p.by(Color(0x12FFC247), Color(0x2EFFB21A)), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, p.by(Color(0x4DFFC247), Color(0x52A86200))).padding(start = 15.dp, end = 15.dp, top = 13.dp, bottom = 8.dp),
     verticalArrangement = Arrangement.spacedBy(6.dp),
   ) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-      Ico(R.drawable.ic_globe, size = 17.dp, tint = Color(0xFFFFD27A))
-      CssText(w.t(title), style = baseText().css(13.5f, 740, Color(0xFFFFD27A)))
+      Ico(R.drawable.ic_globe, size = 17.dp, tint = p.amberPale)
+      CssText(w.t(title), style = baseText().css(13.5f, 740, p.amberPale))
     }
     CssText(w.t(text), style = baseText().css(12.5f, 400, p.ink2, lineHeight = 1.55f))
     Row(
@@ -719,7 +719,7 @@ private fun Limits(limits: Triple<String, String, String>, d: SetupDraft) {
     ) {
       val box = RoundedCornerShape(6.dp)
       Box(
-        Modifier.size(22.dp).background(if (d.understood) p.amber else Color.White.copy(alpha = 0.05f), box).insetShadow(box, 0.dp, 0.dp, 1.5.dp, if (d.understood) p.amber else Color(0x99FFC247)),
+        Modifier.size(22.dp).background(if (d.understood) p.amber else p.veil(0.05f), box).insetShadow(box, 0.dp, 0.dp, 1.5.dp, if (d.understood) p.amber else p.by(Color(0x99FFC247), Color(0x99A86200))),
         contentAlignment = Alignment.Center,
       ) { if (d.understood) Ico(R.drawable.ic_check, size = 15.dp, tint = Color(0xFF1D1200)) }
       CssText(w.t(check), Modifier.weight(1f), style = baseText().css(13.5f, 650))
@@ -769,20 +769,25 @@ private fun Code(g: SetupGuide, d: SetupDraft, look: SetupLook) {
   CodeView(g, d.key, look)
 }
 
-/** The code's colors, by what it is (style.css .wizard .code). */
-private val INKS = mapOf(
-  "c" to SpanStyle(color = Color(0xFF8A8299), fontStyle = FontStyle.Italic), "s" to SpanStyle(color = Color(0xFFB5F5A6)), "kw" to SpanStyle(color = Color(0xFFD68CFF)),
-  "fn" to SpanStyle(color = Color(0xFF7FD7FF)), "n" to SpanStyle(color = Color(0xFFFFB86B)), "re" to SpanStyle(color = Color(0xFFFFB86B)),
+/** The code's colors, by what it is (style.css .wizard .code), by night and by day. */
+private val INKS = inks(0xFF8A8299, 0xFFB5F5A6, 0xFFD68CFF, 0xFF7FD7FF, 0xFFFFB86B)
+private val INKS_DAY = inks(0xFF7A7090, 0xFF2B6E14, 0xFF8B2BD0, 0xFF0B63AD, 0xFFA34F00)
+
+private fun inks(comment: Long, string: Long, word: Long, name: Long, number: Long) = mapOf(
+  "c" to SpanStyle(color = Color(comment), fontStyle = FontStyle.Italic), "s" to SpanStyle(color = Color(string)), "kw" to SpanStyle(color = Color(word)),
+  "fn" to SpanStyle(color = Color(name)), "n" to SpanStyle(color = Color(number)), "re" to SpanStyle(color = Color(number)),
 )
 
 /** The code, its key marked: it scrolls both ways, left to right in Persian too. */
 @Composable
 private fun CodeView(g: SetupGuide, key: String, look: SetupLook) {
+  val p = LocalPalette.current
+  val inks = if (p.light) INKS_DAY else INKS
   val shape = RoundedCornerShape(14.dp)
   val mark = SpanStyle(color = Color(0xFF1D0D00), background = look.b)
-  val text: AnnotatedString = remember(g, key, look) {
+  val text: AnnotatedString = remember(g, key, look, inks) {
     buildAnnotatedString {
-      for ((kind, part) in g.tokens) withStyle(INKS[kind] ?: SpanStyle()) {
+      for ((kind, part) in g.tokens) withStyle(inks[kind] ?: SpanStyle()) {
         part.split(g.placeholder).forEachIndexed { i, x ->
           if (i > 0) withStyle(mark) { append(key) }
           append(x)
@@ -792,9 +797,9 @@ private fun CodeView(g: SetupGuide, key: String, look: SetupLook) {
   }
   CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
     Box(
-      Modifier.fillMaxWidth().height(220.dp).clip(shape).background(Color.Black.copy(alpha = 0.45f), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, LocalPalette.current.line)
+      Modifier.fillMaxWidth().height(220.dp).clip(shape).background(p.by(Color.Black.copy(alpha = 0.45f), Color(0xFFF4F0FB)), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line)
         .verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState()).padding(12.dp),
-    ) { BasicText(text, style = TextStyle(fontFamily = Mono).css(11f, 400, Color(0xFFE9E4F5), lineHeight = 1.6f), softWrap = false) }
+    ) { BasicText(text, style = TextStyle(fontFamily = Mono).css(11f, 400, p.by(Color(0xFFE9E4F5), Color(0xFF2B2440)), lineHeight = 1.6f), softWrap = false) }
   }
 }
 
@@ -831,11 +836,11 @@ private fun Address(d: SetupDraft, look: SetupLook, mate: BridgeKept?, onDone: (
   val account = if (d.bridge) accountIn(d.typed) else null
   if (mate != null) NoteLine(Note("error", w.t("Your bridge {} is on this Cloudflare account already, {}: its Workers share its 100,000 requests a day, so a second one there adds none. Sign in to Cloudflare with another account, and make this Worker there.", mate.host, account)))
   else if (account != null || (!d.bridge && deploymentId(d.typed) != null)) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-    Ico(R.drawable.ic_check, size = 15.dp, tint = p.mint)
+    Ico(R.drawable.ic_check, size = 15.dp, tint = p.mintInk)
     if (account != null) {
       CssText(plain(w.t("Cloudflare account: {}", "")).trim(), style = baseText().css(12.5f, 600, p.ink2))
       AccountMark(account, dup = false)
-    } else CssText(w.t("Looks right"), style = baseText().css(12.5f, 600, MintText))
+    } else CssText(w.t("Looks right"), style = baseText().css(12.5f, 600, p.mintPale))
   }
 }
 
@@ -846,7 +851,7 @@ private fun Picture(bmp: ImageBitmap, name: String, caption: String?, modifier: 
   val shape = RoundedCornerShape(14.dp)
   val label = w.t("Tap to enlarge")
   Box(
-    modifier.rise(0, name).boxShadow(shape, 16.dp, 34.dp, (-18).dp, Color.Black.copy(alpha = 0.9f)).clip(shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, LocalPalette.current.line2)
+    modifier.rise(0, name).boxShadow(shape, 16.dp, 34.dp, (-18).dp, LocalPalette.current.shade(0.9f)).clip(shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, LocalPalette.current.line2)
       .semantics { contentDescription = label }
       .pointerInput(bmp) { detectTapGestures { onTap(Offset(it.x / size.width, it.y / size.height)) } },
   ) {
@@ -887,7 +892,7 @@ private fun Zoomed(bmp: ImageBitmap, at: Offset, close: () -> Unit) {
       off = held(Offset((0.5f - at.x) * f.x * zoom, (0.5f - at.y) * f.y * zoom), zoom)
     }
     Box(
-      Modifier.fillMaxSize().background(Color(0xF207060C))
+      Modifier.fillMaxSize().background(LocalPalette.current.page(0.95f))
         .onSizeChanged { box = it }
         .pointerInput(Unit) {
           detectTransformGestures { _, pan, z, _ ->
@@ -908,7 +913,7 @@ private fun Zoomed(bmp: ImageBitmap, at: Offset, close: () -> Unit) {
         },
         contentScale = ContentScale.Fit,
       )
-      Box(Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.safeDrawing).padding(14.dp).background(Color(0xB3120E1D), RoundedCornerShape(13.dp))) {
+      Box(Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.safeDrawing).padding(14.dp).background(LocalPalette.current.pop.copy(alpha = 0.7f), RoundedCornerShape(13.dp))) {
         IconBtn(R.drawable.ic_close, w.t("Close"), onClick = close)
       }
     }

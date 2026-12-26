@@ -168,14 +168,24 @@ enum class FoxMood(vararg val goal: Double) {
   LOST(0.02, 0.0, 0.3, 0.0, 1.0, 0.9, 0.94, 0.85, 0.0, 0.85, 0.45, 0.55, 0.25, 0.0, 0.0, 0.0, 0.7, 0.02, 0.0),
 }
 
+/** By day (the light theme), where a mood's darker by night (fox3d.js BY_DAY). */
+private val BY_DAY = mapOf(
+  FoxMood.OFF to FoxMood.OFF.goal.copyOf().also { it[LIGHT] = 1.0; it[RIM] = 0.7 },
+  FoxMood.SAD to FoxMood.SAD.goal.copyOf().also { it[LIGHT] = 0.95 },
+)
+
+/** What it does in a mood, by night or by day. */
+internal fun FoxMood.goal(day: Boolean): DoubleArray = BY_DAY[this].takeIf { day } ?: goal
+
 /**
  * What the screens tell the fox each frame: its mood, the phase's colors (ARGB), whether animations are off (Android's
- * Remove animations: it holds the mood's pose), where to look (-1..1 around it) and how much to perk its ears, and
- * whether the app has the focus (out of it, it slows to a stop).
+ * Remove animations: it holds the mood's pose), where to look (-1..1 around it) and how much to perk its ears,
+ * whether the app has the focus (out of it, it slows to a stop), and whether it's day (the light theme), with the phase's
+ * deeper colors there.
  */
 class FoxInput(
   val mood: FoxMood, val a1: Int, val a2: Int, val still: Boolean, val lookX: Double = 0.0, val lookY: Double = 0.0, val perk: Double = 0.0,
-  val focused: Boolean = true,
+  val focused: Boolean = true, val day: Boolean = false, val d1: Int = a1, val d2: Int = a2,
 )
 
 /** The most points of light drawn at once: 30 gathering, 14 drifting, 32 stars, 2 glints' rays, 6 tears, 26 of a burst. */
@@ -206,6 +216,7 @@ class FoxFrame {
   var under = 0f
   var scan = 0f
   var scanY = 0f
+  var day = 0f
   var px = 1f
   /** Each point: position, color and alpha, size, spark. */
   val points = FloatArray(MAX_POINTS * 9)
@@ -218,9 +229,11 @@ private fun DoubleArray.into(o: FloatArray) {
 
 private fun rgb(argb: Int) = v(((argb shr 16) and 0xFF) / 255.0, ((argb shr 8) and 0xFF) / 255.0, (argb and 0xFF) / 255.0)
 
-// the stars' two rings, tilted each its way; a tear's color
+// the stars' two rings, tilted each its way; a tear's color, and by day a clearer blue, and gold for what's white by night
 private val RINGS = listOf(turn(v(1.0, 0.0, -0.3), -0.42), turn(v(1.0, 0.0, 0.3), 0.5))
 private val TEAR = v(0.7, 0.85, 1.0)
+private val DAY_TEAR = v(0.2, 0.55, 1.0)
+private val GOLD = v(1.0, 0.7, 0.1)
 
 // how many seconds it takes to slow to a stop out of focus, and to pick up again (fox3d.js's)
 private const val SLOWS = 3.0
@@ -231,6 +244,7 @@ private fun hash(i: Int) = ((sin(i * 127.1 + 311.7) * 43758.5453) % 1 + 1) % 1
 /** The fox's mind: its mood easing toward the phase's, its look, blinks, twitches and the pop on connecting, a frame at a time. */
 internal class FoxMind(private val model: FoxModel, private val random: Random = Random.Default) {
   private var mood: FoxMood? = null
+  private var day = false
   private val cur = DoubleArray(FoxMood.OFF.goal.size)
   private var t = 0.0
   // what goes on and on (the stars turning, the points of light, its breath) has a clock of its own, flow: out of focus
@@ -254,7 +268,7 @@ internal class FoxMind(private val model: FoxModel, private val random: Random =
 
   /** Nothing on its way: the mood reached, the look turned. */
   private fun calm(input: FoxInput) =
-    mood == input.mood && cur.indices.all { abs(cur[it] - input.mood.goal[it]) < 0.002 } && abs(pop) + abs(popV) < 0.002 &&
+    mood == input.mood && day == input.day && cur.indices.all { abs(cur[it] - input.mood.goal(day)[it]) < 0.002 } && abs(pop) + abs(popV) < 0.002 &&
       abs(lookX - input.lookX) + abs(lookY - input.lookY) + abs(perk - input.perk) < 0.002 && t - burst > 1.1
 
   /** Whether, out of focus, there's nothing more to draw: calm and slowed down, no blink or twitch midway. */
@@ -272,14 +286,19 @@ internal class FoxMind(private val model: FoxModel, private val random: Random =
     pace = (pace + if (input.focused || !calm(input)) dt / STARTS else -dt / SLOWS).coerceIn(0.0, 1.0)
     flow += dt * pace * pace * (3 - 2 * pace)
     val now = input.mood
+    val goal = now.goal(input.day)
+    if (day != input.day) { // another theme: in its light at once, as the screens are
+      day = input.day
+      cur[LIGHT] = goal[LIGHT]
+      cur[RIM] = goal[RIM]
+    }
     val was = mood
-    if (was == null) now.goal.copyInto(cur)
+    if (was == null) goal.copyInto(cur)
     else if (now != was && (was == FoxMood.BUSY || was == FoxMood.LOST) && (now == FoxMood.ON || now == FoxMood.GLOBAL) && !still) {
       popV += 7 // connected, or the internet back
       burst = t
     }
     mood = now
-    val goal = now.goal
     val k = if (still) 1.0 else 1 - exp(-dt / 0.45)
     for (i in cur.indices) cur[i] += (goal[i] - cur[i]) * k
     val kl = 1 - exp(-dt / 0.2)
@@ -345,6 +364,7 @@ internal class FoxMind(private val model: FoxModel, private val random: Random =
     val a2 = rgb(input.a2)
     a1.into(f.rim)
     lerp3(a2, WHITE, 0.55).into(f.fill)
+    f.day = if (day) 1f else 0f
     f.sat = cur[SAT].toFloat()
     f.light = cur[LIGHT].toFloat()
     f.rimAmt = (cur[RIM] * (1 + 0.15 * cur[GLOW] * sin(flow * 2.4))).toFloat() // in whole-system mode its light breathes
@@ -355,6 +375,11 @@ internal class FoxMind(private val model: FoxModel, private val random: Random =
     f.scanY = (((flow * 0.9) % 1.6) * 2.4 - 1.4).toFloat()
     f.px = (h / (2 * tan(FOV / 2))).toFloat()
 
+    // the points of light's colors: the phase's and white; by day its deeper ones and gold
+    val p1 = if (day) lerp3(a1, rgb(input.d1), 0.4) else a1
+    val p2 = if (day) lerp3(a2, rgb(input.d2), 0.4) else a2
+    val white = if (day) GOLD else WHITE
+    val pale = if (day) p1 else lerp3(a1, WHITE, 0.3)
     // points of light: gathering in while busy, drifting up while connected, orbiting in whole-system mode (made of
     // numbers, not arrays: up to 110 a frame)
     f.pointCount = 0
@@ -377,16 +402,15 @@ internal class FoxMind(private val model: FoxModel, private val random: Random =
       val p = (flow * 0.42 + s) % 1
       val r = 1.9 * (1 - p) + 0.55
       val a = s * 19 + p * 3.4
-      put(r * cos(a), (hash(i + 50) - 0.5) * 1.9 * (1 - p) + 0.1, r * sin(a) * 0.75, a1, sin(p * PI) * cur[GATHER], 0.07 + 0.06 * (1 - p))
+      put(r * cos(a), (hash(i + 50) - 0.5) * 1.9 * (1 - p) + 0.1, r * sin(a) * 0.75, p1, sin(p * PI) * cur[GATHER], 0.07 + 0.06 * (1 - p))
     }
     if (cur[DRIFT] > 0.01) {
-      val c = lerp3(a1, WHITE, 0.3)
       for (i in 0 until 14) {
         val s = hash(i + 9)
         val p = (flow * 0.09 + s) % 1
         val a = s * 23 + flow * 0.22
         val r = 1.28 + sin(flow + i) * 0.12
-        put(r * cos(a), -1.25 + p * 2.7, r * sin(a) * 0.6, c, sin(p * PI) * 0.75 * cur[DRIFT], 0.06)
+        put(r * cos(a), -1.25 + p * 2.7, r * sin(a) * 0.6, pale, sin(p * PI) * 0.75 * cur[DRIFT], 0.06)
       }
     }
     if (cur[STARS] > 0.01) for (i in 0 until 32) {
@@ -396,7 +420,7 @@ internal class FoxMind(private val model: FoxModel, private val random: Random =
       val x = 1.4 * cos(th)
       val z = 1.4 * sin(th)
       val tw = 0.5 + 0.5 * sin(flow * 3.1 + i * 1.7)
-      put(m[0] * x + m[8] * z, m[1] * x + m[9] * z + 0.12, m[2] * x + m[10] * z, if (i % 3 == 0) WHITE else if (i % 3 == 1) a1 else a2, (0.35 + 0.65 * tw) * cur[STARS], 0.09 + 0.07 * tw, tw * tw)
+      put(m[0] * x + m[8] * z, m[1] * x + m[9] * z + 0.12, m[2] * x + m[10] * z, if (i % 3 == 0) white else if (i % 3 == 1) p1 else p2, (0.35 + 0.65 * tw) * cur[STARS], 0.09 + 0.07 * tw, tw * tw)
     }
     // the rays of each eye's glint, out past the eye's edge at its brightest
     if (alight > 0.004) for (side in 0..1) {
@@ -412,17 +436,16 @@ internal class FoxMind(private val model: FoxModel, private val random: Random =
       val from = place(head, if (side == 1) model.tear else flip3(model.tear))
       val fall = maxOf(0.0, p - 0.25) / 0.75
       put(
-        from[0] + (if (side == 1) 1 else -1) * fall * 0.08, from[1] - 0.02 - fall * fall * 1.6, from[2] + 0.06, TEAR,
+        from[0] + (if (side == 1) 1 else -1) * fall * 0.08, from[1] - 0.02 - fall * fall * 1.6, from[2] + 0.06, if (day) DAY_TEAR else TEAR,
         cur[TEARS] * min(1.0, p * 6) * (1 - fall), 0.09 + 0.06 * min(1.0, p * 4), 0.3,
       )
     }
     val b = (t - burst) / 1.1
     if (b >= 0 && b < 1) {
-      val c = lerp3(a1, WHITE, 0.3)
       for (i in 0 until 26) {
         val a = (i / 26.0) * PI * 2
         val r = 0.7 + b * 1.4
-        put(r * cos(a), r * sin(a) * 0.9 + 0.1, 0.2, c, (1 - b) * (1 - b), 0.11, 0.4)
+        put(r * cos(a), r * sin(a) * 0.9 + 0.1, 0.2, pale, (1 - b) * (1 - b), 0.11, 0.4)
       }
     }
     return f
@@ -458,13 +481,13 @@ private const val MESH_VS = """
 
 // Soft, as a toy's: a warm light from the top left, its shadows as warm, deeper where little of the sky's seen (vSky);
 // the phase's second color filling from the right, a rim of its first, a sheen; the eyes and nose glossy. Asleep, the
-// colors drain away to a moonlit grey (uSat). In whole-system mode the eyes are alight (uGlowAmt) and sparkle (uStars:
-// where in an eye each star is, how big and how bright).
+// colors drain away to a moonlit grey (uSat), silver by day (uDay). In whole-system mode the eyes are alight (uGlowAmt)
+// and sparkle (uStars: where in an eye each star is, how big and how bright).
 private const val MESH_FS = """
   precision mediump float;
   varying vec3 vNormal, vColor, vWorld; varying vec2 vEye; varying float vKind, vSky;
   uniform vec3 uRim, uFill; uniform vec4 uStars[3];
-  uniform float uSat, uLight, uRimAmt, uGlowAmt, uScan, uScanY, uOpen, uRed, uUnder;
+  uniform float uDay, uSat, uLight, uRimAmt, uGlowAmt, uScan, uScanY, uOpen, uRed, uUnder;
   float star(vec2 p) { // four-pointed, in a little light of its own
     p = abs(p);
     return smoothstep(-0.02, 0.3, 1.0 - sqrt(p.x + 0.002) - sqrt(p.y + 0.002)) + 0.2 * exp(-6.0 * dot(p, p));
@@ -474,9 +497,11 @@ private const val MESH_FS = """
     vec3 key = normalize(vec3(-0.42, 0.65, 0.7)), fill = normalize(vec3(0.9, -0.1, 0.35));
     float lit = smoothstep(0.0, 0.92, dot(n, key) * 0.5 + 0.5) * mix(0.5, 1.0, vSky);
     float shine = max(dot(n, normalize(key + v)), 0.0), graze = clamp(1.0 - dot(n, v), 0.0, 1.0);
-    vec3 base = mix(dot(vColor, vec3(0.3, 0.59, 0.11)) * vec3(0.9, 0.93, 1.16), vColor, uSat);
+    vec3 grey = dot(vColor, vec3(0.3, 0.59, 0.11)) * vec3(0.9, 0.93, 1.16);
+    vec3 base = mix(mix(grey, 0.34 + grey * vec3(0.66, 0.62, 0.62), uDay * step(vKind, 0.5)), vColor, uSat);
     base = mix(base, pow(dot(base, vec3(0.5, 0.35, 0.15)), 2.0) * vec3(1.05, 0.13, 0.18), uRed); // sad: its fur gone dark red
-    vec3 c = base * mix(mix(vec3(0.4, 0.4, 0.56), vec3(0.7, 0.36, 0.34), uSat), vec3(1.04), lit) * uLight;
+    vec3 dusk = mix(mix(vec3(0.4, 0.4, 0.56), vec3(0.56, 0.52, 0.74), uDay), mix(vec3(0.7, 0.36, 0.34), vec3(0.8, 0.45, 0.4), uDay), uSat); // its shadows
+    vec3 c = base * mix(dusk, vec3(1.04), lit) * uLight;
     c += base * uFill * max(dot(n, fill), 0.0) * 0.1 * uLight;
     c += (pow(shine, 24.0) * 0.16 + pow(shine, 5.0) * 0.02) * uLight;
     c += uRim * uRimAmt * pow(graze, 4.0) * 0.5 * mix(0.35, 1.0, vSky);
@@ -500,7 +525,8 @@ private const val MESH_FS = """
     gl_FragColor = vec4(c, 1.0);
   }"""
 
-// Points of light: a bright core in a soft halo, and for a star (aSpark), four rays
+// Points of light: a bright core in a soft halo, and for a star (aSpark), four rays. They add to what's behind them; by day
+// (uDay), as nothing can be added to white, they cover it
 private const val DOT_VS = """
   attribute vec3 aPos; attribute vec4 aColor; attribute float aSize, aSpark;
   uniform mat4 uView; uniform float uPx;
@@ -509,14 +535,15 @@ private const val DOT_VS = """
 
 private const val DOT_FS = """
   precision mediump float;
-  varying vec4 vColor; varying float vSpark;
+  varying vec4 vColor; varying float vSpark; uniform float uDay;
   void main() {
     vec2 c = (gl_PointCoord - 0.5) * 2.0;
     float d = dot(c, c);
     float a = exp(-d * 16.0) + exp(-d * 3.5) * 0.4;
     a += vSpark * (exp(-abs(c.x) * 26.0 - abs(c.y) * 2.8) + exp(-abs(c.y) * 26.0 - abs(c.x) * 2.8));
     a *= smoothstep(1.0, 0.7, max(abs(c.x), abs(c.y))) * vColor.a;
-    gl_FragColor = vec4(vColor.rgb * a, a * 0.75);
+    a = mix(a, min(a, 1.0), uDay);
+    gl_FragColor = vec4(vColor.rgb * a, a * mix(0.75, 1.0, uDay));
   }"""
 
 /** An attribute's part of a vertex: `size` numbers of a `type`, from its byte `at`. A byte's counts as 0 to 1, or -1 to 1. */
@@ -620,6 +647,7 @@ private class FoxGl(model: FoxModel) {
     GLES20.glUniformMatrix4fv(m.at("uView"), 1, false, f.view, 0)
     GLES20.glUniform3fv(m.at("uRim"), 1, f.rim, 0)
     GLES20.glUniform3fv(m.at("uFill"), 1, f.fill, 0)
+    GLES20.glUniform1f(m.at("uDay"), f.day)
     GLES20.glUniform1f(m.at("uSat"), f.sat)
     GLES20.glUniform1f(m.at("uLight"), f.light)
     GLES20.glUniform1f(m.at("uRimAmt"), f.rimAmt)
@@ -660,6 +688,7 @@ private class FoxGl(model: FoxModel) {
     d.attributes(9 * 4, DOT_ATTRS)
     GLES20.glUniformMatrix4fv(d.at("uView"), 1, false, f.view, 0)
     GLES20.glUniform1f(d.at("uPx"), f.px)
+    GLES20.glUniform1f(d.at("uDay"), f.day)
     GLES20.glDrawArrays(GLES20.GL_POINTS, 0, f.pointCount)
     d.done(DOT_ATTRS)
   }
@@ -780,7 +809,7 @@ class FoxView(context: Context, private val failed: () -> Unit) : TextureView(co
     if (n - last > 1_000_000_000) mind.rest() // off the screen till now, with no frames
     last = n
     if (i.still || mind.settled(i)) {
-      val shows = listOf(i.mood, i.a1, i.a2, w, h)
+      val shows = listOf(i.mood, i.a1, i.a2, i.day, w, h)
       if (shows == drawn) return
       drawn = shows
     } else drawn = null
@@ -873,6 +902,7 @@ object Gaze {
 fun Fox(mood: FoxMood, modifier: Modifier, failed: () -> Unit) {
   val p = LocalPalette.current
   val ctx = LocalContext.current
+  val palette by rememberUpdatedState(p) // another theme's is another
   val mood by rememberUpdatedState(mood)
   val failed by rememberUpdatedState(failed)
   val view = remember { FoxView(ctx) { failed() } }
@@ -896,7 +926,14 @@ fun Fox(mood: FoxMood, modifier: Modifier, failed: () -> Unit) {
         val d = view.width / 1.5f
         if (Gaze.down && kotlin.math.hypot(Gaze.x - cx, Gaze.y - (cy + d * 0.04f)) < d / 2) perk = 1.0
       }
-      view.frame(n, FoxInput(mood, p.a1.toArgb(), p.a2.toArgb(), !ValueAnimator.areAnimatorsEnabled(), lookX, lookY, perk, view.hasWindowFocus()))
+      val c = palette
+      view.frame(
+        n,
+        FoxInput(
+          mood, c.a1.toArgb(), c.a2.toArgb(), !ValueAnimator.areAnimatorsEnabled(), lookX, lookY, perk, view.hasWindowFocus(),
+          c.light, c.d1.toArgb(), c.d2.toArgb(),
+        ),
+      )
     }
   }
 }

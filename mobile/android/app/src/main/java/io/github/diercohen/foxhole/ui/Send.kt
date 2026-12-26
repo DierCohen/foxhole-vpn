@@ -135,14 +135,14 @@ private fun Choice(icon: Int, title: String, text: String, primary: Boolean = fa
       .then(if (primary) Modifier.padding(top = KIT_CHOICE * KIT_HEAD_OVER).kit(KIT_CHOICE, tail = 48.dp, start = 44.dp) else Modifier)
       .tap(16.dp, pressed = 0.98f, label = title, onClick = onClick)
       .then(
-        if (primary) Modifier.background(linear(135f, Color(0x33FF7A1A), Color(0x24FF3D6E)), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, Color(0x73FF7A1A))
-        else Modifier.background(Color.White.copy(alpha = 0.05f), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line2),
+        if (primary) Modifier.background(linear(135f, p.by(Color(0x33FF7A1A), Color(0xFFFFE9D8)), p.by(Color(0x24FF3D6E), Color(0xFFFFE3E6))), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, Color(0x73FF7A1A))
+        else Modifier.background(p.raised(0.05f), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line2),
       )
       .padding(horizontal = 16.dp, vertical = 14.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(14.dp),
   ) {
-    Ico(icon, size = 22.dp, tint = p.fox)
+    Ico(icon, size = 22.dp, tint = p.foxInk)
     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
       CssText(title, style = baseText().css(14.5f, 700, p.ink))
       CssText(text, style = baseText().css(12.5f, 400, p.ink3, lineHeight = 1.45f))
@@ -222,7 +222,7 @@ fun ColumnScope.TvSend(s: State, nav: Nav) {
   val relay = d.mode != "signin" // either way's own Send: no account, none signed in
   val bridgeOnly = d.mode == "bridge"
   val purple = d.mode == "relay" || d.gotRelay
-  val ink = if (bridgeOnly) BridgeOrange.ink else if (purple) RelayColors.ink else p.fox
+  val ink = if (bridgeOnly) p.cf2Ink else if (purple) p.relayInk else p.foxInk
   val dev = deviceWord()
   val open = DialogId.TVSEND in nav.dialogs
   val accts = s.accounts.filter { it.send }
@@ -334,7 +334,7 @@ fun ColumnScope.TvSend(s: State, nav: Nav) {
       Modifier.fillMaxWidth().height(42.dp).tap(14.dp, label = w.t("Account to sign in with")) {
         val i = accts.indexOfFirst { it.id == id }
         d.account = accts[(i + 1) % accts.size].id
-      }.background(Color.Black.copy(alpha = 0.25f), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line2).padding(horizontal = 12.dp),
+      }.background(p.well(0.25f), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line2).padding(horizontal = 12.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
       Line(a?.email ?: w.t("Firefox's account"), baseText().css(14f, 400, p.ink), Modifier.weight(1f))
@@ -344,7 +344,7 @@ fun ColumnScope.TvSend(s: State, nav: Nav) {
   // Bridge & Relay too: where there's either here to send
   if (!relay && (s.settings.relay != null || s.settings.bridge != null)) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-      IconLabel(R.drawable.ic_relay, w.t("Bridge & Relay too"), tint = RelayColors.ink)
+      IconLabel(R.drawable.ic_relay, w.t("Bridge & Relay too"), tint = p.relayInk)
       Hint(w.t("Where this network blocks Mozilla or Firefox VPN's locations, the other device needs them to connect."))
     }
     Switch(d.relayToo, w.t("Bridge & Relay too"), relay = true) { d.relayToo = !d.relayToo }
@@ -382,13 +382,13 @@ private fun NetLine(icon: Int, html: String, ink: Color, warn: Boolean, onTap: (
   val p = LocalPalette.current
   val shape = RoundedCornerShape(12.dp)
   Row(
-    Modifier.fillMaxWidth().background(Color.White.copy(alpha = 0.04f), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line)
+    Modifier.fillMaxWidth().background(p.veil(0.04f), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line)
       .padding(horizontal = 12.dp, vertical = 10.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(10.dp),
   ) {
     Ico(icon, size = 18.dp, tint = ink)
-    Rich(html, Modifier.weight(1f), style = baseText().css(12.5f, 400, if (warn) p.amber else p.ink2, lineHeight = 1.45f).copy(textAlign = TextAlign.Start), bold = if (warn) Color.Unspecified else p.ink, onTap = onTap)
+    Rich(html, Modifier.weight(1f), style = baseText().css(12.5f, 400, if (warn) p.amberInk else p.ink2, lineHeight = 1.45f).copy(textAlign = TextAlign.Start), bold = if (warn) Color.Unspecified else p.ink, onTap = onTap)
   }
 }
 

@@ -1,0 +1,7 @@
+<resources>
+    <!-- what's as the phone is (values/colors.xml), in the dark -->
+    <color name="bg_system">@color/bg</color>
+    <color name="widget_bg_system">#EB15121D</color>
+    <color name="widget_ink_system">#FFF6F3FB</color>
+    <color name="widget_ink2_system">#FFB9B1C9</color>
+</resources>

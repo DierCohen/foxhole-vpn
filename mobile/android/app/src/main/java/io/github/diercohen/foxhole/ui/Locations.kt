@@ -147,13 +147,13 @@ fun ColumnScope.Locations(s: State, nav: Nav) {
         val line = buildAnnotatedString {
           append(said)
           val at = if (done != null) said.indexOf(done) else -1
-          if (done != null && at >= 0) addStyle(SpanStyle(color = BridgeText), at, at + done.length)
+          if (done != null && at >= 0) addStyle(SpanStyle(color = p.cfInk), at, at + done.length)
         }
         // the room left by the buttons after it, which keep their size; where that's little, a look's count keeps its
         // numbers, at its end, and loses its start
         val cut = if (sv?.checking == true) TextOverflow.StartEllipsis else TextOverflow.Ellipsis
         Box(Modifier.weight(1f).padding(start = 10.dp), contentAlignment = Alignment.CenterEnd) {
-          CssText(line, style = baseText().css(12f, color = if (none) BlockedText else p.ink3), overflow = cut, maxLines = 1)
+          CssText(line, style = baseText().css(12f, color = if (none) p.rosePale else p.ink3), overflow = cut, maxLines = 1)
         }
         Spacer(Modifier.width(6.dp)) // .loc-here's gap, then .loc-head's
         CheckBtn(sv?.checking == true)
@@ -303,7 +303,7 @@ private fun LocRow(c: Spot, s: State, nav: Nav, onClick: () -> Unit) {
       Modifier.fillMaxWidth().tap(16.dp, pressed = 0.985f, label = label, onClick = onClick)
         .then(
           if (active) Modifier.boxShadow(shape, 14.dp, 34.dp, (-18).dp, p.a1)
-            .background(linear(if (rtl) 270f else 90f, mix(p.a1, 0.17f), Color.White.copy(alpha = 0.025f)), shape)
+            .background(activeRow(p, rtl), shape)
             .insetShadow(shape, 0.dp, 0.dp, 1.dp, mix(p.a1, 0.4f))
           else Modifier,
         )
@@ -323,7 +323,7 @@ private fun LocRow(c: Spot, s: State, nav: Nav, onClick: () -> Unit) {
           val line = when {
             c.intro -> AnnotatedString(w.t("Not set up yet"))
             relay -> AnnotatedString(w.t("via Google · EMERGENCY USE"))
-            else -> codeLine(if (c.code == HUB) hubLine(c.exit, w) else c.code, here, blocked, w, p.ink3, p.ink4)
+            else -> codeLine(if (c.code == HUB) hubLine(c.exit, w) else c.code, here, blocked, w, p)
           }
           val lineStyle = baseText().css(11f, color = p.ink3, spacing = if (LocalType.current.rtl || words) (if (words && !LocalType.current.rtl) 0.02f else 0f) else 0.08f)
           if (c.code == HUB && c.exit != null) FlagText(line, lineStyle, Modifier.weight(1f, fill = false))
@@ -343,26 +343,27 @@ private fun LocRow(c: Spot, s: State, nav: Nav, onClick: () -> Unit) {
   }
 }
 
-/** Soft red: a location blocked here, and none answering (style.css .here.no, #loc-count.none). */
-/** What says a location is blocked here: its row, the Locations' head, the home screen's Location card (Home.kt). */
-internal val BlockedText = Color(0xFFFF8A99)
-internal val BridgeText = Color(0xFFF38020) // Cloudflare's orange, as the window's tag (style.css .bridge-tag): a location that answers only through the user's bridge
+/** The ground of the location connected (style.css .row.active): the phase's color, gone at its end. */
+private fun activeRow(p: Palette, rtl: Boolean) = linear(
+  if (rtl) 270f else 90f,
+  if (p.light) mix(p.a1, 0.2f, Color.White) else mix(p.a1, 0.17f), Color.White.copy(alpha = if (p.light) 0.75f else 0.025f),
+)
 
 /**
  * A country's code, then how quickly it answers here, or that it doesn't, or that it's being looked at (app.js rowHtml's
  * .here): after a dot, without the code's wide letter spacing.
  */
-private fun codeLine(code: String, here: Here?, blocked: Boolean, w: Words, ink3: Color, ink4: Color): AnnotatedString = buildAnnotatedString {
+private fun codeLine(code: String, here: Here?, blocked: Boolean, w: Words, p: Palette): AnnotatedString = buildAnnotatedString {
   append(code)
   val (said, color) = when {
-    here?.ok == true && here.ms > 0 -> w.t("{} ms", here.ms) to ink3
-    blocked -> w.t("blocked here") to BlockedText
-    here?.checking == true -> w.t("checking…") to ink4
+    here?.ok == true && here.ms > 0 -> w.t("{} ms", here.ms) to p.ink3
+    blocked -> w.t("blocked here") to p.rosePale
+    here?.checking == true -> w.t("checking…") to p.ink4
     else -> return@buildAnnotatedString
   }
   // isolated (FSI … PDI, as style.css .here's unicode-bidi): "NL · 124 ms" in a right-to-left line too, not "124 · NL ms"
   append("\u2068")
-  withStyle(SpanStyle(color = ink4, letterSpacing = 0.em)) { append(" · ") }
+  withStyle(SpanStyle(color = p.ink4, letterSpacing = 0.em)) { append(" · ") }
   withStyle(SpanStyle(color = color, letterSpacing = 0.02.em)) { append(said) }
   append("\u2069") // only through the user's bridge: its tag after it (Ways.kt BridgeTag)
 }
@@ -464,7 +465,7 @@ private fun FastestRow(c: Spot, s: State, onClick: () -> Unit) {
       Modifier.fillMaxWidth().tap(16.dp, pressed = 0.985f, label = label, onClick = onClick)
         .then(
           if (active) Modifier.boxShadow(shape, 14.dp, 34.dp, (-18).dp, p.a1)
-            .background(linear(if (rtl) 270f else 90f, mix(p.a1, 0.17f), Color.White.copy(alpha = 0.025f)), shape)
+            .background(activeRow(p, rtl), shape)
             .insetShadow(shape, 0.dp, 0.dp, 1.dp, mix(p.a1, 0.4f))
           else Modifier,
         )
@@ -478,7 +479,7 @@ private fun FastestRow(c: Spot, s: State, onClick: () -> Unit) {
         CssText(c.name, style = baseText().css(14f, 640), maxLines = 1, overflow = TextOverflow.Ellipsis)
         FlagText(
           fastestLine(s.country(FASTEST), s, w),
-          baseText().css(11f, color = if (c.here?.blocked == true) BlockedText else p.ink3, spacing = 0.02f), Modifier.padding(top = 1.dp),
+          baseText().css(11f, color = if (c.here?.blocked == true) p.rosePale else p.ink3, spacing = 0.02f), Modifier.padding(top = 1.dp),
         )
       }
       Box(Modifier.width(14.dp), contentAlignment = Alignment.Center) { StateDot(active, connecting) }
@@ -524,20 +525,20 @@ private fun CheckBtn(checking: Boolean) {
   val shown by animateFloatAsState(if (checking) 1f else 0f, tween(500), label = "wave") // .wave's opacity, 0.5 s
   Box(
     Modifier.size(if (phone) 38.dp else 40.dp).tap(radius, label = w.t("Check which locations work on this network")) { Client.fire("checkServersAgain") }
-      .background(Color.White.copy(alpha = 0.045f), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line),
+      .background(p.raised(0.045f), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line),
     contentAlignment = Alignment.Center,
   ) {
-    if (shown > 0f) Box(Modifier.matchParentSize().clip(shape).drawBehind { wave(clock.value, shown) })
+    if (shown > 0f) Box(Modifier.matchParentSize().clip(shape).drawBehind { wave(clock.value, shown, p.by(Color.White, p.a1)) })
     Ico(R.drawable.ic_refresh, Modifier.graphicsLayer { if (checking) rotationZ = 360f * cycle(clock.value, 1f) }, tint = p.ink2)
   }
 }
 
 /**
- * The Update button's wave (style.css .pill.update .wave), in what it's clipped to: two white crests along a 48-wide
+ * The Update button's wave (style.css .pill.update .wave), in what it's clipped to: two crests (white, or in `color`) along a 48-wide
  * tile, each at its own pace (2.4 s, and the other way 1.5 s), rising and falling (over 2.8 s and 2.2 s), the one
  * further down less faint. With Reduce Motion they stand, and glow (wave-still). `shown`: its fade in and out.
  */
-internal fun DrawScope.wave(t: Float, shown: Float) {
+internal fun DrawScope.wave(t: Float, shown: Float, color: Color = Color.White) {
   val still = Motion.still
   val u = 1.dp.toPx() // the tile's units (its SVG's px)
   val tile = 48 * u
@@ -557,7 +558,7 @@ internal fun DrawScope.wave(t: Float, shown: Float) {
       lineTo(-along * tile, size.height)
       close()
     }
-    drawPath(path, Color.White.copy(alpha = alpha * shown * glow))
+    drawPath(path, color.copy(alpha = alpha * shown * glow))
   }
   val ease = { f: Float -> EaseInOut.transform(f) }
   // ::before: 34% down, 0.13; ::after: 52% down, 0.2, its wave the other way and its swell from the other end
@@ -605,7 +606,7 @@ private fun StateDot(active: Boolean, connecting: Boolean) {
   val p = LocalPalette.current
   val clock = LocalClock.current
   when {
-    connecting -> Spinner(14.dp, p.a1, mix(p.a1, 0.25f))
+    connecting -> Spinner(14.dp, p.d1, mix(p.d1, 0.25f))
     active -> Box(
       Modifier.size(9.dp).drawBehind {
         // pulse: 0 0 0 4px of the phase's color at 22%, and a 14px glow; at the half, 7px at 8%, and 20px
@@ -617,7 +618,7 @@ private fun StateDot(active: Boolean, connecting: Boolean) {
         drawCircle(p.a1, r)
       },
     )
-    else -> Box(Modifier.size(9.dp).background(Color.White.copy(alpha = 0.12f), CircleShape))
+    else -> Box(Modifier.size(9.dp).background(p.veil(0.12f), CircleShape))
   }
 }
 
@@ -627,7 +628,7 @@ private fun StateDot(active: Boolean, connecting: Boolean) {
  */
 @Composable
 private fun Sep() {
-  val c = Color(0x52C996FF)
+  val c = LocalPalette.current.by(Color(0x52C996FF), Color(0x387A2FD0))
   Box(
     Modifier.padding(start = 14.dp, end = 14.dp, top = 5.dp, bottom = 10.dp).fillMaxWidth().height(1.dp)
       .background(linear(90f, Stop(Color.Transparent), Stop(c, 0.22f), Stop(c, 0.78f), Stop(Color.Transparent))),
@@ -638,12 +639,13 @@ private fun Sep() {
 @Composable
 private fun Skeleton() {
   val clock = LocalClock.current
+  val p = LocalPalette.current
   Row(
     Modifier.padding(bottom = 3.dp).fillMaxWidth().height(55.25.dp).absolutePadding(left = 10.dp, right = 12.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(12.dp),
   ) {
-    Box(Modifier.size(36.dp).background(Color.White.copy(alpha = 0.06f), CircleShape))
+    Box(Modifier.size(36.dp).background(p.veil(0.06f), CircleShape))
     val shape = RoundedCornerShape(6.dp)
     Box(
       Modifier.width(119.dp).height(13.3.dp).drawWithContent {
@@ -651,8 +653,8 @@ private fun Skeleton() {
         val t = cycle(clock.value, 1.3f)
         val wd = size.width
         val x0 = -2f * wd * t
-        val dim = Color.White.copy(alpha = 0.05f)
-        val lit = Color.White.copy(alpha = 0.16f)
+        val dim = p.veil(0.05f)
+        val lit = p.veil(0.16f)
         val brush = Brush.horizontalGradient(
           0f to dim, 0.5f to lit, 1f to dim,
           startX = x0, endX = x0 + 2f * wd, tileMode = androidx.compose.ui.graphics.TileMode.Repeated,
@@ -681,7 +683,8 @@ private fun BridgeInvite(title: String, nav: Nav) {
   val shape = RoundedCornerShape(18.dp)
   Row(
     Modifier.padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 10.dp).fillMaxWidth()
-      .background(linear(135f, Color(0x29F38020), Color(0x14FAAE40)), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, Color(0x47FAAE40))
+      .background(linear(135f, p.by(Color(0x29F38020), Color(0xFFFFF0DF)), p.by(Color(0x14FAAE40), Color(0xFFFFF6EA))), shape)
+      .insetShadow(shape, 0.dp, 0.dp, 1.dp, p.by(Color(0x47FAAE40), Color(0x52F38020)))
       .padding(start = 14.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -722,12 +725,12 @@ private fun Tip() {
   val short = LocalScreen.current.short && !LocalScreen.current.phone
   val shape = RoundedCornerShape(18.dp)
   val html = w.t("Claude, ChatGPT, Gemini, Netflix, YouTube Music, Spotify and banks often block shared VPN IPs: pick a <b>paid</b> location for them. Foxhole made the paid servers <em>free</em> for you.")
-  val em = if (p.unentitled) Color(0xFFFF8A99) else MintText
+  val em = if (p.unentitled) p.by(Color(0xFFFF8A99), p.roseInk) else p.mintPale
   val text = remember(html, p.ink2, em) { tipText(html, p.ink2, em) }
   Row(
     Modifier.padding(start = 4.dp, end = 4.dp, top = 6.dp).fillMaxWidth()
-      .background(linear(135f, Color(0x1AFF7A1A), Color(0x0FFF3D6E)), shape)
-      .insetShadow(shape, 0.dp, 0.dp, 1.dp, Color(0x29FF8C50))
+      .background(linear(135f, p.by(Color(0x1AFF7A1A), Color(0xFFFFF5EA)), p.by(Color(0x0FFF3D6E), Color(0xFFFFF1F2))), shape)
+      .insetShadow(shape, 0.dp, 0.dp, 1.dp, p.by(Color(0x29FF8C50), Color(0x3DFF7A1A)))
       .padding(horizontal = if (short) 12.dp else 14.dp, vertical = if (short) 11.dp else 13.dp),
     horizontalArrangement = Arrangement.spacedBy(12.dp),
   ) {
@@ -741,7 +744,7 @@ private fun Tip() {
         scaleY = scaleX
         rotationZ = 12f * f
       },
-      tint = Color(0xFFFFB37A),
+      tint = p.by(Color(0xFFFFB37A), Color(0xFFE0660C)),
     )
     CssText(text, Modifier.weight(1f), style = baseText().css(if (short) 11.5f else 12f, color = p.ink3, lineHeight = 1.5f))
   }

@@ -244,15 +244,14 @@ fun Frame(
   val p = LocalPalette.current
   val shape = RoundedCornerShape(28.dp)
   Box(
-    Modifier.fillMaxSize().graphicsLayer { alpha = fade.value }.background(Color(0x8C07060C))
+    Modifier.fillMaxSize().graphicsLayer { alpha = fade.value }.background(p.dim(0.55f))
       .then(if (open) Modifier.pointerInput(Unit) { detectTapGestures { } } else Modifier), // what's under it isn't tapped
   )
   BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing), contentAlignment = Alignment.Center) {
     val bg: Brush = when (look) {
-      // Firefox's VPN not turned on: dark red (style.css body[data-unentitled] .modal .box), solid over the backdrop
-      FrameLook.PLAIN -> if (p.unentitled) linear(160f, Color(0xFF361119), Color(0xFF15070B)) else linear(160f, Color(0xFF261E38), Color(0xFF110E1C))
-      FrameLook.RELAY -> RELAY_BOX
-      FrameLook.BRIDGE -> BRIDGE_BOX
+      FrameLook.PLAIN -> p.box // Firefox's VPN not turned on: in red (style.css body[data-unentitled] .modal .box)
+      FrameLook.RELAY -> if (p.light) RELAY_DAY else RELAY_BOX
+      FrameLook.BRIDGE -> if (p.light) BRIDGE_DAY else BRIDGE_BOX
     }
     Column(
       Modifier.width(minOf(width, maxWidth - side))
@@ -267,16 +266,16 @@ fun Frame(
         .shake(shake)
         .layer(nav, id, first)
         .then(
-          if (look == FrameLook.RELAY) Modifier.boxShadow(shape, 30.dp, 80.dp, (-30).dp, Color(0xCC9B4DFF))
-          else if (look == FrameLook.BRIDGE) Modifier.boxShadow(shape, 30.dp, 80.dp, (-30).dp, Color(0xB3F38020))
-          else Modifier.boxShadow(shape, 40.dp, 90.dp, (-40).dp, Color.Black.copy(alpha = 0.85f)),
+          if (look == FrameLook.RELAY) Modifier.boxShadow(shape, 30.dp, 80.dp, (-30).dp, p.by(Color(0xCC9B4DFF), Color(0x999B4DFF)))
+          else if (look == FrameLook.BRIDGE) Modifier.boxShadow(shape, 30.dp, 80.dp, (-30).dp, p.by(Color(0xB3F38020), Color(0x99F38020)))
+          else Modifier.boxShadow(shape, 40.dp, 90.dp, (-40).dp, p.by(Color.Black.copy(alpha = 0.85f), p.veil(0.45f))),
         )
-        .then(if (id == DialogId.SETUP) Modifier.background(Color(0xFF0B0813), shape) else Modifier) // the ways' grounds are a little clear: not over a whole screen of words
+        .then(if (id == DialogId.SETUP) Modifier.background(p.by(Color(0xFF0B0813), Color.White), shape) else Modifier) // the ways' grounds are a little clear: not over a whole screen of words
         .background(bg, shape)
         .then(
-          if (look == FrameLook.RELAY) Modifier.insetShadow(shape, 0.dp, 0.dp, 1.dp, Color(0x47C996FF))
-          else if (look == FrameLook.BRIDGE) Modifier.insetShadow(shape, 0.dp, 0.dp, 1.dp, Color(0x47FAAE40))
-          else Modifier.insetShadow(shape, 1.dp, 0.dp, 0.dp, Color.White.copy(alpha = 0.07f)).insetShadow(shape, 0.dp, 0.dp, 1.dp, Color.White.copy(alpha = 0.06f)).litEdge(p, shape),
+          if (look == FrameLook.RELAY) Modifier.insetShadow(shape, 0.dp, 0.dp, 1.dp, p.by(Color(0x47C996FF), Color(0x3D9650F0)))
+          else if (look == FrameLook.BRIDGE) Modifier.insetShadow(shape, 0.dp, 0.dp, 1.dp, p.by(Color(0x47FAAE40), Color(0x47E27818)))
+          else Modifier.insetShadow(shape, 1.dp, 0.dp, 0.dp, p.edge(0.07f)).insetShadow(shape, 0.dp, 0.dp, 1.dp, p.edge(0.06f)).litEdge(p, shape),
         )
         .clip(shape)
         .pointerInput(Unit) { detectTapGestures { } }
@@ -292,27 +291,11 @@ fun Frame(
   }
 }
 
-/** The relay's dialog: pink and violet glows on a deep purple. */
-private val RELAY_BOX = wayBox(Color(0x29FF6BD6), Color(0x3D7C5CFF), linear(160f, Color(0xEB2B1158), Color(0xF012072A)))
+/** The relay's dialog: pink and violet glows on a deep purple (by day RELAY_DAY). */
+private val RELAY_BOX = wayGround(Color(0x29FF6BD6), Color(0x3D7C5CFF), linear(160f, Color(0xEB2B1158), Color(0xF012072A)))
 
-/** The bridge's: Settings' Bridge card's (style.css .bridge-zone), its orange glows on a dark orange. */
-private val BRIDGE_BOX = wayBox(Color(0x33FAAE40), Color(0x38F38020), linear(160f, Stop(Color(0xFF4A1D06)), Stop(Color(0xFF2A1004), 0.52f), Stop(Color(0xFF170802))))
-
-/** A way's dialog's ground: `ground`, a glow at its top end (`end`) and one at its bottom start (`start`) over it. */
-private fun wayBox(end: Color, start: Color, ground: Brush) = object : androidx.compose.ui.graphics.ShaderBrush() {
-  override fun createShader(size: androidx.compose.ui.geometry.Size): android.graphics.Shader {
-    val shaders = listOf(
-      radial(1f, 0f, Stop(end), Stop(Color.Transparent, 0.58f), rx = 1.2f, ry = 0.8f),
-      radial(0f, 1f, Stop(start), Stop(Color.Transparent, 0.62f), rx = 1f, ry = 0.7f),
-      ground,
-    ).map { (it as androidx.compose.ui.graphics.ShaderBrush).createShader(size) }
-    return android.graphics.ComposeShader(
-      android.graphics.ComposeShader(shaders[2], shaders[1], android.graphics.PorterDuff.Mode.SRC_OVER),
-      shaders[0],
-      android.graphics.PorterDuff.Mode.SRC_OVER,
-    )
-  }
-}
+/** The bridge's: Settings' Bridge card's (style.css .bridge-zone), its orange glows on a dark orange (by day BRIDGE_DAY). */
+private val BRIDGE_BOX = wayGround(Color(0x33FAAE40), Color(0x38F38020), linear(160f, Stop(Color(0xFF4A1D06)), Stop(Color(0xFF2A1004), 0.52f), Stop(Color(0xFF170802))))
 
 /**
  * A layer that holds a TV's remote while it's on top (`me`: a dialog, the sign-in screen, a sheet): it stays inside,
@@ -445,18 +428,19 @@ fun TvPair(e: El, s: State, relay: Boolean, look: BlockLook, onTap: (Tap) -> Uni
   }
 }
 
-/** The code to type (.tv-code): big, in mono, glowing; in line with the steps' words, or centered on a narrow screen. */
+/** The code to type (.tv-code): big, in mono, glowing by night; in line with the steps' words, or centered on a narrow screen. */
 @Composable
 private fun TvCode(code: String, narrow: Boolean, relay: Boolean) {
+  val p = LocalPalette.current
   val glow = if (relay) Color(0xCCB76BFF) else Color(0x99FF7A1A)
   CssText(
     code,
     Modifier.fillMaxWidth().padding(start = if (narrow) 0.dp else 38.dp),
     style = TextStyle(
-      fontFamily = Mono, color = Color.White,
-      shadow = androidx.compose.ui.graphics.Shadow(glow, Offset.Zero, 24f * 2.6f),
+      fontFamily = Mono, color = p.toward,
+      shadow = if (p.light) null else androidx.compose.ui.graphics.Shadow(glow, Offset.Zero, 24f * 2.6f),
       textAlign = if (narrow) TextAlign.Center else TextAlign.Start,
-    ).css(40f, 800, Color.White, lineHeight = 1f, spacing = 0.14f),
+    ).css(40f, 800, p.toward, lineHeight = 1f, spacing = 0.14f),
   )
 }
 
@@ -469,14 +453,14 @@ private fun TvNet(e: El, relay: Boolean, onTap: (Tap) -> Unit) {
   val text = e.elements.firstOrNull { it.tag == "span" }?.inner ?: e.inner
   Row(
     Modifier.fillMaxWidth()
-      .background(if (relay) Color(0x0FB76BFF) else Color.White.copy(alpha = 0.04f), shape)
-      .insetShadow(shape, 0.dp, 0.dp, 1.dp, if (relay) Color(0x33C996FF) else p.line)
+      .background(if (relay) Color(0x0FB76BFF) else p.veil(0.04f), shape)
+      .insetShadow(shape, 0.dp, 0.dp, 1.dp, if (relay) p.by(Color(0x33C996FF), Color(0x337A2FD0)) else p.line)
       .padding(horizontal = 12.dp, vertical = 10.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(10.dp),
   ) {
-    Ico(R.drawable.ic_wifi, size = 18.dp, tint = if (relay) Color(0xFFD9A0FF) else p.fox)
-    Rich(text, Modifier.weight(1f), style = baseText().css(12.5f, color = if (warn) p.amber else p.ink2, lineHeight = 1.45f), bold = if (warn) Color.Unspecified else p.ink, onTap = onTap)
+    Ico(R.drawable.ic_wifi, size = 18.dp, tint = if (relay) p.relayInk else p.foxInk)
+    Rich(text, Modifier.weight(1f), style = baseText().css(12.5f, color = if (warn) p.amberInk else p.ink2, lineHeight = 1.45f), bold = if (warn) Color.Unspecified else p.ink, onTap = onTap)
   }
 }
 
@@ -579,14 +563,14 @@ private fun ColumnScope.Wifi(nav: Nav) {
         val how = try {
           Client.act("showWifiName") as? String
         } catch (e: ActError) {
-          note = p.rose to (w.tr(e.message) ?: "")
+          note = p.roseInk to (w.tr(e.message) ?: "")
           null
         }
         asking = false
         when (how) {
           null -> {}
-          "approximate" -> note = p.amber to w.t("Android gives apps the Wi-Fi's name only with Precise location: Continue, and choose Precise.")
-          "denied" -> note = p.amber to w.t("Not allowed, so the name stays hidden. You can allow it here any time.")
+          "approximate" -> note = p.amberInk to w.t("Android gives apps the Wi-Fi's name only with Precise location: Continue, and choose Precise.")
+          "denied" -> note = p.amberInk to w.t("Not allowed, so the name stays hidden. You can allow it here any time.")
           else -> nav.hide(DialogId.WIFI) // allowed (the name shows within seconds), or it's turned on in Settings
         }
       }

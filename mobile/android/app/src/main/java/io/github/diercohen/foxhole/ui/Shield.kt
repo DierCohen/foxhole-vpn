@@ -94,8 +94,8 @@ fun ColumnScope.Shield(s: State, nav: Nav) {
         val yt = sh.youtube
         val (status, tone) = when {
           !yt -> w.t("Allowing") to null
-          s.caOk != true -> w.t("Needs Foxhole's certificate") to p.amber
-          else -> w.t("Blocking in Chrome, not in YouTube's app") to p.mint
+          s.caOk != true -> w.t("Needs Foxhole's certificate") to p.amberInk
+          else -> w.t("Blocking in Chrome, not in YouTube's app") to p.mintInk
         }
         Rows(Modifier.padding(bottom = 10.dp)) {
           ListRow(R.drawable.ic_play, w.t("YouTube ads"), status, tone, yt, line = false, trust = yt && s.caOk != true) {
@@ -108,8 +108,8 @@ fun ColumnScope.Shield(s: State, nav: Nav) {
           val (ico, name) = LISTS_SHOWN[l.id] ?: return@forEachIndexed
           val (status, tone) = when {
             !l.on -> w.t("Allowing") to null
-            l.state == "ready" -> w.t("Blocking") to p.mint
-            l.state == "failed" -> w.t("Couldn't get the list: trying again") to p.amber
+            l.state == "ready" -> w.t("Blocking") to p.mintInk
+            l.state == "failed" -> w.t("Couldn't get the list: trying again") to p.amberInk
             else -> w.t("Getting the list…") to null
           }
           ListRow(
@@ -131,11 +131,11 @@ private fun Info(text: String) {
   val p = LocalPalette.current
   val shape = RoundedCornerShape(16.dp)
   Row(
-    Modifier.fillMaxWidth().background(Color.White.copy(alpha = 0.035f), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line)
+    Modifier.fillMaxWidth().background(p.veil(0.035f), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line)
       .padding(horizontal = 14.dp, vertical = 12.dp),
     horizontalArrangement = Arrangement.spacedBy(12.dp),
   ) {
-    Ico(R.drawable.ic_shield, Modifier.padding(top = 1.dp), size = 20.dp, tint = p.mint)
+    Ico(R.drawable.ic_shield, Modifier.padding(top = 1.dp), size = 20.dp, tint = p.mintInk)
     CssText(text, Modifier.weight(1f), style = baseText().css(12.5f, 400, p.ink2, lineHeight = 1.5f))
   }
 }
@@ -145,7 +145,7 @@ private fun Info(text: String) {
 private fun Rows(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
   val p = LocalPalette.current
   val shape = RoundedCornerShape(18.dp)
-  Column(modifier.fillMaxWidth().background(Color.White.copy(alpha = 0.025f), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line), content = content)
+  Column(modifier.fillMaxWidth().background(p.veil(0.025f), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line), content = content)
 }
 
 /**
@@ -166,8 +166,8 @@ private fun ListRow(
 ) {
   val p = LocalPalette.current
   val w = LocalWords.current
-  val ink by animateColorAsState(if (on) p.mint else p.ink3, tween(300), label = "dot")
-  val back by animateColorAsState(if (on) p.mint.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.06f), tween(300), label = "dot back")
+  val ink by animateColorAsState(if (on) p.mintInk else p.ink3, tween(300), label = "dot")
+  val back by animateColorAsState(if (on) p.mint.copy(alpha = 0.12f) else p.veil(0.06f), tween(300), label = "dot back")
   Row(
     Modifier.fillMaxWidth()
       .then(if (line) Modifier.drawBehind { drawLine(p.line, Offset(0f, 0.5.dp.toPx()), Offset(size.width, 0.5.dp.toPx()), 1.dp.toPx()) } else Modifier)
@@ -193,7 +193,7 @@ internal fun InlineLink(text: String, onClick: () -> Unit) {
   CssText(
     text,
     Modifier.tap(999.dp, pressed = 0.97f, onClick = onClick)
-      .background(Color.White.copy(alpha = 0.06f), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line)
+      .background(p.veil(0.06f), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line)
       .padding(horizontal = 9.dp, vertical = 1.dp),
     style = baseText().css(12f, 650, p.ink2),
     maxLines = 1,
@@ -244,7 +244,7 @@ private fun ColumnScope.Custom(s: State, nav: Nav, draft: ShieldDraft) {
       RuleRow(mod, way = {
         Via(
           if (block) w.t("Block") else w.t("Allow"), !block, { Client.fire("toggleBlockRule", r.match) },
-          ink = if (block) Color(0xFFFF9AAA) else null, tone = if (block) p.rose else null,
+          ink = if (block) p.by(Color(0xFFFF9AAA), p.roseInk) else null, tone = if (block) p.rose else null,
         )
       }) { RuleSite(r.match) }
     }
@@ -374,7 +374,7 @@ private fun StoppedRow(r: Stopped, fresh: Boolean, leaving: Boolean, focus: Focu
           scaleX = k
           scaleY = k
         }
-        .background(Color.White.copy(alpha = 0.035f), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line)
+        .background(p.veil(0.035f), shape).insetShadow(shape, 0.dp, 0.dp, 1.dp, p.line)
         .absolutePadding(left = 14.dp, right = 8.dp, top = 8.dp, bottom = 8.dp),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(10.dp),

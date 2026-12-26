@@ -268,7 +268,8 @@ for (const s of all(sprite, "symbol")) {
   const id = s.attrs.id;
   const name = id === "fox" ? "fox" : `ic_${id.replace(/^i-/, "").replace(/-/g, "_")}`;
   // a logo in its own colors (svg.brand: Cloudflare's, Google's), each of its shapes filled: drawn as it is, unstroked
-  const logo = all(s, "path").length > 0 && all(s, "path").every((p) => p.attrs.fill && p.attrs.fill !== "none");
+  const shapes = ["path", "rect", "circle", "ellipse", "line", "polygon", "polyline"].flatMap((tag) => all(s, tag));
+  const logo = shapes.length > 0 && shapes.every((p) => p.attrs.fill && p.attrs.fill !== "none");
   writeFileSync(join(out, `${name}.xml`), vector(s, id === "fox" || logo ? {} : ICON, gradients, id === "fox" ? 64 : 24, "gui/renderer/index.html"));
   icons++;
 }

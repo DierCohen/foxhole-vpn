@@ -65,6 +65,11 @@ through `FoxholeModule.kt` today, straight to the Kotlin client after this.
    - Compose's foundation, with a few components of our own: pill button, switch, segmented control, card, sheet,
      dialog, and an inline pill.
    - Colors and sizes come from `style.css`'s Android look, which already has no blur.
+   - The theme (`src/theme.ts`, Settings) is the window's `<html data-theme="light">`: `ui/Look.kt` has which look the
+     screens are in, kept on the device too, for the first frame and the widget. `Palette` (`ui/Theme.kt`) has the
+     colors of both, as `style.css` does. Something new takes its colors from there: `p.ink2` for words, `p.mintInk`
+     and the like for an accent's, `p.veil()` for a tint, `p.raised()` for a card; a color of its own is said for both,
+     with `p.by(night, day)`.
    - The orb's 3D fox is `fox3d.js` ported to OpenGL ES 2 (`ui/Fox.kt`, on a TextureView of its own): the same model
      (`gui/fox-model.mjs` makes both's from the logo: here, `res/raw/fox.bin`), shaders and moods, so a change to one
      goes in the other too. It looks toward a finger as the window's does the pointer.

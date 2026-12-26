@@ -554,7 +554,7 @@ export class Tui {
   #hubExit: { code: string; now: boolean } | null = null;
   #netSeq = 0; // drops answers from an older check
   // where the last render put the clickable parts; rows are frame lines, x columns in the frame
-  #setLines: number[] = []; // the Settings popup's lines from its first row: each one's row in #setRows, or -1 (a box's edge, a warning)
+  #setLines: number[] = []; // the Settings popup's lines under its border: each one's row in #setRows, or -1 (a blank, a box's edge, a warning)
   #hit = { top: 0, left: 0, rowsTop: 0, rowsLeft: 0, start: 0, rows: 0, sep: -1, width: 0, buttonsY: -1, buttons: "", setTop: -1, setX: 0, setW: 0 };
   #accounts = loadAccounts(); // accounts.ts: the list, and the one in use (cli.ts signed in with it)
   #acctOpen = false; // the Accounts popup is open
@@ -1772,7 +1772,7 @@ export class Tui {
     const fx = x - h.left, fy = y - h.top;
     if (this.#manage) return; // Manage's rows: keys alone
     if (this.#settingsOpen && !this.#tgOpen && !this.#give) {
-      const i = this.#setLines[fy - h.setTop] ?? -1; // the ways' boxes' edges and warnings are no row's
+      const i = this.#setLines[fy - h.setTop + 1] ?? -1; // the ways' boxes' edges and warnings are no row's
       if (this.#edit || i < 0 || i >= this.#setRows().length || fx < h.setX || fx >= h.setX + h.setW) return;
       this.#setSel = i;
       return press("return");
@@ -3616,19 +3616,22 @@ export class Tui {
     // desktop app); 62: the popup's 66 less a box's sides. Relay's rows start at its line (always shown)
     const relayAt = setRows.findIndex((it) => it.key === "relays");
     const bridgeWarn = warn.bridge ? lines(warn.bridge, yellow) : [];
-    const head = [
-      "",
+    const list = [
       ...rows.slice(0, waysAt),
       ...box(rows.slice(waysAt, relayAt), { width: 62, color: orange, title: bold(orange("Bridge")) }),
       ...bridgeWarn,
       ...box(rows.slice(relayAt), { width: 62, color: purple, title: bold(purple("Relay")) }),
       ...(warn.relay ? lines(warn.relay, yellow) : []),
-      "",
     ];
+    const note = this.#settingsNote.split("\n");
+    // a short window (80×24): no blank lines over the rows, under them or over the keys, so the help and the keys fit
+    const short = frameHeight - 7 - list.length - note.length < 3;
+    const gap = short ? [] : [""];
+    const foot = [...(short && !this.#settingsNote ? [] : note), dim("↑↓ select · enter change · esc close")];
+    const head = [...gap, ...list, ...gap];
     // a click's row (#mouse): each box has a line over its rows and one under them, the bridge's warning between them
     const at = (from: number, to: number) => Array.from({ length: to - from }, (_, k) => from + k);
-    this.#setLines = [...at(0, waysAt), -1, ...at(waysAt, relayAt), -1, ...bridgeWarn.map(() => -1), -1, ...at(relayAt, setRows.length)];
-    const foot = [...this.#settingsNote.split("\n"), dim("↑↓ select · enter change · esc close")];
+    this.#setLines = [...gap.map(() => -1), ...at(0, waysAt), -1, ...at(waysAt, relayAt), -1, ...bridgeWarn.map(() => -1), -1, ...at(relayAt, setRows.length)];
     // the help's room, the popup within the frame (overlay's margin and the popup's border, above and below)
     const room = frameHeight - 4 - head.length - foot.length;
     /** A row's help in the room there is: `must` and `end` stay, `more`'s paragraphs go from the last as it's short. */
@@ -4314,7 +4317,7 @@ export class Tui {
       start, sep,
       rows: slice.length + (sep > 0 ? 1 : 0),
       buttons: frame[buttonsY].replace(/\x1b\[[0-9;]*m/g, "").replace(/\[[x ]\] Global( TUN)?/, (m) => `[Global${m.slice(10)}  ]`), // one button for #mouse, box and label
-      setTop: Math.floor((frame.length - (popup?.length ?? 0) - 2) / 2) + 3,
+      setTop: Math.max(0, Math.floor((frame.length - (popup?.length ?? 0) - 2) / 2)) + 3,
       setX: Math.floor((width - setW - 2) / 2) + 1,
     };
   }

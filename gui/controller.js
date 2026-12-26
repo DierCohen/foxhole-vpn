@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { findAccount, openBrowser, macApp } from "./dist/profile.js";
-import { fetchServerList, useBridge, withBridge, withHub, hubAlone, hubNeeds, bridgeInUse, HUB_CODE } from "./dist/serverlist.js";
+import { fetchServerList, keptServerList, useBridge, withBridge, withHub, hubAlone, hubNeeds, bridgeInUse, HUB_CODE } from "./dist/serverlist.js";
 import { askBridge, bridgeAccount, bridgeHost, bridgeKey, bridgeWay, newBridgeKey, parseBridge, sameAccounts, spareBridges, BRIDGE_DAY, SPENT } from "./dist/bridge.js";
 import { BridgeWatch } from "./dist/bridgewatch.js";
 import { Connection, RELAY_CODE, CONNECT_LIMIT_MS, timeUp, unlessStopped } from "./dist/connection.js";
@@ -81,6 +81,10 @@ const FASTEST_ROW = { code: FASTEST_CODE, name: "Fastest here", locked: false, a
 const FASTEST_TRIES = 3;
 /** Whether the account's turned on Firefox's VPN since, asked as the window's come back to (backInView): this far apart at least. */
 const ENTITLED_GAP_MS = 15_000;
+// Mozilla's list of the locations is waited for this long, all the ways to it together, and one that didn't come, with
+// the internet there, is asked for again this long after
+const LIST_MS = 45_000;
+const LIST_AGAIN_MS = 20_000;
 // Smart DNS (smartdns.ts) needs ports 53, 443 and 80, which a phone's apps can't have
 const SMART_DNS = ["darwin", "win32", "linux"].includes(process.platform);
 // ponytail: a Mac's until it's proven on a phone. Linux needs net.ipv4.ip_forward and FORWARD rules (ufw, Docker), Windows netsh forwarding and WIN_ALLOWED.
@@ -148,6 +152,8 @@ export class Controller extends EventEmitter {
   #listError = null;
   #listBlocked = null; // ...as Mozilla's server for it is blocked here: a connect that needs the locations says so (#connect)
   #listing = null; // the locations being loaded: one load at a time
+  #listNet = false; // ...they didn't come as there's no internet: loaded again once it's back (#followNet)
+  #listAgain; // ...or though it's there: the timer that loads them again (#listLater)
   #selected = loadLastCountry(); // where the power button connects
   #proxy = null;
   #proxyAt = ""; // the address the running proxy was started on
@@ -375,7 +381,10 @@ export class Controller extends EventEmitter {
         if (this.#net !== undefined && (n !== this.#net || lan !== was)) (this.#hubExit = null), this.#refreshNet();
         // another network blocks other servers, or none: what was heard of them was the last one's
         const where = `${n} ${lan}`;
-        if (this.#serversWhere !== undefined && where !== this.#serversWhere) this.#servers.forget(), this.checkServers(), void this.#lookBridges();
+        if (this.#serversWhere !== undefined && where !== this.#serversWhere) {
+          this.#servers.forget(), this.checkServers(), void this.#lookBridges();
+          if (this.#listError) void this.reloadList(); // nor may it block Mozilla's list
+        }
         this.#serversWhere = where;
         const has = n !== null || lan !== null;
         if (has !== had) this.#netMoved(has);
@@ -408,9 +417,9 @@ export class Controller extends EventEmitter {
     if (this.#active && !this.#lost) void reach().then((r) => (r === "offline" || r === "cut") && this.#lose(r));
   }
 
-  /** Looks at the network every few seconds while something waits for it: a connect, a connection that lost it, the sign-in. */
+  /** Looks at the network every few seconds while something waits for it: a connect, a connection that lost it, the sign-in, the locations. */
   #followNet() {
-    const want = !!this.#offline || !!this.#lost || (this.#auth.stage === "offline" && !!this.#auth.net);
+    const want = !!this.#offline || !!this.#lost || this.#listNet || (this.#auth.stage === "offline" && !!this.#auth.net);
     if (want) this.#netHold ??= this.#fw?.hold(); // its looks go through the kill switch
     else (this.#netHold?.(), (this.#netHold = null));
     if (want && !this.#netWatch) this.#netWatch = watchReach((r) => this.#seen(r));
@@ -1380,9 +1389,20 @@ export class Controller extends EventEmitter {
 
   async #loadList() {
     this.#listError = this.#listBlocked = null;
+    this.#listNet = false;
+    clearTimeout(this.#listAgain);
+    // the list kept from last time at once, till Mozilla's comes: on a bad network each way to it is waited out in
+    // turn, and the Locations stayed empty all the while, with a good list on the disk
+    const kept = this.#countries.length ? null : keptServerList();
+    if (kept) {
+      this.#countries = order(kept);
+      this.#selected ??= FASTEST_CODE;
+      const at = this.#looked();
+      if (at) void this.#servers.look(at);
+    }
     this.#changed();
     try {
-      this.#countries = order(await fetchServerList());
+      this.#countries = order(await fetchServerList(AbortSignal.timeout(LIST_MS)));
       // none picked yet (or one that's gone from the list): "Fastest here", which goes where it works
       if (!this.#rows().some((c) => c.code === this.#selected)) this.#selected = this.#countries.length ? FASTEST_CODE : null;
       const at = this.#looked();
@@ -1390,8 +1410,19 @@ export class Controller extends EventEmitter {
     } catch (err) {
       if (err instanceof GuardianBlocked) this.#listBlocked = err; // the Locations say why; the window's dialog waits for a connect
       this.#listError = `server list failed: ${err.message}`;
+      if (!this.#listBlocked) void this.#listLater();
     }
     this.#changed();
+  }
+
+  /** The locations didn't come, though Mozilla isn't blocked here: loaded again by themselves, once the internet's back (#seen), or in a while if it's there. */
+  async #listLater() {
+    const net = await this.#netOff();
+    if (!this.#listError) return; // loaded meanwhile
+    if (net) return (this.#listNet = true), this.#followNet();
+    clearTimeout(this.#listAgain);
+    this.#listAgain = setTimeout(() => this.#listError && void this.reloadList(), LIST_AGAIN_MS);
+    this.#listAgain.unref();
   }
 
   /** Re-reads the network and the public IP: the VPN exit's when connected, else the real one. */

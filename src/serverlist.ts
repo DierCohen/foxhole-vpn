@@ -331,6 +331,24 @@ export async function fetchServerList(signal?: AbortSignal, orKept = true): Prom
     if (!kept) throw err;
     body = kept;
   }
+  return countriesOf(body);
+}
+
+/**
+ * The list kept from the last fetch, at once, with nothing asked of the network: what to show while fetchServerList
+ * asks, which on a bad network can take a minute to fail. Null if there's none.
+ */
+export function keptServerList(): Country[] | null {
+  try {
+    const kept = keptList();
+    return kept && countriesOf(kept);
+  } catch {
+    return null; // a list, but not one of countries: the fetch brings a good one
+  }
+}
+
+/** Remote Settings' answer as the Locations (fetchServerList). */
+function countriesOf(body: Body): Country[] {
   const seen = new Set<string>();
   const list: Country[] = [];
   let catchAll: Server | null = null;

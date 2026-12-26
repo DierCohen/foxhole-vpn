@@ -49,7 +49,7 @@ const LINKS = {
 // What the window may ask for: the Controller's actions, nothing else of it
 const ACTIONS = new Set([
   "state", "power", "connect", "disconnect", "toggleGlobal", "submitPassword", "cancelPassword", "retryOffline", "cancelOffline", "connectAnyway",
-  "setShare", "setKillSwitch", "setKillSwitchMode", "setLang", "setSmartDns", "allowRouter", "setPort", "setLogin", "setRelay", "setRelays", "setRelayOn", "checkRelay", "setBridge", "bridgeCode", "bridgeSetup", "bridgeFinish", "checkBridges", "bridgeUpdateClosed", "firefoxSetup", "closeRelayTest", "relaySetup", "openSettings", "openSplit", "appIcons", "traffic", "hideSite", "setCounting", "motionEnv", "setReduceMotion", "motionNoticeSeen", "setReports", "opened", "setupStep", "noticeSeen", "setSplitDefault", "setSmart", "checkSite", "shareOpen", "importCheck", "importSettings", "newsShown", "posts", "postImages", "postSeen", "badgesSeen", "badgeClicked", "setNetRule", "addRule", "toggleRule", "removeRule",
+  "setShare", "setKillSwitch", "setKillSwitchMode", "setLang", "setSmartDns", "allowRouter", "setPort", "setLogin", "setRelay", "setRelays", "setRelayOn", "checkRelay", "setBridge", "bridgeCode", "bridgeSetup", "bridgeFinish", "checkBridges", "bridgeUpdateClosed", "firefoxSetup", "closeRelayTest", "relaySetup", "openSettings", "openSplit", "appIcons", "traffic", "hideSite", "setCounting", "motionEnv", "setReduceMotion", "motionNoticeSeen", "setTheme", "setReports", "opened", "setupStep", "noticeSeen", "setSplitDefault", "setSmart", "checkSite", "shareOpen", "importCheck", "importSettings", "newsShown", "posts", "postImages", "postSeen", "badgesSeen", "badgeClicked", "setNetRule", "addRule", "toggleRule", "removeRule",
   "setBlockList", "addBlockRule", "toggleBlockRule", "removeBlockRule", "setYoutubeAds",
   "logs", "copy", "copyLogs", "openFirefox", "copySnippet", "reloadList", "checkServers", "checkServersAgain", "setSort",
   "addAccount", "useAccount", "removeAccount", "refreshAccounts", "avatars", "dismissLow", "retrySignIn", "hideSignIn", "showSignIn", "connectRelay", "connectHub", "checkEntitled", "tvWait", "tvFind", "tvSend", "showWifiName", "phoneOpen",
@@ -173,8 +173,19 @@ function offerNote(s, a) {
 app.on("second-instance", (_e, argv) => argv.includes(AUTOSTART_FLAG) || show());
 app.on("activate", show); // macOS: a click on the Dock icon
 
+/**
+ * Settings → Theme for what the page doesn't draw: the window's frame, its menus and scrollbars, and what the page hears
+ * the system's look is (renderer/theme.js), all by themeSource; and the window's own color, there before the page is.
+ */
+const windowColor = () => (nativeTheme.shouldUseDarkColors ? "#07060c" : "#f3f0fa"); // style.css --bg
+function followTheme() {
+  const { theme } = controller.state().settings;
+  if (nativeTheme.themeSource !== theme) nativeTheme.themeSource = theme;
+}
+nativeTheme.on("updated", () => win && !win.isDestroyed() && win.setBackgroundColor(windowColor()));
+
 app.whenReady().then(() => {
-  nativeTheme.themeSource = "dark"; // the window frame and scrollbars on Windows and Linux
+  followTheme();
   if (autostart?.on()) autostart.set(true); // a moved AppImage or app: at its new path from now on
   void clearDeadMounts(); // Linux: the AppImage mounts a killed Foxhole left dead in /tmp (appimage.js)
   win = new BrowserWindow({
@@ -186,7 +197,7 @@ app.whenReady().then(() => {
     minHeight: 480,
     show: false,
     title: "Foxhole",
-    backgroundColor: "#07060c",
+    backgroundColor: windowColor(),
     autoHideMenuBar: true,
     titleBarStyle: process.platform === "darwin" ? "hiddenInset" : "default",
     trafficLightPosition: { x: 20, y: 20 },
@@ -359,6 +370,7 @@ app.whenReady().then(() => {
   const mine = (e) => e.sender === win.webContents && e.senderFrame === win.webContents.mainFrame;
   ipcMain.handle("act", async (e, name, ...args) => {
     const result = await act(e, name, args);
+    if (name === "setTheme") followTheme(); // before the window hears it's kept, as it draws by the system's look next
     controller.did(name, args, result); // counted, with usage reports on (src/reports.ts)
     return result;
   });

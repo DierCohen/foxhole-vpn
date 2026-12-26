@@ -7,6 +7,7 @@ import type { ProxyLogin } from "./proxy.js";
 import { NO_SPLIT, appOf, parseApp, parseSite, type Split, type Via } from "./split.js";
 import { parseBlocker, type Blocker } from "./blocker.js";
 import { parseMotion, type Motion } from "./motion.js";
+import { parseTheme, type Theme } from "./theme.js";
 import { parseBridge } from "./bridge.js";
 
 export interface Settings {
@@ -41,6 +42,8 @@ export interface Settings {
   blocker?: Blocker; // Shield (blocker.ts): the block lists on, YouTube's ads, the user's own rules; none: its defaults
   sort?: "free" | "name"; // how the Locations are listed (servercheck.ts sortLocations): Firefox's, free ones first, or by name; none: the quickest here first
   motion?: Motion; // Settings → Reduce Motion (motion.ts): the device as the apps first found it, the user's choice, the notice
+  theme?: Theme; // the desktop and phone apps' theme (Settings → Theme, theme.ts); none picked: dark
+  terminalTheme?: Theme; // the terminal UI's own (its Settings); none picked: as the terminal is
 }
 
 /**
@@ -186,6 +189,8 @@ export function parseSettings(json: string): Settings {
     ...(parseBlocker(o.blocker) && { blocker: parseBlocker(o.blocker) }),
     ...(o.sort === "free" || o.sort === "name" ? { sort: o.sort } : {}),
     ...(parseMotion(o.motion) && { motion: parseMotion(o.motion) }),
+    ...(parseTheme(o.theme) && { theme: parseTheme(o.theme) }),
+    ...(parseTheme(o.terminalTheme) && { terminalTheme: parseTheme(o.terminalTheme) }),
   };
 }
 

@@ -22,6 +22,12 @@ assert.deepEqual(parseSettings("not json"), DEFAULTS, "corrupt file: defaults");
 assert.equal(parseSettings('{"sort":"free"}').sort, "free");
 assert.equal(parseSettings('{"sort":"name"}').sort, "name");
 assert.ok(!("sort" in parseSettings('{"sort":"speed"}')) && !("sort" in parseSettings('{"sort":"ping"}')), "the default and a stranger: none");
+// the themes (theme.ts): the apps' and the terminal's, each its own; one picked is kept, the default's too
+for (const t of ["dark", "light", "system"]) {
+  assert.deepEqual(parseSettings(`{"theme":"${t}"}`), { ...DEFAULTS, theme: t });
+  assert.deepEqual(parseSettings(`{"terminalTheme":"${t}"}`), { ...DEFAULTS, terminalTheme: t });
+}
+assert.deepEqual(parseSettings('{"theme":"blue","terminalTheme":true}'), DEFAULTS, "strangers: none");
 assert.deepEqual(parseSettings("null"), DEFAULTS, "null: defaults");
 assert.deepEqual(parseSettings('{"share":"yes","port":70000}'), DEFAULTS, "bad values dropped");
 

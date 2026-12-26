@@ -169,7 +169,7 @@ async function trayReady() {
 export function createTray(controller, act, icon) {
   const images = Object.fromEntries(["off", "on", "global", "relay", "relayGlobal"].map((n) => [n, nativeImage.createFromPath(icon(n))]));
   const mac = process.platform === "darwin";
-  // The menu bar's own appearance: the app's is dark whatever the system's (main.js), so nativeTheme can't tell
+  // The menu bar's own appearance: the app's is Settings → Theme's, whatever the system's (main.js), so nativeTheme can't tell
   const darkBar = () => systemPreferences.getUserDefault("AppleInterfaceStyle", "string") === "Dark";
   let dark = mac && darkBar();
   const drawn = new Map(); // icon + flag pictures made so far

@@ -409,6 +409,10 @@ const STATES = {
   guest: { auth: { stage: "choose", firefox: null }, email: null, usage: null, accounts: [], signInClosed: true },
   // the Update button pressed, its ways tried: nothing come yet (updater.js `waiting`)
   updatewaiting: { update: { version: "10.0.0", auto: true, kind: "apk", phase: "downloading", progress: 0, via: "bridge", waiting: true, ready: false, error: null, file: null, notes: null } },
+  // the theme, as Settings → Theme would have it
+  light: { settings: { theme: "light" } },
+  dark: { settings: { theme: "dark" } },
+  systemtheme: { settings: { theme: "system" } },
   en: { settings: { lang: "en" } },
   fa: { settings: { lang: "fa" } },
   ru: { settings: { lang: "ru" } },
@@ -558,6 +562,14 @@ export class Controller extends EventEmitter {
     this.#set({ motion: undefined }); // a state's own gives way to the choice
     return true;
   }
+  // Settings → Theme, kept across the states switched, as settings.json's; dark till one's picked
+  #theme = "dark";
+  async setTheme(theme) {
+    if (!["dark", "light", "system"].includes(theme)) return false;
+    this.#theme = theme;
+    this.#set({ settings: { theme: undefined } }); // a state's own gives way to the choice
+    return true;
+  }
   async motionNoticeSeen() {
     this.#motion.notice = undefined;
     this.#set({ motion: undefined });
@@ -605,6 +617,7 @@ export class Controller extends EventEmitter {
       s.posts = { at: "2026-11-28T09:00:00.000Z", count: all.length, fresh: all.filter((p) => p.fresh).length, latest: { id, date, lang, title }, popup: up };
     }
     s.motion ??= this.#motionView(); // a state's own (still, …), else as the stand-in keeps it
+    s.settings = { ...s.settings, theme: s.settings?.theme ?? this.#theme };
     s.splitSummary = splitSummary(s.split);
     // Relay's row with its switch on (Settings → Relay) and a relay set up, as the core's #relayRow (a TV's none)
     const st = s.settings ?? {};

@@ -185,6 +185,21 @@ for (const bridge of ["function", "object"]) {
   assert.match(moves(calm), /rotate\(360deg\)/);
 }
 
+// the theme (`light`): dark till Foxhole says, and changed with it while it's up
+{
+  const p = pageAt("https://accounts.firefox.com");
+  const looks = () => [p.panel().style.color, p.panel().children[2].style.color, /#07060c/.test(p.panel().style.background)];
+  p.heard("/session/verify_code", 200);
+  assert.deepEqual(looks(), ["#f6f3fb", "rgba(246, 243, 251, 0.7)", true]);
+  p.say({ light: true });
+  assert.deepEqual(looks(), ["#1d1631", "rgba(29, 22, 49, 0.74)", false]);
+  p.say({ state: "done" });
+  assert.equal(p.cover().state, "done");
+  assert.deepEqual(looks(), ["#1d1631", "rgba(29, 22, 49, 0.74)", false], "it stays light");
+  p.say({ light: false });
+  assert.deepEqual(looks(), ["#f6f3fb", "rgba(246, 243, 251, 0.7)", true]);
+}
+
 // put in twice (each page of the sign-in gets it; one may get it again): once
 {
   const p = pageAt("https://accounts.firefox.com");

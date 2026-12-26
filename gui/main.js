@@ -121,7 +121,7 @@ const controller = new Controller({
   words: (lang) => foxholeWords(lang), // the page the phone opens, in Settings → Language
   openSignIn: () => {
     const { settings, motion } = controller.state();
-    openSignIn({ words: signInWords(foxholeWords(settings.lang)), rtl: settings.lang === "fa", calm: motion.reduced, parent: win ?? undefined, done: (account) => controller.signedIn(account), reaches: controller.signInReaches });
+    openSignIn({ words: signInWords(foxholeWords(settings.lang)), rtl: settings.lang === "fa", calm: motion.reduced, light: !nativeTheme.shouldUseDarkColors, parent: win ?? undefined, done: (account) => controller.signedIn(account), reaches: controller.signInReaches });
   },
   // split tunneling's app chips: an .app's or .exe's own icon. macOS's getFileIcon gives a stand-in for apps
   // (a grey square), its Quick Look thumbnail the real one.

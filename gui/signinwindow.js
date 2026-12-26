@@ -47,11 +47,11 @@ let tell = () => {}; // Foxhole's word to its part in the window's page (signinp
 /**
  * Opens the sign-in window (or brings it up): `done` gets the session once Mozilla has confirmed it, as by a code from
  * the email; `closed`, once the window's closed and what it handed over has been looked at a last time. `words`
- * (signInWords), in a language read right to left (`rtl`) or not, and Reduce Motion (`calm`), for what covers Mozilla's
- * page from then on. `show` false: a test's window, drawn off screen. `reaches` (controller.js signInReaches): has the
+ * (signInWords), in a language read right to left (`rtl`) or not, Reduce Motion (`calm`) and whether Foxhole's light now
+ * (`light`), for what covers Mozilla's page from then on. `show` false: a test's window, drawn off screen. `reaches` (controller.js signInReaches): has the
  * kill switch let out what the page reaches, each host as it's asked for.
  */
-export function openSignIn({ words = {}, rtl = false, calm = false, parent, done, closed = () => {}, show = true, reaches = null }) {
+export function openSignIn({ words = {}, rtl = false, calm = false, light = false, parent, done, closed = () => {}, show = true, reaches = null }) {
   if (signInWin) return signInWin.focus();
   const handed = (page = new PageSignIn((account) => {
     said({ state: "done" }); // the user's part is over: the page says so till the app's signed in with it (closeSignIn)
@@ -89,7 +89,7 @@ export function openSignIn({ words = {}, rtl = false, calm = false, parent, done
   // loaded once the session's given says so from the start
   wc.on("dom-ready", () => {
     if (!MOZILLA.test(wc.getURL())) return;
-    void wc.executeJavaScript(PAGE).then(() => said({ words, rtl, calm, ...(handed.given && { state: "done" }) }), () => {});
+    void wc.executeJavaScript(PAGE).then(() => said({ words, rtl, calm, light, ...(handed.given && { state: "done" }) }), () => {});
   });
   win.on("closed", () => {
     unhold?.();

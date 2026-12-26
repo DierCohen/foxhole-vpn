@@ -1956,7 +1956,7 @@ body[data-signin] :is(#relaytest-modal, #trust-modal, #bridgeup-modal) { z-index
 :root[data-theme="light"] body:not([data-phase="off"]) .orb-wrap:not(.has-fox) .power { stroke: #fff; }
 :root[data-theme="light"] body:not([data-phase="off"]) .orb-wrap:not(.has-fox) .orb-label { color: #fff; }
 :root[data-theme="light"] .power { stroke: var(--d1); filter: drop-shadow(0 4px 10px color-mix(in oklab, var(--a1) 55%, transparent)); }
-:root[data-theme="light"] .orb-label { color: color-mix(in oklab, var(--d1) 60%, var(--ink)); text-shadow: none; }
+:root[data-theme="light"] .orb-label { color: color-mix(in oklab, var(--d1) 40%, var(--ink)); text-shadow: none; }
 :root[data-theme="light"] .fox3d { filter: drop-shadow(0 14px 20px rgba(52, 28, 104, 0.2)) drop-shadow(0 0 20px color-mix(in oklab, var(--a1) calc(var(--lit) * 0.7), transparent)); }
 :root[data-theme="light"] .zzz i { color: var(--d1); text-shadow: none; }
 

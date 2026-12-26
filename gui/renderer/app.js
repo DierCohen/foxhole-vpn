@@ -505,6 +505,9 @@ for (const el of [$("#scrim"), $("#toast"), ...document.querySelectorAll(".modal
 
 // ── The orb and what's under it ────────────────────────────────────────────────────────────
 
+/** The dot under the big status: mint with the internet there, amber without. `alone`: what it says, where no word beside it does. */
+const netDot = (up, alone) => `<i class="net-dot${up ? "" : " out"}" ${alone ? `role="img" aria-label="${esc(alone)}" title="${esc(alone)}"` : 'aria-hidden="true"'}></i>`;
+
 function renderHero(ph) {
   const c = country(S.connecting ?? S.global ?? S.active ?? S.selected);
   const where = c ? `${flagInline(c.code)}${esc(c.name)}` : ""; // HTML: the subtitle shows the flag
@@ -539,6 +542,7 @@ function renderHero(ph) {
   });
   if (updating) put($("#c-loc .s .n"), "textContent", updating);
   let title, sub, label;
+  let plain = false; // off with nothing to say but how to connect: the line has room for "Online"
   if (S.restoring) [title, sub, label] = [t`Restoring…`, t`Putting your routes and DNS back`, t`Wait`];
   // a connect can be cancelled (controller.js cancelConnect): the orb's Cancel; the rest is waited for
   else if (ph === "busy") [title, sub, label] = [S.connecting ? t`Connecting…` : t`Working…`, esc(S.message?.text ?? ""), S.connecting ? t`Cancel` : t`Wait`];
@@ -561,7 +565,12 @@ function renderHero(ph) {
   else if (blocked && !fast) [title, sub, label] = [t`Not connected`, t`${where} is blocked on this network`, t`Connect`];
   // signed out, none of its own picked: Relay, or the sign-in Connect brings up for Firefox VPN's
   else if (!c && S.guest) [title, sub, label] = [t`Not connected`, country(RELAY) ? t`Pick Fox Knocks Hub or Relay, or sign in for Firefox VPN's locations` : country(HUB) ? t`Pick Fox Knocks Hub, or sign in for Firefox VPN's locations` : t`Sign in to a Mozilla account to connect`, t`Connect`];
-  else [title, sub, label] = [t`Not connected`, c ? t`${t`Tap`} to connect · ${whereOff}` : t`Pick a location to connect`, t`Connect`];
+  else (plain = true), ([title, sub, label] = [t`Not connected`, c ? t`${t`Tap`} to connect · ${whereOff}` : t`Pick a location to connect`, t`Connect`]);
+  if (S.lost && ph !== "busy") sub = netDot(false) + sub;
+  // off: whether the internet's there (controller.js state().internet), before the rest; with none that's the line, as
+  // nothing connects till it's back
+  else if (ph === "off" && S.internet === "online") sub = plain ? `${netDot(true)}${t`Online`} · ${sub}` : netDot(true, t`Online`) + sub;
+  else if (ph === "off" && S.internet) sub = `${netDot(false)}<b class="out">${S.internet === "cut" ? t`International internet cut off` : t`No internet`}</b> · ${t`Foxhole can't connect yet`}`;
   const st = $("#status-title");
   if (st.textContent !== title) {
     st.textContent = title;

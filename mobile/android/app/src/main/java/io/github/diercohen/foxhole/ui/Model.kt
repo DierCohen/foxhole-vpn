@@ -345,6 +345,7 @@ data class State(
   val connecting: String?,
   val offline: Offline?,
   val lost: String?,
+  val internet: String?, // off, whether the internet's there: "online", "offline" or "cut"; null: not known
   val message: Message?,
   val usage: Usage?,
   val accounts: List<Account>,
@@ -458,6 +459,7 @@ data class State(
         connecting = o.str("connecting"),
         offline = o.obj("offline")?.let { Offline(it.str("code"), it.str("why"), it.optInt("tries"), it.optBoolean("checking")) },
         lost = o.str("lost"),
+        internet = o.str("internet"),
         message = o.obj("message")?.let { m ->
           Message(m.optInt("id"), m.optString("tone"), m.optString("text"), m.str("line"), m.obj("act")?.let { Act(it.optString("kind"), it.str("code"), it.str("from")) })
         },

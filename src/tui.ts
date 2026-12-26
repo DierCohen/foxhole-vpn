@@ -23,6 +23,7 @@ import { desktopApp, signInWindow, type FxaLogin } from "./fxalogin.js";
 import { deviceLines, deviceName, waitProblem } from "./devicelogin.js";
 import { fetchUsage, type Usage } from "./guardian.js";
 import { startProxy, onProxyWarning, onServerTrouble, checkSite, checkVpn, VpnCheckError, netState, onNetState, reach, watchReach, NET_CUT, type ProxyHandle, type Reach } from "./proxy.js";
+import { Internet } from "./internet.js";
 import { ServerCheck, sortLocations, FASTEST_CODE, type LocSort } from "./servercheck.js";
 import { startSmartDns, smartDnsHost, smartDnsProblem, type SmartDns } from "./smartdns.js";
 import { log, logLines, onLog } from "./log.js";
@@ -489,6 +490,7 @@ export class Tui {
   // (why "cut": only the country's own sites open; tries: the Try again's that found it still so; checking: one under way)
   #offline: { country: Country; why: Exclude<Reach, "online">; tries: number; checking: boolean } | null = null;
   #skipLook = false; // its Connect anyway: the next connect doesn't look at the network first
+  #internet = new Internet(() => this.#internetSaid()); // whether the internet's there, while off: the dot beside "disconnected"
   #lost: Exclude<Reach, "online"> | null = null; // connected, but the internet's gone ("offline") or abroad's cut off ("cut")
   #listOffline = false; // the server list didn't come for want of the internet: it's loaded once it's back
   #globalDown = false; // global mode's session says the network's down
@@ -813,6 +815,7 @@ export class Tui {
 
   /** What a look at the network found (proxy.ts reach; null: it can't be told, in global mode): what waited for the internet goes on once it's back. */
   #seen(r: Reach | null): void {
+    if (!this.#active) this.#internet.saw(r);
     const back = r === "online" || (r === null && !this.#globalDown);
     if (back && this.#listOffline) {
       this.#listOffline = false;
@@ -828,6 +831,13 @@ export class Tui {
       else if (r && r !== this.#offline.why) (this.#offline.why = r), this.#render();
     }
     this.#followNet();
+  }
+
+  /** The internet came or went while off: the IP's looked at again too (gui/controller.js #internetSaid). */
+  #internetSaid(): void {
+    const r = this.#internet.is;
+    if (r === "online" ? this.#ip === null : r && this.#ip) this.#refreshNet();
+    this.#render();
   }
 
   /** Before Enter's connect while off (part of it: busy, and stopped as it is): whether the internet's there (or can't be told). If not, the popup says so (#offlinePopup). */
@@ -846,6 +856,7 @@ export class Tui {
   #wait(country: Country, why: Exclude<Reach, "online">): void {
     this.#offline = { country, why, tries: 0, checking: false };
     this.#message = "";
+    this.#internet.saw(why);
     this.#followNet();
     this.#render();
   }
@@ -917,6 +928,7 @@ export class Tui {
   #refreshNet(): void {
     if (this.#settings.smartDns) void this.#followSmartDns(); // to the network's new address
     const seq = ++this.#netSeq;
+    this.#internet.now();
     const country = this.#global ? this.#globalCountry : this.#active;
     // Proxy mode: ask through the proxy. Global mode tunnels the direct check already.
     const proxy = this.#proxy && this.#active && !this.#global
@@ -4029,6 +4041,7 @@ export class Tui {
   #render(): void {
     if (!screenOn) return; // a late redraw (timer, log line) must not paint over the normal screen
     this.#followReports();
+    this.#internet.follow(!this.#active && !this.#busy && !this.#netWatch);
     const u = this.#conn.usage;
     // relay mode in purple where Firefox VPN is green
     const relayOn = this.#relayOn();
@@ -4063,7 +4076,8 @@ export class Tui {
         ? `${on(" GLOBAL TUN ON ")} ${ok(place(gc!))}`
         : this.#active
           ? ok(`● connected ${place(this.#active)}`)
-          : dim("○ disconnected");
+          : dim("○ disconnected") + (this.#busy || !this.#internet.is ? "" // off: whether the internet's there, as the window has it under its big status
+            : dim(" · ") + (this.#internet.is === "online" ? green("● online") : yellow(this.#internet.is === "cut" ? "● cut off abroad" : "● no internet")));
     const sp = this.#settings.split;
     const split = splitSummary(sp);
     const route = this.#global

@@ -135,6 +135,7 @@ function base() {
     connecting: null,
     offline: null,
     lost: null,
+    internet: "online",
     message: null,
     usage: usage("34.2 GB", "50 GB", 0.684),
     accounts: [
@@ -257,6 +258,10 @@ const STATES = {
   offline: { offline: { code: "DE", why: "offline", tries: 2, quiet: false, id: 1, checking: false } },
   cut: { offline: { code: "DE", why: "cut", tries: 1, quiet: false, id: 2, checking: false } },
   lost: { active: "DE", global: "DE", globalOn: true, proxy, lost: "offline" },
+  // off, whether the internet's there as the line under the big status has it (src/internet.ts): not, abroad's cut off, not known
+  nonet: { internet: "offline" },
+  cutoff: { internet: "cut" },
+  netunknown: { internet: null },
   low: { usage: usage("0.4 GB", "50 GB", 0.008, "Nov 24"), low: { email: ACCOUNT, left: "0.4 GB" } },
   unlimited: { usage: { unlimited: true } },
   unentitled: { entitled: false, unentitledAsk: 1 },
@@ -1044,6 +1049,7 @@ export class Controller extends EventEmitter {
   }
   async openSettings() {}
   backInView() {}
+  onScreen() {}
   async openSplit() {}
   async refreshAccounts() {}
   async reloadList() {}

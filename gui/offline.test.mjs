@@ -1,7 +1,8 @@
 // node offline.test.mjs: no internet in the window (controller.js). Signing in offline: the sign-in screen says so
 // (auth.net) and signs in by itself once it's back. Connect offline: it waits (state().offline), Try again looks at
 // once (tries, cut off or offline), and once the internet's back it connects by itself, as it was asked (`again`);
-// Cancel, Disconnect and Connect anyway end the wait. The network is a country's own sites (none picked: Iran's and
+// Cancel, Disconnect and Connect anyway end the wait. Off with nothing waiting, whether it's there is looked at while
+// the window's on screen (state().internet). The network is a country's own sites (none picked: Iran's and
 // Russia's) and the world's, sent to a door here that opens or to port 1 (refused); Mozilla's account server and the
 // server list are stand-ins.
 import assert from "node:assert/strict";
@@ -98,6 +99,22 @@ worldUp = false;
 await c.connect("DE", { again });
 await c.disconnect();
 assert.equal(c.state().offline, null, "disconnect: no wait left");
+
+// ── Off, nothing waiting: whether the internet's there, for the dot under the big status, while it's on screen ─────
+assert.equal(c.state().internet, null, "not on screen: not looked at");
+[homeUp, worldUp] = [true, false];
+c.onScreen(true);
+assert.ok(await until(() => c.state().internet === "cut"), "on screen: abroad's cut off, once a second look agrees");
+homeUp = false;
+assert.ok(await until(() => c.state().internet === "offline"), "nothing opens: offline");
+worldUp = true;
+assert.ok(await until(() => c.state().internet === "online"), "back by itself");
+worldUp = false;
+await c.connect("DE", { again });
+c.cancelOffline();
+assert.equal(c.state().internet, "offline", "what a connect's look found, still said once it's cancelled");
+c.onScreen(false);
+assert.equal(c.state().internet, null, "off the screen: not known any more");
 
 // Connect anyway, for a network the look gets wrong: the connect goes on now
 await c.connect("DE", { again });

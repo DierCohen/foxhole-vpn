@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.LocalContext
 import kotlin.math.roundToInt
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.invisibleToUser
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
@@ -736,7 +737,9 @@ private fun Hero(s: State, nav: Nav, orbFocus: FocusRequester, toasting: Mutable
         // signed out (controller.js #guest), it connects through Relay, or brings the sign-in up for Firefox VPN's
         Orb(ph, s.lost != null && ph != Phase.BUSY, label, (ph != Phase.BUSY || s.cancellable) && (s.signedIn || s.guest != null), m.orb, orbFocus) { Client.fire("power") }
       }
-      Status(title, sub, screen)
+      val lost = s.lost != null && ph != Phase.BUSY
+      val up = if (lost) false else if (ph == Phase.OFF) s.internet?.let { it == "online" } else null
+      Status(title, sub, screen, up, cut = s.internet == "cut", lost = lost)
       // no mode switch (the window's #mode): Android has no Proxy only, connecting goes on to the whole system (main.mjs whole())
       Cards(s, c, nav, m)
     }
@@ -744,7 +747,10 @@ private fun Hero(s: State, nav: Nav, orbFocus: FocusRequester, toasting: Mutable
   }
 }
 
-/** What the orb and the lines under it say (app.js renderHero): a title, a line with the location, the orb's label. */
+/**
+ * What the orb and the lines under it say (app.js renderHero): a title, a line with the location, the orb's label. Off,
+ * whether the internet's there goes before the line (Status): in a word here, where there's nothing to say but how to connect.
+ */
 @Composable
 private fun heroWords(s: State, ph: Phase, c: Country?, tv: Boolean): Triple<String, String, String> {
   val w = LocalWords.current
@@ -756,6 +762,7 @@ private fun heroWords(s: State, ph: Phase, c: Country?, tv: Boolean): Triple<Str
   val whereOff = if (exit != null && !exit.now) w.t("{} · last time {}", where, exitPlace(exit, w)) else where
   val device = if (tv) w.t("TV") else w.t("phone")
   val tap = if (tv) w.t("Press OK") else w.t("Tap")
+  val online = if (ph == Phase.OFF && s.internet == "online") "${w.t("Online")} · " else ""
   return when {
     s.restoring -> Triple(w.t("Restoring…"), w.t("Putting your routes and DNS back"), w.t("Wait"))
     ph == Phase.BUSY -> Triple(if (s.connecting != null) w.t("Connecting…") else w.t("Working…"), s.message?.text ?: "", if (s.cancellable) w.t("Cancel") else w.t("Wait"))
@@ -776,7 +783,7 @@ private fun heroWords(s: State, ph: Phase, c: Country?, tv: Boolean): Triple<Str
     )
     ph == Phase.GLOBAL -> Triple(w.t("Fully protected"), w.t("{} · all of this {}'s traffic", whereOn, device), w.t("Disconnect"))
     ph == Phase.ON -> Triple(w.t("Connected"), w.t("{} · apps set to use the proxy", whereOn), w.t("Disconnect"))
-    s.paused != null -> Triple(w.t("Paused"), w.t("{} to resume · {}", tap, whereOff), w.t("Resume"))
+    s.paused != null -> Triple(w.t("Paused"), online + w.t("{} to resume · {}", tap, whereOff), w.t("Resume"))
     s.entitled == false -> Triple(w.t("VPN not turned on"), w.t("Turn it on in Firefox, for this account"), w.t("Connect"))
     // the one picked is blocked here: said before it's tried (the list says so too), "Fastest here" never is
     c?.here?.blocked == true && c.code != s.active && c.code != FASTEST -> Triple(w.t("Not connected"), w.t("{} is blocked on this network", where), w.t("Connect"))
@@ -788,14 +795,19 @@ private fun heroWords(s: State, ph: Phase, c: Country?, tv: Boolean): Triple<Str
       else w.t("Sign in to a Mozilla account to connect"),
       w.t("Connect"),
     )
-    else -> Triple(w.t("Not connected"), if (c != null) w.t("{} to connect · {}", tap, whereOff) else w.t("Pick a location to connect"), w.t("Connect"))
+    else -> Triple(w.t("Not connected"), online + if (c != null) w.t("{} to connect · {}", tap, whereOff) else w.t("Pick a location to connect"), w.t("Connect"))
   }
 }
 
-/** What's on (style.css .status): a title in the phase's light, swapping in as it changes, and a line under it. */
+/**
+ * What's on (style.css .status): a title in the phase's light, swapping in as it changes, and a line under it. `up`:
+ * whether the internet's there, a dot before that line (app.js netDot), mint or amber; null: not known, no dot. Off with
+ * none (`cut`: abroad's cut off), that's the line, as nothing connects till it's back; connected (`lost`), `sub` says it.
+ */
 @Composable
-private fun Status(title: String, sub: String, screen: Screen) {
+private fun Status(title: String, sub: String, screen: Screen, up: Boolean?, cut: Boolean, lost: Boolean) {
   val p = LocalPalette.current
+  val w = LocalWords.current
   val rtl = LocalType.current.rtl
   val swap = remember { Animatable(1f) }
   var shownTitle by remember { mutableStateOf(title) }
@@ -820,9 +832,32 @@ private fun Status(title: String, sub: String, screen: Screen) {
       maxLines = 2,
     )
     // an empty line takes no room, as an empty <p>: its margin only
+    val line = baseText().css(14f, 400, p.ink2)
     if (sub.isEmpty()) Spacer(Modifier.height(8.dp))
-    else FlagText(sub, baseText().css(14f, 400, p.ink2), Modifier.fillMaxWidth().padding(top = 8.dp), align = TextAlign.Center)
+    else if (up == null) FlagText(sub, line, Modifier.fillMaxWidth().padding(top = 8.dp), align = TextAlign.Center)
+    else Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+      val none = !up && !lost
+      val online = w.t("Online")
+      NetDot(if (up) p.mint else p.amber, if (up && !sub.startsWith(online)) online else null)
+      FlagText(
+        if (!none) AnnotatedString(sub)
+        else buildAnnotatedString {
+          withStyle(SpanStyle(color = p.amber, fontWeight = FontWeight(650))) { append(if (cut) w.t("International internet cut off") else w.t("No internet")) }
+          append(" · ${w.t("Foxhole can't connect yet")}")
+        },
+        line, Modifier.weight(1f, fill = false), maxLines = if (none) 2 else 1, align = TextAlign.Center,
+      )
+    }
   }
+}
+
+/** The dot under the big status (style.css .net-dot). `says`: what it stands for, read out where no word beside it says it. */
+@Composable
+private fun NetDot(tone: Color, says: String?) {
+  Box(
+    Modifier.padding(start = 4.dp, end = 10.dp).size(8.dp).boxShadow(CircleShape, 0.dp, 9.dp, 0.dp, tone).boxShadow(CircleShape, 0.dp, 0.dp, 3.dp, tone.copy(alpha = 0.22f))
+      .background(tone, CircleShape).then(if (says != null) Modifier.semantics { contentDescription = says } else Modifier),
+  )
 }
 
 /** The Shield's lists, by id: their icon and name (app.js LISTS_SHOWN). */

@@ -37,6 +37,7 @@ import { strandedDns, quietPriv, putDnsBack } from "./dist/dnsback.js";
 import { loadSettings, saveSettings, parseKillSwitch, proxyHost, validPort, loginFor, telegramLink, onJoin, ruleable, withNetRule, withHidden, bridgesOf, bridgesPatch, relaysOf, relaysPatch } from "./dist/settings.js";
 import { startTokenReceiver, loadSavedToken, saveToken, forgetToken, tokenProblem } from "./dist/tokenserver.js";
 import { startProxy, onProxyWarning, onServerTrouble, checkSite, checkVpn, VpnCheckError, netState, onNetState, reach, watchReach, setBlockedHere, NET_CUT } from "./dist/proxy.js";
+import { Internet } from "./dist/internet.js";
 import { ServerCheck, sortLocations, FASTEST_CODE } from "./dist/servercheck.js";
 import { startSmartDns, smartDnsHost, smartDnsProblem } from "./dist/smartdns.js";
 import { startGateway } from "./dist/gateway.js";
@@ -187,6 +188,8 @@ export class Controller extends EventEmitter {
   #lost = null; // connected, but the internet's gone ("offline") or abroad's cut off ("cut"): it carries on by itself once it's back
   #globalDown = false; // whole-system mode's session says the network's down
   #netWatch = null; // the looks at the network (proxy.ts watchReach) while something waits for it
+  #onScreen = false; // the window (a phone's app) is on screen
+  #internet = new Internet(() => this.#internetSaid()); // whether the internet's there, while off and on screen: the dot under the big status
   // { tone: info | ok | warn | error, text, line, id, act }; act, what its button does: { kind: "connect", code, from }
   // (a location that works here, `from` the one blocked); { kind: "setupBridge", blocked } (the user's own Cloudflare
   // bridge, none kept: `blocked`, none works here; else Fox Knocks Hub signed out, #hubNeeds); or, for emergencies, with
@@ -431,6 +434,7 @@ export class Controller extends EventEmitter {
 
   /** What a look at the network found (proxy.ts reach; null: it can't be told, in global mode): what waited for the internet goes on once it's back. */
   #seen(r) {
+    if (this.#onScreen && !this.#active) this.#internet.saw(r);
     const back = r === "online" || (r === null && !this.#globalDown);
     if (back && this.#listError) void this.reloadList(); // the locations, as the start found no internet
     const a = this.#auth;
@@ -448,6 +452,20 @@ export class Controller extends EventEmitter {
       else if (r && r !== this.#offline.why) (this.#offline = { ...this.#offline, why: r }), this.#changed();
     }
     this.#followNet();
+  }
+
+  /** The window (a phone's app) came to the screen or left it: the dot under its big status is looked after only while it's seen. */
+  onScreen(on) {
+    this.#onScreen = !!on;
+    if (!on) this.#internet.forget();
+    this.#changed();
+  }
+
+  /** The internet came or went while off: the Network card's IP too, which a network that stays joined (Wi-Fi with nothing behind it) wouldn't have looked at again. */
+  #internetSaid() {
+    const r = this.#internet.is;
+    if (r === "online" ? this.#ip === null : r && this.#ip) this.#refreshNet();
+    this.#changed();
   }
 
   /** Before a connect while off (part of it: busy, and stopped as it is): whether the internet's there (or can't be told). If not, the connect waits for it (#wait). */
@@ -468,6 +486,7 @@ export class Controller extends EventEmitter {
     this.#offline = { code: code ?? null, why, tries: was?.tries ?? 0, quiet: quiet && (was?.quiet ?? true), id: was?.id ?? ++this.#offlineSeq };
     this.#again = again;
     this.#message = null; // the dialog says it
+    if (this.#onScreen) this.#internet.saw(why);
     if (!was) log(`connect: ${why === "cut" ? "international internet cut off" : "no internet"} — waiting for it, then connecting`);
     this.#followNet();
     this.#changed();
@@ -1428,6 +1447,7 @@ export class Controller extends EventEmitter {
   /** Re-reads the network and the public IP: the VPN exit's when connected, else the real one. */
   #refreshNet() {
     const seq = ++this.#netSeq;
+    this.#internet.now();
     if (this.#settings.smartDns) void this.#followSmartDns(); // to the network's new address
     const country = this.#global ? this.#globalCountry : this.#active;
     // Proxy mode: ask through the proxy. Global mode tunnels the direct check already (not on Android: the app's own
@@ -3617,6 +3637,7 @@ export class Controller extends EventEmitter {
 
   #changed() {
     this.#reports?.follow(!!this.#active, !!this.#active && !this.#relayOn()); // (none yet while it's being made)
+    this.#internet.follow(this.#onScreen && !this.#active && !this.#busy && !this.#netWatch);
     this.emit("change");
   }
 
@@ -3721,6 +3742,7 @@ export class Controller extends EventEmitter {
       connecting: this.#connecting,
       offline: this.#offline && { ...this.#offline, checking: this.#offlineLook }, // a connect waiting for the internet
       lost: this.#active ? this.#lost : null, // connected, and the internet's gone ("offline") or abroad's cut off ("cut")
+      internet: this.#active || this.#busy ? null : this.#internet.is, // off: "online", "offline" or "cut"; null: not known (not on screen, the kill switch on)
       message: this.#message,
       usage: usageView(u),
       accounts: this.#accountList(),

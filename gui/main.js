@@ -218,6 +218,8 @@ app.whenReady().then(() => {
   });
   // come back to (from Firefox, where the VPN's turned on for the account): whether it has been, looked at now
   for (const back of ["focus", "show"]) win.on(back, () => controller.backInView());
+  // whether the internet's there is looked at only while the window shows it (the dot under its big status)
+  for (const e of ["show", "hide", "minimize", "restore"]) win.on(e, () => controller.onScreen(win.isVisible() && !win.isMinimized()));
   // a video in one of the news' posts plays in YouTube's or Aparat's player, in a frame (videoframes.js): what it may do
   guardFrames(win.webContents.session, `${REPO_URL}/`);
   // and nothing of it past the proxy: WebRTC's UDP goes by no proxy, and would tell the player this network's address

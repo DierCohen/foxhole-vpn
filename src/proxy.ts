@@ -1258,16 +1258,18 @@ export const setBlockedHere = (fn: typeof blockedHere): void => void (blockedHer
  * (global mode with direct connections held, or macOS's, which would route them around the tun for every app, or with
  * the kill switch on). Not
  * online, what each site answered is logged (once, while it stays the same): why the window says "You're offline", for
- * a network the look gets wrong.
+ * a network the look gets wrong. `homeToo`: the sites at home are knocked at along with the world's, for a quick answer;
+ * a look that's one of many (internet.ts) leaves them alone till the world doesn't open.
  */
-export async function reach(ms = 4000): Promise<Reach | null> {
+export async function reach(ms = 4000, homeToo = true): Promise<Reach | null> {
   if (blockedHere()) return null; // nothing would open, whatever the network
   if (pinDirect || allowDirect || !directOk) return null; // the kill switch's: its sites would be let out for good
   const knocks = (hosts: string[]) => hosts.map((host) => knock(host, ms));
   const opens = (ks: Promise<Knock>[]) => Promise.any(ks.map((k) => k.then((x) => (x.ok ? x : Promise.reject())))).catch(() => null);
-  const world = knocks(WORLD), home = knocks(homeSites()); // home's meanwhile: asked only if the world doesn't open
+  const world = knocks(WORLD), worldOpens = opens(world);
+  const home = !homeToo && (await worldOpens) ? [] : knocks(homeSites()); // else meanwhile: asked only if the world doesn't open
   const atHome = opens(home);
-  const r = (await opens(world)) ? "online" : (await atHome) ? "cut" : "offline";
+  const r = (await worldOpens) ? "online" : (await atHome) ? "cut" : "offline";
   // what the VPN's next dial is told against (dialed): one that works after a look found nothing says the internet's back
   netSaid = r === "online" ? null : r === "cut" ? NET_CUT : NET_OFF;
   if (r === "online") lookLogged = null;

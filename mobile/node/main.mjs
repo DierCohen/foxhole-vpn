@@ -388,6 +388,7 @@ function handle(msg) {
       return void controller.disconnect();
     case "ui": // the app came to the screen or left it
       shown = !!msg.on;
+      controller.onScreen(shown);
       if (shown) void askDevice(); // where it is now, for the news
       if (shown) controller.openSettings(); // e.g. back from Settings, where the certificate was installed
       if (shown) controller.backInView(); // or from Firefox, where the VPN's turned on for the account
@@ -415,6 +416,7 @@ app.on("error", (err) => log(`app: ${err.message}`));
 process.on("uncaughtException", (err) => log(`error: ${err.stack ?? err.message}`));
 process.on("unhandledRejection", (err) => log(`error: ${err?.stack ?? err}`));
 
+controller.onScreen(shown); // before the app's first word of it
 const started = deviceKnown.then(() => controller.start()); // signed in, and the locations listed
 started.catch((err) => log(`couldn't start: ${err.stack ?? err.message}`));
 updater.start();

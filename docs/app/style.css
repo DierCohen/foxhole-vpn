@@ -415,7 +415,12 @@ body:not([data-phase="off"]) .orb-wrap.has-fox .orb {
   .status h1 { background: none; color: var(--ink); filter: none; }
   .orb { background: linear-gradient(150deg, var(--a1), var(--a2)); }
 }
-.status p { margin-top: 8px; font-size: 14px; color: var(--ink-2); max-width: 520px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.status p { margin: 4px 0 -4px; padding-block: 4px; font-size: 14px; color: var(--ink-2); max-width: 520px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* whether the internet's there, before that line (app.js netDot); the line's padding is its glow's room */
+.net-dot { --tone: var(--mint); display: inline-block; width: 8px; height: 8px; margin-inline: 4px 10px; border-radius: 50%; vertical-align: 1px; background: var(--tone); box-shadow: 0 0 0 3px color-mix(in oklab, var(--tone) 22%, transparent), 0 0 9px var(--tone); }
+.net-dot.out { --tone: var(--amber); }
+.status p .out:not(i) { font-weight: 650; color: var(--amber); }
+.status p:has(b.out) { white-space: normal; } /* the whole of it, in a narrow window too */
 .swap { animation: swap 0.7s var(--out); }
 @keyframes swap { from { opacity: 0; transform: translateY(10px); filter: blur(10px); } }
 

@@ -33,6 +33,7 @@ The short version, and the download, are in the [README](README.md).
 - 🧮 **Look like a calculator** (Android): for a phone that may be searched, Foxhole's icon and name become a calculator's that works as one, and your code, then =, opens Foxhole. Android's own Settings still list Foxhole, and while it's connected Android shows its VPN
 - 🔘 **Quick Settings tile and a widget** on Android: on or off without opening the app, and the month's data left on the home screen
 - 🗣️ **In Persian too** (فارسی), right to left: the desktop and phone apps, with the tray, the notification, the tile and the widget, by Settings → Language. **In Russian too** (Русский), by the same setting. The terminal UI and the CLI stay in English
+- 🌗 **Dark, light, or as your system is**: Foxhole starts dark, and **Settings → Theme** has the others, in the desktop and phone apps and in the terminal UI, which keeps one of its own (System there is your terminal's own background)
 - 📣 **News from the developer**: a channel to join, a how-to on video, a change that needs a word. A post comes up once, with its own button, and all of them stay in **Settings → News** (in the terminal: **`e`**)
 - 🟣 **Relay mode**, for emergencies: web pages through a free Google script of your own, where neither Firefox VPN nor your bridge gets through
 

@@ -43,7 +43,7 @@ export interface Settings {
   sort?: "free" | "name"; // how the Locations are listed (servercheck.ts sortLocations): Firefox's, free ones first, or by name; none: the quickest here first
   motion?: Motion; // Settings → Reduce Motion (motion.ts): the device as the apps first found it, the user's choice, the notice
   theme?: Theme; // the desktop and phone apps' theme (Settings → Theme, theme.ts); none picked: dark
-  terminalTheme?: Theme; // the terminal UI's own (its Settings); none picked: as the terminal is
+  terminalTheme?: Theme; // the terminal UI's own (its Settings); none picked: dark too
 }
 
 /**

@@ -58,7 +58,7 @@ import { downloadWays, updateWays } from "./dist/ways.js";
 import { caTrusted, setCaTrust, envLines } from "./dist/catrust.js";
 import { loadCa } from "./dist/mitm.js";
 import { motionView, withEnv, withChoice, withNoticeSeen, systemWas } from "./dist/motion.js";
-import { APP_THEME, parseTheme } from "./dist/theme.js";
+import { FIRST_THEME, parseTheme } from "./dist/theme.js";
 import { Reports, reasonOf, wayOf as wayOfServer, wayTo } from "./dist/reports.js";
 
 const SYNC = "about:preferences#sync"; // Firefox's own sign-in: the VPN needs the browser signed in, not a website
@@ -3781,7 +3781,7 @@ export class Controller extends EventEmitter {
       // the relay's key and the bridge's link stay here: the window has that there's one, and whose
       settings: {
         ...this.#settings,
-        theme: this.#settings.theme ?? APP_THEME,
+        theme: this.#settings.theme ?? FIRST_THEME,
         relay: this.#settings.relay ? { deploymentId: this.#settings.relay.deploymentId, set: true } : null,
         relayOn: relayEnabled(this.#settings), // Relay's switch, as it's in force
         bridge: this.#settings.bridge ? { host: bridgeHost(this.#settings.bridge), set: true, old: !!this.#watch.need(this.#settings.bridge) } : null,

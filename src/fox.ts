@@ -40,6 +40,7 @@ export const FOX_H = ART.length / 2;
 // 256-color palettes: the icon's orange and gold, and grey for asleep (as the tray's fox when off)
 const FUR: Record<string, number> = { t: 202, o: 208, w: 220, v: 214, m: 221, k: 234 };
 const ASH: Record<string, number> = { t: 243, o: 245, w: 250, v: 248, m: 252, k: 237 };
+const ASH_DAY: Record<string, number> = { t: 241, o: 244, w: 248, v: 246, m: 251, k: 236 }; // on a light ground: as far from it
 const LIGHTER: Record<number, number> = { 202: 208, 208: 214, 214: 221, 220: 228, 221: 229 }; // the shimmer
 
 // The left eye, open and shut; the right one's as far from the middle
@@ -68,11 +69,11 @@ const TWINKLE = [[[0, 0]], [[0, 0], [-1, 0], [1, 0], [0, -1], [0, 1]], [[0, 0]],
 
 /**
  * The fox in a mood at time t (ms): FOX_H lines, each FOX_W columns wide. plain: its shape alone, no colors (always,
- * with NO_COLOR). relay: relay mode's purple where Firefox VPN's green and pink go.
+ * with NO_COLOR). relay: relay mode's purple where Firefox VPN's green and pink go. day: on a light ground (termtheme.ts).
  */
-export function fox(mood: Mood, t: number, plain = false, relay = false): string[] {
+export function fox(mood: Mood, t: number, plain = false, relay = false, day = false): string[] {
   plain ||= !useColor;
-  const pal = mood === "off" ? ASH : FUR;
+  const pal = mood !== "off" ? FUR : day ? ASH_DAY : ASH;
   const px = ART.map((row) => Array.from({ length: FOX_W }, (_, x) => pal[row[x - M]] ?? null));
   if (mood === "waiting") {
     // a band of light sweeping across, again and again
@@ -99,10 +100,10 @@ export function fox(mood: Mood, t: number, plain = false, relay = false): string
   if (dotColor !== null) for (const [x, y] of DOT) px[20 + y][M + 25 + x] = dotColor;
   if (mood === "global")
     for (const [i, [x, y]] of SPARKS.entries())
-      for (const [dx, dy] of TWINKLE[(Math.floor(t / 180) + i * 3) % TWINKLE.length]) px[y + dy][x + dx] = i % 2 ? 222 : relay ? 183 : 213;
+      for (const [dx, dy] of TWINKLE[(Math.floor(t / 180) + i * 3) % TWINKLE.length]) px[y + dy][x + dx] = i % 2 ? (day ? 214 : 222) : relay ? (day ? 134 : 183) : day ? 205 : 213;
 
   const text = new Map<string, [number, string]>();
-  if (mood === "off") for (const [x, y, z] of ZZZ.slice(0, Math.floor(t / 700) % 4)) text.set(`${x},${y}`, [z === "Z" ? 252 : 248, z]);
+  if (mood === "off") for (const [x, y, z] of ZZZ.slice(0, Math.floor(t / 700) % 4)) text.set(`${x},${y}`, [z === "Z" ? (day ? 240 : 252) : day ? 244 : 248, z]);
   return cells(px, text, plain ? pal.k : null);
 }
 

@@ -39,7 +39,9 @@ import { onHub, refreshHub } from "./hub.js";
 import { TERMINAL, onNews, postList, postSeen, postUp, type PostView } from "./news.js";
 import { checkUpdate, canUpdate, canDownload, downloadUpdate, runUpdate, restart, versionLines, latestVersion, fetchNotes, updateHint, UPDATE_COMMAND, VERSION, type Notes, type Block, type Span } from "./update.js";
 import { downloadWays, updateWays, wayName, triedText, type Way, type WayState } from "./ways.js";
-import { bold, dim, under, italic, strike, green, red, yellow, cyan, lit, purple, litPurple, orange, sosTag, flagged, emoji, countryName, gb, shortDate, vw, fit, box, grid, centerIn, draw, overlay, repoLink, channelLink, REPO_URL, PRIVACY_URL, linkAt, linked, openUrl, copyText } from "./ui.js";
+import { useColor, bold, dim, under, italic, strike, green, red, yellow, cyan, lit, purple, litPurple, orange, sosTag, flagged, emoji, countryName, gb, shortDate, vw, fit, box, grid, centerIn, draw, write, overlay, repoLink, channelLink, REPO_URL, PRIVACY_URL, linkAt, linked, openUrl, copyText } from "./ui.js";
+import { FIRST_THEME, THEMES, type Theme } from "./theme.js";
+import { answers, groundOf, lookOf, wear, worn, ASK, WATCH, UNWATCH, type Answers, type Ground } from "./termtheme.js";
 import { fox, FOX_W, FOX_H, type Mood } from "./fox.js";
 import { loadRelay, relayEnabled, relayUrl, relayWay, RELAY_DAY, type RelayConfig } from "./httprelay.js";
 import { deploymentId, keyOk } from "./relaysetup.js";
@@ -60,8 +62,9 @@ const ESC = "\x1b[";
 const ESC1 = "\x1b"; // the Esc key's own byte
 // alternate screen + hidden cursor + mouse reports (SGR): clicks and the wheel, see #mouse()
 // ?7l: no autowrap, so a window narrower than the frame cuts its lines at the edge instead of wrapping them into a mess
-const ALT_ON = `${ESC}?1049h${ESC}?25l${ESC}?7l${ESC}?1000h${ESC}?1006h`;
-const ALT_OFF = `${ESC}?1000l${ESC}?1006l${ESC}?7h${ESC}?25h${ESC}?1049l`;
+// WATCH: the terminal says when its look changes; 0m: a theme's own colors (termtheme.ts) stay on this screen
+const ALT_ON = `${ESC}?1049h${ESC}?25l${ESC}?7l${ESC}?1000h${ESC}?1006h${WATCH}`;
+const ALT_OFF = `${UNWATCH}${ESC}?1000l${ESC}?1006l${ESC}?7h${ESC}?25h${ESC}0m${ESC}?1049l`;
 let screenOn = false;
 /** Back to the normal screen with mouse reports off; also runs on exit, so a crash doesn't leave them on. */
 function leaveScreen(): void {
@@ -112,6 +115,7 @@ const ALL_SETTINGS = [
   { key: "smartDns", label: "Smart DNS for a TV or console" },
   { key: "shield", label: "Shield" },
   { key: "tv", label: "Sign in a TV or phone" },
+  { key: "theme", label: "Theme" }, // shown where there are colors (#setRows)
   { key: "reports", label: "Share usage reports" }, // shown where Foxhole has them (#setRows)
   { key: "news", label: "News" },
   { key: "give", label: "Share settings" },
@@ -446,6 +450,9 @@ export class Tui {
   #newBridgeKey: string | null = null; // the key made for a new Worker, the same this session
   #wizardUpdate = false; // the relay's setup is to update the script found older (its relay's place), not one more
   #setSel = 0;
+  #own: Ground | null = groundOf(); // the terminal's background, as it said (termtheme.ts); null: it hasn't
+  #asked: { done: () => void; answered: Promise<void> } | null = null; // what the terminal was asked and hasn't answered yet
+  #unsure = false; // the first frame waits for that: a ground painted, then the terminal's own back, would be a flash
   #edit: { key: "port" | "username" | "password" | "take" | "tv" | "bridgeSend" | "relaySend"; text: string } | null = null; // the setting being typed
   /**
    * A way's Manage, over Settings (the window's #ways-modal): whose (the bridge's or Relay's), its row (#manageRows),
@@ -661,6 +668,7 @@ export class Tui {
     const ended = this.#loop();
     screenOn = true;
     process.stdout.write(ALT_ON);
+    if (this.#asked && !this.#own) (this.#unsure = true), setTimeout(() => this.#sure(), 150); // a few ms in most; over SSH, or with none, no longer
     this.#message = dim("loading…");
     this.#render();
     void this.#start();
@@ -1554,9 +1562,14 @@ export class Tui {
       // Esc alone is a key at once: readline waits half a second for the rest of a sequence, and takes the next key pressed
       // meanwhile as Alt with it, so the popup Esc was for stayed open. A sequence cut in two has 50 ms to come together.
       let esc: NodeJS.Timeout | undefined;
+      let part = ""; // an answer of the terminal's that came cut in two: its first half (no key begins as one)
       const onData = (buf: Buffer) => {
-        let typed = buf.toString();
+        let typed = part + buf.toString();
         if (esc) clearTimeout(esc), (esc = undefined), (typed = ESC1 + typed);
+        const said = answers(typed);
+        part = said.part;
+        typed = said.keys;
+        this.#heard(said);
         if (typed === ESC1) return void (esc = setTimeout(() => ((esc = undefined), input.emit("keypress", undefined, { name: "escape", sequence: ESC1, ctrl: false, meta: false, shift: false })), 50));
         const rest = typed.replace(/\x1b\[<(\d+);(\d+);(\d+)([Mm])/g, (_, b: string, x: string, y: string, kind: string) => {
           // as a keypress, so it goes where a key would (and nowhere once quitting)
@@ -1574,6 +1587,7 @@ export class Tui {
       if (process.stdin.isTTY) process.stdin.setRawMode(true);
       process.stdin.resume();
       if (GRAPHICS === "sixel") process.stdout.write(CELL_QUERY); // the wizard's pictures need a cell's size in pixels
+      this.#ask();
       const onResize = () => this.#render();
       process.stdout.on("resize", onResize);
 
@@ -1608,6 +1622,8 @@ export class Tui {
         this.#smartDns?.close();
         void this.#give?.server.then((server) => server?.close());
         this.#deviceClose();
+        // an answer still on its way would land in the shell, as if typed there
+        await Promise.race([this.#asked?.answered, new Promise((r) => setTimeout(r, 200))]);
         process.stdin.removeListener("data", onData);
         process.stdout.removeListener("resize", onResize);
         leaveScreen(); // the keys still raw: else Windows' console keeps the mouse's end from its terminal (run)
@@ -2468,6 +2484,7 @@ export class Tui {
         const item = rows[this.#setSel].key;
         if (item === "share") return void this.#changeSetting({ share: !this.#settings.share });
         if (item === "relayOn") return void this.#changeSetting({ relayOn: !relayEnabled(this.#settings) });
+        if (item === "theme") return void (this.#ask(), this.#changeSetting({ terminalTheme: THEMES[(THEMES.indexOf(this.#theme) + 1) % THEMES.length] }));
         if (item === "bridges" || item === "relays") return this.#openManage(item === "bridges" ? "bridge" : "relay");
         if (item === "smartDns")
           return void this.#changeSetting({ smartDns: !this.#settings.smartDns || undefined }).then(() => this.#smartDnsTurn).then(() => this.#askRouter());
@@ -2492,7 +2509,33 @@ export class Tui {
    */
   #setRows(): (typeof SETTINGS)[number][] {
     const bridge = bridgesOf(this.#settings).length > 0, relay = this.#relayKept();
-    return SETTINGS.filter((it) => (it.key !== "reports" || !!this.#reports.state()) && (it.key !== "bridgeSend" || bridge) && (it.key !== "relaySend" || relay) && (it.key !== "relayCert" || (relay && relayEnabled(this.#settings)) || !!this.#caOk));
+    return SETTINGS.filter((it) => (it.key !== "theme" || useColor) && (it.key !== "reports" || !!this.#reports.state()) && (it.key !== "bridgeSend" || bridge) && (it.key !== "relaySend" || relay) && (it.key !== "relayCert" || (relay && relayEnabled(this.#settings)) || !!this.#caOk));
+  }
+
+  /** The terminal UI's theme (Settings → Theme). */
+  get #theme(): Theme {
+    return this.#settings.terminalTheme ?? FIRST_THEME;
+  }
+
+  /** The terminal's asked for its background (termtheme.ts); #heard has its answer. */
+  #ask(): void {
+    if (!useColor || !ASK || this.#asked) return;
+    let done = () => {};
+    this.#asked = { answered: new Promise((resolve) => (done = resolve)), done };
+    process.stdout.write(ASK);
+  }
+
+  /** What the terminal said of its background, and of its look as it changed: the screens follow it (System). */
+  #heard({ own, done, turned }: Answers): void {
+    if (done) this.#asked?.done(), (this.#asked = null);
+    if (turned) this.#ask(); // its new colors, themselves
+    if (own && own !== this.#own) (this.#own = own), (this.#unsure = false), this.#render();
+    else if (done) this.#sure();
+  }
+
+  /** The first frame, once the terminal has said what it is, or won't. */
+  #sure(): void {
+    if (this.#unsure) (this.#unsure = false), this.#render();
   }
 
   /** Settings opened (s), as the window's openSettings: an old note goes, and the firewall and the certificate are looked at again. */
@@ -3584,6 +3627,7 @@ export class Tui {
       onOff(!!s.smartDns) + (s.smartDns && this.#smartDnsYields ? yellow("  paused") : s.smartDns && this.#smartDnsError ? red("  ✗ can't start") : s.smartDns && this.#routerNeedsHelper ? yellow("  a allow Telegram") : ""),
       (blockerOf(s.blocker).lists.length ? green(`${blockerOf(s.blocker).lists.length} of ${LIST_IDS.length} lists`) + (blockedSites() ? dim(` · ${blockedSites().toLocaleString("en-US")} sites blocked`) : "") : dim("off")) + dim("  ⏎ or b"),
       e?.key === "tv" ? e.text + cursor : dim("⏎ type its code"),
+      THEMES.map((t) => (t === this.#theme ? green : dim)(t)).join(dim(" · ")),
       onOff(!!this.#reports.state()?.on),
       this.#newsValue(),
       dim("⏎ QR code and link"),
@@ -3700,6 +3744,13 @@ export class Tui {
           : [dim("A TV, phone or computer on this Wi-Fi, showing Foxhole's code"), dim("(a phone or computer: Sign in from another device): send it"), dim(`a sign-in of the account in use${this.#ways() ? ", with your bridge and relay" : ""}.`)]),
         ...tvNote("tv"),
       ],
+      theme: lines(
+        this.#theme !== "system"
+          ? `${this.#theme === "dark" ? "Dark" : "Light"}, whatever the terminal is. The desktop app has a theme of its own, in its Settings.`
+          : this.#own
+            ? `As the terminal is: ${this.#own}. The desktop app has a theme of its own, in its Settings.`
+            : "As the terminal is. This one doesn't say, so it's dark: pick light if yours is a light one.",
+      ),
       reports: lines("Foxhole's version, your device and system, which features you use, how often and for how long, and how well it works, sent to Google Analytics through the VPN with a random ID. Turning this off deletes the ID."),
       news: [dim("What's new around Foxhole, from its developer. A new post is"), dim("said once, under the buttons; all of them stay here.")],
       give: [dim("Your bridge, relay and split tunneling, for the family's other"), dim("devices: a QR code for a phone to scan, or a link to send.")],
@@ -4035,14 +4086,15 @@ export class Tui {
     const at = this.#foxAt;
     // resized: a render is coming, which places it anew
     if (!at || !screenOn || at.cols !== (process.stdout.columns || 80) || at.rows !== (process.stdout.rows || 24)) return;
-    const lines = fox(this.#mood(), Date.now(), false, this.#relayOn());
+    const lines = fox(this.#mood(), Date.now(), false, this.#relayOn(), worn().light);
     const out = lines.map((l, i) => (l === this.#foxDrawn[i] ? "" : `\x1b[${at.y + i + 1};${at.x + 1}H${l}`)).join("");
     this.#foxDrawn = lines;
-    if (out) process.stdout.write("\x1b[0m" + out);
+    if (out) write("\x1b[0m" + out);
   }
 
   #render(): void {
-    if (!screenOn) return; // a late redraw (timer, log line) must not paint over the normal screen
+    if (!screenOn || this.#unsure) return; // a late redraw (timer, log line) must not paint over the normal screen
+    wear(lookOf(this.#theme, this.#own));
     this.#followReports();
     this.#internet.follow(!this.#active && !this.#busy && !this.#netWatch);
     const u = this.#conn.usage;
@@ -4223,7 +4275,7 @@ export class Tui {
     const table = (minWidth: number) => grid(titles, body, { caption: bold("Locations"), captionRight: dim(range), minWidth });
     // Under a popup, its shape alone: the backdrop's colors go, which would leave half of each two-color cell
     const covered = this.#restoring || this.#pwMode || this.#settingsOpen || this.#splitOpen || this.#shieldOpen || this.#logsOpen || this.#dataOpen || this.#newsOpen || !!this.#post;
-    const foxLines = foxOn ? fox(this.#mood(), this.#still() ? 0 : Date.now(), covered, relayOn) : [];
+    const foxLines = foxOn ? fox(this.#mood(), this.#still() ? 0 : Date.now(), covered, relayOn, worn().light) : [];
     let panels: string[];
     let foxX: number, foxY: number; // where the fox is in the frame
     let tableX = 0, tableY: number, tableW: number; // and the table's first country

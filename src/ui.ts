@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { dress, worn } from "./termtheme.js";
 // Tiny zero-dependency terminal helpers (color, flags, sizes).
 
 export const useColor = process.stdout.isTTY && process.env.NO_COLOR === undefined;
@@ -6,6 +7,7 @@ const wrap = (code: string) => (s: string) => (useColor ? `\x1b[${code}m${s}\x1b
 
 export const bold = wrap("1");
 export const dim = wrap("2");
+const faded = wrap("0;2"); // the page behind a popup: faint too, and by day (termtheme.ts) paler than what dim says
 export const under = wrap("4");
 export const italic = wrap("3");
 // U+0336 over each letter: drawn by the font, so it works where SGR 9 strikethrough doesn't
@@ -163,7 +165,7 @@ export function overlay(lines: string[], box: string[], width: number): string[]
   const x = Math.max(0, Math.floor((width - ow) / 2));
   const y = Math.max(0, Math.floor((lines.length - over.length) / 2));
   return lines.map((l, i) => {
-    const back = dim(l.replace(/\x1b\[[0-9;]*m/g, ""));
+    const back = faded(l.replace(/\x1b\[[0-9;]*m/g, ""));
     const o = over[i - y];
     if (o === undefined) return back;
     return pad(sliceCols(back, 0, x), x) + o + sliceCols(back, x + vw(o));
@@ -272,6 +274,9 @@ function pipeTo(cmd: string, args: string[], input: string): Promise<boolean> {
   });
 }
 
+/** Writes to the screen in the theme's colors (termtheme.ts), with none but the terminal's own if it has none to show. */
+export const write = (text: string): void => void process.stdout.write(useColor ? dress(text) : text);
+
 /** Redraws in place, centered: home, each line cleared to its end, then clear below (no flicker). Returns where the lines landed, for mouse clicks. */
 export function draw(lines: string[]): { top: number; left: number } {
   const cols = process.stdout.columns || 80, rows = process.stdout.rows || 24;
@@ -279,7 +284,10 @@ export function draw(lines: string[]): { top: number; left: number } {
   const top = Math.max(0, Math.floor((rows - lines.length) / 2));
   const screen = [...Array<string>(top).fill(""), ...lines.map((l) => left + l)].slice(0, rows);
   links = screen.flatMap((l, y) => [...l.matchAll(LINK)].map((m) => ({ y, x: vw(l.slice(0, m.index)), w: vw(m[2]), url: m[1] })));
-  process.stdout.write("\x1b[H" + screen.map((l) => paint(l, cols)).join("\n") + "\x1b[J");
+  // a ground of its own: all of the window's, its rows below the frame and each to its end (not every terminal clears in the ground set)
+  const ground = useColor && worn().paint;
+  if (ground) while (screen.length < rows) screen.push("");
+  write((useColor ? "\x1b[0m" : "") + "\x1b[H" + screen.map((l) => paint(ground ? pad(l, cols) : l, cols)).join("\n") + "\x1b[J");
   return { top, left: left.length };
 }
 

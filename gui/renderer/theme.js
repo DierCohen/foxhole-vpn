@@ -15,7 +15,7 @@ window.theme = (() => {
       localStorage.setItem(key, value);
     } catch {}
   };
-  let picked = ALL.includes(kept("theme")) ? kept("theme") : "dark"; // till one's picked: dark (theme.ts APP_THEME)
+  let picked = ALL.includes(kept("theme")) ? kept("theme") : "dark"; // till one's picked: dark (theme.ts FIRST_THEME)
   // Linux says what its look is a moment after the start (over D-Bus), and light till then: with System, the window
   // starts as it last was, till the system's said or a second has gone
   let early = picked === "system" && window.foxhole?.platform === "linux" ? kept("theme-look") : null;

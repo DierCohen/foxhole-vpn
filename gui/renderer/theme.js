@@ -26,10 +26,11 @@ window.theme = (() => {
   /**
    * Runs `change`, which turns the window light or dark, over a picture of it as it was: from `el`, the button that
    * asked, the new look opens in a circle; with no `el` (the system's own change), or with Reduce Motion, it fades in.
-   * At once where a page can't (an older browser, on the website), and while nobody sees it.
+   * At once with null (the website's live window: its page shows the change), where a page can't (an older browser, on
+   * the website), and while nobody sees it.
    */
   function reveal(change, el) {
-    if (!document.startViewTransition || document.hidden) return change();
+    if (el === null || !document.startViewTransition || document.hidden) return change();
     const from = root.dataset.motion !== "still" && el?.getBoundingClientRect();
     root.dataset.reveal = from ? "circle" : "fade";
     const view = (turning = document.startViewTransition(change)); // one still under way ends there

@@ -89,12 +89,13 @@ fs.writeFileSync(
 (() => {
   const STATES = ${JSON.stringify(states)};
   let listener = null, current = "off", version = null;
-  /** A state as the window gets it: its Locations looked at 4 minutes ago, Shield's sites stopped as long ago as in the stand-in, the release's version where the page knows it. */
+  /** A state as the window gets it: its Locations looked at 4 minutes ago, Shield's sites stopped as long ago as in the stand-in, the release's version where the page knows it, the theme picked on the page (theme.js). */
   const fresh = (name) => {
     const s = structuredClone(STATES[name]);
     if (s.servers?.at) s.servers.at = Date.now() - 4 * 60_000;
     if (s.shield?.recent) s.shield.recent = s.shield.recent.map(({ ago, ...r }) => ({ ...r, at: Date.now() - ago }));
     if (version) s.version = version;
+    s.settings.theme = theme.picked;
     return s;
   };
   window.foxhole = {

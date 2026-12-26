@@ -292,6 +292,7 @@ function render() {
   renderRelayTest();
   renderBridgeUpdate();
   renderNews();
+  renderTheme();
   renderMotion();
   renderEntitled();
   renderSplit();
@@ -622,14 +623,15 @@ function renderKillSwitch() {
 }
 
 const KS_MODES = ["manual", "auto", "always"]; // index.html #ks-mode's, in its order (settings.ts KillSwitchSettings)
+/** A choice of a few (a .seg): `value` of `values`, its buttons' data-`key`s in their order, as the one picked. */
+function pickIn(id, key, value, values) {
+  $(id).dataset.v = String(values.indexOf(value));
+  for (const b of $(id).querySelectorAll("button")) attr(b, "aria-checked", String(b.dataset[key] === value));
+}
 /** Settings → Kill switch: when it's on, and whether it lets the local network through. */
 function drawKillSwitch(ks) {
-  const picked = (id, key, value, values) => {
-    $(id).dataset.v = String(values.indexOf(value));
-    for (const b of $(id).querySelectorAll("button")) attr(b, "aria-checked", String(b.dataset[key] === value));
-  };
-  picked("#ks-mode", "ksMode", ks.mode, KS_MODES);
-  picked("#ks-when", "ksWhen", ks.when ?? "before", ["before", "after"]);
+  pickIn("#ks-mode", "ksMode", ks.mode, KS_MODES);
+  pickIn("#ks-when", "ksWhen", ks.when ?? "before", ["before", "after"]);
   $("#ks-when-row").hidden = ks.mode !== "auto";
   put($("#ks-hint"), "textContent", ks.mode === "always"
     ? t`On all the time, from when the computer starts: no internet without the VPN, even with Foxhole closed. Its switch works again once you pick another mode here.`
@@ -1060,6 +1062,28 @@ function renderNews() {
     $("#notice-settings").hidden = true;
     $("#notice-modal").classList.add("on");
   });
+}
+
+/**
+ * Settings → Theme: the one picked, as the state has it. theme.js draws it, by this window's own copy; where that's
+ * another (its storage cleared, settings.json changed by hand), it's the state's from here on.
+ */
+let themePicking = false; // one was just picked here: pickTheme draws it, opening from its button, not a state meanwhile
+function renderTheme() {
+  const t = S.settings.theme;
+  if (!t || themePicking) return; // no theme: a core without it
+  theme.pick(t);
+  section("theme", t, () => pickIn("#themes", "pickTheme", t, theme.ALL));
+}
+async function pickTheme(t, btn) {
+  if (t === theme.picked || themePicking) return;
+  themePicking = true;
+  const kept = await act("setTheme", t).catch(() => false); // not kept: Settings' note says why
+  // System: the page hears what the system's own look is once main.js no longer holds it to the last theme, in a moment
+  if (kept && t === "system") await new Promise((done) => setTimeout(done, 60));
+  if (kept) theme.pick((S.settings.theme = t), btn);
+  themePicking = false;
+  renderTheme();
 }
 
 /** The window drawn with or without motion, as the state's motion says, and Settings' switch; once, the notice that it was reduced by itself. */
@@ -3129,6 +3153,7 @@ document.addEventListener("click", async (e) => {
   if (!btn || !S) return;
   if (btn.hasAttribute("data-logs")) return showSheet("logs", undefined, btn); // a dialog's See logs: over it
   if (btn.dataset.lang) return setLang(btn.dataset.lang);
+  if (btn.dataset.pickTheme) return pickTheme(btn.dataset.pickTheme, btn);
   if (btn.dataset.act === "addAccount") $("#add-modal").classList.remove("on");
   if (btn.hasAttribute("data-from")) return $("#add-modal").classList.remove("on"), tvModal(true); // Sign in from another device
   if (btn.hasAttribute("data-phone")) return phoneOpen(); // Foxhole on your phone, from a hint (sharing, Smart DNS)

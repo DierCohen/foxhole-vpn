@@ -2,6 +2,8 @@
 // in a mood for each phase (body[data-phase]): asleep when off, searching while busy, awake and watching the pointer
 // when connected, its eyes sparkling in a ring of stars in whole-system mode; looking slowly about while connected with
 // no internet (body[data-lost]); sad, in tears, when the account hasn't turned on Firefox's VPN (body[data-unentitled]).
+// In the light theme (<html data-theme="light">, theme.js) it's in daylight: asleep a silver fox, not a moonlit one, and
+// its points of light are drawn in colors that show on white.
 // Without WebGL the orb keeps its power icon, and with Reduce Motion (<html data-motion="still">, app.js renderMotion):
 // then it lets go of its WebGL context, so nothing's drawn on the GPU, and takes it again once motion's back. Till the
 // core first says (data-motion none yet, the very first start), it waits.
@@ -43,13 +45,13 @@
     }`;
   // Soft, as a toy's: a warm light from the top left, its shadows as warm, deeper where little of the sky's seen
   // (vSky); the phase's second color filling from the right, a rim of its first, a sheen; the eyes and nose glossy.
-  // Asleep, the colors drain away to a moonlit grey (uSat). In whole-system mode the eyes are alight (uGlowAmt) and sparkle
+  // Asleep, the colors drain away to a moonlit grey (uSat), silver by day (uDay). In whole-system mode the eyes are alight (uGlowAmt) and sparkle
   // (uStars: where in an eye each star is, how big and how bright).
   const MESH_FS = `
     precision mediump float;
     varying vec3 vNormal, vColor, vWorld; varying vec2 vEye; varying float vKind, vSky;
     uniform vec3 uRim, uFill; uniform vec4 uStars[3];
-    uniform float uSat, uLight, uRimAmt, uGlowAmt, uScan, uScanY, uOpen, uRed, uUnder;
+    uniform float uDay, uSat, uLight, uRimAmt, uGlowAmt, uScan, uScanY, uOpen, uRed, uUnder;
     float star(vec2 p) { // four-pointed, in a little light of its own
       p = abs(p);
       return smoothstep(-0.02, 0.3, 1.0 - sqrt(p.x + 0.002) - sqrt(p.y + 0.002)) + 0.2 * exp(-6.0 * dot(p, p));
@@ -59,9 +61,11 @@
       vec3 key = normalize(vec3(-0.42, 0.65, 0.7)), fill = normalize(vec3(0.9, -0.1, 0.35));
       float lit = smoothstep(0.0, 0.92, dot(n, key) * 0.5 + 0.5) * mix(0.5, 1.0, vSky);
       float shine = max(dot(n, normalize(key + v)), 0.0), graze = clamp(1.0 - dot(n, v), 0.0, 1.0);
-      vec3 base = mix(dot(vColor, vec3(0.3, 0.59, 0.11)) * vec3(0.9, 0.93, 1.16), vColor, uSat);
+      vec3 grey = dot(vColor, vec3(0.3, 0.59, 0.11)) * vec3(0.9, 0.93, 1.16);
+      vec3 base = mix(mix(grey, 0.34 + grey * vec3(0.66, 0.62, 0.62), uDay * step(vKind, 0.5)), vColor, uSat);
       base = mix(base, pow(dot(base, vec3(0.5, 0.35, 0.15)), 2.0) * vec3(1.05, 0.13, 0.18), uRed); // sad: its fur gone dark red
-      vec3 c = base * mix(mix(vec3(0.4, 0.4, 0.56), vec3(0.7, 0.36, 0.34), uSat), vec3(1.04), lit) * uLight;
+      vec3 dusk = mix(mix(vec3(0.4, 0.4, 0.56), vec3(0.56, 0.52, 0.74), uDay), mix(vec3(0.7, 0.36, 0.34), vec3(0.8, 0.45, 0.4), uDay), uSat); // its shadows
+      vec3 c = base * mix(dusk, vec3(1.04), lit) * uLight;
       c += base * uFill * max(dot(n, fill), 0.0) * 0.1 * uLight;
       c += (pow(shine, 24.0) * 0.16 + pow(shine, 5.0) * 0.02) * uLight;
       c += uRim * uRimAmt * pow(graze, 4.0) * 0.5 * mix(0.35, 1.0, vSky);
@@ -84,7 +88,8 @@
       }
       gl_FragColor = vec4(c, 1.0);
     }`;
-  // Points of light: a bright core in a soft halo, and for a star (aSpark), four rays
+  // Points of light: a bright core in a soft halo, and for a star (aSpark), four rays. They add to what's behind them;
+  // by day (uDay), as nothing can be added to white, they cover it
   const DOT_VS = `
     attribute vec3 aPos; attribute vec4 aColor; attribute float aSize, aSpark;
     uniform mat4 uView; uniform float uPx;
@@ -92,14 +97,15 @@
     void main() { vec4 p = uView * vec4(aPos, 1.0); gl_Position = p; gl_PointSize = aSize * uPx / p.w; vColor = aColor; vSpark = aSpark; }`;
   const DOT_FS = `
     precision mediump float;
-    varying vec4 vColor; varying float vSpark;
+    varying vec4 vColor; varying float vSpark; uniform float uDay;
     void main() {
       vec2 c = (gl_PointCoord - 0.5) * 2.0;
       float d = dot(c, c);
       float a = exp(-d * 16.0) + exp(-d * 3.5) * 0.4;
       a += vSpark * (exp(-abs(c.x) * 26.0 - abs(c.y) * 2.8) + exp(-abs(c.y) * 26.0 - abs(c.x) * 2.8));
       a *= smoothstep(1.0, 0.7, max(abs(c.x), abs(c.y))) * vColor.a;
-      gl_FragColor = vec4(vColor.rgb * a, a * 0.75);
+      a = mix(a, min(a, 1.0), uDay);
+      gl_FragColor = vec4(vColor.rgb * a, a * mix(0.75, 1.0, uDay));
     }`;
 
   // A vertex: where it is and how much an ear's (16-bit numbers; an eye's also where it is shut, and sad), then bytes:
@@ -173,6 +179,9 @@
     // connected, with no internet (body[data-lost]): its ears up, looking slowly about for it
     lost: { pitch: 0.02, roll: 0, ear: 0.3, droop: 0, open: 1, sat: 0.9, light: 0.94, rim: 0.85, glow: 0, under: 0.85, scan: 0.45, search: 0.55, watch: 0.25, gather: 0, drift: 0, stars: 0, breathe: 0.7, lift: 0.02, tears: 0 },
   };
+  // by day (the light theme), where a mood's darker by night
+  const BY_DAY = { ...MOODS, off: { ...MOODS.off, light: 1, rim: 0.7 }, sad: { ...MOODS.sad, light: 0.95 } };
+  const day = () => document.documentElement.dataset.theme === "light";
   const phaseNow = () => {
     const p = document.body.dataset.phase;
     if (p === "off" && "unentitled" in document.body.dataset) return "sad";
@@ -180,7 +189,8 @@
     return MOODS[p] ? p : "off";
   };
   let phase = phaseNow();
-  const cur = { ...MOODS[phase] };
+  const goalNow = () => (day() ? BY_DAY : MOODS)[phase];
+  const cur = { ...goalNow() };
 
   // where the fox looks, easing toward the pointer (-1..1 around it); perk: its ears up while the pointer is on the orb
   const look = { x: 0, y: 0, tx: 0, ty: 0, perk: 0, tperk: 0 };
@@ -198,7 +208,7 @@
       if ((phase === "busy" || phase === "lost") && (now === "on" || now === "global")) (ev.popV += 7), (ev.burst = t); // connected, or the internet back
       phase = now;
     }
-    const goal = MOODS[phase];
+    const goal = goalNow();
     const k = 1 - Math.exp(-dt / 0.45);
     for (const key in cur) cur[key] += (goal[key] - cur[key]) * k;
     const kl = 1 - Math.exp(-dt / 0.2);
@@ -239,6 +249,10 @@
     const w = canvas.width, h = canvas.height;
     const view = mul(perspective(w / h), move(0, 0, -CAM));
     const [a1, a2] = [color("--a1"), color("--a2")];
+    // the points of light's colors: the phase's and white; by day its deeper ones and gold, and the tears a clearer blue
+    const light = day();
+    const [p1, p2, white] = light ? [mix(a1, color("--d1"), 0.4), mix(a2, color("--d2"), 0.4), [1, 0.7, 0.1]] : [a1, a2, [1, 1, 1]];
+    const pale = light ? p1 : mix(a1, white, 0.3);
     gl.viewport(0, 0, w, h);
     gl.clearColor(0, 0, 0, 0);
     gl.depthMask(true); // or the depth isn't cleared
@@ -250,6 +264,7 @@
     gl.uniformMatrix4fv(m.at.uView, false, view);
     gl.uniform3fv(m.at.uRim, a1);
     gl.uniform3fv(m.at.uFill, mix(a2, [1, 1, 1], 0.55));
+    gl.uniform1f(m.at.uDay, light ? 1 : 0);
     gl.uniform1f(m.at.uSat, cur.sat);
     gl.uniform1f(m.at.uLight, cur.light);
     gl.uniform1f(m.at.uRimAmt, cur.rim * (1 + 0.15 * cur.glow * Math.sin(flow * 2.4))); // in whole-system mode its light breathes
@@ -291,17 +306,17 @@
     const put = (p, c, alpha, size, spark = 0) => alpha > 0.004 && pts.push(...p, ...c, Math.min(alpha, 1), size, spark);
     for (let i = 0; i < 30 && cur.gather > 0.01; i++) {
       const s = hash(i), p = (flow * 0.42 + s) % 1, r = 1.9 * (1 - p) + 0.55, a = s * 19 + p * 3.4;
-      put([r * Math.cos(a), (hash(i + 50) - 0.5) * 1.9 * (1 - p) + 0.1, r * Math.sin(a) * 0.75], a1, Math.sin(p * Math.PI) * cur.gather, 0.07 + 0.06 * (1 - p));
+      put([r * Math.cos(a), (hash(i + 50) - 0.5) * 1.9 * (1 - p) + 0.1, r * Math.sin(a) * 0.75], p1, Math.sin(p * Math.PI) * cur.gather, 0.07 + 0.06 * (1 - p));
     }
     for (let i = 0; i < 14 && cur.drift > 0.01; i++) {
       const s = hash(i + 9), p = (flow * 0.09 + s) % 1, a = s * 23 + flow * 0.22, r = 1.28 + Math.sin(flow + i) * 0.12;
-      put([r * Math.cos(a), -1.25 + p * 2.7, r * Math.sin(a) * 0.6], mix(a1, [1, 1, 1], 0.3), Math.sin(p * Math.PI) * 0.75 * cur.drift, 0.06);
+      put([r * Math.cos(a), -1.25 + p * 2.7, r * Math.sin(a) * 0.6], pale, Math.sin(p * Math.PI) * 0.75 * cur.drift, 0.06);
     }
     for (let i = 0; i < 32 && cur.stars > 0.01; i++) {
       const ring = i % 2, th = (i / 32) * Math.PI * 2 * 2 + flow * (ring ? -0.5 : 0.62), tilt = ring ? 0.5 : -0.42;
       const q = apply(turn([1, 0, 0.3 * (ring ? 1 : -1)], tilt), [1.4 * Math.cos(th), 0, 1.4 * Math.sin(th)]);
       const tw = 0.5 + 0.5 * Math.sin(flow * 3.1 + i * 1.7);
-      put(add(q, [0, 0.12, 0]), i % 3 === 0 ? [1, 1, 1] : i % 3 === 1 ? a1 : a2, (0.35 + 0.65 * tw) * cur.stars, 0.09 + 0.07 * tw, tw * tw);
+      put(add(q, [0, 0.12, 0]), i % 3 === 0 ? white : i % 3 === 1 ? p1 : p2, (0.35 + 0.65 * tw) * cur.stars, 0.09 + 0.07 * tw, tw * tw);
     }
     // the rays of each eye's glint, out past the eye's edge at its brightest
     for (const side of [-1, 1]) {
@@ -312,12 +327,12 @@
     for (let i = 0; i < 6 && cur.tears > 0.01; i++) {
       const side = i % 2, p = (flow * 0.32 + hash(i + 70)) % 1, from = apply(head, side ? MODEL.tear : flip(MODEL.tear));
       const fall = Math.max(0, p - 0.25) / 0.75;
-      put([from[0] + (side ? 1 : -1) * fall * 0.08, from[1] - 0.02 - fall * fall * 1.6, from[2] + 0.06], [0.7, 0.85, 1], cur.tears * Math.min(1, p * 6) * (1 - fall), 0.09 + 0.06 * Math.min(1, p * 4), 0.3);
+      put([from[0] + (side ? 1 : -1) * fall * 0.08, from[1] - 0.02 - fall * fall * 1.6, from[2] + 0.06], light ? [0.2, 0.55, 1] : [0.7, 0.85, 1], cur.tears * Math.min(1, p * 6) * (1 - fall), 0.09 + 0.06 * Math.min(1, p * 4), 0.3);
     }
     const b = (t - ev.burst) / 1.1;
     for (let i = 0; i < 26 && b >= 0 && b < 1; i++) {
       const a = (i / 26) * Math.PI * 2, r = 0.7 + b * 1.4;
-      put([r * Math.cos(a), r * Math.sin(a) * 0.9 + 0.1, 0.2], mix(a1, [1, 1, 1], 0.3), (1 - b) * (1 - b), 0.11, 0.4);
+      put([r * Math.cos(a), r * Math.sin(a) * 0.9 + 0.1, 0.2], pale, (1 - b) * (1 - b), 0.11, 0.4);
     }
     if (!pts.length) return;
     const d = dots;
@@ -333,6 +348,7 @@
     }
     gl.uniformMatrix4fv(d.at.uView, false, view);
     gl.uniform1f(d.at.uPx, h / (2 * Math.tan(FOV / 2)));
+    gl.uniform1f(d.at.uDay, light ? 1 : 0);
     gl.drawArrays(gl.POINTS, 0, pts.length / 9);
     for (const attr of ["aPos", "aColor", "aSize", "aSpark"]) gl.disableVertexAttribArray(d.at[attr]);
   }
@@ -345,7 +361,7 @@
   const SLOWS = 3, STARTS = 2; // seconds
   // nothing on its way: the mood reached, the look turned
   const calm = () =>
-    phaseNow() === phase && Object.keys(cur).every((key) => Math.abs(cur[key] - MOODS[phase][key]) < 0.002) &&
+    phaseNow() === phase && Object.keys(cur).every((key) => Math.abs(cur[key] - goalNow()[key]) < 0.002) &&
     Math.abs(ev.pop) + Math.abs(ev.popV) < 0.002 && Math.abs(look.x - look.tx) + Math.abs(look.y - look.ty) + Math.abs(look.perk - look.tperk) < 0.002 &&
     t - ev.burst > 1.1;
   // out of focus it stops once it's calm and slowed down, no blink or twitch midway
@@ -399,6 +415,11 @@
   }
   new MutationObserver(follow).observe(document.documentElement, { attributes: true, attributeFilter: ["data-motion"] });
   follow();
+  // the theme changed: as it is in it at once, in the picture the window opens on (theme.js), and drawn if nothing else is
+  new MutationObserver(() => {
+    for (const key of ["light", "rim"]) cur[key] = goalNow()[key];
+    if (drawing()) draw(t, 0);
+  }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 
   window.addEventListener("focus", () => ((focused = true), wake()));
   window.addEventListener("blur", () => (focused = false));

@@ -2,7 +2,8 @@
 // about it, looks at the Locations, connects in whole-system mode, reads the kill switch's note, goes to Proxy only,
 // disconnects, and starts over. The window answers as it does, from the stand-in core's states (site-core.js): the fox follows the pointer, and what it's
 // over lights up as on a hover. Visitors can't touch it: the page (docs/index.html) makes it inert.
-// The page says when it's on screen ("play", "pause"), how small it's drawn ("scale"), and the latest release ("version").
+// The page says when it's on screen ("play", "pause"), how small it's drawn ("scale"), the latest release ("version"), and
+// the theme picked on it ("theme").
 (() => {
   const core = window.siteCore;
   if (!core) return;
@@ -33,6 +34,7 @@
     .site-ring { position: fixed; left: 0; top: 0; z-index: 2147483646; width: calc(46px * var(--k, 1)); height: calc(46px * var(--k, 1));
       border-radius: 50%; pointer-events: none; border: calc(2px * var(--k, 1)) solid rgba(255, 255, 255, 0.85); background: rgba(255, 255, 255, 0.16);
       animation: site-ring 0.6s ease-out forwards; }
+    :root[data-theme="light"] .site-ring { border-color: rgba(106, 53, 232, 0.75); background: rgba(143, 99, 255, 0.2); }
     @keyframes site-ring { from { transform: translate(-50%, -50%) scale(0.2); opacity: 1; } to { transform: translate(-50%, -50%) scale(1.3); opacity: 0; } }`);
   const style = document.createElement("style");
   style.textContent = css.join("\n");
@@ -179,6 +181,7 @@
       document.documentElement.style.setProperty("--k", k.toFixed(3));
       place();
     }
+    if (what === "theme") theme.pick(e.data.theme, null); // the window's own (theme.js), which takes only what's a theme; at once, as the page shows it
     if (what === "version" && /^v?\d+(\.\d+){1,3}$/.test(e.data.tag)) core.setVersion(e.data.tag.replace(/^v/, ""));
   });
 

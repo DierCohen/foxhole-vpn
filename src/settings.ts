@@ -32,7 +32,7 @@ export interface Settings {
   // others (bridge.ts nextBridge)
   moreBridges?: string[];
   proxyOnly?: boolean; // connecting doesn't go on to whole-system mode, the default: the mode last picked (TUI, desktop app)
-  killSwitch?: boolean; // whole-system mode's kill switch (killswitch.ts): nothing goes around the VPN, even if it drops (desktop app)
+  killSwitch?: KillSwitchSettings; // when the kill switch (firewall.ts) is on, and what it lets out (desktop app); none: by hand
   smartDns?: boolean; // this computer is the DNS server of the home's TV, console, iPhone: blocked sites through the VPN (smartdns.ts)
   networks?: Record<string, NetRule>; // what joining a network does, by its name as netinfo.ts network() gives it
   lang?: "en" | "fa" | "ru"; // the desktop and phone apps' language (Settings → Language): their window, tray and notification
@@ -41,6 +41,26 @@ export interface Settings {
   blocker?: Blocker; // Shield (blocker.ts): the block lists on, YouTube's ads, the user's own rules; none: its defaults
   sort?: "free" | "name"; // how the Locations are listed (servercheck.ts sortLocations): Firefox's, free ones first, or by name; none: the quickest here first
   motion?: Motion; // Settings → Reduce Motion (motion.ts): the device as the apps first found it, the user's choice, the notice
+}
+
+/**
+ * The kill switch's, as Windscribe's Firewall Mode: "manual", its switch alone turns it on and off; "auto", on with each
+ * whole-system connection, till it's disconnected; "always", on all the time, from the computer's start. `when` "after":
+ * "auto" waits for the connection, instead of being on before it. `lan` false: the local network's blocked too.
+ */
+export interface KillSwitchSettings {
+  mode: "manual" | "auto" | "always";
+  when?: "after";
+  lan?: false;
+}
+
+/** The kill switch's settings a file holds; `true`, an older Foxhole's switch: on with each whole-system connection. None for the defaults, to keep the file clean. Pure. */
+export function parseKillSwitch(v: unknown): KillSwitchSettings | undefined {
+  if (v === true) return { mode: "auto" };
+  const o = (v && typeof v === "object" ? v : {}) as { mode?: unknown; when?: unknown; lan?: unknown };
+  const mode = o.mode === "auto" || o.mode === "always" ? o.mode : "manual";
+  if (mode === "manual" && o.lan !== false) return undefined;
+  return { mode, ...(mode === "auto" && o.when === "after" && { when: "after" as const }), ...(o.lan === false && { lan: false as const }) };
 }
 
 /** A network's rule: connect on joining it; or pause there (disconnect, and connect again as before on leaving it). */
@@ -157,7 +177,7 @@ export function parseSettings(json: string): Settings {
     ...(typeof o.relayOn === "boolean" ? { relayOn: o.relayOn } : {}),
     ...withoutNone(bridgesPatch(parseBridges(o.bridge, o.moreBridges))),
     ...(o.proxyOnly === true ? { proxyOnly: true } : {}),
-    ...(o.killSwitch === true ? { killSwitch: true } : {}),
+    ...(parseKillSwitch(o.killSwitch) && { killSwitch: parseKillSwitch(o.killSwitch) }),
     ...(o.smartDns === true ? { smartDns: true } : {}),
     ...(parseNetworks(o.networks) && { networks: parseNetworks(o.networks) }),
     ...(o.lang === "en" || o.lang === "fa" || o.lang === "ru" ? { lang: o.lang } : {}),

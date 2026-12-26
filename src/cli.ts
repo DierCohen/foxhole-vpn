@@ -26,9 +26,9 @@ import { bridgesOf, bridgesPatch, loadSettings, saveSettings, proxyHost, loginFo
 import { askBridge, bridgeAccount, bridgeHost, bridgeKey, bridgeNamed, newBridgeKey, parseBridge, spareBridges } from "./bridge.js";
 import { BridgeWatch } from "./bridgewatch.js";
 import { restoreWindows, serveElevated, serveGuard, uacPriv, GUARD_CMD, HELPER_CMD } from "./global-win32.js";
-import { killSwitchOff, killSwitchScript } from "./killswitch.js";
+import { KillSwitch, killSwitchOff, killSwitchScript } from "./killswitch.js";
 import { planMacRestore, parseRouteGet, parseServices, dnsBefore, forgetDnsBack, macDnsServers } from "./global-darwin.js";
-import { UNINSTALL_CMD, winUninstall } from "./helper.js";
+import { NET, UNINSTALL_CMD, winUninstall } from "./helper.js";
 import { strandedDns, quietPriv, putDnsBack } from "./dnsback.js";
 import { freePort } from "./restore.js";
 import { NO_ACCOUNT, Tui, loadLastCountry } from "./tui.js";
@@ -1052,13 +1052,14 @@ async function cmdRestore() {
   let ok: boolean;
   if (priv) {
     await restoreWindows(priv);
+    await new KillSwitch(priv).always(null);
     await killSwitchOff(priv);
     priv.close?.();
     ok = true;
   } else {
     // What a killed global session leaves, removed in one shell so sudo asks for the password once, here;
     // elevating itself spares `sudo foxhole`, which nvm's PATH doesn't survive. The kill switch too, last.
-    const script = (process.platform === "darwin" ? await macRestoreScript() : staleCleanupScript(parseDefaultRoute(spawnSync("ip", ["route"]).stdout?.toString() ?? "", "foxhole0"))) + "\n" + killSwitchScript(null);
+    const script = (process.platform === "darwin" ? await macRestoreScript() : staleCleanupScript(parseDefaultRoute(spawnSync("ip", ["route"]).stdout?.toString() ?? "", "foxhole0"))) + `\n[ ! -x ${NET} ] || ${NET} killswitch boot off 2>/dev/null\n` + killSwitchScript(null);
     const root = process.getuid?.() === 0;
     if (!root) console.log(dim("sudo asks for your password: restoring the network needs it."));
     ok = spawnSync(root ? "sh" : "sudo", [...(root ? [] : ["sh"]), "-c", script], { stdio: "inherit" }).status === 0;

@@ -66,8 +66,8 @@ for (const [name, [line, wantGlobal]] of Object.entries(STATES)) states[name] = 
 // "Fox Knocks Hub", under Fastest here (controller.js #shownRows). And a bridge kept, as the window offers one where so few
 // locations answer: those this network blocks answer through it ("via Bridge")
 for (const s of Object.values(states)) {
-  s.settings = { ...s.settings, killSwitch: true, bridges: [{ link: "https://foxhole.example.workers.dev/key", host: "foxhole.example.workers.dev", account: "example", today: 1204, day: 100_000, old: false, spent: null }], bridge: { host: "foxhole.example.workers.dev", set: true, old: false } };
-  s.killSwitch = { armed: s.globalOn, blocking: false, error: null };
+  s.settings = { ...s.settings, killSwitch: { mode: "auto" }, bridges: [{ link: "https://foxhole.example.workers.dev/key", host: "foxhole.example.workers.dev", account: "example", today: 1204, day: 100_000, old: false, spent: null }], bridge: { host: "foxhole.example.workers.dev", set: true, old: false } };
+  s.killSwitch = { mode: "auto", lan: true, on: s.globalOn, blocking: false, error: null };
   const hub = { code: "HUB", name: "Fox Knocks Hub", locked: false, available: true, here: { s: "ok", ms: 131 }, exit: null };
   let at = 0;
   const rows = s.countries.map((c) => (c.here?.s === "blocked" ? { ...c, here: { s: "ok", ms: 141 + 9 * at++, bridge: true } } : c));

@@ -105,6 +105,10 @@ const ACTIONS: Record<string, (args: readonly unknown[], result: unknown) => Cou
   // how it connects
   wholeSystem: () => used("whole_system"), // the Controller's own, once it's on
   setKillSwitch: ([on]) => flipped("kill_switch", on),
+  setKillSwitchMode: ([patch]) => {
+    const mode = (patch as { mode?: unknown } | null)?.mode; // Settings': "manual", or on by itself
+    return typeof mode === "string" ? flipped("kill_switch", mode !== "manual") : null;
+  },
   setRelayOn: ([on]) => flipped("relay", on),
   checkServersAgain: () => used("check_servers"),
   setSort: () => used("sort_locations"),

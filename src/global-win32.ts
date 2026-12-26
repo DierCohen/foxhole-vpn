@@ -21,7 +21,7 @@ import { fileURLToPath } from "node:url";
 import { startDnsForwarder, type DnsForwarder } from "./dns.js";
 import { PRIVATE_CIDRS, DOH_HOST, stopProcess, directPriv, OtherVpnError, runningVpnApps, SPLIT_ROUTES, addressOf, guardianAddress, type GlobalSessionOptions, type Priv, type Rerouter } from "./global.js";
 import { pinGuardian } from "./guardian.js";
-import { WIN_KS_RULES } from "./killswitch.js";
+import { WIN_KS_ALWAYS, WIN_KS_RULES } from "./killswitch.js";
 import { logStream } from "./log.js";
 import { ipv4Of } from "./netinfo.js";
 
@@ -282,12 +282,14 @@ export const WIN_RESTORE = join(WIN_DIR, "restore.ps1");
  * no one left to undo it, has no DNS until it goes (seen: "You're offline" from Foxhole too). This takes the rule and
  * the session's firewall rules away, unless a session's on (its adapter, there from its start to its end, or its
  * forwarder answering). They're read before that look, so a session coming on meanwhile keeps its own. The kill
- * switch's too (killswitch.ts): a restart ends one Foxhole never took off, as on Linux and macOS, where none outlives one.
+ * switch's too (killswitch.ts), unless it's Always on, or the app's running (begun at sign-in, it may have it on already, with
+ * no session yet: it's the app's to take off): a restart ends one Foxhole never took off, as on Linux and macOS.
  */
 export const winRestoreScript = () => `# Foxhole's restore: as Windows starts and as anyone signs in, removes what a whole-system session that never stopped left. Nothing else.
 $ErrorActionPreference = 'SilentlyContinue'
 $rules = @(Get-DnsClientNrptRule | Where-Object { $_.Comment -eq '${TAG}' })
-$fw = @(Get-NetFirewallRule -DisplayName ${[TAG, ...WIN_KS_RULES].map((n) => `'${n}'`).join(", ")})
+$fw = @(Get-NetFirewallRule -DisplayName '${TAG}')
+if (-not (@(Get-NetFirewallRule -DisplayName '${WIN_KS_ALWAYS}').Count + @(Get-Process -Name 'Foxhole').Count)) { $fw += @(Get-NetFirewallRule -DisplayName ${WIN_KS_RULES.map((n) => `'${n}'`).join(", ")}) }
 if (-not ($rules.Count + $fw.Count)) { exit 0 }
 if (@(Get-NetAdapter -Name '${TUN}' | Where-Object { $_.Status -ne 'Not Present' }).Count) { exit 0 }
 $c = New-Object Net.Sockets.TcpClient
@@ -354,7 +356,7 @@ export async function uacPriv(): Promise<Priv> {
 }
 
 /** Listens on `pipe`, has `start` start a helper, and gives what talks to the first one that connects. */
-async function viaPipe(pipe: string, start: (pipe: string) => Promise<unknown>, again = 0): Promise<Priv> {
+async function viaPipe(pipe: string, start: (pipe: string) => Promise<unknown>, again = 0, gone = () => {}): Promise<Priv> {
   let take!: (sock: Socket) => void;
   const connected = new Promise<Socket>((resolve) => (take = resolve));
   const server = net.createServer((sock) => (server.close(), take(sock))); // the first one only
@@ -365,19 +367,41 @@ async function viaPipe(pipe: string, start: (pipe: string) => Promise<unknown>, 
     if (again) repeat = setInterval(() => void start(pipe).catch(() => {}), again);
     // 90 s: PowerShell can take over 30 s to start on a busy computer (seen with a big copy, its files being scanned)
     const late = new Promise<never>((_, reject) => setTimeout(reject, 90_000, new Error("the admin helper didn't start")).unref());
-    return pipePriv(await Promise.race([connected, late]));
+    return pipePriv(await Promise.race([connected, late]), gone);
   } finally {
     clearInterval(repeat);
     server.close();
   }
 }
 
-/** The network helper's scheduled task (helper.ts), on its pipe: no prompt. */
+// The task's helper in use: one runs at a time, and a session and the kill switch (firewall.ts) each need it for their while
+let running: { priv: Promise<Priv>; users: number } | null = null;
+
+/** The network helper's scheduled task (helper.ts), on its pipe: no prompt. The one already running, where one is; it exits once all that have it are done with it (close). */
 export async function taskPriv(task: string): Promise<Priv> {
+  const r = (running ??= { priv: startTask(task, () => running === r && (running = null)), users: 0 });
+  r.users++;
+  let done = false;
+  const close = () => {
+    if (done) return;
+    done = true;
+    if (--r.users) return;
+    if (running === r) running = null;
+    void r.priv.then((p) => p.close?.(), () => {});
+  };
+  try {
+    return { ...(await r.priv), close };
+  } catch (err) {
+    if (running === r) running = null;
+    throw err;
+  }
+}
+
+async function startTask(task: string, gone: () => void): Promise<Priv> {
   for (let tries = 30; ; tries--) {
     try {
       // /run says SUCCESS but does nothing while Windows still counts the last run, so again until it connects (one runs at a time)
-      return await viaPipe(`\\\\.\\pipe\\${task}`, () => exec("schtasks", ["/run", "/tn", task], { windowsHide: true }), 5000);
+      return await viaPipe(`\\\\.\\pipe\\${task}`, () => exec("schtasks", ["/run", "/tn", task], { windowsHide: true }), 5000, gone);
     } catch (err) {
       // the last session's helper hasn't gone yet (its pipe's name stays taken until then): a stop and start, or a crash
       if ((err as NodeJS.ErrnoException).code !== "EADDRINUSE" || !tries) throw err;
@@ -403,8 +427,8 @@ export const taskExists = (task: string): Promise<boolean> =>
 type Exit = [code: number | null, signal: NodeJS.Signals | null];
 type Kid = EventEmitter & { exitCode: number | null; signalCode: NodeJS.Signals | null; stderr: PassThrough; kill(): boolean };
 
-/** The app's end of the helper's pipe, as a Priv. */
-export function pipePriv(sock: Socket): Priv {
+/** The app's end of the helper's pipe, as a Priv. `ended`: called as the helper's gone. */
+export function pipePriv(sock: Socket, ended = () => {}): Priv {
   const runs = new Map<number, (error?: string) => void>();
   const kids = new Map<number, Kid>();
   let ids = 0;
@@ -419,6 +443,7 @@ export function pipePriv(sock: Socket): Priv {
   };
   // The helper is gone (killed?): whatever waits on it ends, and its children count as gone with it.
   const gone = () => {
+    if (open) ended();
     open = false;
     for (const [id, done] of runs) runs.delete(id), done("the admin helper stopped");
     for (const id of kids.keys()) exited(id, [null, "SIGKILL"]);
@@ -519,6 +544,7 @@ export class WindowsRouting implements Rerouter<WinWatch> {
     server.ip = serverIp;
     pinGuardian(guardianIp);
     this.#pinnedIps = [...new Set([serverIp, guardianIp])];
+    await this.#o.firewall?.pin(this.#pinnedIps);
     this.#orig = up;
 
     const step = async (add: string[], del: string[]) => {

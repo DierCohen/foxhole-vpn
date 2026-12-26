@@ -18,10 +18,10 @@ import { once } from "node:events";
 import { join, dirname, basename } from "node:path";
 import { tmpdir } from "node:os";
 import type { Connection } from "./connection.js";
-import { startProxy, checkVpn, setDirectFrom, holdDirect, directReady, setPinDirect, setLendDirect, setAllowDirect, setRoutesIn, PROBE, type ProxyLogin, type ProxyHandle } from "./proxy.js";
+import { startProxy, checkVpn, setDirectFrom, holdDirect, directReady, setPinDirect, setLendDirect, setAllowDirect, setRoutesIn, type ProxyLogin, type ProxyHandle } from "./proxy.js";
 import { startDnsForwarder, DOH_HOST, type DnsForwarder } from "./dns.js";
 import { GUARDIAN_HOST, pinGuardian, pinnedGuardian } from "./guardian.js";
-import { KillSwitch, killSwitchOff } from "./killswitch.js";
+import type { Firewall } from "./firewall.js";
 import { publicExit, publicIp, quickestIp, ipv4Of } from "./netinfo.js";
 import { dim, green, red, yellow, bold, verbose, hubOut } from "./ui.js";
 import { DarwinRouting, macOtherVpn } from "./global-darwin.js";
@@ -67,8 +67,6 @@ export async function lookUpPins(server: { hostname: string; at?: string; via?: 
 const exec = promisify(execFile);
 
 const TUN = "foxhole0";
-// the kill switch's direct sites' addresses at most: Windows' block takes another rule (another command) per 200 (killswitch.ts)
-const DIRECT_MAX = 768;
 const TUN_ADDR = "198.18.0.1"; // RFC 2544 benchmark range, unlikely to clash
 const RESOLV = "/etc/resolv.conf";
 
@@ -550,7 +548,7 @@ async function uplinkResolver(dev: string): Promise<string | null> {
   return out.match(/\b\d{1,3}(?:\.\d{1,3}){3}\b/)?.[0] ?? null;
 }
 
-async function dnsUpstreams(): Promise<string[]> {
+export async function dnsUpstreams(): Promise<string[]> {
   const ips = new Set<string>();
   try {
     const { stdout } = await exec("resolvectl", ["dns"]);
@@ -582,8 +580,10 @@ export interface Priv {
   guard?(orig: DefaultRoute): ReturnType<typeof spawn>;
   /** macOS's DNS relay without root (helper.ts): how to start it, and what its route commands go through. */
   relay?: { spawn(argv: string[]): ReturnType<typeof spawn>; via: string[] };
-  /** The kill switch through the network helper (killswitch.ts, helper.ts): on, letting out `ips`; null: off. */
-  killSwitch?(ips: string[] | null): Promise<void>;
+  /** The kill switch through the network helper (killswitch.ts, helper.ts): on, letting out `ips` and (`lan`) the local network; null: off. */
+  killSwitch?(ips: string[] | null, lan: boolean): Promise<void>;
+  /** Always on, through it: at the computer's start too, for the Foxhole at `app`; null: no more. */
+  killSwitchBoot?(app: string | null, lan: boolean): Promise<void>;
 }
 
 /**
@@ -716,16 +716,12 @@ export interface GlobalSessionOptions {
   proxyPort: number;
   tun2socksPath: string;
   force: boolean;
-  /** The kill switch (killswitch.ts): nothing leaves around the tunnel but the pins, even once the session's gone. */
-  killSwitch?: boolean;
+  /** The kill switch (firewall.ts), on or off: it's told what the session reaches around the tunnel. Not the session's to turn on or off. */
+  firewall?: Firewall;
 }
 
 export class GlobalSession {
   readonly #o: GlobalSessionOptions;
-  #ks: KillSwitch | null = null; // the kill switch, while it's wanted (or couldn't be taken off)
-  #ksError: string | null = null; // why it couldn't go on, follow the pins, or come off
-  #ksQueue: Promise<void> = Promise.resolve(); // its changes, one at a time
-  #directIps = new Set<string>(); // split tunneling's direct addresses it lets out, the least recently dialed first
   #bypassIps: string[] = [];
   #addedPrivate: string[] = [];
   #udpBlocked = false;
@@ -751,73 +747,21 @@ export class GlobalSession {
     // tun2socks and the DNS forwarder dial the proxy, even when it listens on all addresses
     this.#o = { ...o, proxyHost: dialHost(o.proxyHost) };
     this.#mac = process.platform === "darwin" ? new DarwinRouting(this.#o) : IS_WIN ? new WindowsRouting(this.#o) : null;
-    if (o.killSwitch) this.#ks = new KillSwitch(this.#o.priv);
   }
 
-  /** Whether the kill switch is this session's (on, or couldn't come off). */
-  get killSwitch(): boolean {
-    return !!this.#ks;
-  }
-
-  /** Why the kill switch couldn't go on, follow the session's pins, or come off (it may still be blocking); null: fine. */
-  get killSwitchError(): string | null {
-    return this.#ksError;
-  }
-
-  /** The kill switch on or off while the session's on. */
-  async setKillSwitch(on: boolean): Promise<void> {
-    if (on === !!this.#ks) return;
-    this.#o.killSwitch = on; // macOS's DNS relay reads it (DarwinRouting: its split)
-    if (on) this.#ks = new KillSwitch(this.#o.priv);
-    else await this.#ksOff();
+  /** The kill switch went on or off with the session on: direct sites are let out by address as they're dialed, or needn't be. */
+  async firewallChanged(): Promise<void> {
+    if (this.#stopped) return;
     await this.#direct();
     this.splitChanged();
-    await this.#ksSync();
+    await this.#allowed();
   }
 
-  /**
-   * Has the kill switch let out what the session reaches around the tunnel as it is now: its pins, and split tunneling's
-   * direct sites as they're dialed, like Windscribe's firewall does (and the address proxy.ts probes direct with, never
-   * routed). Its trouble is kept (killSwitchError), not thrown.
-   */
-  #ksSync(): Promise<void> {
-    return (this.#ksQueue = this.#ksQueue.then(async () => {
-      if (!this.#ks || this.#stopped) return;
-      const pins = this.#mac ? this.#mac.allowed() : this.#bypassIps;
-      try {
-        // Windows refuses DNS outright, unless it's direct (its resolvers among the pins); elsewhere the pins come first
-        await this.#ks.on([...pins, ...this.#directIps, PROBE.host], !(this.#mac instanceof WindowsRouting && this.#mac.directDns));
-        this.#ksError = null;
-      } catch (err) {
-        this.#ksError = (err as Error).message;
-      }
-    }));
-  }
-
-  /**
-   * A direct site's address let out, before the proxy dials it. ponytail: an address a rule no longer sends direct
-   * stays let out till the session ends; past DIRECT_MAX the least recently dialed goes (each new one rewrites Windows'
-   * block, a command per 200), and a connection still open to it may be cut.
-   */
-  #allowDirect(ip: string): Promise<void> {
-    const had = this.#directIps.delete(ip);
-    this.#directIps.add(ip); // last: the most recently dialed
-    if (had) return this.#ksQueue; // let out, or about to be
-    if (this.#directIps.size > DIRECT_MAX) this.#directIps.delete(this.#directIps.values().next().value!);
-    return this.#ksSync();
-  }
-
-  /** Takes the kill switch off, after its changes under way; one that won't come off stays, and says why. */
-  #ksOff(): Promise<void> {
-    return (this.#ksQueue = this.#ksQueue.then(async () => {
-      try {
-        await killSwitchOff(this.#o.priv);
-        this.#ks = null;
-        this.#ksError = null;
-      } catch (err) {
-        this.#ksError = `couldn't take it off: ${(err as Error).message}`;
-      }
-    }));
+  /** Tells the kill switch what the session reaches around the tunnel as it is now: its pins. */
+  async #allowed(): Promise<void> {
+    if (this.#stopped) return;
+    // Windows refuses DNS outright, unless it's direct (its resolvers among the pins); elsewhere the pins come first
+    await this.#o.firewall?.session(this.#mac ? this.#mac.allowed() : this.#bypassIps, !(this.#mac instanceof WindowsRouting && this.#mac.directDns));
   }
 
   /** Called if tun2socks dies unexpectedly, with its exit code, or the signal that killed it. */
@@ -849,7 +793,7 @@ export class GlobalSession {
       }
       await this.#direct();
       this.#arm(this.#mac as Rerouter<unknown>);
-      await this.#ksSync(); // last: the session's up, and its pins known
+      await this.#allowed(); // the session's up: its pins, and no more of what Foxhole itself let out for it
       return res;
     }
     if (process.platform !== "linux") throw new Error("global mode needs Linux, macOS or Windows; use `proxy` instead");
@@ -885,7 +829,10 @@ export class GlobalSession {
     // there were in a row took 3 s. Nothing goes into the tun before the pins are in, and IPv6 isn't blocked before the
     // names are looked up: the network's DNS may be reached over it.
     const go = (steps: string[][]) => (over.throwIfAborted(), together(steps.map((argv) => priv.run(argv))));
-    const found = lookUpPins(server, over).then((ips) => void (this.#pinnedIps = this.#bypassIps = ips));
+    const found = lookUpPins(server, over).then(async (ips) => {
+      this.#pinnedIps = this.#bypassIps = ips;
+      await this.#o.firewall?.pin(ips);
+    });
     const ready = (async () => {
       await together([found, this.#tunThere(t2s), this.#pinPrivate(orig)]);
       await go(planSetup(this.#pinnedIps, orig)[0]);
@@ -902,7 +849,7 @@ export class GlobalSession {
       repin: (up, moved) => this.#repin(up, moved),
       label: (up) => `${up.dev}${up.gw ? ` (${up.gw})` : ""}`,
     });
-    await this.#ksSync(); // last: the session's up, and its pins known
+    await this.#allowed(); // the session's up: its pins, and no more of what Foxhole itself let out for it
     return { serverIp: server.ip!, dns };
   }
 
@@ -1012,7 +959,7 @@ export class GlobalSession {
         holdDirect(); // the routes move under it
         await r.repin(up, moved);
         await this.#direct();
-        await this.#ksSync(); // direct DNS's resolvers may be new ones
+        await this.#allowed(); // direct DNS's resolvers may be new ones
         fixed(up);
       } catch (err) {
         tell(`rerouting failed: ${(err as Error).message} — retrying`);
@@ -1056,7 +1003,7 @@ export class GlobalSession {
       this.#bypassIps = [...new Set([...this.#bypassIps, ip])];
     }
     server.ip = ip;
-    await this.#ksSync(); // the new server let out before the proxy dials it
+    await this.#allowed(); // the new server let out before the proxy dials it
   }
 
   /** Moves the pins to a new uplink. The tun and its routes stay up meanwhile, so nothing leaks. */
@@ -1089,7 +1036,8 @@ export class GlobalSession {
     // macOS refuses those connections whatever the routes ("no route to host"): there direct sites
     // go around the tunnel by address instead, routed by the DNS relay as it looks them up
     // (relay.ts), and one that still reaches the tun uses the VPN (left held since start()).
-    setAllowDirect(this.#ks ? (ip) => this.#allowDirect(ip) : null); // the kill switch lets them out as they're dialed
+    const fw = this.#o.firewall?.on ? this.#o.firewall : null;
+    setAllowDirect(fw && (async (ip) => void (await fw.direct(ip)))); // the kill switch lets them out as they're dialed
     // the server's pin goes and comes with the rest: without it, connections there leave from the tun's own address.
     // Windows sends what leaves from the uplink's address out the uplink, whatever the routes
     if (!IS_WIN) setRoutesIn(async () => (await addressTo(this.#o.server.ip!)) !== TUN_ADDR);
@@ -1126,23 +1074,20 @@ export class GlobalSession {
 
   /**
    * Restores routing and stops tun2socks. Best-effort, idempotent (asked again, it's done once the first is). The kill
-   * switch comes off too, unless `keepKillSwitch` (tun2socks died: what isn't the VPN's server or a direct site stays
-   * blocked till it's taken off: killSwitchOff); one that won't come off says why (killSwitchError).
+   * switch stays as it is: on, what isn't the VPN's server or a direct site is blocked till it's taken off (firewall.ts).
    */
-  stop({ keepKillSwitch = false } = {}): Promise<void> {
-    return (this.#stopping ??= this.#stop(keepKillSwitch));
+  stop(): Promise<void> {
+    return (this.#stopping ??= this.#stop().finally(() => this.#o.firewall?.sessionOver()));
   }
 
-  async #stop(keepKillSwitch: boolean): Promise<void> {
+  async #stop(): Promise<void> {
     this.#stopped = true;
     if (this.#watchTimer) clearTimeout(this.#watchTimer);
     await this.#tick; // a re-pin in flight would add routes after the teardown below
     this.#over.abort(new Error("stopped"));
     if (!IS_WIN) await this.#starting; // so would a start (Windows: its adapter can take a minute)
     holdDirect(); // until the routes are gone: a direct site dialed now would loop through the tun
-    // first, while the session's privileges last (Windows' admin-prompt helper goes with its stop)
-    const kept = !!this.#ks && keepKillSwitch;
-    if (this.#ks && !kept) await this.#ksOff();
+    const kept = !!this.#o.firewall?.on;
     // no relay check's route lent from now: one in flight is taken back with the rest
     setAllowDirect(null);
     setRoutesIn(null);

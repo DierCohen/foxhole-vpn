@@ -1,6 +1,7 @@
 import dgram from "node:dgram";
 import dns from "node:dns";
 import { readFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import net from "node:net";
 import tls from "node:tls";
 import { viaOf } from "./split.js";
@@ -60,6 +61,42 @@ export function withFastlyFallback(lookup: typeof dns.lookup): typeof dns.lookup
 export function useFastlyFallback(): void {
   net.setDefaultAutoSelectFamily(true); // off by default on Node 18 (the phones'): it would try the first address only
   (dns as { lookup: typeof dns.lookup }).lookup = withFastlyFallback(dns.lookup);
+}
+
+// The kill switch on with no tunnel up (firewall.ts): what Foxhole itself is about to reach is let out first, by address.
+// Null: nothing to let out (it's off, a session's tunnel carries it, or Foxhole isn't at work).
+let letting: ((ips: string[]) => Promise<void> | null) | null = null;
+export const setLetOut = (fn: typeof letting): void => void (letting = fn);
+/** Has the kill switch let `ips` out, before they're dialled; with none, the resolvers, before a lookup. At once where there's nothing to do. */
+export const letOut = async (ips: string[]): Promise<void> => void (await letting?.(ips));
+
+let hooked = false;
+/**
+ * Puts letOut() under every lookup the process makes, after useFastlyFallback() (its addresses are let out too): what's
+ * found is let out before whoever asked has it, so every connection made by name is. One made to an address calls it itself.
+ */
+export function useLetOut(): void {
+  if (hooked) return;
+  hooked = true;
+  const byCallback = dns.lookup, byPromise = dns.promises.lookup;
+  const addresses = (found: unknown): string[] => (Array.isArray(found) ? found : [found]).map((a) => (typeof a === "string" ? a : (a as dns.LookupAddress)?.address)).filter(Boolean);
+  (dns as { lookup: unknown }).lookup = (host: string, options: dns.LookupOptions | number | LookupCb, cb?: LookupCb) => {
+    if (typeof options === "function") [cb, options] = [options, {}];
+    const look = () =>
+      byCallback(host, options as dns.LookupAllOptions, ((err: NodeJS.ErrnoException | null, found: string | dns.LookupAddress[], family?: number) => {
+        if (err || !letting) return cb!(err, found, family);
+        void letOut(addresses(found)).then(() => cb!(null, found, family));
+      }) as never);
+    if (letting) void letOut([]).then(look);
+    else look();
+  };
+  (dns.promises as { lookup: unknown }).lookup = async (host: string, options?: dns.LookupOptions) => {
+    await letOut([]);
+    const found = await byPromise(host, options as dns.LookupAllOptions);
+    await letOut(addresses(found));
+    return found;
+  };
+  syncBuiltinESMExports(); // the modules that import lookup by its name have this one too
 }
 
 /** Reads a (maybe compressed) name at `off`: [lowercase name, offset after it]. Throws if malformed. */

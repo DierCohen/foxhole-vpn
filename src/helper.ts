@@ -8,26 +8,26 @@
 // never a command or a tun2socks of the caller's. What's left to a program of this user: sending this computer's traffic
 // through a SOCKS proxy on this computer, adding host routes, (macOS) choosing the DNS server and turning on
 // ipconfig's verbose mode, which shows the Wi-Fi's name, and the kill switch: refusing what leaves around the tunnel but
-// for addresses given (killswitch.ts), rules the script makes itself. Nothing that reaches a
+// for addresses given (killswitch.ts), rules the script makes itself, as the computer starts too. Nothing that reaches a
 // root shell. On macOS no JavaScript runs as root with it either: the DNS relay stays the user's (global-darwin.ts).
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { PRIVATE_CIDRS, TELEGRAM_CIDRS, directPriv, sudoPriv, type Priv } from "./global.js";
+import { PRIVATE_CIDRS, TELEGRAM_CIDRS, directPriv, isPrivileged, sudoPriv, type Priv } from "./global.js";
 import { DNS_FLUSH, NRPT_ADD, RESTORE_TASK, WIN_DIR, WIN_RESTORE, isWindowsAdmin, nrptRuleLeft, planStaleCleanup, ps, restoreInstalled, taskExists, taskPriv, uacPriv, windowsSid, winRestoreInstall } from "./global-win32.js";
 import { answers } from "./restore.js";
 import { log, logStream } from "./log.js";
-import { WIN_NOT_TUN, linuxKillSwitchSh, macKillSwitchSh } from "./killswitch.js";
+import { WIN_KS_ALWAYS, WIN_KS_RULES, WIN_NOT_TUN, killSwitchBootSh, linuxKillSwitchSh, macKillSwitchSh } from "./killswitch.js";
 
 // macOS: /usr/local can be the user's own there (Homebrew), and a folder in a user's folder could be swapped
 const dirOf = (platform: string) => (platform === "darwin" ? "/Library/PrivilegedHelperTools/foxhole" : "/usr/local/libexec/foxhole");
-const NET = `${dirOf(process.platform)}/net`;
+export const NET = `${dirOf(process.platform)}/net`;
 const T2S = `${dirOf(process.platform)}/tun2socks`;
 const WIN_NET = join(WIN_DIR, "net.ps1");
 const WIN_T2S = join(WIN_DIR, "tun2socks.exe");
 const IS_WIN = process.platform === "win32";
 // Each system's script's version, raised when it changes: the next whole-system mode there asks once, to put the new one in
-const VERSIONS: Record<string, string> = { linux: "4", darwin: "5", win32: "5" };
+const VERSIONS: Record<string, string> = { linux: "5", darwin: "6", win32: "6" };
 const VERSION = VERSIONS[process.platform] ?? "1";
 const SUPPORTED = process.platform === "linux" || process.platform === "darwin"; // with sudo
 
@@ -49,15 +49,23 @@ dev() { case "$1" in ""|-*|*[!A-Za-z0-9._@-]*) return 1;; esac; }
 num() { case "$1" in ""|*[!0-9]*) return 1;; esac; }
 # $1 is $2, then a port
 port() { case "$1" in "$2"*) num "\${1#"$2"}" ;; *) return 1 ;; esac; }
+lan() { case "$1" in lan|nolan) return 0;; esac; return 1; }
 private() { case "$1" in 10.0.0.0/8|172.16.0.0/12|192.168.0.0/16|100.64.0.0/10) return 0;; esac; return 1; }
 `;
 
 /** The kill switch's command on both sh platforms (killswitch.ts): its rules are the script's own, from addresses it checks. */
 const KS_CASE = `  killswitch)
     case "$2" in
-      on) shift 2; for a; do ip4 "$a" || no; done; ks_on "$@"; exit $? ;;
+      on) shift 2; lan "$1" || no; (shift; for a; do ip4 "$a" || exit 1; done) || no; ks_on "$@"; exit $? ;;
       off) [ $# = 2 ] || no; ks_off; exit $? ;;
+      start) [ $# = 2 ] || no; ks_start; exit $? ;;
     esac ;;`;
+/** Always on's (killSwitchBootSh). Before the check of each argument's letters: the app's path can have any, and is only ever a link's. */
+const KS_BOOT = `if [ "$1 $2 $3" = "killswitch boot off" ] && [ $# = 3 ]; then ks_boot_off; exit $?; fi
+if [ "$1 $2 $3" = "killswitch boot on" ]; then
+  [ $# = 5 ] && lan "$5" || no
+  case "$4" in /*) ks_boot_on "$4" "$5"; exit $? ;; *) no ;; esac
+fi`;
 
 const linuxScript = () => {
   const dir = dirOf("linux"), NET = `${dir}/net`, T2S = `${dir}/tun2socks`;
@@ -98,10 +106,10 @@ cleanup() {
     try ip route del $cidr $via dev "$2" proto boot metric 0
   done
 }
-${linuxKillSwitchSh()}
+${linuxKillSwitchSh()}${killSwitchBootSh(dir, "linux")}
 case "$*" in
   "version ${VERSIONS.linux}") [ -x ${T2S} ]; exit $? ;;
-  uninstall) rm -f /etc/sudoers.d/foxhole-*; rm -rf ${dir}; exit 0 ;;
+  uninstall) ks_boot_off; ks_off; rm -f /etc/sudoers.d/foxhole-*; rm -rf ${dir}; exit 0 ;;
   "pkill -f -- --device foxhole[0]" | \\
   "ip addr add 198.18.0.1/15 dev foxhole0" | \\
   "ip link set dev foxhole0 up" | \\
@@ -120,6 +128,7 @@ case "$*" in
   "resolvectl revert foxhole0")
     run "$@" ;;
 esac
+${KS_BOOT}
 
 for a; do case "$a" in ""|*[!A-Za-z0-9._:/@-]*) no ;; esac; done
 
@@ -157,10 +166,10 @@ const darwinScript = () => {
   return `${preamble(NET)}
 # route's way out the uplink: a gateway, or -interface DEV
 out() { if [ "$1" = -interface ]; then [ $# = 2 ] && dev "$2"; else [ $# = 1 ] && ip4 "$1"; fi; }
-${macKillSwitchSh()}
+${macKillSwitchSh()}${killSwitchBootSh(dir, "darwin")}
 case "$*" in
   "version ${VERSIONS.darwin}") [ -x ${T2S} ]; exit $? ;;
-  uninstall) rm -f /etc/sudoers.d/foxhole-*; rm -rf ${dir}; exit 0 ;;
+  uninstall) ks_boot_off; ks_off; rm -f /etc/sudoers.d/foxhole-*; rm -rf ${dir}; exit 0 ;;
   "pkill -f utun12[3]" | \\
   "pkill -f foxhole-dn[s]" | \\
   "killall -HUP mDNSResponder" | \\
@@ -179,6 +188,8 @@ case "$*" in
   "route -n delete -inet6 -net 8000::/1")
     run "$@" ;;
 esac
+
+${KS_BOOT}
 
 # A network service's name can be anything ("USB 10/100 LAN"); it's only ever an argument.
 if [ "$1 $2" = "networksetup -setdnsservers" ]; then
@@ -240,7 +251,8 @@ export function helperPriv(): Priv {
   return {
     ...priv,
     guard: (orig) => priv.spawn(["guard", orig.gw ?? "-", orig.dev], true),
-    killSwitch: (ips) => priv.run(ips ? ["killswitch", "on", ...ips] : ["killswitch", "off"]),
+    killSwitch: (ips, lan) => priv.run(ips ? ["killswitch", "on", lan ? "lan" : "nolan", ...ips] : ["killswitch", "off"]),
+    killSwitchBoot: (app, lan) => priv.run(app ? ["killswitch", "boot", "on", app, lan ? "lan" : "nolan"] : ["killswitch", "boot", "off"]),
     // macOS's DNS relay, as this user: its routes through the helper
     relay: {
       via: ["sudo", "-n", NET],
@@ -251,6 +263,19 @@ export function helperPriv(): Priv {
       },
     },
   };
+}
+
+/**
+ * What runs the kill switch's commands with nothing asked (firewall.ts): root or Administrator already, or the network
+ * helper, in this Foxhole's version. An older one's is given too, for `off`, which each version has had. Null: it has to be asked for.
+ */
+export async function firewallPriv(off = false): Promise<Priv | null> {
+  if (await isPrivileged()) return directPriv(true);
+  if (!helperInstalled()) return null;
+  if (!IS_WIN) return off || (await helperReady()) ? helperPriv() : null;
+  if (!off && !readFileSync(WIN_NET, "utf8").includes(`version ${VERSIONS.win32}:`)) return null;
+  const task = taskName(await windowsSid());
+  return (await taskExists(task)) ? taskPriv(task) : null;
 }
 
 export const helperInstalled = () => (IS_WIN ? existsSync(WIN_NET) : SUPPORTED && existsSync(NET));
@@ -287,10 +312,11 @@ export const WIN_ALLOWED = [
   String.raw`^netsh advfirewall firewall delete rule name=foxhole-vpn\z`,
   String.raw`^taskkill /F /IM tun2socks\.exe\z`,
   // the kill switch (killswitch.ts winKillSwitchPlan): Foxhole's own block rules, put in or taken away, and no allow rule
-  String.raw`^netsh advfirewall firewall add rule name=foxhole-ks-[ab] dir=out action=block protocol=any localip=${NOT_TUN} remoteip=${RANGE}(,${RANGE})*\z`,
-  String.raw`^netsh advfirewall firewall add rule name=foxhole-killswitch dir=out action=block protocol=any remoteip=2000::/3\z`,
-  String.raw`^netsh advfirewall firewall add rule name=foxhole-killswitch dir=out action=block protocol=(UDP|TCP) remoteport=53 localip=${NOT_TUN}\z`,
-  String.raw`^netsh advfirewall firewall delete rule name=(foxhole-killswitch|foxhole-ks-[ab])\z`,
+  String.raw`^netsh advfirewall firewall add rule name=(foxhole-ks-[ab] dir=out|foxhole-killswitch dir=in) action=block protocol=any localip=${NOT_TUN} remoteip=${RANGE}(,${RANGE})*\z`,
+  String.raw`^netsh advfirewall firewall add rule name=foxhole-killswitch dir=out action=block protocol=any remoteip=2000::/3(,fc00::/7)?\z`,
+  String.raw`^netsh advfirewall firewall add rule name=foxhole-ks-dns dir=out action=block protocol=(UDP|TCP) remoteport=53 localip=${NOT_TUN}\z`,
+  String.raw`^netsh advfirewall firewall add rule name=foxhole-ks-always dir=out action=block protocol=any remoteip=240\.0\.0\.1\z`,
+  String.raw`^netsh advfirewall firewall delete rule name=(foxhole-killswitch|foxhole-ks-([ab]|dns|always))\z`,
 ];
 const plain = (s: string) => `'${s.replaceAll("'", "''")}'`;
 const stale = planStaleCleanup();
@@ -459,7 +485,9 @@ export const UNINSTALL_CMD = "uninstall-cleanup";
 export async function winUninstall(): Promise<void> {
   const task = taskName(await windowsSid());
   // a session's forwarder answers: its rules are its own (a `foxhole global` running on)
-  const cleanup = (await answers(53)) ? [] : planStaleCleanup();
+  // the kill switch's too, Always on or left by a Foxhole killed: no one could turn it off any more
+  const kill = [...WIN_KS_RULES, WIN_KS_ALWAYS].map((n) => ["netsh", "advfirewall", "firewall", "delete", "rule", `name=${n}`]);
+  const cleanup = (await answers(53)) ? [] : [...planStaleCleanup(), ...kill];
   const elevated = [...cleanup, ps(winRemove(task, plain(WIN_DIR)))];
   if (await isWindowsAdmin()) {
     for (const argv of elevated) await directPriv().run(argv, true);

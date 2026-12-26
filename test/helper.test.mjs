@@ -10,7 +10,7 @@ import { macGuardPlan } from "../dist/global-darwin.js";
 import { directRoutes } from "../dist/relay.js";
 import { useSplit } from "../dist/split.js";
 import { PRIVATE_CIDRS, TELEGRAM_CIDRS, QUIC_REJECT, pinCmd, planDirect, planDirectTeardown, planSetup, planStaleCleanup, planTeardown } from "../dist/global.js";
-import { WIN_KS_RULES, WIN_NOT_TUN, winKillSwitchPlan } from "../dist/killswitch.js";
+import { WIN_KS_RULES, WIN_NOT_TUN, winAlways, winKillSwitchPlan } from "../dist/killswitch.js";
 
 const T2S = "/usr/local/libexec/foxhole/tun2socks";
 const script = helperScript("linux")
@@ -68,18 +68,26 @@ for (const platform of ["linux", "darwin"]) {
     .replace(`run() { exec "$@"; }`, `run() { echo "RUN $*"; exit 0; }`)
     .replace(`try() { "$@" 2>/dev/null; }`, `try() { echo "$*"; }`)
     .replace("\nks_on() {", `\nks_on() { echo "KS_ON $*"; return 0; }\nks_on_real() {`)
-    .replace("\nks_off() {", "\nks_off() { echo KS_OFF; return 0; }\nks_off_real() {");
-  assert.ok(s.includes("ks_on_real() {") && s.includes("ks_off_real() {"), `${platform}: the test's ks_on and ks_off went in`);
+    .replace("\nks_off() {", "\nks_off() { echo KS_OFF; return 0; }\nks_off_real() {")
+    .replace("\nks_boot_on() {", `\nks_boot_on() { echo "KS_BOOT_ON $1|$2"; return 0; }\nks_boot_on_real() {`)
+    .replace("\nks_boot_off() {", "\nks_boot_off() { echo KS_BOOT_OFF; return 0; }\nks_boot_off_real() {")
+    .replace("\nks_start() {", "\nks_start() { echo KS_START; return 0; }\nks_start_real() {");
+  assert.ok(s.includes("ks_on_real() {") && ["ks_off", "ks_boot_on", "ks_boot_off", "ks_start"].every((n) => s.includes(`${n}_real() {`)), `${platform}: the test's ks_on and ks_off went in`);
   const f = join(dir, `ks-${platform}`);
   writeFileSync(f, s);
   const ks = (argv) => spawnSync("sh", [f, ...argv], { input: "", encoding: "utf8" });
-  assert.equal(ks(["killswitch", "on", "151.101.1.1", "8.8.8.8"]).stdout, "KS_ON 151.101.1.1 8.8.8.8\n", `${platform}: on, with the pins`);
-  assert.equal(ks(["killswitch", "on"]).stdout, "KS_ON \n", `${platform}: on, with none`);
+  assert.equal(ks(["killswitch", "on", "lan", "151.101.1.1", "8.8.8.8"]).stdout, "KS_ON lan 151.101.1.1 8.8.8.8\n", `${platform}: on, with the pins`);
+  assert.equal(ks(["killswitch", "on", "nolan"]).stdout, "KS_ON nolan\n", `${platform}: on, with none, nor the local network`);
+  assert.equal(ks(["killswitch", "start"]).stdout, "KS_START\n", `${platform}: the computer's start`);
+  // Always on: the app's path may have anything in it
+  assert.equal(ks(["killswitch", "boot", "on", "/Users/o'brien/My Apps/$(id);x/Foxhole", "lan"]).stdout, "KS_BOOT_ON /Users/o'brien/My Apps/$(id);x/Foxhole|lan\n", `${platform}: Always on`);
+  assert.equal(ks(["killswitch", "boot", "off"]).stdout, "KS_BOOT_OFF\n", `${platform}: no more`);
   assert.equal(ks(["killswitch", "off"]).stdout, "KS_OFF\n", `${platform}: off`);
   if (platform === "linux") assert.ok(!ks(["guard", "-", "eth0"]).stdout.includes("KS_"), "the guard leaves the kill switch on");
   for (const argv of [
-    ["killswitch"], ["killswitch", "flush"], ["killswitch", "off", "x"], ["killswitch", "on", "1.2.3.0/24"], ["killswitch", "on", "-j"], ["killswitch", "on", "1.2.3.4", "ACCEPT"],
-    ["killswitch", "on", "1.2.3.4;id"], ["killswitch", "on", "$(id)"], ["killswitch", "on", ""], ["killswitch", "on", "1.2.3.4 -j ACCEPT"], ["ks_on", "1.2.3.4"], ["ks_off"], ["ks_rules"],
+    ["killswitch"], ["killswitch", "flush"], ["killswitch", "off", "x"], ["killswitch", "on"], ["killswitch", "on", "1.2.3.4"], ["killswitch", "on", "lan", "1.2.3.0/24"], ["killswitch", "on", "lan", "-j"], ["killswitch", "on", "lan", "1.2.3.4", "ACCEPT"],
+    ["killswitch", "start", "x"], ["killswitch", "boot"], ["killswitch", "boot", "on"], ["killswitch", "boot", "on", "/x"], ["killswitch", "boot", "on", "x", "lan"], ["killswitch", "boot", "on", "/x", "lan;id"], ["killswitch", "boot", "on", "/x", "lan", "y"], ["killswitch", "boot", "off", "x"], ["ks_boot_on", "/x", "lan"],
+    ["killswitch", "on", "lan", "1.2.3.4;id"], ["killswitch", "on", "lan", "$(id)"], ["killswitch", "on", "lan", ""], ["killswitch", "on", "lan", "1.2.3.4 -j ACCEPT"], ["ks_on", "1.2.3.4"], ["ks_off"], ["ks_rules"],
   ]) {
     const r = ks(argv);
     assert.ok(!/KS_|RUN/.test(r.stdout), `${platform} ran: ${argv.join(" ")}`);
@@ -171,7 +179,7 @@ for (const argv of [
 ]) assert.ok(!winOk(argv), `allowed: ${argv.join(" ")}`);
 // the kill switch's (killswitch.ts): its block rules in and out, and nothing else a comma now passes for
 const ksPins = ["151.101.1.1", "8.8.8.8"];
-for (const argv of [...winKillSwitchPlan(ksPins, "a", { dns53: true }), ...winKillSwitchPlan(ksPins, "b", null), ...WIN_KS_RULES.map((n) => ["netsh", "advfirewall", "firewall", "delete", "rule", `name=${n}`])]) {
+for (const argv of [...[true, false].flatMap((lan) => winKillSwitchPlan(ksPins, "a", { lan, dns53: true }, null)), ...winKillSwitchPlan(ksPins, "b", { lan: true, dns53: false }, { lan: true, dns53: true }), ...winAlways(true), ...winAlways(false), ...WIN_KS_RULES.map((n) => ["netsh", "advfirewall", "firewall", "delete", "rule", `name=${n}`])]) {
   assert.ok(winOk(argv), `refused: ${argv.join(" ")}`);
 }
 const ksRule = (...rest) => ["netsh", "advfirewall", "firewall", "add", "rule", ...rest];
@@ -182,7 +190,9 @@ for (const argv of [
   ksRule("name=foxhole-ks-a", "dir=out", "action=block", "protocol=any", `localip=${WIN_NOT_TUN}`, "remoteip=any"),
   ksRule("name=foxhole-ks-a", "dir=out", "action=block", "protocol=any", `localip=${WIN_NOT_TUN}`, "remoteip=1.2.3.4-1.2.3.4,"),
   ksRule("name=foxhole-ks-c", "dir=out", "action=block", "protocol=any", `localip=${WIN_NOT_TUN}`, "remoteip=1.2.3.4-1.2.3.4"),
-  ksRule("name=foxhole-killswitch", "dir=out", "action=block", "protocol=UDP", "remoteport=53", "localip=any"),
+  ksRule("name=foxhole-ks-dns", "dir=out", "action=block", "protocol=UDP", "remoteport=53", "localip=any"),
+  ksRule("name=foxhole-killswitch", "dir=in", "action=allow", "protocol=any", `localip=${WIN_NOT_TUN}`, "remoteip=1.2.3.4-1.2.3.4"),
+  ksRule("name=foxhole-ks-always", "dir=out", "action=block", "protocol=any", "remoteip=1.1.1.1"),
   ksRule("name=foxhole-killswitch", "dir=out", "action=allow", "protocol=any", "remoteip=2000::/3"),
   ["netsh", "advfirewall", "firewall", "delete", "rule", "name=foxhole-ks-a,foxhole-vpn"],
   ["netsh", "advfirewall", "set", "allprofiles", "firewallpolicy", "blockinbound,allowoutbound"],
@@ -214,8 +224,10 @@ assert.ok(at("Get-NetFirewallRule -DisplayName 'foxhole-vpn'") < at("Get-NetAdap
 assert.ok(at("Get-NetAdapter -Name 'foxhole0'") < at("ConnectAsync('127.0.0.1', 53)"));
 assert.ok(at("ConnectAsync('127.0.0.1', 53)") < at("$rules | Remove-DnsClientNrptRule -Force") && at("$rules | Remove-DnsClientNrptRule -Force") < at("$fw | Remove-NetFirewallRule"));
 assert.ok(!/Remove-DnsClientNrptRule|Remove-NetFirewallRule/.test(rs.slice(0, rs.indexOf("$rules | Remove"))), "nothing's removed before the looks");
+// a kill switch left on goes with a restart, but not one that's Always on, nor what the app has put on already as its user signs in
+assert.ok(rs.includes("if (-not (@(Get-NetFirewallRule -DisplayName 'foxhole-ks-always').Count + @(Get-Process -Name 'Foxhole').Count)) { $fw += @(Get-NetFirewallRule -DisplayName 'foxhole-killswitch', 'foxhole-ks-dns', 'foxhole-ks-a', 'foxhole-ks-b') }"), "the restore task leaves Always on's, and a running Foxhole's");
 // the helper's uninstall: its own task; the restore task and the folder only once no user's helper is left
-assert.ok(winScript("foxhole-net-x").includes("version 5:"), "the Windows helper's version went up: the next whole-system mode puts the new one in");
+assert.ok(winScript("foxhole-net-x").includes("version 6:"), "the Windows helper's version went up: the next whole-system mode puts the new one in");
 assert.ok(winNet.includes("Unregister-ScheduledTask -TaskName 'foxhole-net-x'"), "uninstall: this user's task");
 const lastOne = winNet.slice(winNet.indexOf("if (-not @(Get-ScheduledTask -TaskName 'foxhole-net-*'"));
 assert.ok(lastOne.indexOf(`Unregister-ScheduledTask -TaskName '${RESTORE_TASK}'`) > 0 && lastOne.indexOf("Remove-Item -Recurse -Force $PSScriptRoot") > 0, "uninstall: the restore task and the folder, the last one's");

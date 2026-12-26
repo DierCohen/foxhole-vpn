@@ -154,7 +154,7 @@
 <!-- The kill switch's note (app.js ksTip): what it is, and what it's doing now, from its info mark as the Bridge tag's -->
 <div class="popover" id="ks-tip" role="tooltip">
   <svg class="popover-arrow" viewBox="0 0 20 9" aria-hidden="true"><path class="fill" d="M0 8.5Q2 8.5 3.17 7.41L7.81 3.05Q10 1 12.19 3.05L16.83 7.41Q18 8.5 20 8.5L20 10.5L0 10.5Z"/><path class="edge" d="M0 8.5Q2 8.5 3.17 7.41L7.81 3.05Q10 1 12.19 3.05L16.83 7.41Q18 8.5 20 8.5"/></svg>
-  <span class="words"><b>What's the kill switch?</b><span>In Whole system mode, if the VPN drops or Foxhole stops unexpectedly, it blocks the internet, so nothing leaves this computer outside the VPN. It stays blocked till you reconnect or disconnect. Your local network and split tunneling's direct sites still work.</span><span class="now"></span></span>
+  <span class="words"><b>What's the kill switch?</b><span>A firewall: while it's on, nothing leaves this computer outside the VPN, or comes in, whether the VPN is connecting, dropped or off. Settings has it go on by itself with each connection, or stay on always. Split tunneling's direct sites still work.</span><span class="now"></span></span>
 </div>
 
 <main class="stage">
@@ -313,6 +313,20 @@
       <div class="row-line">
         <div><div class="label"><svg class="i"><use href="#i-power"/></svg>Start when you log in</div><div class="hint" id="autostart-hint"></div></div>
         <button class="switch" id="autostart" role="switch" aria-checked="false" aria-label="Start when you log in"></button>
+      </div>
+    </div>
+    <!-- The kill switch's settings (app.js drawKillSwitch, controller.js setKillSwitchMode), as Windscribe's Firewall Mode: its switch is the home screen's -->
+    <div class="group" id="ks-group" hidden>
+      <div class="label"><svg class="i"><use href="#i-lock"/></svg>Kill switch</div>
+      <div class="hint" id="ks-hint"></div>
+      <div class="seg small three" id="ks-mode" role="radiogroup" aria-label="Kill switch" data-v="0"><span class="thumb"></span><button type="button" role="radio" data-ks-mode="manual">Manual</button><button type="button" role="radio" data-ks-mode="auto">Automatic</button><button type="button" role="radio" data-ks-mode="always">Always on</button></div>
+      <div class="row-line" id="ks-when-row">
+        <div><div class="label">Goes on</div></div>
+        <div class="seg small" id="ks-when" role="radiogroup" aria-label="Goes on" data-v="0"><span class="thumb"></span><button type="button" role="radio" data-ks-when="before">Before connecting</button><button type="button" role="radio" data-ks-when="after">After</button></div>
+      </div>
+      <div class="row-line">
+        <div><div class="label">Allow the local network</div><div class="hint" id="ks-lan-hint"></div></div>
+        <button class="switch" id="ks-lan" role="switch" aria-checked="false" aria-label="Allow the local network"></button>
       </div>
     </div>
     <!-- Foxhole on your phone (app.js phoneOpen, controller.js phoneOpen): the Android app from this computer, over the Wi-Fi -->

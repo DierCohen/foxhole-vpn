@@ -14,7 +14,7 @@ import { track, save as saveTraffic } from "./traffic.js";
 import { filterAddress, learnBlocked, listsVia, refreshLists, type Country, type Try } from "./smart.js";
 import { appFor } from "./apps.js";
 import { answers } from "./restore.js";
-import { nameOf, DOH_HOST } from "./dns.js";
+import { nameOf, letOut, DOH_HOST } from "./dns.js";
 import { IP_HOST, TRACE_HOST } from "./netinfo.js";
 import { relayServe, workerServe, workerOpen, fakeName, realIp, setDirectTo, setDirectDial, setAroundTun, type AroundTun } from "./relaymode.js";
 import { udpAssociate, closeUdp } from "./udp.js";
@@ -208,6 +208,7 @@ async function dialServer(server: Upstream, ms: number, local: SocketOpts = {}, 
   const start = Date.now();
   const { via } = server;
   const addresses = via ? [""] : await addressesOf(server.ip ?? server.at ?? server.hostname, local.family ?? 0, ms);
+  await letOut([...addresses, server.ip ?? ""].filter((a) => net.isIP(a))); // the kill switch on, with no session yet (firewall.ts)
   signal?.throwIfAborted();
   return new Promise<Dialled>((resolve, reject) => {
     type Route = { raw: Duplex; up?: tls.TLSSocket; tcp?: number; hello?: number; dead?: boolean; fail?: (err: Error) => void };
@@ -944,7 +945,7 @@ async function dialDirect(target: Target, ms = UPSTREAM_TIMEOUT_MS): Promise<net
     if (!ip) return (warn(`no address found for ${target.host}`), null);
     await allowDirect(ip);
     target = { host: ip, port: target.port };
-  }
+  } else if (net.isIP(target.host)) await letOut([target.host]); // Proxy only with the kill switch on; a name's as it's looked up
   return new Promise((resolve) => {
     const s = leaves(net.connect({ host: target.host, port: target.port, ...(directFrom ? { localAddress: directFrom, family: 4 } : {}) }), false);
     s.once("close", () => resolve(null)); // its network left before it connected
@@ -1248,6 +1249,10 @@ function knockSaid(k: Knock, ms: number): string {
 // gone log only what changes; one that finds it there forgets it, and the next that doesn't is logged.
 let lookLogged: string | null = null;
 
+// The kill switch on with no session, and Foxhole not at work (firewall.ts shut): it refuses a look's connections too
+let blockedHere = (): boolean => false;
+export const setBlockedHere = (fn: typeof blockedHere): void => void (blockedHere = fn);
+
 /**
  * The network as it is now, looked at directly: "online" as soon as a site abroad opens; null where it can't be told
  * (global mode with direct connections held, or macOS's, which would route them around the tun for every app, or with
@@ -1256,6 +1261,7 @@ let lookLogged: string | null = null;
  * a network the look gets wrong.
  */
 export async function reach(ms = 4000): Promise<Reach | null> {
+  if (blockedHere()) return null; // nothing would open, whatever the network
   if (pinDirect || allowDirect || !directOk) return null; // the kill switch's: its sites would be let out for good
   const knocks = (hosts: string[]) => hosts.map((host) => knock(host, ms));
   const opens = (ks: Promise<Knock>[]) => Promise.any(ks.map((k) => k.then((x) => (x.ok ? x : Promise.reject())))).catch(() => null);

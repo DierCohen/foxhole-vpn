@@ -332,7 +332,10 @@ export class DarwinRouting implements Rerouter<MacRoute> {
       await waitFor(`${UTUN} to appear`, () => exec("ifconfig", [UTUN]), goneWith(t2s, "tun2socks", over));
       await priv.run(["ifconfig", UTUN, TUN_ADDR, TUN_ADDR, "up"]);
     })();
-    const found = lookUpPins(server, over).then((ips) => void (this.#pinnedIps = ips));
+    const found = lookUpPins(server, over).then(async (ips) => {
+      this.#pinnedIps = ips;
+      await this.#o.firewall?.pin(ips);
+    });
     let [, , dns] = await together([tun, found.then(() => this.#pin(orig)), this.#routeDns(orig, found, over)]);
 
     // last: nothing goes into the tunnel till the pins and the DNS are in
@@ -427,7 +430,7 @@ export class DarwinRouting implements Rerouter<MacRoute> {
    * the tunnel, and the proxy lets each address out (global.ts allowDirect) before it routes it around (pin).
    */
   #split() {
-    return this.#o.killSwitch ? NO_SPLIT : currentSplit();
+    return this.#o.firewall?.on ? NO_SPLIT : currentSplit();
   }
 
   async uplink(): Promise<MacRoute | null> {

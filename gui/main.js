@@ -49,7 +49,7 @@ const LINKS = {
 // What the window may ask for: the Controller's actions, nothing else of it
 const ACTIONS = new Set([
   "state", "power", "connect", "disconnect", "toggleGlobal", "submitPassword", "cancelPassword", "retryOffline", "cancelOffline", "connectAnyway",
-  "setShare", "setKillSwitch", "setLang", "setSmartDns", "allowRouter", "setPort", "setLogin", "setRelay", "setRelays", "setRelayOn", "checkRelay", "setBridge", "bridgeCode", "bridgeSetup", "bridgeFinish", "checkBridges", "bridgeUpdateClosed", "firefoxSetup", "closeRelayTest", "relaySetup", "openSettings", "openSplit", "appIcons", "traffic", "hideSite", "setCounting", "motionEnv", "setReduceMotion", "motionNoticeSeen", "setReports", "opened", "setupStep", "noticeSeen", "setSplitDefault", "setSmart", "checkSite", "shareOpen", "importCheck", "importSettings", "newsShown", "posts", "postImages", "postSeen", "badgesSeen", "badgeClicked", "setNetRule", "addRule", "toggleRule", "removeRule",
+  "setShare", "setKillSwitch", "setKillSwitchMode", "setLang", "setSmartDns", "allowRouter", "setPort", "setLogin", "setRelay", "setRelays", "setRelayOn", "checkRelay", "setBridge", "bridgeCode", "bridgeSetup", "bridgeFinish", "checkBridges", "bridgeUpdateClosed", "firefoxSetup", "closeRelayTest", "relaySetup", "openSettings", "openSplit", "appIcons", "traffic", "hideSite", "setCounting", "motionEnv", "setReduceMotion", "motionNoticeSeen", "setReports", "opened", "setupStep", "noticeSeen", "setSplitDefault", "setSmart", "checkSite", "shareOpen", "importCheck", "importSettings", "newsShown", "posts", "postImages", "postSeen", "badgesSeen", "badgeClicked", "setNetRule", "addRule", "toggleRule", "removeRule",
   "setBlockList", "addBlockRule", "toggleBlockRule", "removeBlockRule", "setYoutubeAds",
   "logs", "copy", "copyLogs", "openFirefox", "copySnippet", "reloadList", "checkServers", "checkServersAgain", "setSort",
   "addAccount", "useAccount", "removeAccount", "refreshAccounts", "avatars", "dismissLow", "retrySignIn", "hideSignIn", "showSignIn", "connectRelay", "connectHub", "checkEntitled", "tvWait", "tvFind", "tvSend", "showWifiName", "phoneOpen",
@@ -121,7 +121,7 @@ const controller = new Controller({
   words: (lang) => foxholeWords(lang), // the page the phone opens, in Settings → Language
   openSignIn: () => {
     const { settings, motion } = controller.state();
-    openSignIn({ words: signInWords(foxholeWords(settings.lang)), rtl: settings.lang === "fa", calm: motion.reduced, parent: win ?? undefined, done: (account) => controller.signedIn(account) });
+    openSignIn({ words: signInWords(foxholeWords(settings.lang)), rtl: settings.lang === "fa", calm: motion.reduced, parent: win ?? undefined, done: (account) => controller.signedIn(account), reaches: controller.signInReaches });
   },
   // split tunneling's app chips: an .app's or .exe's own icon. macOS's getFileIcon gives a stand-in for apps
   // (a grey square), its Quick Look thumbnail the real one.

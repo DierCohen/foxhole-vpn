@@ -88,3 +88,12 @@ for (const v of [true, 0, "false", null]) assert.ok(!("countSites" in parseSetti
 assert.deepEqual(withHidden(["a.com"], "b.com", true), ["a.com", "b.com"]);
 assert.deepEqual(withHidden(["a.com"], "a.com", true), ["a.com"], "hiding twice: once");
 assert.equal(withHidden(["a.com"], "a.com", false), undefined, "the last one shown: none");
+
+// The kill switch: when it's on; an older Foxhole's `true`, on with each connection. The defaults (by hand, the local network let through): no key
+const ksOf = (v) => parseSettings(JSON.stringify({ killSwitch: v })).killSwitch;
+assert.deepEqual(ksOf(true), { mode: "auto" });
+assert.deepEqual(ksOf({ mode: "auto", when: "after", lan: false }), { mode: "auto", when: "after", lan: false });
+assert.deepEqual(ksOf({ mode: "always", when: "after", lan: true }), { mode: "always" }, "`when` is Automatic's alone");
+assert.deepEqual(ksOf({ mode: "manual", lan: false }), { mode: "manual", lan: false });
+for (const v of [false, undefined, null, 1, "auto", {}, { mode: "manual" }, { mode: "x" }]) assert.equal(ksOf(v), undefined, `killSwitch ${JSON.stringify(v)}: the defaults`);
+console.log("ok - the kill switch's settings");

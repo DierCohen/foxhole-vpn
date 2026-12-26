@@ -17,7 +17,7 @@ The short version, and the download, are in the [README](README.md).
 - 🚧 **Blocked while you're on it**: when this network starts blocking the location in use, Foxhole looks again and says so, with **Switch to** one that works (on Android, in its notification too); through Fastest here, it moves on by itself
 - 🧦 **SOCKS5 and HTTP proxy on one port** (`127.0.0.1:1080`) for any app
 - 🛡️ **Whole-system mode** (TUN) with DNS over HTTPS inside the tunnel and IPv6/QUIC leak protection
-- 🔒 **Kill switch** (computers): in whole-system mode nothing gets around the VPN, and if it drops, the internet stays blocked till you reconnect or disconnect. Its switch is beside Whole system; its ⓘ says what it does and what it's doing now. See [Kill switch](#kill-switch)
+- 🔒 **Kill switch** (computers): a firewall, as Windscribe's: while it's on, nothing gets around the VPN, whether it's connecting, dropped or off. Turn it on by hand beside Whole system, or have it go on by itself or stay on always in Settings. See [Kill switch](#kill-switch)
 - 📞 **Calls** through it: UDP to the ports the VPN takes (WebRTC's), in whole-system mode
 - ✂️ **Split tunneling**: pick the sites and apps that skip the VPN, or the only ones that use it (apps: on computers and on Android)
 - 🇮🇷 🇷🇺 **Iranian or Russian sites direct**, picked in one tap, and with Iran's **Save data**: other sites go direct too where they open, blocked ones through the VPN
@@ -170,30 +170,53 @@ as it is, ads and all: Foxhole notices the first refusal and lets them be. When 
 
 ## Kill switch
 
-The **Kill switch** beside **Whole system** (desktop app; macOS, Linux and Windows) guards whole-system mode. While
-it's on, the system firewall lets nothing out around the tunnel but what Foxhole itself needs there: the VPN's
-server, Mozilla's Guardian (for the pass), your local network, and, where DNS isn't tunnelled, your resolvers. DNS
-anywhere else and IPv6 beyond the local network are refused. So an app that binds to the Wi-Fi itself, or a route
-the network brings back, still can't go around the VPN. Split tunneling still works, as with Windscribe's firewall:
-each address a direct site connects to is let out as Foxhole connects to it, and stays let out till the session ends
-(so after a drop too).
+The **Kill switch** beside **Whole system** (desktop app; macOS, Linux and Windows) is your computer's own firewall, and
+works as Windscribe's does. While it's on, nothing leaves the computer outside the VPN, and nothing comes in from the
+internet: not while the VPN connects, not if it drops or Foxhole crashes, not while it's off. Turn it on with no VPN and
+the internet's blocked at once; the switch turns red and says **Internet blocked**.
 
-If the VPN drops (tun2socks stops, or Foxhole is killed or crashes), the routes go back but the block stays: the
-switch turns red and says **Internet blocked**. **Whole system** reconnects (the new session takes the block over
-without a gap); **Disconnect**, turning the switch off, or quitting Foxhole lifts it. A Foxhole killed with it on
-lifts it as it starts again. A restart always does too: on Linux and macOS the rules don't outlive one, and Windows'
-restore task (with the network helper) takes them away at startup and sign-in. `foxhole restore` lifts it from a
-terminal.
+When it's on is up to you, in **Settings → Kill switch**:
 
-- **Linux**: an iptables chain, `FOXHOLE-KS`, jumped to first from `OUTPUT` (ip6tables too), swapped whole with
-  `iptables-restore` as the pins change; nftables and legacy iptables both work.
+| | Goes on | Goes off |
+|---|---|---|
+| **Manual** (at first) | when you turn it on, VPN or not | when you turn it off, or quit Foxhole |
+| **Automatic** | before each whole-system connection (or **After** it) | when you disconnect, cancel, go to Proxy only or quit; not if the connection fails or drops |
+| **Always on** | at once, and as the computer starts | only once you pick another mode, even with Foxhole closed |
+
+If the VPN drops, or a connect fails, the internet stays blocked till you connect again, disconnect, or turn the switch
+off. If Foxhole crashes, the next one goes on blocking. A restart of the computer ends it, unless it's **Always on**.
+
+**Allow the local network** (on at first) lets your printers, TVs, router and the devices you share Foxhole with through.
+Windscribe has this off at first; turn it off on a Wi-Fi you don't trust.
+
+What's let out while it's on: the VPN's server, Mozilla's Guardian (for the pass), your resolvers where DNS isn't
+tunnelled, and split tunneling's direct sites, each address as Foxhole connects to it. With no VPN up, it's what Foxhole
+itself needs to sign in and connect, while it does, and with it your DNS servers. DNS anywhere else is refused.
+
+How it differs from Windscribe's:
+
+- It lets out addresses, not programs: another app that connects to one of those addresses at that time gets there too.
+- There's no "Always On+", which lets out nothing but the VPN's server: Foxhole needs a pass from Mozilla to connect.
+- Relay isn't guarded, as Google's fronts change and its checks go around the tunnel. **Automatic** goes off for it;
+  with the kill switch on otherwise, Relay doesn't connect.
+- It's off at first. Where Firefox VPN is blocked, a connect that fails would leave you with no internet at all.
+
+If you're ever stuck with the internet blocked: turn the switch off, or, if Foxhole won't open, run `foxhole restore` in
+a terminal, which takes off **Always on** too. If you delete Foxhole with **Always on**, the computer's next start finds it
+gone and doesn't block (Linux and macOS); on Windows, uninstalling Foxhole takes it off.
+
+- **Linux**: iptables chains, `FOXHOLE-KS` first in `OUTPUT` and `FOXHOLE-KS-IN` first in `INPUT` (ip6tables too),
+  swapped whole with `iptables-restore`; nftables and legacy iptables both work. What the computer forwards for others
+  (Docker's containers, say) isn't filtered, as with Windscribe's. **Always on** needs systemd
+  (`foxhole-killswitch.service`).
 - **macOS**: pf rules in the anchor `com.apple/foxhole`, which macOS's own `/etc/pf.conf` reads; pf is turned on with
-  a reference of Foxhole's own, released as the switch comes off, so other users of pf aren't affected.
-- **Windows**: Windows Firewall block rules named `foxhole-killswitch`, `foxhole-ks-a` and `foxhole-ks-b` (block
-  rules win over any allow rule); traffic from the tunnel's own address isn't blocked.
+  a reference of Foxhole's own, released as the switch comes off, so other users of pf aren't affected. **Always on** is
+  a LaunchDaemon, `io.github.diercohen.foxhole.killswitch`.
+- **Windows**: Windows Firewall block rules named `foxhole-killswitch` and `foxhole-ks-…` (block rules win over any
+  allow rule); traffic from the tunnel's own address isn't blocked. They outlast a restart by themselves: the network
+  helper's restore task takes them away as Windows starts, unless it's **Always on**.
 
-It's off at first. It doesn't work through Relay, whose Google fronts change and whose checks go around the tunnel
-(the ⓘ says so). On Android, use Android's own: in its VPN settings, Foxhole's **Always-on VPN** and **Block connections without
+On Android, use Android's own: in its VPN settings, Foxhole's **Always-on VPN** and **Block connections without
 VPN** (apps that Split tunneling sends direct, Android Auto say, then don't connect at all).
 
 ## Where Firefox VPN is blocked (e.g. Iran)

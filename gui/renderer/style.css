@@ -435,7 +435,8 @@ body:not([data-phase="off"]) .orb-wrap.has-fox .orb {
 .seg.three[data-v="2"] .thumb { transform: translateX(calc(200% * var(--x))); }
 .seg.three[data-v="-1"] .thumb { opacity: 0; }
 .seg[data-v="2"] button:nth-of-type(3), .seg.small[data-v="2"] button:nth-of-type(3) { color: #08100d; }
-#net-rule { margin-top: 10px; }
+#net-rule, #ks-mode, #ks-group .row-line { margin-top: 10px; }
+#ks-when-row[hidden] { display: none; }
 .mode { margin-top: 14px; }
 .mode .i { width: 17px; height: 17px; }
 /* the kill switch, beside Whole system's switch and as tall: a small switch of its own; a narrow window's wraps under it.

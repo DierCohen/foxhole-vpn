@@ -48,9 +48,10 @@ let tell = () => {}; // Foxhole's word to its part in the window's page (signinp
  * Opens the sign-in window (or brings it up): `done` gets the session once Mozilla has confirmed it, as by a code from
  * the email; `closed`, once the window's closed and what it handed over has been looked at a last time. `words`
  * (signInWords), in a language read right to left (`rtl`) or not, and Reduce Motion (`calm`), for what covers Mozilla's
- * page from then on. `show` false: a test's window, drawn off screen.
+ * page from then on. `show` false: a test's window, drawn off screen. `reaches` (controller.js signInReaches): has the
+ * kill switch let out what the page reaches, each host as it's asked for.
  */
-export function openSignIn({ words = {}, rtl = false, calm = false, parent, done, closed = () => {}, show = true }) {
+export function openSignIn({ words = {}, rtl = false, calm = false, parent, done, closed = () => {}, show = true, reaches = null }) {
   if (signInWin) return signInWin.focus();
   const handed = (page = new PageSignIn((account) => {
     said({ state: "done" }); // the user's part is over: the page says so till the app's signed in with it (closeSignIn)
@@ -65,6 +66,14 @@ export function openSignIn({ words = {}, rtl = false, calm = false, parent, done
     if (win.isDestroyed() || !MOZILLA.test(wc.getURL())) return;
     void wc.executeJavaScript(`window.foxholeSignInPage && window.foxholeSignInPage(${JSON.stringify(m)})`).catch(() => {}); // the page gone meanwhile
   });
+  const unhold = reaches?.hold();
+  if (reaches)
+    wc.session.webRequest.onBeforeRequest((d, go) => {
+      const host = /^https?:/.test(d.url) ? new URL(d.url).hostname : null;
+      if (!host) return go({});
+      // Chromium's own lookup, which it keeps for the request that follows
+      void reaches.out(() => wc.session.resolveHost(host).then((r) => r.endpoints.map((e) => e.address))).finally(() => go({}));
+    });
   wc.setUserAgent(firefoxUa());
   wc.setWindowOpenHandler(({ url }) => {
     if (SIGN_IN_HOSTS.test(url)) void wc.loadURL(url);
@@ -83,6 +92,7 @@ export function openSignIn({ words = {}, rtl = false, calm = false, parent, done
     void wc.executeJavaScript(PAGE).then(() => said({ words, rtl, calm, ...(handed.given && { state: "done" }) }), () => {});
   });
   win.on("closed", () => {
+    unhold?.();
     if (signInWin === win) signInWin = null;
     if (tell === said) tell = () => {};
     // the code typed, but the page's last step failed (its red alert) or the window closed first: Mozilla says

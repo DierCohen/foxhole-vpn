@@ -575,32 +575,58 @@ function renderHero(ph) {
 }
 
 /**
- * The kill switch beside the mode switch (killswitch.ts; null on a phone, which has Android's own "Block connections
- * without VPN"): its switch, the lock's color by what it's doing, and the words for that in its note (ksTip), under what
- * it is. Blocking (the VPN dropped), Whole system beside it reconnects, and the orb disconnects.
+ * The kill switch beside the mode switch (firewall.ts; null on a phone, which has Android's own "Block connections
+ * without VPN"), as Windscribe's firewall button: whether it's on now, the lock's color by what it's doing, and the words
+ * for that in its note (ksTip), under what it is. When it goes on by itself is Settings' (drawKillSwitch).
  */
 function renderKillSwitch() {
   const ks = S.killSwitch;
   if (!ks && ksTipOn) ksTip(false);
-  section("killswitch", [ks, S.settings.killSwitch, S.globalOn, S.relayOn, S.busy, S.auth.stage], () => {
+  section("killswitch", [ks, S.globalOn, S.active, S.wantGlobal, S.connecting, S.relayOn, S.busy, S.auth.stage], () => {
     const el = $("#ks");
-    el.hidden = !ks;
+    el.hidden = $("#ks-group").hidden = !ks;
     if (!ks) return;
-    const on = !!S.settings.killSwitch;
     const err = tr(ks.error); // the core's words, in the window's language where they're known
-    const [state, say] = ks.blocking ? ["blocking", err ?? t`The VPN dropped and the kill switch is blocking the internet: choose Whole system to reconnect, or disconnect to unblock.`]
-      : !on ? ["", t`Off: if the VPN drops in Whole system mode, the internet goes on without it.`]
+    const proxied = S.active && !S.wantGlobal;
+    const blocked = ks.blocking && !S.busy && !proxied;
+    const [state, say] = blocked ? ["blocking", err ?? (S.active
+        ? t`The VPN dropped and the kill switch is blocking the internet: choose Whole system to reconnect, or disconnect to unblock.`
+        : t`On, and blocking the internet: only Foxhole gets out, to connect. Connect, or turn it off to unblock.`)]
       : err ? ["warn", err]
-      : S.relayOn ? ["warn", t`On, but not with Relay: it guards Whole system mode through Firefox VPN.`]
-      : ks.armed && S.globalOn ? ["armed", t`On and guarding: nothing gets around the VPN now.`]
-      : ["", t`On: it guards Whole system mode, blocking the internet if the VPN drops.`];
-    el.className = `ks${on ? " on" : ""}${state ? ` ${state}` : ""}${S.busy || (S.auth.stage !== "ready" && !S.guest) ? " disabled" : ""}`;
-    attr(el, "aria-checked", String(on));
+      : ks.blocking ? ["armed", proxied ? t`On: only the apps that use Foxhole's proxy get out.` : t`On: nothing but Foxhole gets out while it connects.`]
+      : ks.on ? ["armed", t`On and guarding: nothing gets around the VPN now.`]
+      : S.relayOn ? ["warn", t`Off with Relay: it guards Whole system mode through Firefox VPN.`]
+      : ks.mode === "auto" ? ["", t`Off for now: it goes on by itself as you connect in Whole system mode.`]
+      : ["", t`Off: if the VPN drops, the internet goes on without it. Turned on, it blocks the internet outside the VPN at once, connected or not.`];
+    el.className = `ks${ks.on ? " on" : ""}${state ? ` ${state}` : ""}${S.busy ? " disabled" : ""}`;
+    attr(el, "aria-checked", String(ks.on));
     put($("#ks-tip .now"), "textContent", say);
     put($("#ks-tip .now"), "className", `now ${state}`);
-    put($("#ks .ks-k"), "textContent", ks.blocking ? t`Internet blocked` : t`Kill switch`);
+    put($("#ks .ks-k"), "textContent", blocked ? t`Internet blocked` : t`Kill switch`);
     if (ksTipOn) ksTip(true); // placed again: its words, or the switch's width, changed
+    drawKillSwitch(ks);
   });
+}
+
+const KS_MODES = ["manual", "auto", "always"]; // index.html #ks-mode's, in its order (settings.ts KillSwitchSettings)
+/** Settings → Kill switch: when it's on, and whether it lets the local network through. */
+function drawKillSwitch(ks) {
+  const picked = (id, key, value, values) => {
+    $(id).dataset.v = String(values.indexOf(value));
+    for (const b of $(id).querySelectorAll("button")) attr(b, "aria-checked", String(b.dataset[key] === value));
+  };
+  picked("#ks-mode", "ksMode", ks.mode, KS_MODES);
+  picked("#ks-when", "ksWhen", ks.when ?? "before", ["before", "after"]);
+  $("#ks-when-row").hidden = ks.mode !== "auto";
+  put($("#ks-hint"), "textContent", ks.mode === "always"
+    ? t`On all the time, from when the computer starts: no internet without the VPN, even with Foxhole closed. Its switch works again once you pick another mode here.`
+    : ks.mode === "auto" ? t`On with each Whole system connection, and still on if it fails or drops. Disconnect turns it off.`
+    : t`Its switch on the home screen turns it on and off, whether the VPN is on or not.`);
+  $("#ks-lan").classList.toggle("on", ks.lan);
+  attr($("#ks-lan"), "aria-checked", String(ks.lan));
+  put($("#ks-lan-hint"), "textContent", ks.lan
+    ? t`Printers, TVs and other devices on your network still work while it's on.`
+    : t`Blocked too while it's on: printers, TVs and sharing Foxhole with other devices don't work.`);
 }
 
 /** The mode switch's side: while off, the mode it connects in. */
@@ -1735,8 +1761,8 @@ function renderPassword() {
     const input = $("#pw-input");
     input.disabled = S.pw.checking;
     const f = S.pw.for ?? "global"; // what it's for: whole-system mode, a router, relay mode's certificate, or the DNS a session left
-    $("#pw-why").innerHTML = t`${f === "global" ? t`Whole-system mode routes all of this computer's traffic through the VPN, which needs` : f === "router" ? t`Making this computer a device's router needs` : f === "dns" ? t`Your DNS still points at Foxhole from a whole-system session that didn't end, so nothing opens. Putting it back needs` : t`${f === "trust" ? t`Trusting` : t`Removing`} Foxhole's certificate for the system and its browsers needs`} administrator rights. Enter your <b>login password</b> (used by sudo)${(f === "global" || f === "router") && S.helper === false ? t`, once: Foxhole sets up a small network helper with it, so it won't ask again` : ""}:`;
-    $("#pw-ok").innerHTML = S.pw.checking ? t`<span class="spin"></span><span>Checking…</span>` : `<span>${{ global: t`Go whole system`, router: t`Allow`, trust: t`Trust it`, untrust: t`Remove it`, dns: t`Put it back` }[f]}</span>`;
+    $("#pw-why").innerHTML = t`${f === "global" ? t`Whole-system mode routes all of this computer's traffic through the VPN, which needs` : f === "router" ? t`Making this computer a device's router needs` : f === "dns" ? t`Your DNS still points at Foxhole from a whole-system session that didn't end, so nothing opens. Putting it back needs` : f === "killswitch" ? t`The kill switch is this computer's own firewall, which needs` : t`${f === "trust" ? t`Trusting` : t`Removing`} Foxhole's certificate for the system and its browsers needs`} administrator rights. Enter your <b>login password</b> (used by sudo)${(f === "global" || f === "router" || f === "killswitch") && S.helper === false ? t`, once: Foxhole sets up a small network helper with it, so it won't ask again` : ""}:`;
+    $("#pw-ok").innerHTML = S.pw.checking ? t`<span class="spin"></span><span>Checking…</span>` : `<span>${{ global: t`Go whole system`, router: t`Allow`, trust: t`Trust it`, untrust: t`Remove it`, dns: t`Put it back`, killswitch: t`Turn it on` }[f]}</span>`;
     $("#pw-ok").disabled = S.pw.checking;
     const note = $("#pw-note");
     note.dataset.tone = "error";
@@ -3083,6 +3109,8 @@ document.addEventListener("click", async (e) => {
   if (btn.dataset.logout !== undefined) return askLogout(btn.dataset.logout);
   if (btn.hasAttribute("data-wifi")) return askWifi();
   if (btn.hasAttribute("data-reports-more")) return fh.open(LANG === "en" ? "privacy" : `privacy-${LANG}`); // what usage reports send
+  if (btn.dataset.ksMode) return act("setKillSwitchMode", { mode: btn.dataset.ksMode });
+  if (btn.dataset.ksWhen) return act("setKillSwitchMode", { when: btn.dataset.ksWhen });
   if (btn.dataset.netRule !== undefined) return act("setNetRule", S.net, btn.dataset.netRule || null);
   if (btn.dataset.netForget !== undefined) return act("setNetRule", btn.dataset.netForget, null);
   if (btn.id === "logout-ok") $("#logout-modal").classList.remove("on");
@@ -3179,7 +3207,9 @@ document.addEventListener("click", async (e) => {
       return flash(btn, icon("check"));
     case "ks":
       if (S.badges?.killswitch) void act("badgeClicked", "killswitch"); // its fifth click, and the badge is gone
-      return act("setKillSwitch", !S.settings.killSwitch); // off lifts a block too
+      if (S.killSwitch?.mode === "always") return showSheet("settings"); // where it's turned off
+      return act("setKillSwitch", !S.killSwitch?.on);
+    case "ks-lan": return act("setKillSwitchMode", { lan: !S.killSwitch?.lan });
     case "c-split": case "c-shield": {
       const card = btn.id.slice(2);
       if (S.badges?.[card]) void act("badgeClicked", card); // its fifth click, and the badge is gone

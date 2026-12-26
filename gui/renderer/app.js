@@ -603,14 +603,14 @@ function renderKillSwitch() {
     const proxied = S.active && !S.wantGlobal;
     const blocked = ks.blocking && !S.busy && !proxied;
     const [state, say] = blocked ? ["blocking", err ?? (S.active
-        ? t`The VPN dropped and the kill switch is blocking the internet: choose Whole system to reconnect, or disconnect to unblock.`
-        : t`On, and blocking the internet: only Foxhole gets out, to connect. Connect, or turn it off to unblock.`)]
+        ? t`The VPN dropped, so the internet is blocked. Choose Whole system to reconnect, or disconnect to unblock.`
+        : t`On, and blocking the internet. Connect, or turn it off to unblock.`)]
       : err ? ["warn", err]
-      : ks.blocking ? ["armed", proxied ? t`On: only the apps that use Foxhole's proxy get out.` : t`On: nothing but Foxhole gets out while it connects.`]
-      : ks.on ? ["armed", t`On and guarding: nothing gets around the VPN now.`]
-      : S.relayOn ? ["warn", t`Off with Relay: it guards Whole system mode through Firefox VPN.`]
-      : ks.mode === "auto" ? ["", t`Off for now: it goes on by itself as you connect in Whole system mode.`]
-      : ["", t`Off: if the VPN drops, the internet goes on without it. Turned on, it blocks the internet outside the VPN at once, connected or not.`];
+      : ks.blocking ? ["armed", proxied ? t`On: only apps using Foxhole's proxy are online.` : t`On: only Foxhole is online while it connects.`]
+      : ks.on ? ["armed", t`On: nothing gets around the VPN.`]
+      : S.relayOn ? ["warn", t`Off: it doesn't work with Relay.`]
+      : ks.mode === "auto" ? ["", t`Off: goes on by itself when you connect in Whole system mode.`]
+      : ["", t`Off: if the VPN drops, the internet goes on without it.`];
     el.className = `ks${ks.on ? " on" : ""}${state ? ` ${state}` : ""}${S.busy ? " disabled" : ""}`;
     attr(el, "aria-checked", String(ks.on));
     put($("#ks-tip .now"), "textContent", say);

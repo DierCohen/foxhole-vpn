@@ -18,4 +18,7 @@
     <string name="alerts">Alerts</string>
     <!-- over Android's settings, for an update: Foxhole is to be allowed to install apps there (Phone.kt apkInstall) -->
     <string name="allow_installs">Turn on Foxhole here, then come back</string>
+    <!-- over Android's VPN settings, from the kill switch: what to change there (Phone.kt killSwitch) -->
+    <string name="kill_switch_on">Tap the gear (⚙️) beside Foxhole, then turn both switches on</string>
+    <string name="kill_switch_off">Tap the gear (⚙️) beside Foxhole, then turn both switches off</string>
 </resources>

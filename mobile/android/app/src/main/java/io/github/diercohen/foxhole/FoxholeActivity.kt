@@ -59,6 +59,7 @@ class FoxholeActivity : ComponentActivity() {
     shown = this
     Disguise.recents(this)
     Phone.resumed(this)
+    KillSwitch.look(this, back = true) // from Android's VPN settings, maybe
     Core.send("""{"t":"ui","on":true}""")
   }
 

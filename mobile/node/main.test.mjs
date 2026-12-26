@@ -120,6 +120,7 @@ const switches = []; // and its Switch to…'s location and words, or null for n
 const vpn = []; // Android's VPN asked up and down
 const apps = []; // the apps each start kept out of it (skip), and the only ones in it (only)
 const allowed = []; // Android's question asked (vpnAllow), each before a start
+let onDone = () => {}; // alwaysOnDone: Android's Always-on start is over (FoxholeService)
 let vpnHangs = false; // vpnStart unanswered: Android's VPN never coming up (Phone.kt)
 const outs = []; // the notifications of a bridge's requests run out (FoxholeService.bridgeOut), and of Fox Knocks Hub moved (hubNote)
 const disguises = []; // disguise mode's codes, as the app was told them (Disguise.kt)
@@ -140,6 +141,7 @@ app.on("data", (chunk) => {
     if (m.cmd === "keepAlive") notes.push(m.args.off ? "off" : `${m.args.title}${m.args.paused ? " [Resume]" : ""}`), texts.push(m.args.text ?? ""), switches.push(m.args.switchTo ? `${m.args.switchTo}: ${m.args.switchLabel}` : null);
     if (m.cmd === "vpnStart" || m.cmd === "vpnStop") vpn.push(m.cmd);
     if (m.cmd === "vpnStart") apps.push([m.args.skip, m.args.only]);
+    if (m.cmd === "alwaysOnDone") onDone();
     if (m.cmd === "vpnAllow") allowed.push(vpn.length);
     if (m.cmd === "vpnStart" && vpnHangs) continue;
     if (m.cmd === "bridgeOut" || m.cmd === "hubNote") outs.push(m.args);
@@ -284,6 +286,22 @@ try {
   await settle();
   assert.equal(notes.at(-1), "Whole system · Germany");
   assert.equal(await act("checkSite", "netPaused"), false);
+  out({ t: "disconnect" });
+  await settle();
+  assert.equal(notes.at(-1), "off");
+
+  // Android's Always-on VPN started it (FoxholeService): it connects, and says once it's over; on already, it says so at once
+  const over = [];
+  onDone = () => over.push(notes.at(-1));
+  out({ t: "alwaysOn" });
+  await settle();
+  assert.equal(notes.at(-1), "Whole system · Germany");
+  assert.deepEqual(over, ["Whole system · Germany"], "told once, the notification before it: the service would stop without one");
+  const told = notes.length;
+  out({ t: "alwaysOn" });
+  await settle();
+  assert.equal(over.length, 2);
+  assert.equal(notes.length, told, "connected already: nothing changes");
   out({ t: "disconnect" });
   await settle();
   assert.equal(notes.at(-1), "off");

@@ -83,6 +83,10 @@ object Phone {
         }
         "vpnAllow" -> main.post { vpnAllow(ctx, id) }
         "vpnStart" -> FoxholeService.vpnOn(ctx, id, args.getInt("port"), strings(args, "skip"), strings(args, "only"))
+        "alwaysOnDone" -> {
+          FoxholeService.alwaysOnDone()
+          Core.answer(id, null)
+        }
         "apps" -> Core.answer(id, apps(ctx))
         "vpnStop" -> thread { // not on this thread, the core's way in: a start under way holds the tunnel till it's done
           FoxholeService.vpnOff(id)
@@ -270,6 +274,26 @@ object Phone {
     val told = consent ?: return
     consent = null
     told(why)
+  }
+
+  /**
+   * The kill switch's tap (ui/KillSwitch.kt): Android's VPN settings, saying what to change there, as only the user can
+   * (`on`: it's on now, to be turned off). They list only the apps allowed to be a VPN: Android's question first, if
+   * Foxhole isn't yet.
+   */
+  fun killSwitch(ctx: Context, on: Boolean) {
+    fun settings() {
+      KillSwitch.opened = true
+      if (open(ctx, Intent(Settings.ACTION_VPN_SETTINGS)))
+        Toast.makeText(ctx, Status.words(ctx).getString(if (on) R.string.kill_switch_off else R.string.kill_switch_on), Toast.LENGTH_LONG).show()
+    }
+    val question = VpnService.prepare(ctx) ?: return settings()
+    val activity = FoxholeActivity.shown ?: return
+    consented("asked again")
+    consent = { why -> if (why == null) settings() }
+    consentUp = false
+    @Suppress("DEPRECATION")
+    if (runCatching { activity.startActivityForResult(question, FoxholeActivity.VPN_CONSENT) }.isFailure) consented("no screen to allow a VPN on")
   }
 
   /** Foxhole's screen went under another (FoxholeActivity): Android's question's, if one's waiting. */

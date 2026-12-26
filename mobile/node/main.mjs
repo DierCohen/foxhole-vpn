@@ -380,6 +380,19 @@ function handle(msg) {
         .then(() => (paused ? resume() : connect()))
         .catch((err) => log(`tile: ${err.message}`))
         .finally(() => ((told = ""), push())); // the tile shows "Connecting…" till it hears
+    // Android started Foxhole for its Always-on VPN (FoxholeService): as the phone starts, or as it's turned on. Connects as
+    // the power button does, unless it's on or on its way; the app's told once that's over, the notification before it
+    case "alwaysOn":
+      return void started
+        .catch(() => {}) // said already (below)
+        .then(() => {
+          const s = controller.state();
+          if (s.active || s.connecting || s.busy || s.offline) return;
+          return paused ? resume() : connect();
+        })
+        .catch((err) => log(`always-on: ${err.message}`))
+        .finally(() => (push(), ask("alwaysOnDone")))
+        .catch((err) => log(`always-on: ${err.message}`));
     case "switch": // the notification's Switch to…: the location in use got blocked here, and this one works
       return void (typeof msg.code === "string" && connect(msg.code));
     case "disconnect": // paused, the notification just goes

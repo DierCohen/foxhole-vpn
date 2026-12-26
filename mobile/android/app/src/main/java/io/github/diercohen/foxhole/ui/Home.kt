@@ -103,6 +103,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
+import io.github.diercohen.foxhole.KillSwitch
 import io.github.diercohen.foxhole.R
 import java.text.NumberFormat
 import kotlinx.coroutines.delay
@@ -190,23 +191,28 @@ fun Home(s: State, nav: Nav) {
   val brand = remember { mutableStateOf<Rect?>(null) }
   val verOpen = remember { mutableStateOf(false) }
   val verBox = remember { mutableStateOf<Rect?>(null) }
+  // the kill switch's info mark, in the window, and its note (KillSwitchTip)
+  val ksInfo = remember { mutableStateOf<Rect?>(null) }
+  val ksOpen = remember { mutableStateOf(false) }
+  val ksBox = remember { mutableStateOf<Rect?>(null) }
   if (screen.phone) {
     // a phone's: one column that scrolls, the title bar on top of it, glass once the page is under it
     var at by remember { mutableStateOf(Offset.Zero) }
     Box(
       Modifier.fillMaxSize().then(remote).onGloballyPositioned { at = it.positionInRoot() }
-        // a press anywhere but the brand's popover and the brand closes it, as Radix's, and still goes where it was
-        .pointerInput(verOpen.value) {
-          if (!verOpen.value) return@pointerInput
+        // a press anywhere but the brand's popover and the brand closes it, as Radix's, and still goes where it was; and so the kill switch's note
+        .pointerInput(verOpen.value, ksOpen.value) {
+          if (!verOpen.value && !ksOpen.value) return@pointerInput
           awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial).position + at
             if (listOfNotNull(brand.value, verBox.value).none { it.contains(down) }) verOpen.value = false
+            if (listOfNotNull(ksInfo.value, ksBox.value).none { it.contains(down) }) ksOpen.value = false
           }
         },
     ) {
       Column(Modifier.fillMaxSize().scrolls(scroll).windowInsetsPadding(WindowInsets.safeDrawing)) {
         Spacer(Modifier.height(60.dp))
-        Box(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 14.dp)) { Hero(s, nav, orbFocus, toasting) }
+        Box(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 14.dp)) { Hero(s, nav, orbFocus, toasting, ksInfo) { ksOpen.value = !ksOpen.value } }
       }
       val d = LocalDensity.current.density
       Column(Modifier.fillMaxWidth()) {
@@ -216,8 +222,9 @@ fun Home(s: State, nav: Nav) {
             .drawBehind { drawRect(BAR, alpha = (scroll.value / (40f * d)).coerceIn(0f, 1f)) },
         ) { TitleBar(s, nav, pill, brand) { verOpen.value = !verOpen.value } }
       }
-      UpdateTip(s, nav, pill.value, toasting.value, aside = verOpen.value)
+      UpdateTip(s, nav, pill.value, toasting.value, aside = verOpen.value || ksOpen.value)
       VersionTip(s, nav, brand.value, verOpen, verBox)
+      KillSwitchTip(s, nav, ksInfo.value, ksOpen, ksBox)
     }
   } else {
     // a TV's: the title bar, and under it a column that scrolls
@@ -609,6 +616,28 @@ private fun VersionTip(s: State, nav: Nav, brand: Rect?, open: MutableState<Bool
   }
 }
 
+/**
+ * The kill switch's note, from its info mark (style.css #ks-tip): what it is, and what it's doing now. It closes as the
+ * brand's popover does. `box` is told where it is.
+ */
+@Composable
+private fun KillSwitchTip(s: State, nav: Nav, info: Rect?, open: MutableState<Boolean>, box: MutableState<Rect?>) {
+  val k = KillSwitch.state.collectAsState().value ?: return
+  val p = LocalPalette.current
+  val covered = nav.top != null
+  LaunchedEffect(covered, info == null) { if (covered || info == null) open.value = false }
+  val on = open.value && info != null && !covered
+  if (on) BackHandler { open.value = false }
+  val (tone, now) = killSwitchSays(k, s.phase, s.relayOn, LocalWords.current)
+  Popover(
+    info, on, popIn(on),
+    Modifier.onGloballyPositioned { box.value = it.boundsInRoot() }
+      .pointerInput(Unit) { awaitEachGesture { awaitFirstDown() } } // a tap on it stays on it
+      .padding(horizontal = 14.dp, vertical = 10.dp),
+    tone = p.mint,
+  ) { KillSwitchNote(tone, now) }
+}
+
 // ── Popovers ─────────────────────────────────────────────────────────────────────────────────
 
 /** How far in a popover is, 0 to 1: Radix's slideUpAndFade, 400 ms on (0.16, 1, 0.3, 1), from the arrow; out quicker (with Reduce Motion, a fade in place). */
@@ -619,9 +648,10 @@ private fun popIn(on: Boolean): Float = keptFloatAsState(if (on) 1f else 0f, twe
  * A popover under `anchor` (in the window), as Radix's Popover lays one out (style.css .popover, app.js placeTip):
  * below it, centered on it, kept 12 dp inside the screen, its arrow on the anchor's middle wherever the box had to go.
  * `k`: how far in it is (popIn). `inner`: the box's own (a tap on it, its padding); `content`: what's in it, in a row.
+ * With no room under the anchor it's above it. `tone`: its edge's color, the fox's by default.
  */
 @Composable
-private fun Popover(anchor: Rect?, on: Boolean, k: Float, inner: Modifier, content: @Composable RowScope.() -> Unit) {
+private fun Popover(anchor: Rect?, on: Boolean, k: Float, inner: Modifier, tone: Color? = null, content: @Composable RowScope.() -> Unit) {
   if (anchor == null || (k <= 0.001f && !on)) return
   val p = LocalPalette.current
   var origin by remember { mutableStateOf(Offset.Zero) }
@@ -630,15 +660,15 @@ private fun Popover(anchor: Rect?, on: Boolean, k: Float, inner: Modifier, conte
       val shape = RoundedCornerShape(TIP_RADIUS)
       Row(
         Modifier.boxShadow(shape, 18.dp, 40.dp, (-18).dp, Color.Black.copy(alpha = 0.9f))
-          .boxShadow(shape, 0.dp, 30.dp, (-14).dp, p.fox2.copy(alpha = 0.7f))
+          .boxShadow(shape, 0.dp, 30.dp, (-14).dp, (tone ?: p.fox2).copy(alpha = 0.7f))
           .background(TIP_BG, shape)
-          .insetShadow(shape, 0.dp, 0.dp, 1.dp, tipEdge(p))
+          .insetShadow(shape, 0.dp, 0.dp, 1.dp, tipEdge(tone ?: p.fox))
           .then(inner),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         content = content,
       )
-      val edge = tipEdge(p)
+      val edge = tipEdge(tone ?: p.fox)
       Canvas(Modifier.size(ARROW_W, ARROW_H)) { tipArrow(edge) }
     },
     modifier = Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInRoot() },
@@ -650,12 +680,14 @@ private fun Popover(anchor: Rect?, on: Boolean, k: Float, inner: Modifier, conte
     // under the anchor, centered on it, shifted to stay on screen
     val mid = r.center.x
     val x = (mid - box.width / 2f).roundToInt().coerceIn(pad, maxOf(pad, c.maxWidth - pad - box.width))
-    val y = (r.bottom + TIP_GAP.toPx() + ARROW_H.toPx()).roundToInt()
+    val gap = TIP_GAP.toPx() + ARROW_H.toPx()
+    val over = r.bottom + gap + box.height > c.maxHeight - pad && r.top - gap - box.height > pad // above it
+    val y = (if (over) r.top - gap - box.height else r.bottom + gap).roundToInt()
     // the arrow on the anchor's middle, clear of the corners; its base over the box's top edge
     val inset = TIP_RADIUS.roundToPx()
     val ax = (mid - arrow.width / 2f).roundToInt().coerceIn(x + inset, maxOf(x + inset, x + box.width - inset - arrow.width))
-    val ay = y - arrow.height + 1.dp.roundToPx()
-    val from = TransformOrigin((ax + arrow.width / 2f - x) / box.width, 0f)
+    val ay = if (over) y + box.height - 1.dp.roundToPx() else y - arrow.height + 1.dp.roundToPx()
+    val from = TransformOrigin((ax + arrow.width / 2f - x) / box.width, if (over) 1f else 0f)
     layout(c.maxWidth, c.maxHeight) {
       // place, not placeRelative: x is the window's, in Persian too
       box.placeWithLayer(x, y) {
@@ -672,14 +704,15 @@ private fun Popover(anchor: Rect?, on: Boolean, k: Float, inner: Modifier, conte
         scaleX = 0.96f + 0.04f * moved(f)
         scaleY = scaleX
         translationY = (1f - moved(f)) * 4.dp.toPx()
-        transformOrigin = TransformOrigin(0.5f, 1f)
+        transformOrigin = TransformOrigin(0.5f, 0.5f)
+        rotationZ = if (over) 180f else 0f
       }
     }
   }
 }
 
-/** The popover's edge (style.css .popover's border): the fox's color, faint. */
-private fun tipEdge(p: Palette) = mix(p.fox, 0.4f, TIP_BG)
+/** The popover's edge (style.css .popover's border): its color, faint. */
+private fun tipEdge(tone: Color) = mix(tone, 0.4f, TIP_BG)
 
 /**
  * The popover's arrow (style.css .popover-arrow, the same path): a triangle up to a rounded tip, its sides curving into the
@@ -709,7 +742,10 @@ private fun DrawScope.tipArrow(edge: Color) {
 // ── The hero: the orb, what's on, the mode switch, the cards ─────────────────────────────────
 
 @Composable
-private fun Hero(s: State, nav: Nav, orbFocus: FocusRequester, toasting: MutableState<Boolean>? = null) {
+private fun Hero(
+  s: State, nav: Nav, orbFocus: FocusRequester, toasting: MutableState<Boolean>? = null,
+  ksInfo: MutableState<Rect?>? = null, onKsInfo: () -> Unit = {},
+) {
   val screen = LocalScreen.current
   val p = LocalPalette.current
   val m = remember(screen) { HomeSize(screen) }
@@ -740,7 +776,12 @@ private fun Hero(s: State, nav: Nav, orbFocus: FocusRequester, toasting: Mutable
       val lost = s.lost != null && ph != Phase.BUSY
       val up = if (lost) false else if (ph == Phase.OFF) s.internet?.let { it == "online" } else null
       Status(title, sub, screen, up, cut = s.internet == "cut", lost = lost)
-      // no mode switch (the window's #mode): Android has no Proxy only, connecting goes on to the whole system (main.mjs whole())
+      // no mode switch (the window's #mode): Android has no Proxy only, connecting goes on to the whole system (main.mjs
+      // whole()); the kill switch that's beside it there is Android's own here (KillSwitch.kt; none on a TV or Android 9)
+      val ks by KillSwitch.state.collectAsState()
+      ks?.let { k ->
+        KillSwitchPill(k, killSwitchSays(k, ph, s.relayOn, LocalWords.current).first, Modifier.padding(top = 14.dp), info = { ksInfo?.value = it }, onInfo = onKsInfo)
+      }
       Cards(s, c, nav, m)
     }
     Toast(s, nav, Modifier.align(Alignment.TopCenter).padding(top = m.toastTop, start = m.toastSide, end = m.toastSide), toasting, orbFocus)

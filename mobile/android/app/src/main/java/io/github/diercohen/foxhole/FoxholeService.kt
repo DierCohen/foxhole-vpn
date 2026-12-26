@@ -36,12 +36,29 @@ import kotlin.concurrent.thread
 data class Shade(val title: String, val text: String, val paused: Boolean, val switchTo: String? = null, val switchLabel: String? = null)
 
 class FoxholeService : VpnService() {
-  private var tun: ParcelFileDescriptor? = null
+  @Volatile private var tun: ParcelFileDescriptor? = null
+
+  /** Android started this for "Always-on VPN", and the core hasn't connected yet, or said it can't (main.mjs "alwaysOn"). */
+  @Volatile private var alwaysOn = false
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    if (intent?.action == PROBE) {
+      thread {
+        ask()
+        if (running !== this) stopSelf(startId) // here for this alone, with no notification; not if it's started for more since
+      }
+      return START_NOT_STICKY
+    }
     running = this
     ServiceCompat.startForeground(this, NOTE_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
     when (val action = intent?.action) {
+      // Android itself, for its Always-on VPN: as the phone starts, or as it's turned on. The core connects, started for
+      // it if need be; till then this keeps running, or with "Block connections without VPN" nothing would be online
+      SERVICE_INTERFACE -> {
+        alwaysOn = true
+        Core.start(this)
+        Core.send("""{"t":"alwaysOn"}""")
+      }
       VPN_ON -> {
         val (id, port) = intent.getIntExtra("id", 0) to intent.getIntExtra("port", 0)
         val skip = intent.getStringArrayListExtra("skip").orEmpty()
@@ -58,7 +75,7 @@ class FoxholeService : VpnService() {
   /** Stops once there's nothing to keep running for: disconnected, and no VPN. */
   @Synchronized
   private fun idle() {
-    if (note != null || tun != null) return
+    if (note != null || tun != null || alwaysOn) return
     ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
     stopSelf()
     running = null
@@ -104,6 +121,7 @@ class FoxholeService : VpnService() {
         error("the tunnel stopped at once")
       }
       tun = fd
+      KillSwitch.look(this) // Android tells it now
       show()
       Core.answer(id, null)
     } catch (e: Exception) {
@@ -111,6 +129,19 @@ class FoxholeService : VpnService() {
       Core.fail(id, e.message ?: "$e")
       idle()
     }
+  }
+
+  /**
+   * Asks Android what it says of its Always-on VPN (KillSwitch), which it tells only while the VPN is up: an empty one,
+   * with no routes, for this app alone, which may go around it, closed at once. Nothing goes through it.
+   */
+  @Synchronized
+  private fun ask() {
+    if (tun != null) return KillSwitch.look(this)
+    val fd = runCatching {
+      Builder().setSession("Foxhole").addAddress("198.18.0.1", 32).addAllowedApplication(packageName).allowBypass().establish()
+    }.onFailure { Log.w("foxhole", "asking about Always-on VPN: $it") }.getOrNull()
+    fd.use { KillSwitch.probed(this, if (it != null) this else null) }
   }
 
   /** Runs `add` for an app, false if it isn't installed (any more). */
@@ -133,6 +164,7 @@ class FoxholeService : VpnService() {
   /** Android took the VPN away (the user, or another VPN app): the proxy stays, the core is told. */
   override fun onRevoke() {
     tunnelOff()
+    KillSwitch.look(this)
     Core.send("""{"t":"vpnStopped"}""")
     show()
     idle()
@@ -183,6 +215,7 @@ class FoxholeService : VpnService() {
     private const val PAUSE = "pause"
     private const val RESUME = "resume"
     private const val SWITCH = "switch"
+    private const val PROBE = "probe"
 
     @Volatile private var running: FoxholeService? = null
     /** The notification's title, text and whether it's paused (Resume in place of Pause); null when not connected or paused. */
@@ -247,6 +280,23 @@ class FoxholeService : VpnService() {
         Intent(ctx, FoxholeService::class.java).setAction(VPN_ON).putExtra("id", id).putExtra("port", port)
           .putStringArrayListExtra("skip", skip).putStringArrayListExtra("only", only),
       )
+
+    /** Has Android asked about its Always-on VPN (ask), Foxhole on screen and its VPN down; false if it can't be now. */
+    fun probe(ctx: Context): Boolean {
+      if (note?.paused == false || running?.alwaysOn == true) return false // connected, or on its way: it'll be known then
+      return runCatching { ctx.startService(Intent(ctx, FoxholeService::class.java).setAction(PROBE)) != null }.getOrDefault(false)
+    }
+
+    /** The service while Android's VPN is up through it (KillSwitch asks Android by it). */
+    fun up(): VpnService? = running?.takeIf { it.tun != null }
+
+    /** The core has connected for Android's Always-on VPN, or can't (signed out): nothing more to wait for. */
+    fun alwaysOnDone() {
+      running?.apply {
+        alwaysOn = false
+        idle()
+      }
+    }
 
     /** The core's last vpnStop (its ask's id): a start it asked for before that doesn't come up after it (tunnelOn). */
     @Volatile private var stoppedAt = 0

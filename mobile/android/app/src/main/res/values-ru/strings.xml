@@ -14,4 +14,6 @@
     <string name="channel">Подключение</string>
     <string name="alerts">Оповещения</string>
     <string name="allow_installs">Включите здесь Foxhole, затем вернитесь</string>
+    <string name="kill_switch_on">Нажмите шестерёнку (⚙️) у Foxhole и включите оба переключателя</string>
+    <string name="kill_switch_off">Нажмите шестерёнку (⚙️) у Foxhole и выключите оба переключателя</string>
 </resources>

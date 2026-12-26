@@ -17,7 +17,7 @@ The short version, and the download, are in the [README](README.md).
 - 🚧 **Blocked while you're on it**: when this network starts blocking the location in use, Foxhole looks again and says so, with **Switch to** one that works (on Android, in its notification too); through Fastest here, it moves on by itself
 - 🧦 **SOCKS5 and HTTP proxy on one port** (`127.0.0.1:1080`) for any app
 - 🛡️ **Whole-system mode** (TUN) with DNS over HTTPS inside the tunnel and IPv6/QUIC leak protection
-- 🔒 **Kill switch** (computers): a firewall, as Windscribe's: while it's on, nothing gets around the VPN, whether it's connecting, dropped or off. Turn it on by hand beside Whole system, or have it go on by itself or stay on always in Settings. See [Kill switch](#kill-switch)
+- 🔒 **Kill switch** (on Android phones, Android's own): a firewall, as Windscribe's: while it's on, nothing gets around the VPN, whether it's connecting, dropped or off. Turn it on by hand beside Whole system, or have it go on by itself or stay on always in Settings. See [Kill switch](#kill-switch)
 - 📞 **Calls** through it: UDP to the ports the VPN takes (WebRTC's), in whole-system mode
 - ✂️ **Split tunneling**: pick the sites and apps that skip the VPN, or the only ones that use it (apps: on computers and on Android)
 - 🇮🇷 🇷🇺 **Iranian or Russian sites direct**, picked in one tap, and with Iran's **Save data**: other sites go direct too where they open, blocked ones through the VPN
@@ -216,8 +216,11 @@ gone and doesn't block (Linux and macOS); on Windows, uninstalling Foxhole takes
   allow rule); traffic from the tunnel's own address isn't blocked. They outlast a restart by themselves: the network
   helper's restore task takes them away as Windows starts, unless it's **Always on**.
 
-On Android, use Android's own: in its VPN settings, Foxhole's **Always-on VPN** and **Block connections without
-VPN** (apps that Split tunneling sends direct, Android Auto say, then don't connect at all).
+On an **Android** phone (Android 10 and later), the **Kill switch** on the home screen is Android's own: Foxhole's
+**Always-on VPN** and **Block connections without VPN**. No app may change them, so the switch opens Android's VPN
+settings: tap the gear beside Foxhole and turn both on (or off). Back in Foxhole, it shows what they say. With it on, the
+phone connects Foxhole by itself as it starts, and apps that Split tunneling sends direct (Android Auto, say) don't
+connect at all.
 
 ## Where Firefox VPN is blocked (e.g. Iran)
 

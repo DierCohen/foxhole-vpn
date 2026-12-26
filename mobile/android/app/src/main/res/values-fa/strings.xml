@@ -14,4 +14,6 @@
     <string name="channel">اتصال</string>
     <string name="alerts">هشدارها</string>
     <string name="allow_installs">اینجا Foxhole را روشن کنید، بعد برگردید</string>
+    <string name="kill_switch_on">چرخ‌دندهٔ (⚙️) کنار Foxhole را بزنید و هر دو کلید را روشن کنید</string>
+    <string name="kill_switch_off">چرخ‌دندهٔ (⚙️) کنار Foxhole را بزنید و هر دو کلید را خاموش کنید</string>
 </resources>

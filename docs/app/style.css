@@ -701,6 +701,9 @@ input:focus { background: rgba(0, 0, 0, 0.34); box-shadow: inset 0 0 0 1px color
 /* "Fox Knocks Hub"'s line, once where it comes out is known (app.js hubLine): words, not a code, on one line */
 .row .cd.exit { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: 0.02em; }
 #c-loc .s.no { color: #ff8a99; }
+/* the locations updating (app.js locUpdating) */
+#c-loc .s .spin { display: inline-block; width: 11px; height: 11px; margin-inline-end: 6px; border-width: 1.6px; border-color: rgba(255, 255, 255, 0.14); border-top-color: var(--a1); vertical-align: -1px; }
+#c-loc .s .n { font-variant-numeric: tabular-nums; }
 .tiers { display: flex; align-items: center; gap: 4px; }
 .tier { font-size: 10px; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; padding: 4px 8px; border-radius: 999px; }
 .tier.free, .tier.on { color: #79ffcf; background: rgba(46, 242, 176, 0.1); box-shadow: inset 0 0 0 1px rgba(46, 242, 176, 0.24); }

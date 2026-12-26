@@ -91,6 +91,8 @@ globalThis.FA = {
   "everything through the {}": "همه‌چیز از {}",
   "{} countries": "{} کشور",
   "Checking {}/{}…": "در حال بررسی {}/{}…",
+  "Updating locations…": "به‌روزرسانی مکان‌ها…",
+  "Updating locations {}/{}…": "به‌روزرسانی مکان‌ها {}/{}…",
   "Trying with bridge {}/{}…": "امتحان با پل {}/{}…",
   "Fox Knocks Hub {}/{}…": "بررسی Fox Knocks Hub {}/{}…",
   "All {} work here": "همه {} مکان اینجا کار می کنند",

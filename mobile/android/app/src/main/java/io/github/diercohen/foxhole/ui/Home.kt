@@ -875,7 +875,12 @@ private fun Cards(s: State, c: Country?, nav: Nav, m: HomeSize) {
           // only through the user's bridge ("Fastest here": where it goes now), its tag after it, as its row has
           val via = if (l?.code == FASTEST) s.country(l.to) else l
           val bridged = via?.here?.ok == true && via.here.bridge
-          Row(verticalAlignment = Alignment.CenterVertically) {
+          val updating = locUpdating(s, w) // in its place, while they are: their head, which says it, is in the sheet, closed
+          if (updating != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Spinner(11.dp, color = p.a1)
+            Line(updating, small.merge(TextStyle(fontFeatureSettings = "tnum")))
+          }
+          else Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f, fill = false)) {
               when {
                 l?.code == FASTEST -> FlagText(fastestLine(l, s, w), small)

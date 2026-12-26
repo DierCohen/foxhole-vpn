@@ -410,6 +410,21 @@ internal fun ago(at: Long?, w: Words): String? {
 }
 
 /**
+ * What the home screen's Location card says while the locations are updating (app.js locUpdating): their list loading,
+ * or a look at which of them answer here under way, and how far it's got ("Fox Knocks Hub"'s step without: it counts
+ * addresses, not locations); else null. Not signed out, as their head.
+ */
+internal fun locUpdating(s: State, w: Words): String? {
+  val sv = s.servers
+  return when {
+    s.guest != null -> null
+    s.countries.none { it.code != RELAY } -> if (s.listError != null) null else w.t("Updating locations…")
+    sv?.checking == true -> if (sv.step == "hub") w.t("Updating locations…") else w.t("Updating locations {}/{}…", sv.done, sv.total)
+    else -> null
+  }
+}
+
+/**
  * "Fastest here"'s line (app.js fastestLine; its row and the Location card): where it goes now, how quickly that answers
  * and when that was heard; or that it's looking, or that none answers.
  */

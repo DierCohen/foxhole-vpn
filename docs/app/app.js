@@ -529,11 +529,15 @@ function renderHero(ph) {
   const hubAt = l?.code === HUB && !!l.exit;
   const line = fast ? fastestLine(l) : blocked ? t`Blocked on this network` : hubAt ? hubLine(l) : t`Click to change`;
   const viaBridge = bridged(fast ? country(l.to) : l); // "· via Bridge" after it, as its row has ("Fastest here": where it goes now)
-  section("loc-here", [line, blocked, viaBridge], () => {
-    $("#c-loc .s").innerHTML = (fast || hubAt ? line : esc(line)) + (viaBridge ? bridgeTag() : "");
-    $("#c-loc .s").classList.toggle("no", blocked);
+  // while the locations are updating: that, in its place, as their head, which says it, is in the sheet, closed. The
+  // count by itself: the spinner drawn again at each one would start its turn over
+  const updating = locUpdating();
+  section("loc-here", updating ? ["updating"] : [line, blocked, viaBridge], () => {
+    $("#c-loc .s").innerHTML = updating ? '<span class="spin"></span><span class="n"></span>' : (fast || hubAt ? line : esc(line)) + (viaBridge ? bridgeTag() : "");
+    $("#c-loc .s").classList.toggle("no", blocked && !updating);
     retip();
   });
+  if (updating) put($("#c-loc .s .n"), "textContent", updating);
   let title, sub, label;
   if (S.restoring) [title, sub, label] = [t`Restoring…`, t`Putting your routes and DNS back`, t`Wait`];
   // a connect can be cancelled (controller.js cancelConnect): the orb's Cancel; the rest is waited for
@@ -837,6 +841,19 @@ function hubLine(c) {
 const lookDone = (sv) => sv.step === "bridge" ? t`Trying with bridge ${`<span>${sv.done}</span>`}/${sv.total}…`
   : sv.step === "hub" ? t`Fox Knocks Hub ${sv.done}/${sv.total}…`
   : t`Checking ${sv.done}/${sv.total}…`;
+
+/**
+ * What a narrow window's Location card says while the locations are updating: their list loading, or a look at which of
+ * them answer here under way, and how far it's got ("Fox Knocks Hub"'s step without: it counts addresses, not
+ * locations); else null. Not signed out, as their head (locCount).
+ */
+function locUpdating() {
+  const sv = S.servers;
+  if (S.guest) return null;
+  if (!S.countries.some((c) => c.code !== RELAY)) return S.listError ? null : t`Updating locations…`;
+  if (!sv?.checking) return null;
+  return sv.step === "hub" ? t`Updating locations…` : t`Updating locations ${sv.done}/${sv.total}…`;
+}
 
 /**
  * The Locations' count, and once their servers are looked at (servercheck.ts), how many answer here; the look's button

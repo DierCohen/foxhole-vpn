@@ -1,5 +1,6 @@
 import dgram from "node:dgram";
 import dns from "node:dns";
+import { readFileSync } from "node:fs";
 import net from "node:net";
 import tls from "node:tls";
 import { viaOf } from "./split.js";
@@ -195,6 +196,22 @@ function socksConnect(socksHost: string, socksPort: number, host: string, port: 
   });
 }
 
+/**
+ * The CAs Node's TLS trusts by itself: its own roots, NODE_EXTRA_CA_CERTS' and, where Node is told to, the system's. A
+ * `ca` given in their place is all that's trusted: one of the user's for their network (a company's TLS inspection, say)
+ * left out, every lookup would fail.
+ */
+function nodesCas(): string[] {
+  const all = (tls as { getCACertificates?: (type?: string) => string[] }).getCACertificates; // Node 22.15 and newer
+  if (all) return all("default");
+  const extra = process.env.NODE_EXTRA_CA_CERTS;
+  let added: string[] = [];
+  try {
+    added = extra ? [readFileSync(extra, "utf8")] : [];
+  } catch {} // Node, at its start, has said why
+  return [...tls.rootCertificates, ...added];
+}
+
 /** Keeps one reusable TLS connection to a DoH endpoint over the SOCKS proxy and
  * serialises queries over it (reconnecting on failure). */
 export class DohClient {
@@ -242,7 +259,7 @@ export class DohClient {
     const raw = await socksConnect(this.#socksHost, this.#socksPort, this.#dohHost, 443);
     // in relay mode the proxy answers DoH itself, with a certificate from its own CA (mitm.ts), as made by then
     const ca = caPem();
-    const sock = tls.connect({ socket: raw, servername: this.#dohHost, ALPNProtocols: ["http/1.1"], ...(ca && { ca: [...tls.rootCertificates, ca] }) });
+    const sock = tls.connect({ socket: raw, servername: this.#dohHost, ALPNProtocols: ["http/1.1"], ...(ca && { ca: [...nodesCas(), ca] }) });
     await new Promise<void>((res, rej) => {
       sock.once("secureConnect", res);
       sock.once("error", rej);
